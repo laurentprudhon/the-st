@@ -262,6 +262,12 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
 
     public void Launch()
     {
+        // the field opens with the counter's reload: the base latches are read at the `FRAME`
+        // pulse, and a field's line 0 is that pulse (silicon study §5.3: a reload rewrites the
+        // top of the frame from software's last write) — so whatever the latches hold when the
+        // machine starts is what the first field counts from.
+        _frameVaBase = VideoBase & 0xFFFFFE;
+        _vaLineStart = _frameVaBase;
         _ = Run();
     }
 

@@ -29,7 +29,8 @@ self-contained HTML edition (`guide/rick-dangerous-guide.html`, built per `proce
 Sitting 7 (S7, #498) closed the campaign with the screen — re-reading this skill, `design/game-revival.md`
 and the README row against what S1–S6 landed, correcting the stale rows in place and recording it
 (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`). The campaign is closed; its residue is
-the five follow-on tickets — **#479** (`depack`), **#485/#486/#487** (the asset decoders) and
+the five follow-on tickets — **#479** (`depack`; landed and closed: `MedwayPack.Depack`,
+`analysis-cli depack`, `check-depack`), **#485/#486/#487** (the asset decoders) and
 **#490** (raw IKBD injection on a floppy boot). A sitting takes its slice, files the next ticket
 and brief, and writes down what it measured.
 
@@ -54,7 +55,9 @@ and brief, and writes down what it measured.
   own depacker (the loader the packer put in the file) is the title's own code path — allowed and
   required.
 - **The process is the deliverable.** Update `design/game-revival.md` and this skill with what the
-  sitting measured; file the missing tooling the sitting hit; write the sitting's record and the
+  sitting measured; file the missing tooling the sitting hit (review every scratch script the
+  sitting ran against the tree: an instrument that had to be built outside the-st — a recorder, a
+  renderer, a checker, a driver — is a ticket, not a footnote); write the sitting's record and the
   next ticket + brief. **This skill lives in two copies** — the repository's
   `.hermes/skills/the-st-game-revival/` (the deliverable, committed with the sitting) and the
   installed profile copy sessions actually load: reconcile them both ways first (`diff -rq`; a hunk
@@ -81,7 +84,12 @@ and brief, and writes down what it measured.
   too (`--body-file`), never a double-quoted `--body` with backticks — the shell substitutes them;
   a body mangled that way is repaired with `gh api --method PATCH
   repos/<owner>/<repo>/pulls/<n> --input <json>` (`gh pr edit` asks for `read:org`, which the token
-  taken from the clone's remote URL does not carry).
+  taken from the clone's remote URL does not carry). An issue body is rewritten the same way
+  (`gh issue edit <n> --body-file <file> [--title …]`, then read it back with `gh issue view <n>
+  --json body --jq .body`): the file must hold the new text — a batch whose `write_file` was
+  refused (an existing path the session has not read) leaves the old file in place, and the edit
+  then changes the title while silently keeping the old body; write to a fresh path or read the
+  file first.
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -149,7 +157,9 @@ and brief, and writes down what it measured.
    a base.
 4. **unpack** — `analysis-cli probe --rom <rom> --floppy <image> --frames F --ram-at F --no-digest
    --dir <dir>`; search the 1 MiB dump; reverse the loader; re-implement the depacker; compare the
-   output text with RAM byte-for-byte; write the format down.
+   output text with RAM byte-for-byte; write the format down. A packed PRG the tree has a decoder
+   for is decoded in-tree: `analysis-cli depack <packed PRG> [--out <out.prg>]` (#479, the Medway
+   packer — the scratch script stays as the S1 measurement, not the route).
 5. **decompile** — `analysis-cli prg|disasm|cfg|decompile [--base <addr>]` → census (functions,
    instructions, tiers, codeBytes, unknownBytes and their reasons); for a flat body image pass
    `init/decompile --rom <block.bin> --base <addr> --symbols <seeds.sym>` (see `process.md` §4.1).

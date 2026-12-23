@@ -135,8 +135,14 @@ internal static class Program
             case "check-input-map":
                 return InputMapChecks.Run();
 
+            case "check-citations":
+                return CitationChecks.Run();
+
             case "check-rebuild":
                 return RebuildChecks.Run();
+
+            case "check-depack":
+                return DepackChecks.Run();
 
             case "check-machine-api":
 #if DEBUG
@@ -258,6 +264,14 @@ internal static class Program
                 return PsgChecks.Run();
 #else
                 Console.Error.WriteLine("check-sound: the check drives the bus and reads the PSG's counters — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
+            case "check-sound-record":
+#if DEBUG
+                return SoundRecordChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound-record: the check boots the machine through the engine — Debug only, with the rest of the harness's chip rows");
                 return 1;
 #endif
 
@@ -583,6 +597,10 @@ internal static class Program
                                                  the LMC1992, and the block (the grid and the stamp,
                                                  the mix, the run grain). Every row is the datasheet's
                                                  or the design's arithmetic, recomputed in the check
+              check-sound-record                 #516: the image's PSG output recorded to a WAV —
+                                                 the header, the length and the channel rule, the
+                                                 per-frame log reading Sound.BlockCount, the silent
+                                                 control and the named refusals
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.
@@ -674,6 +692,9 @@ internal static class Program
                                                  the file's chain, the diff census, the tail kept, the
                                                  fragmented chain, the refusals), the .st encoder and
                                                  analysis-cli rebuild over literal fixtures
+              check-depack                       #479: the Medway packer decoder (six tokens, the refill
+                                                 sentinel, the dead second seed) and analysis-cli
+                                                 depack over a literal packed PRG and named refusals
               check-spool                        #234: the spool's identity (a content hash), the
                                                  upload across the seam in 48 KiB base64 chunks and
                                                  its three refusals, `store` / `disk-insert` /

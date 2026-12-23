@@ -563,6 +563,20 @@ else
     bad "input-map — see $stampdir/check-input-map.log"
 fi
 
+# ---- the guide's citations (#517) --------------------------------------------------------------
+# Literal fixtures only: a project document, a store and a ledger built under the temp directory, a
+# clean guide and two dirty ones. The four counts and exit 0 over the clean guide; a `name` at a
+# wrong address, an address inside the skipped whole-image blob and an unknown symbol over the
+# dirty one (three unresolved rows, exit 1); both sides of the five-hex-digit rule and the pair /
+# mention split; excerpt's verbatim fenced block and its two named refusals; --out, determinism
+# and no host path.
+step "citations — a guide's citations checked from the tree and the excerpt helper (#517)"
+if harness Debug check-citations | tee "$stampdir/check-citations.log"; then
+    ok "citations: $(grep -c '^  ok  ' "$stampdir/check-citations.log") assertions"
+else
+    bad "citations — see $stampdir/check-citations.log"
+fi
+
 # ---- the rebuild: FAT12 volume writer, .st encoder and the rebuild verb (#478) -----------------
 # Literal fixtures only: a 368 640-byte FAT12 .st at the owner image's geometry, a same-size replace
 # on a contiguous and on a fragmented chain (diff census, tail sentinel, untouched neighbours),
@@ -573,6 +587,17 @@ if harness Debug check-rebuild | tee "$stampdir/check-rebuild.log"; then
     ok "rebuild: $(grep -c '^  ok  ' "$stampdir/check-rebuild.log") assertions"
 else
     bad "rebuild — see $stampdir/check-rebuild.log"
+fi
+
+# ---- the Medway packer decoder and analysis-cli depack (#479) ------------------------------------
+# Literal fixtures only: a hand-built packed GEMDOS PRG whose stream covers all six tokens across
+# eight refills and decodes to a literal 52-byte PRG (bytes, sha256, header, dead second seed), the
+# depack envelope with --out writing the PRG, and eight named refusals (ok:false, exit 1).
+step "depack — the Medway packer decoder and analysis-cli depack (#479)"
+if harness Debug check-depack | tee "$stampdir/check-depack.log"; then
+    ok "depack: $(grep -c '^  ok  ' "$stampdir/check-depack.log") assertions"
+else
+    bad "depack — see $stampdir/check-depack.log"
 fi
 
 # ---- the address select (#134) ---------------------------------------------------------------
@@ -680,6 +705,19 @@ if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else
     bad "sound — see $stampdir/check-sound.log"
+fi
+
+# ---- the sound out (#516) ----------------------------------------------------------------------
+# Literal fixtures only: a 256 KB "ROM" whose 68000 program selects the 50 Hz field, writes a PSG
+# tone and programs the LMC1992 through the Microwire, and the same program with the writes removed
+# as the silent control — the WAV's header, length and two-channel rule, the per-frame log reading
+# Sound.BlockCount, --from-frame, the byte-identical second run, the named refusals and a mutated
+# header refused by the reader. Debug only, like every row that boots the machine.
+step "sound-record — the PSG output to a WAV and the per-frame log (#516)"
+if harness Debug check-sound-record | tee "$stampdir/check-sound-record.log"; then
+    ok "sound-record: $(grep -c '^  ok  ' "$stampdir/check-sound-record.log") assertions"
+else
+    bad "sound-record — see $stampdir/check-sound-record.log"
 fi
 
 # ---- the witness (#132) --------------------------------------------------------------------

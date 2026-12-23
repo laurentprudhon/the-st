@@ -201,7 +201,10 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   checked on read; the `tEXt` metadata (`the-st`, schema `the-st-asset/1`) carries the first word,
   palette and geometry so `binary -> PNG -> binary` is byte-identical. The CLI writes the PNG with
   `--png <path>` (`--png-roundtrip` asserts it); `--write <path>` is the `sndh` verb's write-out,
-  not the screen's.
+  not the screen's. **Asset options are parsed globally and consumed per verb:**
+  `ParseAssetOptions` accepts `--png`/`--png-roundtrip` for every asset kind while only `assets
+  screen` writes one (`assets tile`/`assets sprite` silently ignore them — no error, no file); wire a
+  new option in the verb's own handler and have the check assert the file appeared and round-trips.
 - PSG capture reads the **shared bus wire** (`Wires.Bus`), not a Sound channel. #451 gave
   `Channels.PsgRegisters` (0x4B) its anchor from `Sound.Register` — one record per accepted
   data-port write, `Mask = 0xFFFF`, `Value = (register << 8) | byte` as written; a select write and
@@ -250,8 +253,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   expected value, observe the FAIL rows, restore, then record the green run.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
-  check-reversec/disasm/volume/st-calls, `   ok ` for the seam/emutos checks) — a copied row with the
-  wrong pattern prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
+  check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-rebuild, `   ok ` for the
+  seam/emutos checks, check-sound, check-stx and check-write) — a copied row with the wrong pattern
+  prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
   asserts elapsed <= budget and prints the census/timings inside it (e.g. 120 s for a 30–40 s check).
   Build both Debug and Release, run `scripts/check-layers.sh`, and leave the full gate to
   `the-st-handoffs` (clean bulk `runs/`, clean tree, no sibling harness). An analysis-only ticket
@@ -280,6 +284,21 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   (payload is the project document: manifest + declarations + statements + census; catalogue sugars
   are on by default and `--no-sugars` keeps statements raw) and
   `compile --verify <project>` (the JSON document, or a directory with `project.json` + the two `.c`).
+- **A guide's citations are checked from the tree (#517).** `analysis-cli check-citations <guide-dir>
+  [--project <dir>]… [--store <analysis.json>] [--ledger <keys.json>]…` reads every `*.md` (sorted by
+  name) and keeps three classes apart: an **address token** is `0x` plus **five or more** hex digits (a
+  shorter token is a 16-bit constant) and resolves when the C texts carry the value, or it sits inside a
+  declared array's range, or it is a ledger's measured PC (`readingPc`, `pc`, the vector and handler
+  PCs), or it is a project's `LoadBase`/`ImageStart`; a **`name` 0xADDR pair** must agree with the
+  vocabulary's place for that name (a name placed at two addresses is unresolved); a **symbol mention**
+  is a backticked lowercase identifier containing `_`, counted apart from a pair of the same name. An
+  array covering more than nine tenths of its project's image is the whole-image blob (`d_…` over the
+  unpacked image) — its range is skipped, or every address would resolve and the check would grade
+  nothing. Four counts + `gaps[]` (file, kind, token, reason), `clean`, exit 1 on unresolved; `--out`
+  is the payload file. `excerpt <project> <function>` copies the function's block out of `statements.c`
+  verbatim (never re-render it) from its `name(...) @ 0xADDR {` line to the closing brace at column 0,
+  fenced as ```` ```c ````; an unknown or an ambiguous name is refused by name. `check-citations` is
+  the witness (`tools/validation-harness/CheckCitations.cs`).
 - A contiguous run of decoded instructions is one placed function (`void sub_XXXXXXXX(void) @ 0x...)`
   for a PRG; a recovered function entry inside a run is a label `sub_XXXXXXXX:`; branch targets are
   `L_XXXXXXXX:`; data pieces are `d_XXXXXXXX` (u8 arrays, split at fixup longs which become `u32` with
