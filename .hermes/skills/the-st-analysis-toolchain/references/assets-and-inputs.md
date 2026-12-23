@@ -97,6 +97,11 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   `jsr 1014(a0)` = `sound_timer_install`, `jsr 190(a0)` = `sound_play`). SNDH `init` = the shim,
   `play` = `sound_tick` (`0x1FC`), `exit` = `psg_reset` (0). `assets sndh <driver> --player`
   emits it; `assets sndh decode <driver> [--song n] [--frames n]` answers JSON.
+- Testing a wrapped player on a bare machine: put the test program at **`$1000`**, not `$100` —
+  `sound_timer_install` writes the Timer A vector at `$134` and a program loaded there loses its
+  code to the relocated vector. The shim's `dbf` loop counts from `n-1` (`subq.w #1,d2` is
+  `0x5342`; `0x5142` is `subq #8`). The note-stream flag nibble (`0x89..0xBF`) is the envelope **row
+  index**: a nibble past 5 indexes past `Envelopes + 0x30` and outside the 8 070-byte region.
 
 ## RSC (`Assets/Rsc.cs`)
 
