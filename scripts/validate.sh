@@ -575,6 +575,17 @@ else
     bad "rebuild — see $stampdir/check-rebuild.log"
 fi
 
+# ---- the Medway packer decoder and analysis-cli depack (#479) ------------------------------------
+# Literal fixtures only: a hand-built packed GEMDOS PRG whose stream covers all six tokens across
+# eight refills and decodes to a literal 52-byte PRG (bytes, sha256, header, dead second seed), the
+# depack envelope with --out writing the PRG, and eight named refusals (ok:false, exit 1).
+step "depack — the Medway packer decoder and analysis-cli depack (#479)"
+if harness Debug check-depack | tee "$stampdir/check-depack.log"; then
+    ok "depack: $(grep -c '^  ok  ' "$stampdir/check-depack.log") assertions"
+else
+    bad "depack — see $stampdir/check-depack.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because
