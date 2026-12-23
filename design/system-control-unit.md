@@ -263,10 +263,13 @@ line reconstructible without replaying the frame.
 **The video counter is arithmetic on the line phase (#391).** `BeginVideoLine` stores the line base,
 `fieldBase + offsetLines * LineWidthBytes()`, where `$FF820F` is an additive word stride (#390: 160 +
 2×value colour, 80 + 2×value mono) and `fieldBase` is the video base the counter reloaded with at the
-frame (#492: `$FF8201`/`$FF8203`/`$FF820D` are sampled at the frame's reload and while the beam is in
-the vertical blank — a base store inside the active display is invisible until the next frame, as the
-U400 study's §5.5 chain says and as `Alive 6`'s hardware-scrolling note states; mid-frame redirection
-is the writable counter's job). While `DE` is open the counter is
+frame (#492: `$FF8201`/`$FF8203`/`$FF820D` are latches the counter reads only at the `FRAME` pulse —
+the field's wrap; their write nets `WVIDBH*` have no other reader, so the value written is invisible
+until the next frame boundary (`research/gstmcu-silicon-implementation.md` §5.3, §5.5 step 4). A base
+store anywhere inside the field, the top and bottom borders included, is therefore invisible until
+the next wrap, and a launch's first field counts from whatever the latches hold; the witness is
+`check-counters`' base-latch row; mid-frame redirection is the writable counter's job). While `DE`
+is open the counter is
 `lineBase + 2 * floor((instant − deAssert) / 16)`, clamped to the line's slots — 80 words (160 bytes)
 in colour, 40 (80 bytes) in mono (Hatari `Video_CalculateAddress`, video.c:1470-1560; Steem
 `UpdateVideoCounter`, mmu.cpp:620-680). Before `DE` it is the base, after `DE` the end value, and on a
