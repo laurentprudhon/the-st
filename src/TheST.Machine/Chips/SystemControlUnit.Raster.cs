@@ -210,6 +210,14 @@ public sealed partial class SystemControlUnit
     /// </summary>
     uint _frameVaBase;
 
+    /// <summary>
+    /// A counter store the chip holds until the line closes (#492): a `$FF8205`/`$FF8207`/
+    /// `$FF8209` store inside the active display (or in its right border) does not move the
+    /// running address until the line ends — the line's own fetch carries on from the old value
+    /// and the next line starts shifted by this delta (Hatari `VideoCounterDelayedOffset`).
+    /// </summary>
+    long _vaPendingDelta;
+
     // the line history (LineAt answers the line containing an instant — no divided modulo)
     readonly long[] _histStart = new long[1024];
     readonly long[] _histTicks = new long[1024];
@@ -296,7 +304,13 @@ public sealed partial class SystemControlUnit
     public uint VideoAddressAt(long instant)
     {
         int words = WordsAt(instant);
-        return (_vaLineStart + (uint)(2 * words)) & 0xFFFFFF;
+        uint address = (_vaLineStart + (uint)(2 * words)) & 0xFFFFFF;
+        if (_vaPendingDelta != 0)
+        {
+            address = (uint)(((long)address + _vaPendingDelta) & 0xFFFFFF);
+        }
+
+        return address;
     }
 
     /// <summary>Words the line's fetch grid has issued by an instant (capped by the window's close).</summary>
@@ -312,16 +326,32 @@ public sealed partial class SystemControlUnit
     }
 
     /// <summary>
-    /// A store to the STE counter triple `$FF8205`/`$FF8207`/`$FF8209` (#391): replace the addressed
-    /// byte of the counter at this instant, mask to 22 bits, and re-anchor the line's start address
-    /// so the slots that continue from it carry on from the written value.
+    /// A store to the STE counter triple `$FF8205`/`$FF8207`/`$FF8209` (#391, #492): replace the
+    /// addressed byte of the counter and mask to 22 bits. Before the line's fetch window opens
+    /// (or on a line that never fetches) the counter moves at once and the shift persists across
+    /// the field; inside the display — or in its right border — the chip delays it to the line's
+    /// close: the current line's fetch carries on from the old address, the next line starts from
+    /// the written value and the shift persists until the frame's reload. A read answers the
+    /// delayed value. (Hatari `Video_ScreenCounter_WriteByte`/`ReadByte`: immediate in the left
+    /// border and outside active lines, `VideoCounterDelayedOffset` inside; the counter reloads
+    /// from the base registers at the frame's reload.)
     /// </summary>
     void WriteVideoCounter(int shift, byte value, long instant)
     {
         uint current = VideoAddressAt(instant);
         uint written = ((current & ~(0xFFu << shift)) | ((uint)value << shift)) & 0x3FFFFE;
         int words = WordsAt(instant);
-        _vaLineStart = (written - (uint)(2 * words)) & 0xFFFFFF;
+        if (_firstWordTick < 0 || instant < _firstWordTick)
+        {
+            _vaLineStart = (written - (uint)(2 * words)) & 0xFFFFFF;
+            _fieldVaOffset = (_vaLineStart - _frameVaBase) & 0xFFFFFF;
+            _vaPendingDelta = 0;
+        }
+        else
+        {
+            uint raw = (_vaLineStart + (uint)(2 * words)) & 0xFFFFFF;
+            _vaPendingDelta = (long)written - (long)raw;
+        }
     }
 
     /// <summary>The software's video base: `$FF8201`/`$FF8203`/`$FF820D` (A23–A16, A15–A8, A7–A0).</summary>
@@ -903,6 +933,15 @@ public sealed partial class SystemControlUnit
             _fieldVaOffset += (uint)(2 * issued) + (uint)(2 * _regs[0x20F]);
         }
 
+        if (_vaPendingDelta != 0)
+        {
+            // a counter store held back during the display lands here (#492): the next line
+            // starts from the written address and the shift persists until the frame's reload
+            uint next = (uint)(((long)_frameVaBase + _fieldVaOffset + _vaPendingDelta) & 0xFFFFFF);
+            _fieldVaOffset = (next - _frameVaBase) & 0xFFFFFF;
+            _vaPendingDelta = 0;
+        }
+
         _line++;
 
         bool hi = HiResAt(instant);
@@ -920,6 +959,7 @@ public sealed partial class SystemControlUnit
             _line = 0;
             _frameStart = instant;
             _fieldVaOffset = 0;
+            _vaPendingDelta = 0;
             _frameVaBase = VideoBase & 0xFFFFFE;
             _vaLineStart = _frameVaBase;
             _v = false;
