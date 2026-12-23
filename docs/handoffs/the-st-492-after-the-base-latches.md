@@ -56,6 +56,10 @@ re-based to write the latches before the reload:
   534 416 ticks) later, because a base store during the first field is invisible until
   the second.
 - `CheckView` already wrote its latches before `Launch()` — it passes unchanged.
+- And three bus-level rows wrote the base after launch and read in the same field:
+  `RegisterChecks`' counter-triple row (`$FF8205/07/09` read in the field after the stores),
+  `IoWidthChecks`' video-counter pair and `VideoOracleChecks`' `scn.linewidth.stride`
+  (the sample line sits one field later).
 
 Measured after: `check-counters` 17, `check-beam` 36, `check-picture` 23, `check-video`
 32, `check-view` 96, `check-palette` 13, `check-probe` 42, `check-io-polls` 66,
