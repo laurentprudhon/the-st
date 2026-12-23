@@ -12,18 +12,19 @@
 >
 > **Gate:** `scripts/validate.sh` on the clean committed tree `bd0fe86c`, stamp
 > `runs/20261223T062119Z`, `TMPDIR=/opt/data/cache/scratch-490` — **3 084 `   ok` rows, 1 FAIL —
-> G8 only**, and that row is the host reading: `12.91 ms a frame of 20.03 (budget 11.50, 11.47
-> on the desktop) — n 1399, 68221.3 pops a frame`, `pops_per_frame` identical to the blessed
-> 68 221.3, the boot reaches the desktop at frame 1 121, G1/G2 identical, every other row green
-> (incl. `input-map 26`, `input-inject 23`, `rebuild 39`, `probe 42`, `trace-diff 18`, G5/G6,
-> G9, L1). **The parent alone over budget on the same host**: a detached worktree at
-> `ec4ea3c4` (`/opt/data/the-st-wt/490-parent`), Release `boot --frames 1400`, reads
-> **12.68 / 12.22 / 12.50 / 12.20 ms** of the 11.50 budget over four runs (desktop 11.10 / 10.98
-> / 11.43 / 11.29, max 95–103 ms, 68 221.3 pops a frame, loadavg 2.2–3.4) and the branch's own
-> binary, run alone, reads **12.81 ms** (desktop 11.59, max 98.78 ms, loadavg 2.2): deltas inside
-> the ±0.3 ms floor, pops unlocked, machine diff empty. The red is the host's (a sibling gate,
-> #479/#485–#487/#516–#518 sessions, was running during the gate). The merged-tree readings
-> follow below.
+> G8 only**; and again on the merged tree `4b6835b1` (below), stamp
+> `runs/20261223T073528Z` — **3 085 `   ok` rows, 1 FAIL — G8 only** (`12.28 ms a frame of
+> 20.03 (budget 11.50, 11.07 on the desktop) — n 1399, 68221.3 pops a frame`). The row is the
+> host reading: `12.91 ms a frame of 20.03 (budget 11.50, 11.47 on the desktop) — n 1399, 68221.3
+> pops a frame`, `pops_per_frame` identical to the blessed 68 221.3, the boot reaches the desktop
+> at frame 1 121, G1/G2 identical, every other row green (incl. `input-map 26`, `input-inject 23`,
+> `rebuild 39`, `probe 42`, `trace-diff 18`, G5/G6, G9, L1). **The parent alone over budget on the
+> same host**: a detached worktree at `ec4ea3c4` (`/opt/data/the-st-wt/490-parent`), Release
+> `boot --frames 1400`, reads **12.68 / 12.22 / 12.50 / 12.20 ms** of the 11.50 budget over four
+> runs (desktop 11.10 / 10.98 / 11.43 / 11.29, max 95–103 ms, 68 221.3 pops a frame, loadavg
+> 2.2–3.4) and the branch's own binary, run alone, reads **12.81 ms** (desktop 11.59, max 98.78 ms,
+> loadavg 2.2): deltas inside the ±0.3 ms floor, pops unmoved, machine diff empty. The red is the
+> host's (sibling gates were running during both runs).
 
 ## The asks, as landed
 
@@ -81,6 +82,29 @@ witness table is reproduced byte for byte by the in-tree verb.
 | `check-assets`, `check-rebuild`, `check-volume`, `check-probe`, `check-trace-diff` | 54, 39, 64, 42, 18 `ok` — unchanged |
 | `scripts/validate.sh` | stamp `runs/20261223T062119Z`, `TMPDIR=/opt/data/cache/scratch-490`, clean committed tree `bd0fe86c`: **3 084 ok, 1 FAIL — G8 only** (host reading, parent alone quoted above) |
 | folds | unmoved; no bless owed (`src/TheST.Machine` untouched) |
+
+## The merged tree (`4b6835b1`)
+
+`origin/main` moved while the branch was graded, with #516 (`664e40a0`, the batch briefs for
+#516–#519) and #517 (`e99e731f`, `check-citations`/`excerpt`: `Analysis/Guide/*`,
+`CheckCitations.cs`, a `validate.sh` row, `Cli.cs`). The branch merged it with a merge commit
+(`4b6835b1`) — four conflicts resolved keeping both sides (`Program.cs`, `scripts/validate.sh`,
+`design/analysis-toolchain.md` §9, `tooling-gaps.md`). On the merged tree:
+
+- builds: Debug, Release and the harness project each `0 Warning(s), 0 Error(s)`;
+- readings: `check-input-map 26`, `check-input-inject 23`, `check-citations 15`, `check-assets
+  54`, `check-rebuild 39`, `check-volume 64`, `check-probe 42`, `check-trace-diff 18`; layers
+  PASS, 16 `ok`;
+- `git diff --stat origin/main HEAD -- src/TheST.Machine` empty;
+- **fold pair**: Debug `boot --frames 1400` on the merged tree and on the inbound tip `e99e731f`
+  alone (`/opt/data/the-st-wt/490-inbound`) — byte-identical `run.digest` and `run.stream`, sha256
+  `90dd15a9b7f3…` / `d9c67e7db592…` (the blessed `EXPECT_DIGEST` / `EXPECT_STREAM`), desktop
+  1 121, 68 221.3 pops a frame (payloads `/opt/data/cache/scratch-490/fold-merged-debug`,
+  `fold-inbound`); Release `boot --frames 1400` reads 12.21 ms — host reading;
+- `scripts/validate.sh`, stamp `runs/20261223T073528Z`, `TMPDIR=/opt/data/cache/scratch-490`:
+  **3 085 `   ok` rows, 1 FAIL — G8 only** (`12.28 ms a frame of 20.03 (budget 11.50, 11.07 on
+  the desktop) — n 1399, 68221.3 pops a frame`); `input-map 26`, `input-inject 23` (39.5 s of
+  the 120 s budget), `citations 15`, boot desktop 1 121, G1/G2 identical.
 
 ## Findings beside the ticket
 

@@ -11,9 +11,12 @@
 > `check-rebuild 39`, `check-volume 64`, `check-probe 42`, `check-trace-diff 18` `ok`; the new
 > `check-input-inject` **23 `  ok  `** (~43–50 s of a stated 120 s budget); `check-layers.sh`
 > PASS — 16 `ok`. `scripts/validate.sh` on `bd0fe86c`, stamp `runs/20261223T062119Z`: **3 084 ok,
-> 1 FAIL — G8 only**, and that row is the host reading (parent alone at `ec4ea3c4` reads 12.20–12.68
-> ms of the 11.50 ms budget over four runs, `68 221.3` pops a frame both, machine diff empty) —
-> quoted in the record. **No bless owed** (`src/TheST.Machine` untouched).
+> 1 FAIL — G8 only** (and on the merged tree `4b6835b1`, after #516/#517, stamp
+> `runs/20261223T073528Z`: **3 085 ok, 1 FAIL — G8 only**, 12.28 ms of 11.50) — the row is the
+> host reading (parent alone at `ec4ea3c4` reads 12.20–12.68 ms of the 11.50 ms budget over four
+> runs, `68 221.3` pops a frame both, machine diff empty; the merged tree's Debug fold pair is
+> byte-identical to the inbound tip `e99e731f`, `90dd15a9…` / `d9c67e7d…`, desktop 1 121) — quoted
+> in the record. **No bless owed** (`src/TheST.Machine` untouched).
 >
 > **Do not re-execute #490.** The sibling briefs on `main` are the next sittings:
 > `the-st-485-487-asset-decoders.md` (#485–#487), `the-st-479-depack.md` (#479),
