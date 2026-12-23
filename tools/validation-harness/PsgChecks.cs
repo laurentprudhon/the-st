@@ -54,6 +54,7 @@ internal static class PsgChecks
         Console.WriteLine();
 
         TheRegisterFile();
+        TheRegisterAnchors();
         TheWidths();
         TheToneChannels();
         TheNoise();
@@ -143,6 +144,140 @@ internal static class PsgChecks
         Check(odd.Answer(0) == 0x55 && odd.Answer(1) == 0xFF && odd.Answer(2) == 0xFF,
             "the odd aliases `$FF8801`/`$FF8803` read `$FF` (the even pair alone reaches the register)",
             $"$FF8800 = ${odd.Answer(0):X2}, $FF8801 = ${odd.Answer(1):X2}, $FF8803 = ${odd.Answer(2):X2}");
+
+        Console.WriteLine();
+    }
+
+    // ---- 1b. the PSG register anchors (#451) --------------------------------------------------
+
+    static void TheRegisterAnchors()
+    {
+        Console.WriteLine("the register anchors — every accepted data write appends one record to Channels.PsgRegisters; selects and ignored writes none");
+
+        var bench = new Bench();
+        bench.Register(100, 0x00, 0x55);       // R0 = $55
+        bench.SelectOnly(200, 0x07);           // a select write: no anchor
+        bench.Register(300, 0x01, 0xFF);       // R1 = $FF (stored masked to $0F), recorded as written
+        bench.WriteByte(400, Select + 1, 0x99); // the odd alias: ignored, no anchor
+        bench.SelectOnly(500, 0x10);           // a select above 15
+        bench.WriteByte(501, Data, 0x66);      // data write with no register selected: ignored, no anchor
+        bench.Register(600, 0x0F, 0xA5);       // R15 = $A5
+        bench.RunTo(800);
+
+        IWireLog anchors = bench.Machine.Engine.Log(Channels.PsgRegisters);
+
+        // The bus wire's own cycles, decoded here as a literal reader: address high/low, control,
+        // data, release (0x8000) — the release's instant is when the slave's store landed, which
+        // is the instant the System Control Unit answered and called the chip.
+        IWireLog bus = bench.Machine.Engine.Log(Wires.Bus);
+        var cycles = new List<(uint Address, bool Word, ushort Data, long Release)>();
+        ushort high = 0, low = 0, control = 0, data = 0;
+        bool haveHigh = false, haveLow = false, expectData = false, pending = false;
+
+        for (int index = 0; index < bus.Count; index++)
+        {
+            Record record = bus[index];
+            switch (record.Mask)
+            {
+                case 0xFF00:
+                    high = record.Value;
+                    haveHigh = true;
+                    break;
+                case 0xFFFE:
+                    low = record.Value;
+                    haveLow = true;
+                    break;
+                case 0xFFFF:
+                    if (!expectData)
+                    {
+                        control = record.Value;
+                        expectData = true;
+                    }
+                    else
+                    {
+                        data = record.Value;
+                        expectData = false;
+                        pending = haveHigh && haveLow;
+                        haveHigh = haveLow = false;
+                    }
+                    break;
+                case 0x8000:
+                    if (pending)
+                    {
+                        int size = (control >> 4) & 0x1;
+                        int lane = control & 0xF;
+                        uint address = (((uint)high << 16) | low | (uint)(size == 0 ? (lane & 1) : 0)) & 0x00FFFFFF;
+                        if ((control & 0x0100) != 0)
+                        {
+                            cycles.Add((address, size != 0, data, record.Instant));
+                        }
+
+                        pending = false;
+                    }
+                    break;
+            }
+        }
+
+        var accepted = new List<(long Release, int Register, byte Value)>();
+        byte selected = 0;
+
+        foreach ((uint address, bool word, ushort word0, long release) in cycles)
+        {
+            _ = word;
+            _ = word0;
+            if (address < 0xFF8800 || address > 0xFF88FF)
+            {
+                continue;
+            }
+
+            int offset = (int)(address & 0xFF);
+            if ((offset & 0x01) != 0)
+            {
+                continue;               // the odd alias: ignored
+            }
+
+            if ((offset & 0x02) == 0)
+            {
+                selected = (byte)(word0 & 0xFF);
+                continue;               // the select
+            }
+
+            if (selected >= 16)
+            {
+                continue;               // a data write with no register selected: ignored
+            }
+
+            accepted.Add((release, selected, (byte)(word0 & 0xFF)));
+        }
+
+        (int Register, byte Value)[] expected = [(0, 0x55), (1, 0xFF), (0x0F, 0xA5)];
+        bool same = anchors.Count == expected.Length && accepted.Count == expected.Length;
+
+        for (int index = 0; index < accepted.Count && index < anchors.Count && same; index++)
+        {
+            Record record = anchors[index];
+            same &= record.Instant == accepted[index].Release
+                && record.Mask == 0xFFFF
+                && (record.Value >> 8) == expected[index].Register
+                && (record.Value & 0xFF) == expected[index].Value
+                && accepted[index].Register == expected[index].Register
+                && accepted[index].Value == expected[index].Value;
+        }
+
+        Check(same,
+            "Channels.PsgRegisters equals the decoded bus-wire writes record for record, instant for instant — three anchors at the bus cycles' release instants, select and ignored writes absent",
+            same
+                ? string.Join(" ", Enumerable.Range(0, anchors.Count).Select(i => $"{anchors[i].Instant}:R{anchors[i].Value >> 8}=${anchors[i].Value & 0xFF:X2}"))
+                : $"{anchors.Count} anchor(s) vs {accepted.Count} accepted bus cycle(s): " +
+                  string.Join(" ", Enumerable.Range(0, anchors.Count).Select(i => $"{anchors[i].Instant}:R{anchors[i].Value >> 8}=${anchors[i].Value & 0xFF:X2}")) +
+                  " | bus " +
+                  string.Join(" ", accepted.Select(a => $"{a.Release}:R{a.Register}=${a.Value:X2}")));
+
+        bool ordered = anchors.Count == 3 && anchors[0].Instant < anchors[1].Instant && anchors[1].Instant < anchors[2].Instant;
+
+        Check(ordered,
+            "the anchors are stamped in the order the bus cycles reached the chip",
+            $"{anchors.Count} anchor(s), instants " + string.Join(", ", Enumerable.Range(0, anchors.Count).Select(i => anchors[i].Instant.ToString())));
 
         Console.WriteLine();
     }
@@ -654,6 +789,10 @@ internal static class PsgChecks
         /// <summary>A select write alone, with no data write after it.</summary>
         internal void SelectOnly(long at, int register) =>
             _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, Select, (ushort)register, Byte: true));
+
+        /// <summary>A raw byte write to an address — the odd alias or a data write past a bad select.</summary>
+        internal void WriteByte(long at, uint address, int value) =>
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, address, (ushort)value, Byte: true));
 
         /// <summary>The byte a read answered — the low lane, which is where the PSG's data rides.</summary>
         internal ushort Answer(int ordinal) =>
