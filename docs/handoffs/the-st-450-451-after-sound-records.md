@@ -1,15 +1,18 @@
 # #450–#451 — after-record: the STE DMA sound capture and the PSG register anchor
 
-Written 2026-12-23 on the owner's host (WSL), off `origin/main` `664e40a0` (sources identical to
-`ec4ea3c4` and to the brief's `31c86a3a` / `df9abb78`: `git ls-tree -r` over src/tools/tests/.sln
-sha256 `1f03c11874fbd38e191475fe0960d5f2974e5eb303777f57ce499346c84bd52d`). Branch
-`450-451-sound-records`: `3518fda6` (#450), `196f3ef0` (#451), `535f93e9` (merge of `origin/main`,
-docs-only — the #516–#519 briefs), `c2b6a43e` (docs: design §3.2/§6/§9 and the analysis-toolchain
-reference). PR **[#526](https://github.com/laurentprudhon/the-st/pull/526) is open**: the folded
-anchor moved both tubes' pair and the two boot wake chains, and **the owner's bless is the one
-thing blocking the merge**. The word was asked in the turn the PR opened and was not received (the
-question timed out), so `EXPECT_*` is untouched, no `bless(#451)` commit exists, and the tickets
-stay open. Brief: `docs/handoffs/the-st-450-451-sound-records.md`.
+Written 2026-12-23 on the owner's host (WSL), off `origin/main` `a8c5f31e` (sources identical to
+`ec4ea3c4` and to the brief's `31c86a3a` / `df9abb78`). Branch `450-451-sound-records`:
+`3518fda6` (#450), `196f3ef0` (#451), `535f93e9` (merge of `origin/main` `664e40a0`, docs-only —
+the #516–#519 briefs), `c2b6a43e` (docs: design §3.2/§6/§9 and the analysis-toolchain reference),
+`20309e50` (the record and the closing brief), `9f78e674` (merge of `origin/main` `a8c5f31e` —
+the #479/#485–#487/#492/#516/#517 landings; conflicts in `design/analysis-toolchain.md` and the
+two analysis-toolchain skill files resolved as a union — the #516/#518 sound-record/tilemap rows
+beside this branch's §3.2/§6/§9 and Sound bullets, `check-assets` 92 + 15 + 2 = **109 `ok`**),
+`11138613` (bless(#451)), `97fa31b1` (merge of `origin/main` `456a4d97`, docs-only — the #519 brief and the #516–#518 record). PR **[#526](https://github.com/laurentprudhon/the-st/pull/526) merged as
+`d26585a4`** on the owner's word of 2026-12-23 (*"ok bless the folds, merge and push
+everything"*): the folded anchor moved both tubes' pair and the two boot wake chains with every
+work count identical to the parent, and the bless cut the four `EXPECT_*` constants and re-blessed
+the two boot chains. Brief: `docs/handoffs/the-st-450-451-sound-records.md`.
 
 ## 1. What landed
 
@@ -34,6 +37,17 @@ stay open. Brief: `docs/handoffs/the-st-450-451-sound-records.md`.
 - **`c2b6a43e` — docs.** design §3.2 (Sound's two rows and the paragraph after the table), §6 (the
   STE DMA capture and its three decisions), §9 (the check-assets row); the-st-analysis-toolchain
   `SKILL.md` and `references/assets-and-inputs.md` (repo mirror and the installed copy).
+- **`9f78e674` — merge of `origin/main` `a8c5f31e`.** #479 (analysis-cli depack), #485–#487 (the
+  tracker decode / player), #492 (the video base latches read only at the `FRAME` pulse — a
+  machine change to `SystemControlUnit.Raster.cs`), #516 (the sound-record WAV), #517
+  (check-citations). The three doc conflicts resolved by keeping both sides; `check-assets` on
+  the merged tree reads **109 `ok`** (92 from #485–#487/#516/#518 + 15 #450 + 2 #451) and
+  `check-sound` **126 `ok`**.
+- **`11138613` — bless(#451).** `scripts/cpu-shape-check.sh`'s four `EXPECT_*` constants (colour
+  `ec6d726f` / `09ac2451`, mono `7e4061c2` / `e1657716`, desktop 1121 / 891 unchanged) with the
+  dated comment block quoting the owner's word, both trees' boots and every unchanged count; the
+  two boot wake-chain goldens re-cut (`check-scu-trace --boot-only --re-bless`,
+  `check-mfp-trace --boot-only --re-bless`).
 
 ## 2. The three decisions (#450 — in `SteDmaCapture`'s class doc and design §6)
 
@@ -52,14 +66,15 @@ stay open. Brief: `docs/handoffs/the-st-450-451-sound-records.md`.
 
 ## 3. Witnesses
 
-| reading | before | after |
+| reading | before (`664e40a0`) | after (branch `196f3ef0` / merged `9f78e674`) |
 |---|---|---|
-| `check-assets` | 54 ok | **71 ok** (+15 #450 rows, +2 #451 rows) |
+| `check-assets` | 54 ok | **71 ok** on the branch (+15 #450 rows, +2 #451 rows); **109 ok** on the merged tree (92 from main's #485–#487/#516/#518) |
 | `check-sound` | 124 ok | **126 ok** (+2 #451 rows) |
 | `check-debugger` | 36 ok | 36 ok |
 | `check-input-map` / `check-probe` / `check-trace-diff` / `check-volume` | 26 / 42 / 18 / 64 | unchanged |
 | `scripts/check-layers.sh` | PASS, 16 assertions | PASS, 16 assertions |
 | Debug + Release builds, harness Debug | 0 Warning(s), 0 Error(s) | 0 Warning(s), 0 Error(s) |
+| `check-scu-trace` / `check-mfp-trace` | PASS | PASS (boot chains re-blessed `11138613`; scripted legs unchanged) |
 
 **The sharpest proof is the two red proofs**, both reverted after observing red:
 
@@ -90,59 +105,54 @@ for instant** — anchor instants 132 / 332 / 632, the cycles' release (answer) 
 (anchor instants 240 / 400 / 560 … against the capture's assertion instants 224 / 384 / 544); 8
 selects and 2 ignored writes append none.
 
-## 4. Folds — the pair moved, the work counts did not; the bless is pending
+## 4. Folds — the pair moved, the work counts did not — blessed by the owner
 
-`boot --frames 1400`, Debug harness, same host, loadavg 2.77 → 4.84 (three sibling gates live;
-folds are deterministic):
+`boot --frames 1400`, Debug harness, same host. Measured twice on the same numbers: on the branch
+(`535f93e9`) against `664e40a0` (loadavg 2.77 → 4.84), and on the merged tree (`9f78e674`) against
+`a8c5f31e` (the #492 machine change beside the anchor — the pair reads identical on both trees):
 
 | tube | tree | digest | stream | desktop | pops a frame | instructions | bus cycles | batches |
 |---|---|---|---|---|---|---|---|---|
-| colour | parent `664e40a0` | `90dd15a9…` | `d9c67e7d…` | 1121 | 68 221.3 | 17 097 140 | 40 467 379 | 58 631 007 |
-| colour | branch `535f93e9` | `ec6d726f…` | `09ac2451…` | 1121 | 68 221.3 | 17 097 140 | 40 467 379 | 58 631 007 |
-| mono | parent `664e40a0` | `f51dbedf…` | `fd8dcfd0…` | 891 | 66 575.3 | 13 894 488 | 33 414 352 | 53 357 076 |
-| mono | branch `535f93e9` | `7e4061c2…` | `e1657716…` | 891 | 66 575.3 | 13 894 488 | 33 414 352 | 53 357 076 |
+| colour | parent `a8c5f31e` | `90dd15a9…` | `d9c67e7d…` | 1121 | 68 221.3 | 17 097 140 | 40 467 379 | 58 631 007 |
+| colour | merged `9f78e674` | `ec6d726f…` | `09ac2451…` | 1121 | 68 221.3 | 17 097 140 | 40 467 379 | 58 631 007 |
+| mono | parent `a8c5f31e` | `f51dbedf…` | `fd8dcfd0…` | 891 | 66 575.3 | 13 894 488 | 33 414 352 | 53 357 076 |
+| mono | merged `9f78e674` | `7e4061c2…` | `e1657716…` | 891 | 66 575.3 | 13 894 488 | 33 414 352 | 53 357 076 |
 
-Full sha256s in the PR body; stamps `/opt/data/cache/scratch-450/boot-{parent,branch}-{colour,mono}`
-(parent run from the detached worktree `/opt/data/the-st-wt/450-451-parent`). Every work count is
-identical to the digit on both tubes — the movement is the folded records alone (one record per
-accepted PSG data-port write; no wake, no subscriber, no guest read). The mono boot exits 1 on its
-inherited G5/G6 rate rows against the colour catalogue, on both trees.
+Stamps `/opt/data/cache/scratch-450/boot-{parent,branch}-{colour,mono}` (branch vs `664e40a0`) and
+`boot2/{parent,branch}-{colour,mono}` (merged vs `a8c5f31e`; the parent built in the detached
+worktree `/opt/data/the-st-wt/450-451-parent`). Every work count is identical to the digit on both
+tubes and on both trees — the movement is the folded records alone (one record per accepted PSG
+data-port write; no wake, no subscriber, no guest read). The mono boot exits 1 on its inherited
+G5/G6 rate rows against the colour catalogue, on both trees.
 
-Wake chains measured unblessed on the branch (`/opt/data/cache/scratch-450/{scu,mfp}-branch.log`):
+Wake chains re-blessed on the blessed tree (`11138613`, `--boot-only --re-bless`; logs
+`/opt/data/cache/scratch-450/{scu,mfp}-rebless.log`):
 
 | check | scripted leg | boot leg (100 frames) |
 |---|---|---|
-| `check-scu-trace` | passes — 29 804 lines, sha256 `1a9f8e70…`, unchanged | 7 134 899 wakes identical; hash `404ac1b1…` → `5fe5d73d…`; bisect frames (6, 12] |
+| `check-scu-trace` | passes — 29 804 lines, sha256 `1a9f8e70…`, unchanged | 7 134 899 wakes identical to the parent; chain hash `404ac1b1…` → `5fe5d73d…`; bisect frames (6, 12] |
 | `check-mfp-trace` | passes — 5 225 lines, sha256 `4a096172…`, unchanged | 218 858 wakes identical; hash `166b6399…` → `09cd4d0d…`; bisect frames (6, 12] |
 
-**The ask** (in PR #526, posted the turn it opened; the reply timed out — silence is no):
-bless the four `EXPECT_*` constants (colour `ec6d726f…` / `09ac2451…`, mono `7e4061c2…` /
-`e1657716…`) and `check-scu-trace --boot-only --re-bless` + `check-mfp-trace --boot-only --re-bless`.
-`EXPECT_*` is untouched; no bless commit exists; PR #526 stays open until the word.
+**The owner's word** (2026-12-23): *"ok bless the folds, merge and push everything"* — the four
+constants and both chains cut in `11138613`.
 
 ## 5. Gate
 
-`scripts/validate.sh` on `c2b6a43e` — clean tree, `TMPDIR=/opt/data/cache/scratch-450`, stamp
-`runs/20261223T061433Z` (`/opt/data/cache/scratch-450/validate-branch.log`): **3 081 `ok` rows,
-exit 1 on three rows**:
+`scripts/validate.sh` on `11138613` — clean tree, `TMPDIR=/opt/data/cache/scratch-450`, stamp
+`runs/20261223T222935Z` (`/opt/data/cache/scratch-450/validate-blessed.log`): **PASS — 3 091 `ok`,
+0 FAIL** (G8 `11.16 ms` a frame of `20.03`, budget 11.50, 10.15 ms on the desktop; 68 221.3 pops a
+frame; both boot wake chains green; the boot reaches the desktop at 1121; L1 mono at 891; the
+whole chip/harness sweep including `check-sound` 126 and `check-assets` 109). The earlier
+unblessed run at `c2b6a43e` (stamp `runs/20261223T061433Z`, `/opt/data/cache/scratch-450/validate-branch.log`)
+read 3 081 `ok` and three red rows — the two boot wake chains (identical wake counts) and G8
+`16.24 ms` beside five sibling gates (loadavg 4.97–6.3).
 
-- `check-scu-trace` boot leg (100 frames): `404ac1b1…` → `5fe5d73d…`, **7 134 899 wakes
-  identical** — the bless asked; the scripted leg passes unchanged;
-- `check-mfp-trace` boot leg (100 frames): `166b6399…` → `09cd4d0d…`, **218 858 wakes identical** —
-  the bless asked; the scripted leg passes unchanged;
-- G8: `16.24 ms` a frame of `20.03` (budget 11.50, 16.05 ms on the desktop), 68 221.3 pops a frame
-  — **a host reading**: five sibling `validate.sh` runs were live on the box (worktrees
-  `479-depack`, `485-487-asset-decoders`, `490-input-inject` and others; loadavg 4.97–6.3), and
-  the work count is the parent's own to the digit.
-
-Every other row is green: the boot reaches the desktop at 1121 (G3, G5's 7 rates, G6 279/279, the
-desktop's face), L1 mono at 891, G9, G1/G2 (`8 407 824 digest words`, identical), the ADR 0008
-rows, and the whole chip/harness sweep including `check-sound` 126 and `check-assets` 71.
-
-`scripts/cpu-shape-check.sh 664e40a0` was **not taken** on the unblessed branch: its fold rows
-grade against the untouched `EXPECT_*` and would red on the movement measured and quoted in §4.
-The folds were taken directly with the same blessed command (`boot --frames 1400`, Debug, both
-tubes, both trees) and the shape gate belongs to the blessed tree (§9).
+`scripts/cpu-shape-check.sh a8c5f31e` on `11138613`: two earlier runs were red on G8 alone as host
+readings beside sibling gates (`runs/20261223T231425Z`: deltas +0.75 / −0.07 / +0.27, median
++0.27 ms on the desktop, child frames median 11.55 beside parent 11.86/10.96/10.99;
+`runs/20261223T232335Z` beside a sibling `cpu-shape-check.sh origin/main`: delta median +0.08 ms
+with the parent itself at 12.28/11.74/11.73 ms over the 11.50 budget). The quiet-host run
+(stamp `runs/20261223T234318Z`, `/opt/data/cache/scratch-450/shape-blessed-3.log`): PASS — corpus MAME 317 500 / 317 500 state and 317 500 exact-clock over 127 files; folds PASS (`ec6d726f… / 09ac2451…`, desktop 1 121); mono fold PASS (`7e4061c2… / e1657716…`, desktop 891); G8 PASS (child 12.31/11.49/11.29 vs parent 12.47/11.44/11.81 ms over the run, deltas +0.06 / −0.04 / −0.37, median −0.04 ms on the desktop, 68 221.3 pops a frame); interface PASS.
 
 ## 6. Findings beside the tickets
 
@@ -171,36 +181,32 @@ tubes, both trees) and the shape gate belongs to the blessed tree (§9).
 3. **Sound on a short frame window:** with `top = base + 8` the frame loops the four literal words;
    with `top = base + 0x2000` the words after the buffer are zeros for 4 096 words before the wrap —
    a SLOAD assertion expecting the buffer back on the fifth word fails on `0x0000`.
-4. **Sibling gates on the box:** three `validate.sh` runs were live through the boots (loadavg
-   2.77 → 4.84); folds are deterministic, so the pair comparison stands, but G8 is a host reading.
+4. **Sibling gates on the box:** the unblessed gate ran beside five sibling `validate.sh` runs
+   (G8 16.24 ms against 11.16 ms on the quiet blessed run, same 68 221.3 pops); folds are
+   deterministic, so the pair comparison stands, but G8 is a host reading.
+5. **A sibling's docs landing and this branch edited the same three files.** The merge of
+   `origin/main` (`a8c5f31e`) conflicted in `design/analysis-toolchain.md` and the two
+   analysis-toolchain skill files; both sides' rows were kept (union) and `check-assets` re-read on
+   the merged tree (92 + 17 = 109) — picking one side would have deleted #516/#518's rows silently.
 
 ## 8. The bar as it now stands
 
-- `check-assets` **71 ok** (from 54), `check-sound` **126 ok** (from 124), `check-debugger` 36,
-  `check-input-map` 26, `check-probe` 42, `check-trace-diff` 18, `check-volume` 64; Debug/Release
-  and harness Debug builds `0 Warning(s), 0 Error(s)`; `scripts/check-layers.sh` PASS, 16
-  assertions.
-- `scripts/validate.sh` at `c2b6a43e` (stamp `runs/20261223T061433Z`): 3 081 `ok`, three red rows —
-  the two boot wake chains (identical wake counts; the bless asked) and G8 16.24 ms (host reading,
-  five sibling gates live; 68 221.3 pops a frame = the parent's). No other row failed.
-- Folds (`boot --frames 1400`, Debug, both tubes): moved; every work count identical to `664e40a0`;
-  `EXPECT_*` untouched; **bless pending, PR #526 open**.
-- `scripts/cpu-shape-check.sh 664e40a0`: not taken until the bless (its fold rows are red by
-  construction on the measured movement).
-- Sources at the graded commit `c2b6a43e`: `git ls-tree -r c2b6a43e -- src tools tests '*.sln'`
-  sha256 `48c32f7ced9f50ab1b18f69804bde96f0294ecc67026f359260504e4192cf810`; the record commit is
-  docs-only above it.
+- `check-assets` **109 ok** on the merged tree (92 from main + 15 #450 + 2 #451), `check-sound`
+  **126 ok**, `check-debugger` 36, `check-input-map` 26, `check-probe` 42, `check-trace-diff` 18,
+  `check-volume` 64; Debug/Release and harness Debug builds `0 Warning(s), 0 Error(s)`;
+  `scripts/check-layers.sh` PASS, 16 assertions.
+- `scripts/validate.sh` at `11138613` (stamp `runs/20261223T222935Z`): **PASS — 3 091 ok, 0 FAIL**
+  (G8 11.16 ms of 20.03, budget 11.50).
+- `scripts/cpu-shape-check.sh a8c5f31e` at `11138613` (stamp `runs/20261223T234318Z`):
+  PASS — corpus MAME 317 500 / 317 500 state and 317 500 exact-clock over 127 files; folds PASS (`ec6d726f… / 09ac2451…`, desktop 1 121); mono fold PASS (`7e4061c2… / e1657716…`, desktop 891); G8 PASS (child 12.31/11.49/11.29 vs parent 12.47/11.44/11.81 ms over the run, deltas +0.06 / −0.04 / −0.37, median −0.04 ms on the desktop, 68 221.3 pops a frame); interface PASS.
+- Folds: blessed in `11138613` (colour `ec6d726f` / `09ac2451`, mono `7e4061c2` / `e1657716`,
+  desktop 1121 / 891); both boot wake chains re-blessed in the same commit.
+- Sources at the graded commit `11138613`: `git ls-tree -r 11138613 -- src tools tests '*.sln'`
+  sha256 `aa4afd96afbaa39509a50b6c971ff8c01d54ba51c6c318f611a8bbb7f073b4cd`.
 
 ## 9. What is left
 
-1. **The owner's word on the bless** — the four `EXPECT_*` constants (colour `ec6d726f…` /
-   `09ac2451…`, mono `7e4061c2…` / `e1657716…`) and `check-scu-trace --boot-only --re-bless` +
-   `check-mfp-trace --boot-only --re-bless`.
-2. The `bless(#451)` commit: a dated comment beside the four constants with both trees' boots,
-   work counts and the owner's word; the two `boot-*-wakes` goldens and their `.txt` sidecars
-   re-cut (`--boot-only --re-bless`); both trace checks re-run green.
-3. `scripts/validate.sh` and `scripts/cpu-shape-check.sh 664e40a0` on the blessed tree, on a quiet
-   host (G8 without a sibling gate; the parent's own Release series if G8 reads over budget).
-4. Merge PR #526 (`Merge #450–#451: …`), the branch pushed at the merge sha, and #450 / #451 closed
-   with the graded table and the docs-only proof hash in the close comments.
-5. #527 and #528 stay filed findings, not this batch's.
+- Nothing for #450/#451: both landed in `d26585a4` and the tickets are closed with the graded
+  table. The residue is **#527** (the 60 Hz field's `BlockEnd`) and **#528** (slot 0x44 claimed
+  twice), both filed and neither this batch's. `Channels.AudioFifo` (0x4D) still has no writer — a
+  machine ticket of the owner's making, and #516's sound-record WAV output is already on `main`.
