@@ -24,9 +24,10 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
 `the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`,
 `the-st-496-after-s6-the-guide.md`, `the-st-498-after-s7-campaign-screen.md`). The campaign is
-closed; its five follow-on tickets stay open and owned: **#479** (`depack`), **#485/#486/#487**
-(the asset decoders), **#490** (raw IKBD injection on a floppy boot) — their standing is §5 and the
-S7 record's closing table.
+closed; its residue was the five follow-on tickets: **#479** (`depack`, **landed and closed** —
+`MedwayPack.Depack`, `analysis-cli depack`, `check-depack`, record
+`docs/handoffs/the-st-479-after-depack.md`), **#485/#486/#487** (the asset decoders) and **#490**
+(raw IKBD injection on a floppy boot) — their standing is §5 and the S7 record's closing table.
 
 ## 1. The rules the campaign runs on
 
@@ -109,8 +110,9 @@ S7 record's closing table.
 - The depacker reads its bit stream **backwards** from the end of TEXT (`outlen` u32 at
   `text_end-4`, two seed words below; 32-bit big-endian words; refill XOR/ROXR sentinel; tokens:
   short literal run, 2-byte copy, 3/4-byte copies, long copy, long literal run). Format in
-  `formats.md`; re-implementation `/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py`
-  (file-only). Its output, `rick-unpacked.prg` (227 278 B, sha256
+  `formats.md`; in-tree decoder `MedwayPack.Depack` / `analysis-cli depack` (#479, landed) and the
+  S1 reference `/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py` (file-only). Its
+  output, `rick-unpacked.prg` (227 278 B, sha256
   `3401459fc7ffeb2752f8b899b2ab8dc32ab77e56088809ccab463c72f8798ab7`), is a **standard GEMDOS PRG**:
   magic `601A`, tlen 227 246, dlen/blen/slen 0, flags 0, absflag 0, empty relocation stream — no
   synthetic wrapper or project kind needed. **Proof**: its text (227 246 B) equals RAM at `0x0157F0`
@@ -508,7 +510,7 @@ rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 
 | `.st` raw encoder (`StReader` had no writer) | **landed S5** — `StWriter.Encode`/`Write` (`Media/StWriter.cs`), length validated against `LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
 | `analysis-cli rebuild` verb | **landed S5** — `rebuild <project> --image <image> [--write <out.st>] [--path <p>]`, `ok`/`equal`, exit 1 on `equal:false` | the S5 round trip | #478 (closed) |
 | `check-rebuild` harness row + `validate.sh` row | **landed S5** — 39 `  ok  ` rows over literal fixtures | a graded witness for the rebuild | #478 (closed) |
-| `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
+| `analysis-cli depack` (the Medway packer decoder) + `check-depack` | **landed #479** — `MedwayPack.Depack` (`Analysis/MedwayPack.cs`), `analysis-cli depack <file> [--out <prg>]` and `check-depack` (22 `  ok  ` rows over literal fixtures; external witness `RICK.DAT` → sha256 `3401459f…`) | re-unpacking a packed title from the tree alone | #479 (closed) |
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |

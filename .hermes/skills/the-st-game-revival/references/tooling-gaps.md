@@ -9,7 +9,7 @@ marked landed); update the state cell when a ticket lands.
 | FAT12 **volume writer** | **landed S5** — `VolumeWriter.ReplaceFile` (`src/TheST.Emulator/Analysis/VolumeWriter.cs`): a same-size replace in place on the file's own chain, chain order, the rest of the volume byte-for-byte; `Volume` carries `LogicalImage`/`ClusterBytes`/`ClusterOffset` | putting a rebuilt file's bytes back on its cluster chain | #478 (closed) |
 | **`.st` raw encoder** | **landed S5** — `StWriter.Encode`/`Write` (`src/TheST.Emulator/Media/StWriter.cs`), `StReader`'s inverse; length validated against `DiskImageLoader.LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
 | **`rebuild` verb** | **landed S5** — `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (`Analysis/Rebuild.cs`, `Cli.RebuildVerb`); maps by the project's `project.json` source name or `--path`, reports `image.rebuiltSha256` beside `image.originalSha256` and `equal` | the S5 round trip: rebuilt PRG bytes equal original files, rebuilt image sha256 equals `05a43357…f580` | #478 (closed) |
-| **`depack` verb + `check-depack`** | format written (`formats.md` §1) and re-implemented outside the repo (`/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py`, file-only, proved against RAM); no in-tree decoder, CLI verb or harness check | re-unpacking a packed title from the tree alone; a literal-fixture witness for the format | **#479** (S1 residue) |
+| **`depack` verb + `check-depack`** | **landed #479** — `MedwayPack.Depack` (`src/TheST.Emulator/Analysis/MedwayPack.cs`, a pure file decoder: the six tokens, the LSB-first bit machine with the refill sentinel, the dead second seed, named `InvalidDataException` refusals) and `analysis-cli depack <file> [--out <prg>]` (`Cli.DepackVerb`; `--out` writes the decoded PRG, stdout keeps the one envelope); `check-depack` (`tools/validation-harness/CheckDepack.cs`, 22 `  ok  ` rows: a literal packed PRG covering every token, the header, the dead seed, the CLI envelope and `--out`, eight named refusals) | re-unpacking a packed title from the tree alone; a literal-fixture witness for the format | #479 (closed) |
 | **`check-rebuild` row** in the harness and `validate.sh` | **landed S5** — `tools/validation-harness/CheckRebuild.cs`, `Program.cs` case, `validate.sh` row after `input-map`; 39 `  ok  ` rows | a graded witness for the rebuild | #478 (closed) |
 | **8-px row-interleaved tile layout** (`assets tile`/`screen` have `word-interleaved` — width % 16 — and `contiguous-planes` only) | missing; the title's `font_8x8` (256 × 32 B `0xCC0A`) and `tiles_level_a/b` (256 × 32 B `0xEC0A`/`0x10C0A`) are 8 rows × 4 plane bytes; S3's decode is scratch-verified only, raw slices in `work/body-project/assets/raw/` | PNG round trip of the font and both tilesets | **#485** (S3) |
 | **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
@@ -32,9 +32,11 @@ marked landed); update the state cell when a ticket lands.
   `assets sndh` (`process.md` §4.2). The font/tilesets/entity frames have no decoder yet (#485/#486):
   the raw slices are in `work/body-project/assets/raw/` and their layout is in `formats.md` §5.2/§5.4;
   a scratch decode is for checking the layout, never a PNG witness.
-- Unpack: run `python3 /opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py <RICK.DAT> <out.prg>`
-  (pure file, no run-time state; or take the RAM dump with `analysis-cli probe --ram-at F` and cut
-  the text at the base).
+- Unpack: `analysis-cli depack <packed PRG> [--out <out.prg>]` (#479, the tree's own decoder; the
+  external witness `RICK.DAT` → sha256 `3401459f…`, header `601A`/tlen 227 246/0 fixups), or the
+  S1 reference script `python3 /opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py <RICK.DAT>
+  <out.prg>` (pure file, no run-time state; or take the RAM dump with `analysis-cli probe --ram-at F`
+  and cut the text at the base).
 - Decompile the unpacked image: `analysis-cli init … --prg rick-unpacked.prg --base 0x157d4` (it is
   a PRG; no wrapper).
 - Byte-identical `RICK.DAT` rebuild material: the packed file's own project
