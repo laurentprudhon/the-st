@@ -1,12 +1,14 @@
 # #479 — CLOSING STATE: analysis-cli depack, the Medway packer decoder and check-depack
 
-> **Closing state written 2026-12-23 on `101e2cf3`** (branch `479-depack`: `101e2cf3` code + this
-> docs commit; PR #529; sources identical to `101e2cf3`). Ticket #479, filed by S1
-> (`docs/handoffs/the-st-477-after-s1-the-unpack.md`, base `0d98cd1e`), is **not closed yet**:
-> the gate on `101e2cf3` (`runs/20261223T054005Z`) is 3 084 `   ok` rows with **1 FAIL — G8 only**,
-> proven a host reading against the parent alone under the sibling sessions' gates; the merge waits
-> on the owner's word or a quiet-box re-run. The record is
-> `docs/handoffs/the-st-479-after-depack.md`.
+> **Closing state written 2026-12-23 on `101e2cf3`** (branch `479-depack`: `101e2cf3` code + the
+> docs commit; PR #529; sources identical to `101e2cf3`; then `1fecedfa`, the merge of
+> `origin/main` `5d1a3212` — merged-tree readings `check-depack 22`, `check-volume 64`,
+> `check-assets 92`, `check-reversec 102`, `check-probe 42`, `check-trace-diff 18`, layers PASS,
+> builds `0 Warning(s), 0 Error(s)`). Ticket #479, filed by S1
+> (`docs/handoffs/the-st-477-after-s1-the-unpack.md`, base `0d98cd1e`), **merged on the owner's
+> word**: the gate on `101e2cf3` (`runs/20261223T054005Z`) is 3 084 `   ok` rows with **1 FAIL — G8
+> only**, proven a host reading against the parent alone under the sibling sessions' gates; the PR
+> body carries `Closes #479`. The record is `docs/handoffs/the-st-479-after-depack.md`.
 >
 > **Next tickets** — the sibling briefs filed 2026-12-22 and still on `main`:
 > **#485/#486/#487** (`the-st-485-487-asset-decoders.md`), **#490**
@@ -36,5 +38,5 @@
 - **#485/#486/#487** (`the-st-485-487-asset-decoders.md`), **#490**
   (`the-st-490-input-inject.md`), **#450/#451** (`the-st-450-451-sound-records.md`) — all briefed on
   `main`; the `depack` step of their unpack workaround is now `analysis-cli depack`.
-- #479's own merge: owner's word on the G8 host reading, or re-run `scripts/validate.sh` on a
-  quiet box for a green stamp.
+- #479's own merge: merged on the owner's word (`ignore G8, merge and push`) with PR #529;
+  `Closes #479` closes the ticket on the merge.

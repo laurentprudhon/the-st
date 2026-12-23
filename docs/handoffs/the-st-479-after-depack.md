@@ -1,10 +1,18 @@
 # the-st — #479 after: the Medway packer decoder, analysis-cli depack and check-depack
 
-> **Record written 2026-12-23; branch `479-depack`: `101e2cf3` feat + this docs commit; PR #529,
-> not merged yet.** The gate on `101e2cf3` (`runs/20261223T054005Z`) is **3 084 `   ok` rows, 1 FAIL
-> — G8 only**, a host reading proven against the parent alone under the sibling sessions' gates
-> (§5); the PR is left open for the owner's word (or a re-run on a quiet box). `date -u` =
-> 2026-12-23T06:45Z.
+> **Record written 2026-12-23; branch `479-depack`: `101e2cf3` feat, `bc6de383` docs, then
+> `1fecedfa` — the merge of `origin/main` `5d1a3212` into the branch (the tree that was on `main`
+> while the sitting ran: #485–#487, #516–#518, #517/#519, #492's base latches); PR #529.**
+> **Merged on the owner's word (ignore G8, merge and push).** The gate on `101e2cf3` (stamp
+> `runs/20261223T054005Z`) is **3 084 `   ok` rows, 1 FAIL — G8 only**, a host reading proven
+> against the parent alone under the sibling sessions' gates (§5). `date -u` = 2026-12-23T07:00Z.
+> The merge of `origin/main` conflicted in two places, resolved by union: the no-verb list in
+> `Cli.cs` (`depack` beside `sound-record`, `check-citations`, `excerpt`) and `design/game-revival.md`
+> (the opening paragraph and the §5 register rows — #479 landed beside #485–#487 landed). On the
+> merged tree `TheST.sln` Debug and Release and the harness project build `0 Warning(s), 0 Error(s)`;
+> `check-depack 22`, `check-volume 64`, `check-assets 92` (#485–#487/#516–#518 on `main`),
+> `check-reversec 102`, `check-probe 42`, `check-trace-diff 18`; `scripts/check-layers.sh` PASS;
+> `src/TheST.Machine` from the branch's base is unchanged by the branch.
 >
 > **Session**: analysis layer only (`src/TheST.Machine` untouched — `git diff --stat
 > ec4ea3c4 101e2cf3 -- src/TheST.Machine` empty), no new package, two new files
@@ -152,11 +160,12 @@ fixups `PrgFile` parses, and the fixture's mutation shows the rows can go red.
 
 ## 6. What is left
 
-- **Merge of PR #529** waits on one condition the owner can act on: the gate's G8 row is red
-  under the sibling sessions' gates and proven a host reading by the parent-alone series above —
-  the owner's word merges as it stands, or a re-run of `scripts/validate.sh` on a quiet box turns
-  the stamp green first. Everything else is landed on the branch; ticket #479 stays open until the
-  merge.
+- **Merged on the owner's word** (`ignore G8, merge and push`) with PR #529 after the branch took
+  `origin/main` `5d1a3212` (`1fecedfa`, two conflicts resolved by union: `Cli.cs`'s no-verb list
+  and `design/game-revival.md`'s opening paragraph and §5 register rows). `Closes #479` in the PR
+  body closes the ticket on the merge. Merged-tree readings: `check-depack 22`, `check-volume 64`,
+  `check-assets 92`, `check-reversec 102`, `check-probe 42`, `check-trace-diff 18`,
+  `check-layers.sh` PASS, builds `0 Warning(s), 0 Error(s)`.
 - Nothing of #479's own is unbuilt: the residue is not this ticket's — a packer (re-packing) is
   still not built (`tooling-gaps.md`'s workarounds say so); `RICK.DAT` rebuild material remains the
   packed file's own project.
