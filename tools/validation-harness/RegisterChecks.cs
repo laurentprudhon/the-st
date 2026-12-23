@@ -430,7 +430,10 @@ internal static class RegisterChecks
         counter.Write(counterAt, 0xFF820D, 0x56);
         counterAt += 1_000;
 
-        long readAt = (2 * SystemControlUnit.LineTicks) + 500;
+        // #492: the base latches are read only at the `FRAME` pulse (the field's wrap), so the
+        // triple is read in the field after the stores — the wrap has reloaded $123456 by then.
+        // After reset the machine is 60 Hz: a field is 263 lines of 2 032 ticks.
+        long readAt = (263L * 2_032) + 4_596;
         counter.Read(readAt, 0xFF8205);
         counter.Read(readAt + 500, 0xFF8207);
         counter.Read(readAt + 1_000, 0xFF8209);

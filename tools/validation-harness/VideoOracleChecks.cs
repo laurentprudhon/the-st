@@ -393,7 +393,11 @@ internal static class VideoOracleChecks
         // active line, FirstActive = 39). A 60 Hz line is 508 CPU clocks = 2 032 ticks (engine §4.2),
         // a high-res line 896 ticks; the bench's lineStart is the line's own start.
         int line = mono ? 67 : 35;
-        long lineStart = (long)line * (mono ? SystemControlUnit.MonoLineTicks : 2_032);
+        // #492: the base latches are read only at the `FRAME` pulse (the field's wrap), so the
+        // stores of the first field are invisible — the sample line sits one field later
+        // (60 Hz colour field 263 × 2 032 ticks; the mono field 501 × 896).
+        long field = mono ? 501L * SystemControlUnit.MonoLineTicks : 263L * 2_032;
+        long lineStart = field + ((long)line * (mono ? SystemControlUnit.MonoLineTicks : 2_032));
 
         // The bus answer lands AckStrobe later (16 ticks from an external-slot assertion, and the
         // three reads chain at 16-tick steps): assert at lineStart-8 so the three byte answers land
