@@ -574,6 +574,20 @@ else
     bad "input-inject — see $stampdir/check-input-inject.log"
 fi
 
+# ---- the guide's citations (#517) --------------------------------------------------------------
+# Literal fixtures only: a project document, a store and a ledger built under the temp directory, a
+# clean guide and two dirty ones. The four counts and exit 0 over the clean guide; a `name` at a
+# wrong address, an address inside the skipped whole-image blob and an unknown symbol over the
+# dirty one (three unresolved rows, exit 1); both sides of the five-hex-digit rule and the pair /
+# mention split; excerpt's verbatim fenced block and its two named refusals; --out, determinism
+# and no host path.
+step "citations — a guide's citations checked from the tree and the excerpt helper (#517)"
+if harness Debug check-citations | tee "$stampdir/check-citations.log"; then
+    ok "citations: $(grep -c '^  ok  ' "$stampdir/check-citations.log") assertions"
+else
+    bad "citations — see $stampdir/check-citations.log"
+fi
+
 # ---- the rebuild: FAT12 volume writer, .st encoder and the rebuild verb (#478) -----------------
 # Literal fixtures only: a 368 640-byte FAT12 .st at the owner image's geometry, a same-size replace
 # on a contiguous and on a fragmented chain (diff census, tail sentinel, untouched neighbours),

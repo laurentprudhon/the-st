@@ -269,6 +269,21 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   (payload is the project document: manifest + declarations + statements + census; catalogue sugars
   are on by default and `--no-sugars` keeps statements raw) and
   `compile --verify <project>` (the JSON document, or a directory with `project.json` + the two `.c`).
+- **A guide's citations are checked from the tree (#517).** `analysis-cli check-citations <guide-dir>
+  [--project <dir>]… [--store <analysis.json>] [--ledger <keys.json>]…` reads every `*.md` (sorted by
+  name) and keeps three classes apart: an **address token** is `0x` plus **five or more** hex digits (a
+  shorter token is a 16-bit constant) and resolves when the C texts carry the value, or it sits inside a
+  declared array's range, or it is a ledger's measured PC (`readingPc`, `pc`, the vector and handler
+  PCs), or it is a project's `LoadBase`/`ImageStart`; a **`name` 0xADDR pair** must agree with the
+  vocabulary's place for that name (a name placed at two addresses is unresolved); a **symbol mention**
+  is a backticked lowercase identifier containing `_`, counted apart from a pair of the same name. An
+  array covering more than nine tenths of its project's image is the whole-image blob (`d_…` over the
+  unpacked image) — its range is skipped, or every address would resolve and the check would grade
+  nothing. Four counts + `gaps[]` (file, kind, token, reason), `clean`, exit 1 on unresolved; `--out`
+  is the payload file. `excerpt <project> <function>` copies the function's block out of `statements.c`
+  verbatim (never re-render it) from its `name(...) @ 0xADDR {` line to the closing brace at column 0,
+  fenced as ```` ```c ````; an unknown or an ambiguous name is refused by name. `check-citations` is
+  the witness (`tools/validation-harness/CheckCitations.cs`).
 - A contiguous run of decoded instructions is one placed function (`void sub_XXXXXXXX(void) @ 0x...)`
   for a PRG; a recovered function entry inside a run is a label `sub_XXXXXXXX:`; branch targets are
   `L_XXXXXXXX:`; data pieces are `d_XXXXXXXX` (u8 arrays, split at fixup longs which become `u32` with
