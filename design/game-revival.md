@@ -215,9 +215,9 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
   `font_8x8` `0xCC0A..0xEC0A` = **256 glyphs × 32 B = 8 192 B** (corrected from S2's "4 KB");
   `tiles_level_a` `0xEC0A..0x10C0A` and `tiles_level_b` `0x10C0A..0x12C0A` = 256 tiles × 32 B each
   (`level_setup 0x3B5AE` puts one in `0x3B1BC` by the sub-screen selector word: 20 vs 27 of 47;
-  `draw_tilemap 0x3B978` → `draw_tile 0x3BA74`). **`assets tile` cannot express the shape**
-  (`word-interleaved` refuses width 8; `contiguous-planes` is plane-major) → **#485**; raw slices
-  only for now.
+  `draw_tilemap 0x3B978` → `draw_tile 0x3BA74`). **Decoded since #485**: the layout is
+  `plane-byte-rows` (`assets tile --layout plane-byte-rows --png … --png-roundtrip` writes the
+  tile-sheet PNG; all three slices round-trip `identical: true`).
 - **Macro tiles and maps**: `macro_tile_table` `0x14BDA..0x15BDA` = 256 × 16 B (4×4 blocks of 8×8
   tile indices, index `byte<<4`; renamed from S2's misleading `tile_gfx_8x8`); `level_maps`
   `0x12C0A..0x14BDA` = 8 144 B = **47 sub-screen maps** (8 bytes wide × 9..73 rows of macro-tile
@@ -509,7 +509,7 @@ rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 
 | `analysis-cli rebuild` verb | **landed S5** — `rebuild <project> --image <image> [--write <out.st>] [--path <p>]`, `ok`/`equal`, exit 1 on `equal:false` | the S5 round trip | #478 (closed) |
 | `check-rebuild` harness row + `validate.sh` row | **landed S5** — 39 `  ok  ` rows over literal fixtures | a graded witness for the rebuild | #478 (closed) |
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
-| 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
+| 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | **landed #485** — `PlanarLayout.PlaneByteRows` + `assets tile --layout plane-byte-rows --png` sheet (grid of ≤ 16 columns, `sheet=` rule in the `tEXt` metadata) | PNG round trip of the font and both tilesets (`identical: true` on the owner's body) | #485 (closed) |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
 | raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |

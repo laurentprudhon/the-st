@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace TheST.Emulator.Analysis.Assets;
 
@@ -285,6 +286,9 @@ public sealed class TileSet
 /// <summary>The tile codec: consecutive planar images in the layout the tile set names.</summary>
 public static class Tiles
 {
+    /// <summary>The columns a tile sheet is laid out in: up to sixteen tiles a row (#485).</summary>
+    public const int SheetColumns = 16;
+
     /// <summary>
     /// Decode <paramref name="count"/> tiles from <paramref name="source"/> at
     /// <paramref name="offset"/>. Each tile is a planar image of <paramref name="width"/> ×
@@ -336,5 +340,103 @@ public static class Tiles
     {
         var words = new ushort[Math.Max(colourCount, 1)];
         return Palette.FromStWords(words);
+    }
+
+    /// <summary>
+    /// The sheet a tile set composes into: tiles row-major in a grid of up to
+    /// <see cref="SheetColumns"/> columns, each tile its own width × height block, cells past the
+    /// last tile left at index 0. The partition rule travels beside the picture in the PNG's
+    /// metadata (<see cref="SheetRule"/>), so the PNG alone rebuilds the tile bytes (#485).
+    /// </summary>
+    public static PlanarImage ToSheet(TileSet set, Palette? palette = null)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (set.Count == 0)
+        {
+            throw new ArgumentException("a tile sheet needs at least one tile", nameof(set));
+        }
+
+        int columns = Math.Min(set.Count, SheetColumns);
+        int rows = (set.Count + columns - 1) / columns;
+        int width = columns * set.Width;
+        int height = rows * set.Height;
+        var geometry = new PlanarGeometry(width, height, set.Planes, set.Layout);
+        Palette use = palette ?? ColourCountPalette(geometry.ColourCount);
+        if (use.Count < geometry.ColourCount)
+        {
+            throw new ArgumentException($"the palette carries {use.Count} entries for a {geometry.ColourCount}-colour sheet", nameof(palette));
+        }
+
+        var indices = new byte[width * height];
+        for (int index = 0; index < set.Count; index++)
+        {
+            int column = index % columns;
+            int row = index / columns;
+            ImmutableArray<byte> tile = set.Tiles[index].Indices;
+            for (int y = 0; y < set.Height; y++)
+            {
+                tile.AsSpan(y * set.Width, set.Width)
+                    .CopyTo(indices.AsSpan(((row * set.Height) + y) * width + (column * set.Width)));
+            }
+        }
+
+        return new PlanarImage(geometry, ImmutableArray.Create(indices), use);
+    }
+
+    /// <summary>The composition rule written into a tile sheet's PNG metadata.</summary>
+    public static string SheetRule(TileSet set) =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"tiles,{set.Width},{set.Height},{set.Count},{PlanarGeometry.Token(set.Layout)}");
+
+    /// <summary>
+    /// Partition a sheet picture back into the tile set its <see cref="SheetRule"/> names — the
+    /// inverse of <see cref="ToSheet"/>, reading the tile shape, count and layout from the PNG's
+    /// own metadata rather than from a caller's constant.
+    /// </summary>
+    public static TileSet FromSheet(PictureAsset asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        string rule = asset.Sheet ?? throw new InvalidDataException("the PNG carries no sheet rule — it is not a tile sheet");
+        string[] parts = rule.Split(',');
+        if (parts.Length != 5 || parts[0] != "tiles")
+        {
+            throw new InvalidDataException($"the sheet rule '{rule}' is not tiles,width,height,count,layout");
+        }
+
+        int width = int.Parse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture);
+        int height = int.Parse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture);
+        int count = int.Parse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture);
+        PlanarLayout layout = PlanarGeometry.ParseLayout(parts[4]);
+        PlanarGeometry sheet = asset.Image.Geometry;
+        if (width <= 0 || height <= 0 || count <= 0 || (sheet.Width % width) != 0 || (sheet.Height % height) != 0)
+        {
+            throw new InvalidDataException($"the sheet rule '{rule}' does not divide the {sheet.Width} × {sheet.Height} picture");
+        }
+
+        int columns = sheet.Width / width;
+        int rows = sheet.Height / height;
+        if (count > columns * rows)
+        {
+            throw new InvalidDataException($"the sheet rule '{rule}' names {count} tiles for a {columns} × {rows} grid");
+        }
+
+        var tiles = ImmutableArray.CreateBuilder<Tile>(count);
+        for (int index = 0; index < count; index++)
+        {
+            int column = index % columns;
+            int row = index / columns;
+            var cell = ImmutableArray.CreateBuilder<byte>(width * height);
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    cell.Add(asset.Image.Indices[(((row * height) + y) * sheet.Width) + (column * width) + x]);
+                }
+            }
+
+            tiles.Add(new Tile(width, height, cell.MoveToImmutable()));
+        }
+
+        return new TileSet(width, height, sheet.Planes, layout, tiles.MoveToImmutable());
     }
 }

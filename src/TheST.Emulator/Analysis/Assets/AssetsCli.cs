@@ -74,12 +74,21 @@ public static partial class Cli
     {
         if (options.TryGetValue(name, out string? text))
         {
-            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
             {
-                throw new ArgumentException($"--{name} '{text}' is not a decimal number");
+                return value;
             }
 
-            return value;
+            // offsets and counts are written in hex beside body addresses too: accept 0x… and $… .
+            string digits = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? text[2..]
+                : text.StartsWith('$') ? text[1..]
+                : string.Empty;
+            if (digits.Length > 0 && int.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hexValue))
+            {
+                return hexValue;
+            }
+
+            throw new ArgumentException($"--{name} '{text}' is not a decimal number");
         }
 
         if (required)
@@ -268,6 +277,7 @@ public static partial class Cli
         int count = IntOption(options, "count", 0, required: true);
         PlanarLayout layout = PlanarGeometry.ParseLayout(options.TryGetValue("layout", out string? layoutText) ? layoutText : "word-interleaved");
         int offset = IntOption(options, "offset", 0);
+        ushort firstWord = HexWordOption(options, "first-word", 0);
         TileSet set = Tiles.Decode(bytes, width, height, planes, count, layout, offset);
         byte[] reencoded = Tiles.Encode(set);
 
@@ -277,8 +287,18 @@ public static partial class Cli
         json.Prop("width", set.Width).Prop("height", set.Height).Prop("planes", set.Planes)
             .Prop("layout", PlanarGeometry.Token(set.Layout)).Prop("count", set.Count)
             .Prop("tileBytes", set.TileBytes).Prop("bytes", set.DataBytes)
+            .Prop("firstWord", firstWord.ToString("X4", CultureInfo.InvariantCulture))
             .Prop("roundTrip", reencoded.Length == set.DataBytes
                 && reencoded.AsSpan().SequenceEqual(bytes.AsSpan(offset, set.DataBytes)));
+        WriteSheetPng(json, firstWord, Tiles.SheetRule(set), Tiles.ToSheet(set, PaletteOption(options, set.Planes <= 0 ? 2 : 1 << set.Planes)), set.DataBytes, options,
+            png =>
+            {
+                TileSet back = Tiles.FromSheet(PictureAsset.FromPng(png));
+                byte[] rebuilt = Tiles.Encode(back);
+                return back.Count == set.Count && rebuilt.Length == set.DataBytes
+                    && rebuilt.AsSpan().SequenceEqual(bytes.AsSpan(offset, set.DataBytes));
+            },
+            new[] { ("tiles", set.Count), ("columns", Math.Min(set.Count, Tiles.SheetColumns)), ("rows", (set.Count + Math.Min(set.Count, Tiles.SheetColumns) - 1) / Math.Min(set.Count, Tiles.SheetColumns)) });
         json.BeginArray("tiles");
         foreach (Tile tile in set.Tiles)
         {
@@ -290,6 +310,51 @@ public static partial class Cli
         json.EndArray();
         json.EndObject();
         return json;
+    }
+
+    /// <summary>
+    /// Write a sheet PNG when <c>--png</c> or <c>--png-roundtrip</c> asks for one: the PNG is
+    /// written to the path, read back through the metadata's own sheet rule and re-encoded, and
+    /// the round trip reported as <c>png.identical</c>; <c>--png-roundtrip</c> turns a failed
+    /// round trip into a refusal (#485/#486).
+    /// </summary>
+    static void WriteSheetPng(
+        JsonOut json, ushort firstWord, string sheetRule, PlanarImage sheet, int binaryBytes,
+        Dictionary<string, string> options, Func<byte[], bool> roundTrips, (string Name, int Value)[] extra)
+    {
+        if (!options.TryGetValue("png", out string? pngPath) && !options.ContainsKey("png-roundtrip"))
+        {
+            return;
+        }
+
+        var asset = new PictureAsset(firstWord, sheet, sheetRule);
+        byte[] png = asset.ToPng();
+        bool identical = roundTrips(png);
+        if (pngPath is not null)
+        {
+            File.WriteAllBytes(pngPath, png);
+        }
+
+        json.BeginObject("png");
+        json.Prop("bytes", png.Length)
+            .Prop("sha256", AnalysisHash.Sha256Hex(png))
+            .Prop("signature", Encoding.ASCII.GetString(png, 1, 3))
+            .Prop("width", sheet.Geometry.Width).Prop("height", sheet.Geometry.Height)
+            .Prop("colourType", "indexed-8")
+            .Prop("paletteEntries", sheet.Geometry.ColourCount)
+            .Prop("binaryBytes", binaryBytes)
+            .Prop("sheet", sheetRule)
+            .Prop("identical", identical);
+        foreach ((string name, int value) in extra)
+        {
+            json.Prop(name, value);
+        }
+
+        json.EndObject();
+        if (options.ContainsKey("png-roundtrip") && !identical)
+        {
+            throw new InvalidOperationException($"the PNG round trip is not identical to the source bytes ({sheetRule})");
+        }
     }
 
     static JsonOut AssetSndh(string path, Dictionary<string, string> options)

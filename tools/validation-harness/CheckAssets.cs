@@ -10,6 +10,12 @@
 //      for pixel (face column 112 + 2x, FaceRow(63 + y)) and the palette words equal its pixels;
 //   3. masked sprites and tiles: five fields a group with the mask first, a set mask bit
 //      transparent, plane 0 the LSB — decoded, re-encoded, and the set's shape as data;
+//   3b. the plane-byte-rows tile layout (#485): an 8 × 8 four-plane tile is 8 rows of 4 plane
+//      bytes (bit 7 leftmost), width 8 and width 16 decode and re-encode identically, a 17-tile
+//      sheet PNG rebuilds its 544 tile bytes from the PNG's own sheet rule, one mutated byte red;
+//   3c. the longword-row sprite layout (#486): 32-px rows of four big-endian plane longs, no mask
+//      field (all planes zero transparent), re-encoded identically, a sheet PNG rebuilt from its
+//      metadata, one mutated byte red;
 //   4. the PNG writer: indexed 8-bit PNG over System.IO.Compression, valid IHDR/PLTE/tEXt/IDAT/
 //      IEND (every CRC checked here), binary → PNG → binary byte-identical, and a corrupt PNG
 //      refused;
@@ -56,6 +62,8 @@ internal static class AssetsChecks
         CommittedFrameIsTheReference();
         Console.WriteLine();
         MaskedSpritesAndTiles();
+        Console.WriteLine();
+        PlaneByteRowsTiles();
         Console.WriteLine();
         PngWriter();
         Console.WriteLine();
@@ -232,6 +240,65 @@ internal static class AssetsChecks
     }
 
     static int FaceRow(int line) => (int)Math.Ceiling((line * 758.0 / 313.0) - 0.5);
+
+    // #485: the row-interleaved plane-byte layout — each row carries plane 0's bytes, then plane
+    // 1's, up to plane 3, Width / 8 bytes a plane; bit 7 of a byte is its group's leftmost pixel.
+    static byte[] BuildPlaneByteRows(byte[] indices, int width, int height, int planes)
+    {
+        int rowBytes = width / 8;
+        var bytes = new byte[rowBytes * planes * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int index = indices[(y * width) + x];
+                for (int plane = 0; plane < planes; plane++)
+                {
+                    if (((index >> plane) & 1) != 0)
+                    {
+                        bytes[(y * rowBytes * planes) + (plane * rowBytes) + (x / 8)] |= (byte)(1 << (7 - (x & 7)));
+                    }
+                }
+            }
+        }
+
+        return bytes;
+    }
+
+    // #486: the unmasked longword-row sprite shape — each row is four big-endian 32-bit planes,
+    // bit 31 of each long the leftmost pixel; a pixel with all four planes zero is transparent.
+    static byte[] BuildLongwordRows(byte[] indices, int width, int height, int count)
+    {
+        int wordsPerRow = width / 32;
+        int rowBytes = wordsPerRow * 16;
+        int spriteBytes = rowBytes * height;
+        var bytes = new byte[spriteBytes * count];
+        for (int sprite = 0; sprite < count; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int index = indices[(sprite * width * height) + (y * width) + x];
+                    int word = x / 32;
+                    int byteInLong = (x & 31) / 8;
+                    int mask = 1 << (7 - (x & 7));
+                    for (int plane = 0; plane < 4; plane++)
+                    {
+                        if (((index >> plane) & 1) == 0)
+                        {
+                            continue;
+                        }
+
+                        int at = (sprite * spriteBytes) + (y * rowBytes) + (word * 16) + (plane * 4);
+                        bytes[at + byteInLong] |= (byte)mask;
+                    }
+                }
+            }
+        }
+
+        return bytes;
+    }
 
     // =========================================================================================
     // 1. planar screen and palette
@@ -534,6 +601,154 @@ internal static class AssetsChecks
               && contiguousSet.Tiles[1].Indices.AsSpan().SequenceEqual(tile1)
               && contiguousReencoded.AsSpan().SequenceEqual(tileContiguous),
             "the contiguous-plane tile set decodes the same tiles and round-trips byte for byte");
+    }
+
+    // =========================================================================================
+    // 3b. the plane-byte-rows tile layout and its sheet PNG (#485)
+    // =========================================================================================
+
+    static void PlaneByteRowsTiles()
+    {
+        Console.WriteLine("3b. plane-byte-rows — 8 rows of 4 plane bytes a tile, width-8 and width-16, sheet PNG");
+
+        bool tokenOk = PlanarGeometry.Token(PlanarLayout.PlaneByteRows) == "plane-byte-rows"
+                       && PlanarGeometry.ParseLayout("plane-byte-rows") == PlanarLayout.PlaneByteRows;
+        var tileGeometry = new PlanarGeometry(8, 8, 4, PlanarLayout.PlaneByteRows);
+        string wordInterleavedRefusal = string.Empty;
+        bool wordInterleavedRefused = false;
+        try
+        {
+            _ = new PlanarGeometry(8, 8, 4, PlanarLayout.WordInterleaved);
+        }
+        catch (ArgumentException exception)
+        {
+            wordInterleavedRefused = true;
+            wordInterleavedRefusal = exception.Message;
+        }
+
+        Check(tokenOk && wordInterleavedRefused && tileGeometry.DataBytes == 32 && tileGeometry.RowBytes == 1
+              && tileGeometry.StrideBytes == 4,
+            "the layout token is plane-byte-rows: an 8 × 8 four-plane tile is 32 bytes (four plane bytes a row)",
+            $"token {PlanarGeometry.Token(tileGeometry.Layout)}, {tileGeometry.DataBytes} bytes a tile; word-interleaved width 8: {wordInterleavedRefusal}");
+
+        var indices = new byte[8 * 8];
+        for (int y = 0; y < 8; y++)
+        {
+            for (int x = 0; x < 8; x++)
+            {
+                indices[(y * 8) + x] = (byte)((x + (2 * y)) & 0xF);
+            }
+        }
+
+        byte[] tileBytes = BuildPlaneByteRows(indices, 8, 8, 4);
+        bool literalShape = tileBytes.Length == 32
+                            && tileBytes[0] == 0x55 && tileBytes[1] == 0x33 && tileBytes[2] == 0x0F && tileBytes[3] == 0x00
+                            && tileBytes[4] == 0x55 && tileBytes[5] == 0xCC && tileBytes[6] == 0x3C && tileBytes[7] == 0x03;
+        Check(literalShape,
+            "one tile is eight rows of four plane bytes: row y at y*4 holds plane 0..3, bit 7 the leftmost pixel",
+            $"row 0 {tileBytes[0]:X2} {tileBytes[1]:X2} {tileBytes[2]:X2} {tileBytes[3]:X2}, row 1 {tileBytes[4]:X2} {tileBytes[5]:X2} {tileBytes[6]:X2} {tileBytes[7]:X2}");
+
+        TileSet set = Tiles.Decode(tileBytes, 8, 8, 4, 1, PlanarLayout.PlaneByteRows);
+        byte[] reencoded = Tiles.Encode(set);
+        Check(set.TileBytes == 32 && set.Tiles[0].Indices.AsSpan().SequenceEqual(indices),
+            "assets tile decodes the plane-byte-rows tile to its eight-pixel rows (plane 0 the LSB)",
+            $"{set.Count} tile, {set.TileBytes} bytes, indices {AnalysisHash.Sha256Hex(set.Tiles[0].Indices.AsSpan())[..16]}…");
+        Check(reencoded.AsSpan().SequenceEqual(tileBytes),
+            "encode(decode(bytes)) returns the identical plane-byte-rows tile bytes");
+
+        // the width-16 generalisation: two bytes a plane a row, eight bytes a row.
+        var wideIndices = new byte[16 * 2];
+        for (int y = 0; y < 2; y++)
+        {
+            for (int x = 0; x < 16; x++)
+            {
+                wideIndices[(y * 16) + x] = (byte)((x + (3 * y)) & 0xF);
+            }
+        }
+
+        byte[] wideBytes = BuildPlaneByteRows(wideIndices, 16, 2, 4);
+        var wideGeometry = new PlanarGeometry(16, 2, 4, PlanarLayout.PlaneByteRows);
+        PlanarImage wideImage = PlanarScreen.Decode(wideBytes, wideGeometry, Palette.FromStWords(BuildPaletteWords()));
+        byte[] wideReencoded = PlanarScreen.Encode(wideImage);
+        Check(wideGeometry.RowBytes == 2 && wideGeometry.StrideBytes == 8 && wideGeometry.DataBytes == 16
+              && wideImage.Indices.AsSpan().SequenceEqual(wideIndices) && wideReencoded.AsSpan().SequenceEqual(wideBytes),
+            "the layout generalises to width 16: two bytes a plane a row, eight bytes a row, decoded and re-encoded identically",
+            $"RowBytes {wideGeometry.RowBytes}, StrideBytes {wideGeometry.StrideBytes}, {wideBytes.Length} bytes; row 0 plane 0 = {wideBytes[0]:X2} {wideBytes[1]:X2}");
+
+        // the sheet: 17 tiles fill a 16 × 2 grid of 8 × 8 cells (128 × 16); the fifteenth cell of row 2 is padding.
+        const int sheetCount = 17;
+        var sheetBytes = new byte[sheetCount * 32];
+        var sheetIndices = new byte[sheetCount * 8 * 8];
+        for (int tile = 0; tile < sheetCount; tile++)
+        {
+            for (int y = 0; y < 8; y++)
+            {
+                for (int x = 0; x < 8; x++)
+                {
+                    sheetIndices[(tile * 64) + (y * 8) + x] = (byte)((x + (y * 2) + tile) & 0xF);
+                }
+            }
+
+            BuildPlaneByteRows(sheetIndices[(tile * 64)..((tile + 1) * 64)], 8, 8, 4)
+                .CopyTo(sheetBytes, tile * 32);
+        }
+
+        TileSet sheetSet = Tiles.Decode(sheetBytes, 8, 8, 4, sheetCount, PlanarLayout.PlaneByteRows);
+        Palette sheetPalette = Palette.FromStWords(BuildPaletteWords());
+        PlanarImage sheetImage = Tiles.ToSheet(sheetSet, sheetPalette);
+        var sheetAsset = new PictureAsset(0x0000, sheetImage, Tiles.SheetRule(sheetSet));
+        byte[] sheetPng = sheetAsset.ToPng();
+        PictureAsset sheetBack = PictureAsset.FromPng(sheetPng);
+        string sheetRule = sheetBack.Sheet ?? string.Empty;
+        TileSet sheetAgain = Tiles.FromSheet(sheetBack);
+        byte[] sheetRebuilt = Tiles.Encode(sheetAgain);
+        bool paddingZero = true;
+        for (int x = 8; x < 128; x++)
+        {
+            if (sheetImage.Indices[(8 * 128) + x] != 0)
+            {
+                paddingZero = false;
+            }
+        }
+
+        Check(sheetImage.Geometry == new PlanarGeometry(128, 16, 4, PlanarLayout.PlaneByteRows)
+              && paddingZero,
+            "a 17-tile sheet composes into a 16 × 2 grid of 8 × 8 cells (128 × 16), the unused cell left at index 0",
+            $"sheet {sheetImage.Geometry.Width} × {sheetImage.Geometry.Height}, rule '{Tiles.SheetRule(sheetSet)}'");
+        Check(sheetRule == "tiles,8,8,17,plane-byte-rows" && sheetAgain.Count == sheetCount
+              && sheetRebuilt.AsSpan().SequenceEqual(sheetBytes),
+            "binary → sheet PNG → binary rebuilds the 544 tile bytes from the PNG's own sheet metadata",
+            $"rule '{sheetRule}', {sheetPng.Length}-byte PNG, {sheetRebuilt.Length} bytes rebuilt");
+
+        // a wrong byte is observed red in both directions: a mutated source byte changes a pixel, a
+        // mutated pixel changes one source byte.
+        byte[] mutatedBytes = (byte[])tileBytes.Clone();
+        mutatedBytes[1] ^= 0x01;
+        TileSet mutatedSet = Tiles.Decode(mutatedBytes, 8, 8, 4, 1, PlanarLayout.PlaneByteRows);
+        int pixelMismatches = 0;
+        for (int at = 0; at < 64; at++)
+        {
+            if (mutatedSet.Tiles[0].Indices[at] != indices[at])
+            {
+                pixelMismatches++;
+            }
+        }
+
+        var mutatedIndices = (byte[])indices.Clone();
+        mutatedIndices[0] ^= 0x08;
+        byte[] mutatedEncode = BuildPlaneByteRows(mutatedIndices, 8, 8, 4);
+        int byteMismatches = 0;
+        for (int at = 0; at < tileBytes.Length; at++)
+        {
+            if (mutatedEncode[at] != tileBytes[at])
+            {
+                byteMismatches++;
+            }
+        }
+
+        Check(pixelMismatches == 1 && byteMismatches == 1 && !Tiles.Encode(mutatedSet).SequenceEqual(tileBytes),
+            "one mutated plane byte changes exactly one pixel and one mutated pixel changes exactly one plane bit (the rows can go red)",
+            $"{pixelMismatches} pixel mismatch, {byteMismatches} byte mismatch");
     }
 
     // =========================================================================================
@@ -1180,6 +1395,31 @@ internal static class AssetsChecks
                           && root.GetProperty("roundTrip").GetBoolean()
                           && root.GetProperty("tiles").GetArrayLength() == 1;
                 Check(ok, "CLI assets tile: 16 × 16 four-plane tile decoded and round-tripped");
+            }
+
+            // tile in the plane-byte-rows layout with a sheet PNG round trip (#485)
+            var glyph = new byte[8 * 8];
+            for (int i = 0; i < glyph.Length; i++)
+            {
+                glyph[i] = (byte)(((i / 8) + (i % 8)) & 0xF);
+            }
+
+            byte[] planeBytes = BuildPlaneByteRows(glyph, 8, 8, 4);
+            string planePath = Path.Combine(directory, "font.bin");
+            File.WriteAllBytes(planePath, planeBytes);
+            string planePng = Path.Combine(directory, "font.png");
+            string planeRun = RunCli($"assets tile {planePath} --width 8 --height 8 --planes 4 --count 1 --layout plane-byte-rows --png {planePng} --png-roundtrip", out int planeExit);
+            using (JsonDocument document = JsonDocument.Parse(planeRun))
+            {
+                JsonElement root = document.RootElement;
+                bool ok = planeExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("layout").GetString() == "plane-byte-rows"
+                          && root.GetProperty("roundTrip").GetBoolean()
+                          && root.GetProperty("png").GetProperty("identical").GetBoolean()
+                          && root.GetProperty("png").GetProperty("sheet").GetString() == "tiles,8,8,1,plane-byte-rows"
+                          && File.Exists(planePng)
+                          && File.ReadAllBytes(planePng).Length == root.GetProperty("png").GetProperty("bytes").GetInt32();
+                Check(ok, "CLI assets tile plane-byte-rows: an 8 × 8 tile decoded, --png writes the sheet PNG, --png-roundtrip identical");
             }
 
             // sndh

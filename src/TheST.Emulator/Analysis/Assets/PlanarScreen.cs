@@ -18,6 +18,15 @@ public enum PlanarLayout
     /// (contiguous planes; the same fact, four blocks instead of one interleaved stream).
     /// </summary>
     ContiguousPlanes,
+
+    /// <summary>
+    /// Row-interleaved plane bytes: every row carries plane 0's bytes, then plane 1's, up to
+    /// plane <c>Planes - 1</c>, each plane <c>Width / 8</c> bytes long — bit 7 of a byte is the
+    /// leftmost pixel of its eight-pixel group and plane 0 is the colour index's least significant
+    /// bit (#485). The 8 × 8 four-plane tile shape — 32 bytes, eight rows of four plane bytes —
+    /// is the width-8 instance; the layout generalises to any width that is a multiple of 8.
+    /// </summary>
+    PlaneByteRows,
 }
 
 /// <summary>
@@ -84,16 +93,21 @@ public readonly record struct PlanarGeometry
     /// <summary>The ST screen's monochrome shape: 640 × 400, one plane, two colours.</summary>
     public static PlanarGeometry Mono(PlanarLayout layout = PlanarLayout.WordInterleaved) => new(640, 400, 1, layout);
 
-    /// <summary>The layout's token: <c>word-interleaved</c> or <c>contiguous-planes</c>.</summary>
-    public static string Token(PlanarLayout layout) =>
-        layout == PlanarLayout.ContiguousPlanes ? "contiguous-planes" : "word-interleaved";
+    /// <summary>The layout's token: <c>word-interleaved</c>, <c>contiguous-planes</c> or <c>plane-byte-rows</c>.</summary>
+    public static string Token(PlanarLayout layout) => layout switch
+    {
+        PlanarLayout.ContiguousPlanes => "contiguous-planes",
+        PlanarLayout.PlaneByteRows => "plane-byte-rows",
+        _ => "word-interleaved"
+    };
 
     /// <summary>Parse a layout token (accepting <c>interleaved</c> as the word-interleaved spelling).</summary>
     public static PlanarLayout ParseLayout(string text) => text switch
     {
         "word-interleaved" or "interleaved" => PlanarLayout.WordInterleaved,
         "contiguous-planes" or "contiguous" => PlanarLayout.ContiguousPlanes,
-        _ => throw new ArgumentException($"unknown planar layout '{text}'; expected word-interleaved or contiguous-planes")
+        "plane-byte-rows" => PlanarLayout.PlaneByteRows,
+        _ => throw new ArgumentException($"unknown planar layout '{text}'; expected word-interleaved, contiguous-planes or plane-byte-rows")
     };
 }
 
@@ -212,6 +226,26 @@ public static class PlanarScreen
                     }
                 }
             }
+            else if (geometry.Layout == PlanarLayout.PlaneByteRows)
+            {
+                int lineStart = offset + (y * geometry.StrideBytes);
+                for (int x = 0; x < width; x++)
+                {
+                    int byteIndex = x >> 3;
+                    int bit = 7 - (x & 7);
+                    int index = 0;
+                    for (int plane = 0; plane < planes; plane++)
+                    {
+                        int at = lineStart + (plane * rowBytes) + byteIndex;
+                        if (((source[at] >> bit) & 1) != 0)
+                        {
+                            index |= 1 << plane;
+                        }
+                    }
+
+                    indices.Add((byte)index);
+                }
+            }
             else
             {
                 for (int x = 0; x < width; x++)
@@ -275,6 +309,25 @@ public static class PlanarScreen
                             bytes[wordOffset] = (byte)(word >> 8);
                             bytes[wordOffset + 1] = (byte)word;
                         }
+                    }
+                }
+            }
+            else if (geometry.Layout == PlanarLayout.PlaneByteRows)
+            {
+                int lineStart = y * geometry.StrideBytes;
+                for (int x = 0; x < width; x++)
+                {
+                    int index = indices[(y * width) + x];
+                    int byteIndex = x >> 3;
+                    int bit = 7 - (x & 7);
+                    for (int plane = 0; plane < planes; plane++)
+                    {
+                        if (((index >> plane) & 1) == 0)
+                        {
+                            continue;
+                        }
+
+                        bytes[lineStart + (plane * rowBytes) + byteIndex] |= (byte)(1 << bit);
                     }
                 }
             }

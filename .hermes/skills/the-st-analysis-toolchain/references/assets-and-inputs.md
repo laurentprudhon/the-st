@@ -17,8 +17,11 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Geometry from `VideoView.Mode`: low 320 x 200 x 4, medium 640 x 200 x 2, mono 640 x 400 x 1.
 - Video base `MemoryView.ScreenBase` (`$44E`); an explicit base may be passed for a fixture.
-- Decode: word-interleaved (plane words interleaved 16 pixels a group) or contiguous planes, as
-  `PlanarGeometry.Layout` data.
+- Decode: word-interleaved (plane words interleaved 16 pixels a group), contiguous planes, or
+  plane-byte-rows (#485: each row carries plane 0's bytes then plane 1's …, `width / 8` bytes a
+  plane; bit 7 the leftmost pixel; an 8 × 8 four-plane tile is 32 B, eight rows of four plane
+  bytes, width % 8), as `PlanarGeometry.Layout` data. Token `plane-byte-rows` (the layout tokens
+  are `word-interleaved`, `contiguous-planes`, `plane-byte-rows`).
 - Low-res pixel `(x, y)` -> tube face: column `112 + 2x` (`Video.LeftBorderColumns`),
   row `FaceRow(63 + y) = ceil((63 + y) * 758 / 313 - 0.5)`; `63` is `SystemControlUnit.FirstActiveLine`,
   313 lines x 2 048 ticks a frame, 200 active lines.
@@ -29,7 +32,13 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Rows of 16-pixel groups; each group is 5 big-endian 16-bit fields: mask, plane 0, plane 1,
   plane 2, plane 3. Set mask bit = transparent (index recorded 0); plane 0 is the LSB.
-- Tile set: consecutive planar images of one `PlanarGeometry` (either layout).
+- Tile set: consecutive planar images of one `PlanarGeometry` (any of the three layouts).
+- Tile sheet PNG (#485): `Tiles.ToSheet` composes a tile set into one `PlanarImage` (up to
+  `Tiles.SheetColumns` = 16 tiles a row, unused cells index 0); the PNG's `tEXt` metadata carries
+  `;sheet=tiles,<width>,<height>,<count>,<layout>` and `Tiles.FromSheet` partitions the picture back
+  from that rule alone. CLI: `assets tile … --layout plane-byte-rows --png <out> --png-roundtrip`
+  writes it and asserts the round trip (`png.identical`); `--png-roundtrip` without `--png` still
+  runs the round trip in memory. `--offset` and the other integer options accept `0x…`/`$…` hex.
 
 ## PNG (`Assets/Png.cs`)
 
@@ -37,7 +46,8 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   `tEXt` chunk keyword `the-st`, IDAT (zlib, filter 0), IEND; CRC-32 validated on read; filters 0-4
   accepted on read.
 - Metadata schema `the-st-asset/1`: first word, palette words, geometry (width, height, planes,
-  layout). `binary -> PNG -> binary` must be byte-identical.
+  layout); an optional `sheet=<kind>,<width>,<height>,<count>,<layout>` field carries a tile or
+  sprite sheet's partition rule (#485/#486). `binary -> PNG -> binary` must be byte-identical.
 
 ## PSG capture (`Assets/PsgCapture.cs`)
 

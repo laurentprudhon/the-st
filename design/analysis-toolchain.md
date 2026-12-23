@@ -655,10 +655,15 @@ from the view rather than from a search over the file:
   latches (`view.Video.Palette(i)`), ST `$0RGB` and STE 12-bit words side by side; the committed frame
   (`FrameSnapshot`, exists) is the reference a decode is compared against.
 - **Sprites and tiles**: the mask field ahead of the planes, a set bit means transparent; a sprite set
-  is a typed data structure the agent names.
+  is a typed data structure the agent names. Three planar layouts as data: `word-interleaved`
+  (width % 16), `contiguous-planes`, and `plane-byte-rows` (#485: each row carries plane 0's bytes,
+  then plane 1's, …, `width / 8` bytes a plane, bit 7 the leftmost pixel — an 8 × 8 four-plane tile
+  is 32 bytes, eight rows of four plane bytes). A tile set composes into a sheet PNG (up to 16 tiles
+  a row) whose `tEXt` metadata carries the partition rule (`sheet=tiles,8,8,256,plane-byte-rows`), so
+  `binary → sheet PNG → binary` rebuilds every tile byte.
 - **PNG writer**: ours, over `System.IO.Compression` (the shared framework's DEFLATE — no package), the
-  metadata block holding the first word and the palette so `binary → PNG → binary` returns the identical
-  bytes.
+  metadata block holding the first word, the palette and (for a tile/sprite sheet) its sheet rule so
+  `binary → PNG → binary` returns the identical bytes.
 - **Sound**: the YM2149 register-write capture per frame read from the shared bus wire (the
   design's `Channels.PsgRegisters`/`PsgEnvelope` have no writer until `#451`), the SNDH wrap of an
   unmodified driver, the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take).

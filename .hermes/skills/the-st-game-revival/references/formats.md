@@ -208,8 +208,9 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   `tiles_level_b 0x10C0A..0x12C0A` = 256 tiles each (`level_setup 0x3B5AE` picks one into `0x3B1BC`
   by the sub-screen selector word; `draw_tilemap 0x3B978` draws map bytes as `byte<<5` tiles via
   `draw_tile 0x3BA74`).
-- Not expressible by `assets tile` (word-interleaved needs width % 16; contiguous-planes is
-  plane-major per picture) → **#485**.
+- Expressible since **#485**: `assets tile … --width 8 --height 8 --planes 4 --count 256 --layout
+  plane-byte-rows --offset <body-0xCB04> --palette <16 words> --png <out> --png-roundtrip` (the
+  sheet PNG is a grid of up to 16 columns with the `sheet=` rule in its `tEXt` metadata).
 
 ### 5.3 Macro tiles and level maps
 
