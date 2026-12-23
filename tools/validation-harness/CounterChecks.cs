@@ -412,6 +412,38 @@ internal static class CounterChecks
             "a counter write masks to 22 bits (high $3F, bit 0 clear) and re-anchors the slots that continue from it",
             $"wrote $FF/$34/$57 at {writeAt}: ${atWrite:X6} (expected ${written:X6}), " +
             $"cycle 44 ${word1:X6}, +16 ticks ${word2:X6}");
+
+        // #492 — a store inside the display is delayed to the line's close and persists: the
+        // line's own fetch carries on from the old address, a read answers the delayed value, the
+        // next line starts shifted, and the shift survives the following lines until the frame's
+        // reload (Hatari Video_ScreenCounter_WriteByte: VideoCounterDelayedOffset).
+        long lineStart4 = SystemControlUnit.LineTicks * (SystemControlUnit.FirstActiveLine + 4);
+        bench.RunTo(lineStart4);
+        uint lineAddr4 = bench.CounterAt(lineStart4);
+        long deOpen4 = lineStart4 + SystemControlUnit.DeAssertOffset;
+        long midAt = deOpen4 + 32;                       // six words fetched: the four PRELOADs, two more
+        bench.RunTo(midAt);
+        uint before = bench.CounterAt(midAt);
+        bench.Scu.WriteRegister(0xFF8207, 0x00, midAt);
+        uint writtenMid = ((before & ~(0xFFu << 8)) | 0u) & 0x3FFFFE;
+        uint atStore = bench.CounterAt(midAt);
+        bench.RunTo(midAt + WindowTicks);
+        uint afterSlot = bench.CounterAt(midAt + WindowTicks);
+        long nextLine = lineStart4 + SystemControlUnit.LineTicks;
+        bench.RunTo(nextLine);
+        uint nextStart = bench.CounterAt(nextLine);
+        bench.RunTo(nextLine + SystemControlUnit.LineTicks);
+        uint nextNextStart = bench.CounterAt(nextLine + SystemControlUnit.LineTicks);
+        uint step = 2 * (uint)SystemControlUnit.GroupsPerLine * 4;     // 80 words = 160 bytes, no extra stride
+        uint expectNext = (writtenMid + step - (uint)(2 * 6)) & 0xFFFFFF;
+        Check(before == lineAddr4 + 12
+              && atStore == writtenMid
+              && afterSlot == writtenMid + 2
+              && nextStart == expectNext
+              && nextNextStart == ((expectNext + step) & 0xFFFFFF),
+            "a counter store inside the display is held to the line's close: the read answers the delayed value, the line's fetch carries on, the next line starts shifted and the shift persists",
+            $"line base ${lineAddr4:X6}, before ${before:X6}, wrote $FF8207=$00 at {midAt} -> read ${atStore:X6} (expected ${writtenMid:X6}), " +
+            $"+16 ticks ${afterSlot:X6}, next line ${nextStart:X6} (expected ${expectNext:X6}), line after ${nextNextStart:X6}");
         Console.WriteLine();
     }
 

@@ -274,9 +274,15 @@ blanking line the base. There is no second mutable counter: `HeldAt`/`ReadRegist
 `AddressFor(AddressSource.Video)` call `VideoAddressAt`, and `DeliverGroup` fetches its four words from
 `lineBase + 2 * (4 * groupIndex + word)` without advancing anything. A store to the STE triple
 `$FF8205/07/09` masks the reconstructed value to 22 bits (`& 0x3FFFFE`: high byte `& $3F`, bit 0 clear)
-and re-anchors `lineBase = written − 2 * slotsAt(instant)` so later slots continue from it; the next
-line start reloads from the field's base (`fieldBase`, #492). The slot-edge floor is pinned by `check-counters` and the
-oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`).
+and, **before the line's fetch window opens or on a line that never fetches**, moves the counter at
+once (`lineBase = written − 2 * slotsAt(instant)`) and persists across the field until the frame's
+reload; **inside the display or its right border** the chip delays it to the line's close — the
+current line's fetch keeps the old address, the next line starts from the written value, the shift
+persists until the frame's reload (`fieldBase`, #492), and a read answers the delayed value (Hatari
+`Video_ScreenCounter_WriteByte`/`ReadByte`, `VideoCounterDelayedOffset`; the counter itself reloads
+from the base registers at the frame, HBL 310). The slot-edge floor is pinned by `check-counters` and
+the oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`); the delayed store by `check-counters`'
+counter-store row (#492).
 
 **The refresh row's anchor was removed, kept, and made to carry the counter — 2026-11-30 (#134).** The
 ruling of 2026-11-29 (*"we can write to a simple variable with no trace of what happened in the past, not to
