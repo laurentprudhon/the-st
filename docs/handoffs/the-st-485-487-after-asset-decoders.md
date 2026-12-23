@@ -2,12 +2,16 @@
 
 > **Landing.** Branch `485-487-asset-decoders` cut from `origin/main` **`ec4ea3c4`** (the #524
 > merge); commits `89a0dc29` (docs: the repo skill copies reconciled with the profile's later
-> corrections), `a414d974` (#485), `a083e5e0` (#486), `84794479` (#487) and this record. `origin/main`
-> has since moved to `664e40a0` (the #516–#519 batch briefs, docs-only) — not merged into the
-> branch. Analysis only: `git diff --stat origin/main HEAD -- src/TheST.Machine` is empty, no new
-> package, `net11.0`, the CLI references `TheST.Emulator` only; `scripts/check-layers.sh` PASS
-> (16 `ok`); `TheST.sln` Debug and Release and the harness project's own build all `0 Warning(s),
-> 0 Error(s)`. Machine readings unmoved — **no bless owed**.
+> corrections), `a414d974` (#485), `a083e5e0` (#486), `84794479` (#487), `c0f891e2` (this record),
+> `33841261` (docs(skills): the bare-machine traps), and **`4a4a1226`** — the merge of `origin/main`
+> **`ab74ccf8`** (which had taken #516 sound-record, #517 check-citations, #518 assets map and the
+> #492 fix while the branch was cut) into the branch. The merge conflicted in two places, resolved by union: the option whitelist in `AssetsCli.cs` (`tileset … rows-out` beside `player`,
+> `song`, `frames`) and the "Sprites and tiles" / "Sound" bullets of `design/analysis-toolchain.md`
+> §6. Analysis only: `git diff --stat origin/main HEAD -- src/TheST.Machine` is empty, no new
+> package, `net11.0`, the CLI references `TheST.Emulator` only; on the merged tree `TheST.sln`
+> Debug and Release, the harness project and `analysis-cli` all `0 Warning(s), 0 Error(s)`;
+> `scripts/check-layers.sh` PASS; `check-assets` PASS with **92 `ok`** (82 + `main`'s 10 from the map
+> and sound-record sections). Machine readings unmoved — **no bless owed**.
 >
 > **Gate.** `scripts/validate.sh` on the clean committed tree `84794479`, stamp
 > `runs/20261223T060900Z` (log `/opt/data/cache/scratch-485/validate-485-487.log`):
@@ -20,8 +24,8 @@
 > (branch beside it 17.61 and 15.41); the branch alone at load 3.7–4.3 reads **12.69 / 12.82 ms**
 > with the desktop 11.71 / 11.77 — this host's quiet reading on 2026-12-22 was 11.11
 > (`docs/handoffs/the-st-492-after-the-frame-base.md`). Every other row is green, `check-assets
-> PASS` and `assets: 82 assertions` among them. **So this is an ambient-host red, as on #349/#494/
-> #501, and `validate.sh` is not yet PASS on a quiet box: the landing waits on that run.**
+> PASS` and `assets: 82 assertions` among them. **The owner was told the G8 row and said to ignore
+> it — the merge is on his word with the reading quoted, not a green G8.**
 >
 > Witnesses on the owner's image are recorded below and not committed: the body is
 > `/opt/data/the-st-analysis/rick-dangerous/work/body-015C5A.bin` (sha256 `e4afba321531abe0…`),
@@ -110,7 +114,7 @@ capture are dependent/instrument tickets of their own.
 
 `check-assets` **82 `ok`** PASS; `scripts/check-layers.sh` PASS (16 `ok`); `TheST.sln` Debug and
 Release `0 Warning(s), 0 Error(s)`; harness project `0 Error(s)`; `src/TheST.Machine` untouched
-since `ec4ea3c4`; `scripts/validate.sh` **3 669 `ok`, one red — G8** (13.01 ms against the 11.50
-budget, five sibling gates on the host; the base tree at `ec4ea3c4` measured 14.65–14.77 ms in the
-same window), so **no PASS stamp yet** — re-run the gate on a quiet box before merging. No bless
-owed.
+since `ec4ea3c4`; merged tree `4a4a1226`: builds 0/0, `check-layers.sh` PASS, `check-assets` **92
+`ok`**; `scripts/validate.sh` **3 669 `ok`, one red — G8** (13.01 ms against the 11.50 budget, five
+sibling gates on the host; the base tree at `ec4ea3c4` measured 14.65–14.77 ms in the same window),
+merged on the owner's instruction to ignore G8. No bless owed.
