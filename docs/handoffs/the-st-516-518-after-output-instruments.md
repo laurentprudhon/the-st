@@ -1,10 +1,13 @@
 # the-st — #516/#518 after: the output instruments — the PSG to a WAV, a tilemap to a PNG
 
-> **Closing state written 2026-12-23; merged by PR #532 into `main`** (branch
+> **Closing state written 2026-12-23; merged as `ed4bab4e` on `main`** (PR #532; branch
 > `516-518-output-instruments`: `6494db0a` #516, `188711dc` #518, `255087f6` the merge of
-> `origin/main` `e99e731f` (#517's landing), `<DOCS_SHA>` this record and the brief; the merge sha
-> and the merged-tree proof are in the follow-up docs commit). The graded numbers were taken on
-> `255087f6` (clean committed tree; `scripts/validate.sh` stamp `runs/20261223T075520Z`). Tickets
+> `origin/main` `e99e731f` (#517's landing), `99c8996b` this record and the brief; PR #532's merge
+> commit is `ed4bab4e`). The graded numbers were taken on `255087f6` (clean committed tree;
+> `scripts/validate.sh` stamp `runs/20261223T075520Z`). **Merged-tree proof**: the source tree
+> (`src`, `tools`, `tests`, `*.sln`) hashes `425999fb990c3f70cb9ad3e2` on `255087f6`, on `99c8996b`
+> and on the merged tip `ed4bab4e` alike, and `src/TheST.Machine` + `src/TheST.Host` +
+> `src/TheST.Emulator/Host` hash `660105d6d8fd0995` on both sides of the merge. Tickets
 > **#516** and **#518** are closed by the merge. `date -u` = 2026-12-23T08:45Z. **Session**:
 > analysis toolchain only — `src/TheST.Machine`, `src/TheST.Host` and `src/TheST.Emulator/Host`
 > unchanged against `origin/main` (diff empty, tree hash `660105d6d8fd0995` both sides), no new
@@ -18,7 +21,7 @@
 | **#516** `sound-record` | `6494db0a` | `src/TheST.Emulator/Analysis/Sound/{Wav,SoundRecord,SoundRecordCommand}.cs`, `Analysis/Cli.cs`; `tools/validation-harness/{CheckSoundRecord.cs,Program.cs}`; `scripts/validate.sh`; `design/analysis-toolchain.md` §6/§7.1/§9, `design/game-revival.md` §5; `.hermes/skills/the-st-analysis-toolchain/references/assets-and-inputs.md`, `.hermes/skills/the-st-game-revival/references/tooling-gaps.md` | the verb, the RIFF/WAVE writer and reader, the run; new Debug-only `check-sound-record` (33 `  ok  `) and its `validate.sh` row; docs |
 | **#518** `assets map` | `188711dc` | `src/TheST.Emulator/Analysis/Assets/AssetsCli.cs` (`AssetMap`, `IntOrHexOption`, `HexOrDecimalOption`); `tools/validation-harness/CheckAssets.cs` (`TileMap`, +10 rows 54 → 64); `design/analysis-toolchain.md` §6/§7.1/§9, `design/game-revival.md` §5; the two skill references | the sixth `assets` kind; the map witness; docs |
 | **merge #517** | `255087f6` | `Cli.cs` (usage list and switch), `design/game-revival.md`, `tooling-gaps.md` | merge of `origin/main` `e99e731f`: conflicts resolved keeping both sides (the verb list carries `sound-record`, `check-citations` and `excerpt`; the two registers keep #517's and #516/#518's landed rows); `check-citations` 15 `  ok  ` after the merge |
-| docs | `<DOCS_SHA>` | `docs/handoffs/the-st-516-518-after-output-instruments.md` (this file), `docs/handoffs/the-st-516-518-output-instruments.md` (closing state) | after-record, closing brief |
+| docs | `99c8996b` | `docs/handoffs/the-st-516-518-after-output-instruments.md` (this file), `docs/handoffs/the-st-516-518-output-instruments.md` (closing state) | after-record, closing brief |
 
 ### #516 — `analysis-cli sound-record`
 

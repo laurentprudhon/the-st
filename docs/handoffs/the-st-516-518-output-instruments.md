@@ -1,10 +1,10 @@
 # #516–#518 — the output instruments (closing state): `sound-record` and `assets map` landed
 
-**Closing state written 2026-12-23; executed and merged by PR #532** (branch
-`516-518-output-instruments`: `6494db0a` #516, `188711dc` #518, `255087f6` the merge of
-`origin/main` `e99e731f`, then the docs commit; the merge sha and the merged-tree proof are in the
-follow-up docs commit). The readings below were re-taken on `255087f6`, the graded tree (gate stamp
-`runs/20261223T075520Z`). The after-record is
+**Closing state written 2026-12-23; executed and merged as `ed4bab4e` on `main`** (PR #532;
+branch `516-518-output-instruments`: `6494db0a` #516, `188711dc` #518, `255087f6` the merge of
+`origin/main` `e99e731f`, `99c8996b` the docs commit; the source tree hash `425999fb990c3f70cb9ad3e2`
+is equal on the graded `255087f6`, on `99c8996b` and on the merged tip). The readings below were
+re-taken on `255087f6`, the graded tree (gate stamp `runs/20261223T075520Z`). The after-record is
 `docs/handoffs/the-st-516-518-after-output-instruments.md`. Both tickets are closed; no other brief
 exists for them on `main`. Sibling brief: `the-st-517-519-verification-instruments.md` (#517 landed,
 #519 open). Neighbouring briefs still open: `the-st-485-487-asset-decoders.md` (#485–#487),
