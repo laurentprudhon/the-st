@@ -19,6 +19,11 @@ public static partial class Cli
         }
 
         string kind = arguments[0];
+        if (kind == "sndh" && arguments.Count >= 3 && arguments[1] == "decode")
+        {
+            return AssetSndhDecode(arguments[2], ParseAssetOptions(arguments, 3));
+        }
+
         string path = arguments[1];
         Dictionary<string, string> options = ParseAssetOptions(arguments, 2);
         return kind switch
@@ -44,7 +49,7 @@ public static partial class Cli
             }
 
             string name = argument[2..];
-            if (name == "png-roundtrip")
+            if (name is "png-roundtrip" or "player")
             {
                 options[name] = "true";
                 continue;
@@ -61,7 +66,8 @@ public static partial class Cli
         foreach (string name in options.Keys)
         {
             if (name is not ("width" or "height" or "planes" or "layout" or "count" or "offset" or "palette"
-                or "first-word" or "png" or "write" or "init" or "exit" or "play" or "title" or "composer" or "png-roundtrip"))
+                or "first-word" or "png" or "write" or "init" or "exit" or "play" or "title" or "composer" or "png-roundtrip"
+                or "player" or "song" or "frames"))
             {
                 throw new ArgumentException($"unknown asset option '--{name}'");
             }
@@ -411,9 +417,6 @@ public static partial class Cli
     static JsonOut AssetSndh(string path, Dictionary<string, string> options)
     {
         byte[] driver = File.ReadAllBytes(path);
-        int init = IntOption(options, "init", 0, required: true);
-        int exit = IntOption(options, "exit", 0, required: true);
-        int play = IntOption(options, "play", 0, required: true);
         var tags = new List<SndhTag>();
         if (options.TryGetValue("title", out string? title))
         {
@@ -425,9 +428,33 @@ public static partial class Cli
             tags.Add(new SndhTag("COMP", Encoding.Latin1.GetBytes(composer + "\0")));
         }
 
-        byte[] image = Sndh.Wrap(driver, init, exit, play, tags);
+        SoundTrackerPlayer.PlayerImage? player = null;
+        int init;
+        int exit;
+        int play;
+        byte[] image;
+        if (options.ContainsKey("player"))
+        {
+            player = SoundTrackerPlayer.Wrap(SoundTrackerDriver.Read(driver), tags);
+            image = player.Image;
+            SndhImage built = Sndh.Read(image);
+            init = built.Init;
+            exit = built.Exit;
+            play = built.Play;
+        }
+        else
+        {
+            init = IntOption(options, "init", 0, required: true);
+            exit = IntOption(options, "exit", 0, required: true);
+            play = IntOption(options, "play", 0, required: true);
+            image = Sndh.Wrap(driver, init, exit, play, tags);
+        }
+
         SndhImage read = Sndh.Read(image);
-        bool identical = read.Init == init && read.Exit == exit && read.Play == play && read.Code.AsSpan().SequenceEqual(driver);
+        byte[] again = Sndh.Wrap(read.Code, read.Init, read.Exit, read.Play, read.Tags);
+        bool identical = read.Init == init && read.Exit == exit && read.Play == play
+                         && again.AsSpan().SequenceEqual(image)
+                         && (player is not null || read.Code.AsSpan().SequenceEqual(driver));
 
         if (options.TryGetValue("write", out string? writePath))
         {
@@ -447,6 +474,30 @@ public static partial class Cli
             .Prop("imageBytes", image.Length)
             .Prop("imageSha256", AnalysisHash.Sha256Hex(image))
             .Prop("identical", identical);
+        if (player is not null)
+        {
+            json.BeginObject("player");
+            json.Prop("relocations", player.Relocations.Length)
+                .Prop("shimOffset", player.ShimOffset)
+                .Prop("shimWords", player.Shim.Length)
+                .Prop("codeBytes", read.Code.Length);
+            json.BeginArray("relocationOffsets");
+            foreach (int offset in player.Relocations)
+            {
+                json.Value("0x" + offset.ToString("X", CultureInfo.InvariantCulture));
+            }
+
+            json.EndArray();
+            json.BeginArray("subtuneBookings");
+            foreach (int booking in player.SubtuneBookings)
+            {
+                json.Value(booking);
+            }
+
+            json.EndArray();
+            json.EndObject();
+        }
+
         json.BeginArray("tags");
         foreach (SndhTag tag in read.Tags)
         {
@@ -459,6 +510,207 @@ public static partial class Cli
         json.EndObject();
         return json;
     }
+
+    /// <summary>
+    /// <c>assets sndh decode &lt;driver&gt;</c> (#487): the tracker's tables, each song's pattern
+    /// stream and phrases — the opcode map read from the engine's own readers — and, unless
+    /// <c>--frames 0</c>, the YM2149 register writes the ported tick renders for the first frames.
+    /// </summary>
+    static JsonOut AssetSndhDecode(string path, Dictionary<string, string> options)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        SoundTrackerDriver driver = SoundTrackerDriver.Read(bytes);
+        int frames = IntOption(options, "frames", 16);
+        int onlySong = IntOption(options, "song", -1);
+        if (onlySong >= TrackerLayout.SongCount)
+        {
+            throw new ArgumentException($"--song {onlySong} is outside 0..{TrackerLayout.SongCount - 1}");
+        }
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "assets").Prop("asset", "sndh").Prop("decode", true);
+        json.Prop("driverBytes", bytes.Length)
+            .Prop("driverSha256", AnalysisHash.Sha256Hex(bytes.AsSpan(0, TrackerLayout.RegionBytes)))
+            .Prop("regionBytes", TrackerLayout.RegionBytes)
+            .Prop("originalBase", "00367FC");
+
+        json.BeginObject("tables");
+        json.Prop("channels", TrackerLayout.ChannelCount)
+            .Prop("songs", TrackerLayout.SongCount)
+            .Prop("periods", TrackerLayout.PeriodCount)
+            .Prop("instruments", TrackerLayout.InstrumentCount)
+            .Prop("effects", TrackerLayout.EffectCount)
+            .Prop("noteStreams", TrackerLayout.NoteStreamBytes)
+            .Prop("noteOffsets", TrackerLayout.NoteOffsetCount)
+            .Prop("envelopes", TrackerLayout.EnvelopeCount);
+        json.EndObject();
+
+        json.BeginArray("channels");
+        foreach (TrackerChannelEntry entry in driver.Channels)
+        {
+            json.BeginObject();
+            json.Prop("index", entry.Index).Prop("command", entry.Command).Prop("param", entry.Param)
+                .Prop("streamPointer", entry.StreamPointer.ToString("X8", CultureInfo.InvariantCulture));
+            json.EndObject();
+        }
+
+        json.EndArray();
+
+        json.BeginArray("bookings");
+        for (int song = 0; song < TrackerLayout.SongCount; song++)
+        {
+            json.BeginObject();
+            json.Prop("song", song).Prop("booking", driver.SongBookings[song]);
+            json.EndObject();
+        }
+
+        json.EndArray();
+
+        json.BeginArray("periods");
+        foreach (ushort period in driver.Periods)
+        {
+            json.Value(period.ToString("X4", CultureInfo.InvariantCulture));
+        }
+
+        json.EndArray();
+
+        json.BeginArray("noteOffsets");
+        foreach (ushort offset in driver.NoteOffsets)
+        {
+            json.Value(offset.ToString("X4", CultureInfo.InvariantCulture));
+        }
+
+        json.EndArray();
+
+        WriteHexRows(json, "instruments", driver.Instruments, TrackerLayout.InstrumentBytes);
+        WriteHexRows(json, "effects", driver.Effects, TrackerLayout.EffectBytes);
+        WriteHexRows(json, "envelopes", driver.Envelopes, TrackerLayout.EnvelopeBytes);
+
+        json.BeginArray("songs");
+        for (int song = 0; song < TrackerLayout.SongCount; song++)
+        {
+            if (onlySong >= 0 && song != onlySong)
+            {
+                continue;
+            }
+
+            TrackerSongDecode decode = driver.DecodeSong(song);
+            json.BeginObject();
+            json.Prop("song", decode.Song).Prop("booking", decode.Booking);
+            json.BeginArray("channels");
+            foreach (TrackerSongChannel channel in decode.Channels)
+            {
+                json.BeginObject();
+                json.Prop("channel", channel.Channel)
+                    .Prop("streamOffset", "0x" + channel.StreamOffset.ToString("X", CultureInfo.InvariantCulture));
+                WriteCommands(json, "commands", channel.Commands);
+                json.BeginArray("phrases");
+                foreach (TrackerPhrase phrase in channel.Phrases)
+                {
+                    json.BeginObject();
+                    json.Prop("selector", phrase.Selector)
+                        .Prop("streamOffset", "0x" + phrase.StreamOffset.ToString("X", CultureInfo.InvariantCulture));
+                    WriteCommands(json, "commands", phrase.Commands);
+                    json.EndObject();
+                }
+
+                json.EndArray();
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.EndObject();
+        }
+
+        json.EndArray();
+
+        if (frames > 0)
+        {
+            json.BeginObject("render");
+            json.Prop("frames", frames);
+            json.BeginArray("songs");
+            for (int song = 0; song < TrackerLayout.SongCount; song++)
+            {
+                if (onlySong >= 0 && song != onlySong)
+                {
+                    continue;
+                }
+
+                TrackerSongRender render = TrackerEngine.RenderSong(driver, song, frames);
+                json.BeginObject();
+                json.Prop("song", render.Song).Prop("booking", render.Booking);
+                json.BeginArray("ticks");
+                foreach (ImmutableArray<TrackerRegisterWrite> tick in render.Ticks)
+                {
+                    json.BeginArray();
+                    foreach (TrackerRegisterWrite write in tick)
+                    {
+                        json.BeginArray();
+                        json.Value((int)write.Register).Value((int)write.Value);
+                        json.EndArray();
+                    }
+
+                    json.EndArray();
+                }
+
+                json.EndArray();
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.EndObject();
+        }
+
+        json.EndObject();
+        return json;
+    }
+
+    static void WriteHexRows(JsonOut json, string name, ImmutableArray<byte> data, int stride)
+    {
+        json.BeginArray(name);
+        for (int at = 0; at + stride <= data.Length; at += stride)
+        {
+            json.Value(Convert.ToHexString(data.AsSpan(at, stride)).ToLowerInvariant());
+        }
+
+        json.EndArray();
+    }
+
+    static void WriteCommands(JsonOut json, string name, ImmutableArray<TrackerCommand> commands)
+    {
+        json.BeginArray(name);
+        foreach (TrackerCommand command in commands)
+        {
+            json.BeginObject();
+            json.Prop("kind", CommandKindToken(command.Kind))
+                .Prop("offset", "0x" + command.Offset.ToString("X", CultureInfo.InvariantCulture))
+                .Prop("value", command.Value);
+            if (command.Second != 0 || command.Kind is TrackerCommandKind.Rest or TrackerCommandKind.Note or TrackerCommandKind.RawPeriod or TrackerCommandKind.ScratchWrite or TrackerCommandKind.Effect)
+            {
+                json.Prop("second", command.Second);
+            }
+
+            json.EndObject();
+        }
+
+        json.EndArray();
+    }
+
+    static string CommandKindToken(TrackerCommandKind kind) => kind switch
+    {
+        TrackerCommandKind.TickCount => "tick-count",
+        TrackerCommandKind.Transpose => "transpose",
+        TrackerCommandKind.Phrase => "phrase",
+        TrackerCommandKind.ScratchWrite => "scratch-write",
+        TrackerCommandKind.End => "end",
+        TrackerCommandKind.Note => "note",
+        TrackerCommandKind.RawPeriod => "raw-period",
+        TrackerCommandKind.Rest => "rest",
+        TrackerCommandKind.Instrument => "instrument",
+        TrackerCommandKind.Flags => "flags",
+        _ => "effect"
+    };
 
     static JsonOut AssetRsc(string path, Dictionary<string, string> options)
     {

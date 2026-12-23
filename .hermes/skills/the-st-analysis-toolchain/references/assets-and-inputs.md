@@ -73,6 +73,30 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4
   ASCII bytes + big-endian 32-bit length + data padded to even; `'HDNS'` + zero terminator; then the
   unmodified driver. `Read` resolves the entries relative to the code and returns tags + code.
+- Tracker decode (`Assets/SoundTracker.cs`, #487): `TrackerLayout` holds every offset of the driver
+  region (8 070 B; body base `0x367FC`; four linear-decodable code spans `0x000..0x2F8`,
+  `0x3F6..0x486`, `0x506..0x82A`, `0x87A..0xB10`). `SoundTrackerDriver.Read` validates the length,
+  that each span linear-decodes to its exact end with the tree's own reader, and the table ranges;
+  `DecodeSong` answers the pattern-stream opcodes (selector `<0x80`, tick count `0x80..0xBF` low
+  five bits, scratch write `0xC0..0xFD` + byte, `0xFE` + transpose, `0xFF` end) and the note-stream
+  opcodes (`<0x80` note / `0x7E` hi lo raw period / `0x7F` rest, each + duration byte,
+  `0x80..0x88` instrument from the scratch slot, `0x89..0xBF` flag nibble, `0xC0..0xFD` effect —
+  `0xC2` alone, the others skip 3 bytes — and `0xFF` end). Selector words are read unbounded at
+  `0x386EC + selector*2`: selectors 51..54 land on envelope row 0 (`03DE..03F6`, inside the
+  1 032-byte blob); a word past the blob is refused by name.
+- Tracker engine (`TrackerEngine`): the music path transcribed — `Play(booking, replayFlag)` is
+  `sound_play`, `Tick()` is `sound_tick` (mix update, then the channel step), each answering an
+  `ImmutableArray<TrackerRegisterWrite>`; `RenderSong(driver, song, ticks)` prefixes the first
+  tick with `Play`'s writes.
+- SNDH player (`Assets/SoundTrackerPlayer.cs`, #487): `FindRelocations` scans the code spans with
+  the disassembly reader for absolute-long operands and long immediates whose value lies in the
+  region (the timer install's `move.l #$00036C0E,$134` immediate included); `Wrap` appends the
+  relocation table (count word + 4-byte offsets), the 9-word subtune table (booking per song) and
+  the init shim (delta from `lea 0(pc)` − `subi.l #self,d0`, `subi.l #$00367FC,d1`, a `dbf`-driven
+  rebase loop with `subq.w #1,d2`, subtune bound `cmpi.w #9` → 0, `adda.w` into the table,
+  `jsr 1014(a0)` = `sound_timer_install`, `jsr 190(a0)` = `sound_play`). SNDH `init` = the shim,
+  `play` = `sound_tick` (`0x1FC`), `exit` = `psg_reset` (0). `assets sndh <driver> --player`
+  emits it; `assets sndh decode <driver> [--song n] [--frames n]` answers JSON.
 
 ## RSC (`Assets/Rsc.cs`)
 

@@ -670,7 +670,27 @@ from the view rather than from a search over the file:
   `binary → PNG → binary` returns the identical bytes.
 - **Sound**: the YM2149 register-write capture per frame read from the shared bus wire (the
   design's `Channels.PsgRegisters`/`PsgEnvelope` have no writer until `#451`), the SNDH wrap of an
-  unmodified driver, the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take).
+  unmodified driver, the tracker decode and the relocatable player (`#487`, below), the STE DMA
+  path (`#450`, filed 2026-12-20 as the residue S5 did not take).
+- **Tracker decode and player (#487)**: `SoundTrackerDriver.Read` reads the engine's 8 070-byte
+  region (`TrackerLayout`): the 29 × 8 channel table, the 9 × 6 song table (bookings 0..7 and
+  27 → songs 0..8), the 84 periods, the 51 note-offset words (selectors 51..54 read the words that
+  follow the table — envelope row 0's `03DE..03F6` — exactly as the reader does without a bound; a
+  selector whose word is past the 1 032-byte blob is refused by name), the 9 × 10 instruments,
+  20 × 13 effects and 6 × 8 envelopes. `DecodeSong` walks each channel's pattern stream (selector,
+  tick count `0x80..0xBF`, scratch write `0xC0..0xFD`, `0xFE` transpose, `0xFF` end) and the
+  phrases it selects (note / `0x7E` raw period / `0x7F` rest each with its duration byte,
+  `0x80..0x88` scratch-slot instrument, `0x89..0xBF` flag nibble, effect commands, `0xFF` phrase
+  end); `TrackerEngine` is the music path's port (`Play` the SNDH init for a booking and the replay
+  flag, `Tick` the per-tick play entry) rendering each tick's register writes in bus order.
+  `SoundTrackerPlayer.Wrap` emits the relocatable SNDH: the driver's absolute-long
+  self-references (44 sites in the four linear-decodable code spans, the timer-vector install's
+  `$134 ← $00036C0E` immediate among them) are found with the tree's own instruction reader,
+  listed in a rebase table, and added to the load delta by a 43-word init shim that takes the SNDH
+  subtune in `d0` (0..8 → the channel-table booking), calls `sound_timer_install` and
+  `sound_play(booking, 1)`; play stays `sound_tick`, exit `psg_reset`. `assets sndh <driver>
+  --player` wraps; `assets sndh decode <driver> [--song n] [--frames n]` answers the tables, the
+  decoded streams and a rendered register-write stream per song and tick.
 - **Inputs**: the ACIA receive ledger with the reading PC; deterministic injection of a make/break pair
   through the host's existing input path; each state change attributed to the handler that read it —
   the per-screen input map.

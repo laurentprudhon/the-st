@@ -23,10 +23,12 @@ as operating instructions (commands, traps, formats, witnesses); the sitting rec
 file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
 `the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`,
-`the-st-496-after-s6-the-guide.md`, `the-st-498-after-s7-campaign-screen.md`). The campaign is
-closed; its five follow-on tickets stay open and owned: **#479** (`depack`), **#485/#486/#487**
-(the asset decoders), **#490** (raw IKBD injection on a floppy boot) — their standing is §5 and the
-S7 record's closing table.
+`the-st-496-after-s6-the-guide.md`, `the-st-498-after-s7-campaign-screen.md`,
+`the-st-485-487-after-asset-decoders.md`). The campaign is
+closed; **#479** (`depack`) and **#490** (raw IKBD injection on a floppy boot) stay open and
+owned, while **#485/#486/#487** (the asset decoders) landed 2026-12-23
+(`docs/handoffs/the-st-485-487-after-asset-decoders.md`) — their standing is §5 and the S7
+record's closing table.
 
 ## 1. The rules the campaign runs on
 
@@ -237,10 +239,12 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
 - **Sound and music** — the engine + data is one contiguous `lea(pc+…)`-relative region
   `0x367FC..0x38782` (8 070 B; code `0x367FC..0x3730C` = 17 routines, data `0x3730C..0x38782`).
   Extracted and wrapped by `assets sndh --init 190 --exit 0 --play 508 --title "Rick Dangerous"`
-  → `identical: true`, 8 118 B (container round trip only: `sound_timer_install 0x36BF2` writes
-  the absolute vector `0x36C0E`, `sound_play 0x368BA` takes a channel-table index in d0 and a
-  replay flag in d1, and the tempo is MFP Timer A — a real SNDH player and a tracker decode are
-  **#487**). Tables measured: channel table `0x36AF4` 29 × 8 B (0 music / 1 effect / 2 timer
+  → `identical: true`, 8 118 B. **Decoded and playable since #487**: `assets sndh <driver> --player`
+  wraps it relocatable (44 absolute-long sites rebased by an init shim — the
+  `sound_timer_install 0x36BF2` vector write `$134 ← $00036C0E` among them — subtune 0..8 →
+  channel-table booking, play `sound_tick`, exit `psg_reset`) and `assets sndh decode <driver>`
+  answers the tables, the decoded streams and the per-tick YM2149 register writes; songs 0..8's
+  24 ticks render the same 268 writes as the machine's own PSG capture. Tables measured: channel table `0x36AF4` 29 × 8 B (0 music / 1 effect / 2 timer
   effect; music bookings 0..7 and 27 → songs 0..8), note periods `0x3730C` 84 words, timer-A PSG
   table `0x373B8` 3 × 1 024 B, instruments `0x37FB8` 9 × 10 B, effects `0x38012` 20 × 13 B,
   per-note streams `0x38116` 1 032 B, **song table `0x3851E` 9 × 6 B** (corrected from S2's
@@ -512,7 +516,7 @@ rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | **landed #485** — `PlanarLayout.PlaneByteRows` + `assets tile --layout plane-byte-rows --png` sheet (grid of ≤ 16 columns, `sheet=` rule in the `tEXt` metadata) | PNG round trip of the font and both tilesets (`identical: true` on the owner's body) | #485 (closed) |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | **landed #486** — `assets sprite --layout longword-row` + `--png` frame sheet (grid of ≤ 16 columns, `sheet=sprites,…` in the `tEXt` metadata) | PNG round trip of the 256 entity frames (`identical: true` on the owner's body) | #486 (closed) |
-| PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
+| PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | **landed #487** — `SoundTrackerDriver`/`TrackerEngine` (decode + per-tick register writes), `SoundTrackerPlayer.Wrap` (relocatable player, subtune 0..8 → booking), `assets sndh --player` / `assets sndh decode`; songs 0..8's 24 ticks equal the machine's `PsgCapture` (268 writes) | a playable SNDH and a decoded song compared with the PSG capture | #487 (closed) |
 | raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |
 | the guide's citation checker (every citation resolves) | scratch (`work/guide-citations.py`, outside the-st): S8's run — **0 unresolved over the 17 markdown files**, 201 address tokens, 0 name+address pairs, 289 symbol mentions (`analysis/s8-guide-citations.txt`); the three address classes kept apart | re-checking a guide's citations after an edit | **#517** (filed S8) |
 | PSG **audio capture** (the machine's sound block → a WAV, with a per-frame sound-state log) | scratch console outside the-st (`Machine.Sound`: `BlockFirstTick`/`BlockCount`/`Block`/`BlockResampler`); no verb in the tree writes audio | the audio of a title from the tree alone (S8: the guide's clips, 44.1 kHz mono) | **#516** (S8) |
