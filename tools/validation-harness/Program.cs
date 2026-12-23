@@ -261,6 +261,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-sound-record":
+#if DEBUG
+                return SoundRecordChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound-record: the check boots the machine through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-ipl":
 #if DEBUG
                 return CombinerChecks.Run();
@@ -583,6 +591,10 @@ internal static class Program
                                                  the LMC1992, and the block (the grid and the stamp,
                                                  the mix, the run grain). Every row is the datasheet's
                                                  or the design's arithmetic, recomputed in the check
+              check-sound-record                 #516: the image's PSG output recorded to a WAV —
+                                                 the header, the length and the channel rule, the
+                                                 per-frame log reading Sound.BlockCount, the silent
+                                                 control and the named refusals
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

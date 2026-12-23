@@ -16,7 +16,7 @@ marked landed); update the state cell when a ticket lands.
 | **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
 | **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` is gated on the desktop — on the title `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger` → the `keys`-shaped ledger; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only) | **#490** (filed by S4; body carries the witness row) |
 | **guide citation checker** (every citation in a guide resolves against the project's reverse C and the session store) | scratch `work/guide-citations.py` outside the-st (takes a guide directory; project, store and ledger paths hard-coded); the three classes (constants / measured PCs / C addresses) kept apart | re-checking a guide's citations after an edit, for any title | **#517** (S8) |
-| **PSG audio capture** (the machine's sound block → a WAV, with a per-frame sound-state log) | scratch console outside the-st on `Machine.Sound` (`BlockFirstTick`/`BlockCount`/`Block`/`BlockResampler`); no verb in the tree writes audio; the game's sound state was peeked by hand | the audio of any title from the tree alone — a tune's length, a loop, an effect's audibility | **#516** (S8) |
+| **PSG audio capture** (the machine's sound block → a WAV, with a per-frame sound-state log) | **landed #516** — `analysis-cli sound-record --rom <file> [--floppy <image>] [--frames N] [--from-frame F] [--rate Hz] --wav out.wav [--log out.json] [--peek F:ADDR:LEN]…` (`Analysis/Sound/SoundRecord.cs`, `Wav.cs`): PCM 16-bit **stereo** (the block's own two channels) resampled through `BlockResampler`, the log one object a frame `{frame, blocks, samples, peeks}` with `blocks` = `Sound.BlockCount`; `check-sound-record` 33 `  ok  ` rows | the audio of any title from the tree alone — a tune's length, a loop, an effect's audibility | #516 (closed) |
 | **tilemap renderer** (a tileset + a cell grid → PNG, and rows as text) | scratch script outside the-st; the tile decoder #485 is its prerequisite | a title's screen previews and generated listings from the tree alone | **#518** (S8) |
 | **inject run conditions** (expect/stop-when, peek-diff, a reached-play report) | missing in the #490 instrument (scratch driver today): a schedule can run to the end without ever reaching the game's play state | a run that proves it was in the game before it measures | **#519** (S8) |
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
@@ -45,11 +45,13 @@ marked landed); update the state cell when a ticket lands.
   --write step1.st`, then `analysis-cli rebuild project --image step1.st --write step2.st` — each
   envelope's `image.rebuiltSha256` equals the original's (`05a43357…f580`); `RUN.S` preserved.
   Same-size replaces only, and the encoder writes `.st` (see `process.md` §4.4).
-- Audio (S8): the scratch console records the machine's sound block to 44.1 kHz mono; the game's
-  own sound id and state byte are peeked per frame (this title's two words: `process.md` §4.9,
-  `formats.md` §5.6). Check a clip by `ffprobe` and by the page's own decoder (`decodeAudioData`),
-  never by a headless `<audio>` probe — `readyState 0` for `data:`, `blob:` and `http:` alike.
-  Ticket **#516**.
+- Audio (S8): `analysis-cli sound-record --rom <rom> --floppy <image> --frames N [--from-frame F]
+  --wav out.wav --log out.json [--peek F:ADDR:LEN]…` records the machine's sound block (landed
+  #516; stereo 16-bit PCM at `--rate`, the log one object a frame with `blocks` = `Sound.BlockCount`
+  and the caller's peeks). Check a clip by `ffprobe` and by the page's own decoder
+  (`decodeAudioData`), never by a headless `<audio>` probe — `readyState 0` for `data:`, `blob:`
+  and `http:` alike. The game's own sound id and state byte are peeked per frame (this title's two
+  words: `process.md` §4.9, `formats.md` §5.6).
 - Injection (S8): a schedule must reproduce every press of the title's measured start flow
   (`formats.md` §5.6) before it measures anything — a missing press leaves the machine on the
   title screen and reports no error. Ticket **#519** adds conditions and a reached-play report.

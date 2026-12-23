@@ -52,6 +52,43 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Frame cut: `Ticks.Frame` = 313 x 2 048 = 641 024 ticks (20.032 ms); frame `f` opens at
   `f * Ticks.Frame`.
 
+## Recording the sound out (`Analysis/Sound/SoundRecord.cs`, `Wav.cs`, `sound-record`, #516)
+
+- `analysis-cli sound-record --rom <file> [--floppy <file>] [--frames N] [--from-frame F]
+  [--rate Hz] --wav out.wav [--log out.json] [--peek FRAME:ADDR:LEN]…`. `--wav` is the recording
+  and `--log` its per-frame array; `--out` stays the generic payload file (the CLI's pre-parse
+  consumes it and prints `{ok, verb, outBytes}`), so the recording path is named apart.
+- The source is `Machine.Sound`: `Sound.Block` is the latest **completed** block (16-bit signed
+  **stereo interleaved**, `BlockCount` entries = 5 008 on the 50 Hz colour raster, 3 507 on the
+  SM124's), stable mid-frame. Push only when `Sound.BlockCompletions` advanced (comparing the
+  counter is what stops one block being resampled twice); the block's `Sound.BlockCount` is the
+  entry count, and `BlockResampler.Push(firstTick, Sound.Block, entries)` reads `entries × 2` shorts
+  — the published buffer is 2 × `BlockEntries` shorts, so slice `Block` by `entries × 2` (or pass
+  the whole span with `entries`).
+- The resampler is the Emulator's own `BlockResampler(hostRate)`: 250 000 Hz block grid → the WAV's
+  rate, phase carried across blocks, linear interpolation. Drain `Take(pcm)` until it answers 0
+  after every push and assert `Drops == 0` — a small buffer or a late drain drops samples silently.
+- **Channel rule: two channels, the block's own.** The WAV is PCM 16-bit stereo at `--rate`
+  (default 44 100), written from the interleaved pairs as they stand — never every other sample
+  (that is the left channel alone at half power) and not downmixed. The payload states
+  `channels: 2`, `channelRule: "stereo"`.
+- The log is a JSON array with one object per recorded frame: `{frame, blocks, samples, peeks}` —
+  `blocks` is `Sound.BlockCount` of the block pushed that frame (0 when no completion), `samples`
+  the output samples produced that frame, `peeks` the `--peek` answers as `{address, bytes}` hex.
+  `--from-frame F` runs frames 1..N but records from F on (fresh resampler at F).
+- **A bare fixture must select the 50 Hz field** (write `$02` to `$FF820A`; `SyncLatchWrite(0x02, 0)`
+  is the host form): the reset field is the 60 Hz one (534 416 ticks), shorter than `Ticks.Frame`,
+  so the block turns over mid-harness-frame and `Sound.BlockCount` reads partial counts (526 in the
+  check's first try) instead of 5 008. TOS sets the field early in a real boot.
+- **A guest that only writes the PSG records silence**: the LMC1992's selector gates the PSG
+  (`LmcPsgPasses` needs `INPUT1`, `$01`) and its volume/faders start at −80 dB. Program the LMC
+  through the Microwire (`$FF8924` mask `$0FFE`, then `((command << 1) | 1)` to `$FF8922` with
+  `command = (2 << 9) | (function << 6) | value`: function 0 selector 1, 3 volume 40, 4/5 faders 20,
+  1/2 tone 6), spacing writes past the 512-tick shift.
+- `check-sound-record` is the witness: literal tone ROM + silent control, header/length/channel
+  rule, log reading the machine's own `Sound.BlockCount` (compared frame by frame with a plain
+  machine run), `--from-frame`, byte-identical re-run, refusals — prefix `^  ok  `, Debug only.
+
 ## SNDH (`Assets/Sndh.cs`)
 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4

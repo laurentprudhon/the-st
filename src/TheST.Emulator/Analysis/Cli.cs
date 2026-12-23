@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, trace-diff or rebuild", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff or rebuild", "args");
         }
 
         string verb = args[0];
@@ -61,6 +61,7 @@ public static partial class Cli
                 "init" => InitVerb(arguments),
                 "library" => LibraryVerb(arguments),
                 "probe" => ProbeVerb(arguments),
+                "sound-record" => SoundRecordVerb(arguments),
                 "trace-diff" => TraceDiffVerb(arguments),
                 "rebuild" => RebuildVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
