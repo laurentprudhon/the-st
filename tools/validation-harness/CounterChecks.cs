@@ -225,6 +225,7 @@ internal static class CounterChecks
         TheVideoRate();
         TheReadPair();
         TheCounterWrites();
+        TheVideoBaseLatches();
         TheSoundCounter();
 
         Console.WriteLine();
@@ -268,6 +269,33 @@ internal static class CounterChecks
         Check(blank.Scu.VideoAddress == VideoBase,
             "a line above the display starts at the base too — `FRAME`'s reload value, sheet 20 (study §5.3)",
             $"line {SystemControlUnit.FirstActiveLine - 1}: ${blank.Scu.VideoAddress:X6} = the base");
+        Console.WriteLine();
+    }
+
+    static void TheVideoBaseLatches()
+    {
+        Console.WriteLine("the video base latches — read at the `FRAME` pulse (the field's wrap), not per line (#492)");
+
+        var bench = new Bench();
+        bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
+        long line = SystemControlUnit.LineTicks;
+        long active = SystemControlUnit.FirstActiveLine * line;
+        bench.RunTo(5 * line);
+        bench.SetVideoBase(0x03, 0x00, 0x00);       // a base store in the top border, five lines into the field
+
+        bench.RunTo(active + (2 * line));
+        uint same = bench.Scu.VideoAddress;
+        bench.RunTo(Ticks.Frame + active + (2 * line));
+        uint next = bench.Scu.VideoAddress;
+
+        uint offset = 2 * 160;
+        Check(same == VideoBase + offset,
+            "a base store in the top border leaves the field's counter on the base it reloaded with — the latch has no other reader",
+            $"line {SystemControlUnit.FirstActiveLine + 2} of the field the store landed in: ${same:X6} (expected ${VideoBase + offset:X6})");
+
+        Check(next == 0x030000 + offset,
+            "the next field's wrap reads the latches — the `FRAME` pulse is where the base is sampled",
+            $"line {SystemControlUnit.FirstActiveLine + 2} of the next field: ${next:X6} (expected ${0x030000 + offset:X6})");
         Console.WriteLine();
     }
 
@@ -493,12 +521,13 @@ internal static class CounterChecks
             Machine = new MachineModel();
             _driver = new WorkloadDriver(Machine.Engine, _steps);
             Machine.Engine.Add(_driver);
-            Machine.SystemControlUnit.Launch();
 
             // #404 fatal re-base: after /RESET the sync latch is 60 Hz (design §4.4), whose lines are
             // 2 032 ticks and active from line 34. These rows are the 50 Hz colour geometry (the
             // PAL line of 2 048 ticks, active from line 63, DE at cycle 56), so the bench selects
             // 50 Hz the way software does: one store to $FF820A = 2.
+            // #492: the chip is launched at the first RunTo, so the base a row writes before it is
+            // the field's reload value (the latches are read at the `FRAME` pulse, the field's line 0).
             Machine.SystemControlUnit.WriteRegister(0xFF820A, 0x02);
         }
 
@@ -531,6 +560,7 @@ internal static class CounterChecks
         {
             if (!_launched)
             {
+                Machine.SystemControlUnit.Launch();
                 _driver.Launch();
                 _launched = true;
             }

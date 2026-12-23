@@ -815,6 +815,10 @@ internal static class IoPollChecks
         bench.Write(1_000, 0xFF8201, 0x02, bytes: true);        // STE base $023400: high $FF8201, mid $FF8203, low $FF820D
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
         bench.Write(1_800, 0xFF820D, 0x00, bytes: true);        // base low is $FF820D on STE (#341)
+        // #492: the base latches are read at the field's reload (the `FRAME` pulse, the wrap), so a
+        // base store during the first 60 Hz field is invisible until the second one: every read of
+        // this row sits one 60 Hz field (263 × 2 032 = 534 416 ticks) later.
+        const long after = 263 * 2_032L;
         // #408 re-base: after /RESET the machine is 60 Hz (design §4.4) — 2 032-tick lines, the
         // window on lines 34…233 — and the video counter is the live address: the line's start
         // ($023400 + 6 × 160 = $0237C0 on line 40, the seventh window line) plus two bytes per
@@ -825,14 +829,14 @@ internal static class IoPollChecks
         //   store $FF8207 = $00 at 82 900 and $FF8209 = $77 at 82 940: the plateau holds the word
         //   count at 80, so the written bytes read back as written ($020076: A0 ignored)
         //   read mid/low at 83 000/83 040: $020076 (mid $00, low $76)
-        int h_earlyLow = bench.Read(81_320, 0xFF8209, bytes: true);
-        int h_mid1 = bench.Read(82_800, 0xFF8207, bytes: true);
-        int h_low1 = bench.Read(82_820, 0xFF8209, bytes: true);
-        bench.Write(82_900, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
-        bench.Write(82_940, 0xFF8209, 0x77, bytes: true);       // A0 is ignored by the word-wide fetch
-        int h_mid2 = bench.Read(83_000, 0xFF8207, bytes: true);
-        int h_low2 = bench.Read(83_040, 0xFF8209, bytes: true);
-        bench.RunTo(83_400);
+        int h_earlyLow = bench.Read(after + 81_320, 0xFF8209, bytes: true);
+        int h_mid1 = bench.Read(after + 82_800, 0xFF8207, bytes: true);
+        int h_low1 = bench.Read(after + 82_820, 0xFF8209, bytes: true);
+        bench.Write(after + 82_900, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
+        bench.Write(after + 82_940, 0xFF8209, 0x77, bytes: true);       // A0 is ignored by the word-wide fetch
+        int h_mid2 = bench.Read(after + 83_000, 0xFF8207, bytes: true);
+        int h_low2 = bench.Read(after + 83_040, 0xFF8209, bytes: true);
+        bench.RunTo(after + 83_400);
         int earlyLow = bench.Answer(h_earlyLow);
         int mid1 = bench.Answer(h_mid1);
         int low1 = bench.Answer(h_low1);
