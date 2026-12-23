@@ -90,6 +90,22 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Fixture constants: ACIA control `$96` at `$FFFC00` (RIE | RLTID | DIV64 | D8N1S) before bytes
   arrive; RAM program base `$3000` (clear of the `$118` vector cell); `MOVE.L #imm,(abs).L` opcode
   `0x23FC`; `STOP #$2700` = `0x4E72 0x2700`.
+- CLI (`keys`, #490): `keys <rom> [--floppy <image>] [--frames N] [--type …] [--scancode
+  MAKE:DOWN:UP]… [--stick PORT:LEVELS:DOWN:UP]…`. `--floppy` mounts the image in drive 0 before
+  `Start` (`DiskImageLoader.Open(file).Media` -> `machine.Disk.Drive(0).Insert(media, 0)`, the
+  mount `ReplayProbe` makes). A raw schedule row is `RawInjection`
+  (`Analysis/Inputs/InputSchedule.cs`): byte fields (MAKE, LEVELS) are hex with `0x`/`$`/bare,
+  frames decimal, both frames inside `[0, frames)`, down < up, make <= `$7F`, port 0-1, levels
+  bits 0-3 and bit 7 only; `RawInjection.Post` drives `Controllers.Press`/`Release` (scancode) and
+  `Controllers.Stick` (levels now, all-false at `upFrame`) — never a resolver. `injected[]` rows:
+  `{kind:"scancode",make,downFrame,upFrame}` or `{kind:"stick",port,levels,downFrame,upFrame}`,
+  after any `--type` rows; the rest of the envelope is unchanged and the payload stays byte-stable
+  with no host path. A port-1 stick record is `$FF` + `(stick & $0F) | (trigger ? $80 : 0)`; port 0
+  `$FE` + record and only while the mouse is off; the release posts a record of `$00`. Witness:
+  `check-input-inject` (23 `  ok  `) — the parser's refusals, a bare-machine handler through the
+  raw path, and a literal ROM loader (FDC sector 1 -> `$080000`, jump) whose disk boot sector
+  polls the ACIA; `readingPc` is the read instruction's start + 8 (`0x08005C` for the read at
+  `0x080054`).
 - Bus wire record shape: assertion group = mask `0xFF00` (address high), `0xFFFE` (address low),
   data words; cycle end = mask `0x8000`; the slave's store lands at the answer instant (the
   release record), so memory read at the assertion boundary is pre-write.
