@@ -135,6 +135,9 @@ internal static class Program
             case "check-input-map":
                 return InputMapChecks.Run();
 
+            case "check-citations":
+                return CitationChecks.Run();
+
             case "check-rebuild":
                 return RebuildChecks.Run();
 

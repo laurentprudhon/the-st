@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, trace-diff or rebuild", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, trace-diff, rebuild, check-citations or excerpt", "args");
         }
 
         string verb = args[0];
@@ -63,6 +63,8 @@ public static partial class Cli
                 "probe" => ProbeVerb(arguments),
                 "trace-diff" => TraceDiffVerb(arguments),
                 "rebuild" => RebuildVerb(arguments),
+                "check-citations" => CheckCitationsVerb(arguments),
+                "excerpt" => ExcerptVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
@@ -76,6 +78,11 @@ public static partial class Cli
             }
             else if (verb == "session" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
             {
+                exitCode = 1;
+            }
+            else if (verb == "check-citations" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
+            {
+                // A guide with an unresolved citation is a failed check: exit 1, the payload still on stdout.
                 exitCode = 1;
             }
 
