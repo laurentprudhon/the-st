@@ -3,7 +3,8 @@
 Written 2026-12-23/24 on branch `492-terrain-flag` (off `5d1a3212`, later merged with
 `origin/main` `456a4d97` and `f48cdf1d`), commits `e90b20fc` (the rule, its rows and the two
 design sentences), `6786204a` / `9e286db5` (the wake-chain goldens), `5ae8a5f7` (the streaming
-digest writer), `384930c5` (L1's mono window), `a468ce84` (the merge of #450–#451).
+digest writer), `384930c5` (L1's mono window), `a468ce84` (the merge of #450–#451),
+`38fe5c5d` (the second reload, Hatari's instants).
 Brief: `docs/handoffs/the-st-492-braindamage-after-3d.md` (rewritten again below).
 Previous record: `docs/handoffs/the-st-492-after-the-base-latches.md`.
 
@@ -54,7 +55,7 @@ constants in `headers/parameters.h`. Steem agrees with the rule: the counter rel
 | Steem (60 Hz) | line 260, cycle 66 | line 0, cycle 64 |
 | Steem (71 Hz mono) | line **500** (nLines−1), cycle 0 (`GLU_RELOADVC_70` 0) | line 0, cycle **0** (`ENABLE_VBI[71] = 0`) |
 | Hatari | HBL 310 cycle 48 (special case), and `Video_RestartVideoCounter` at the VBL | HBL 0 |
-| the-st (this rule) | the wrap (313 / 263 / 501) | the wrap, after the reload |
+| the-st (this rule) | the wrap (313 / 263 / 501) **and**, since `38fe5c5d`, line 310 (50 Hz) / 260 (60 Hz) cycle 60 — Hatari's two instants; hi-res the wrap alone | the wrap, after the reload |
 
 Three points from the comparison:
 
@@ -62,11 +63,14 @@ Three points from the comparison:
    explicit: "Video counter is reloaded 3 lines before the end of the frame (colour); VBLANK is
    already on since a couple of scanlines" — which also confirms `VBLANK` as a separate window
    term (the-st's 308) from the request.
-2. **Residue — the reload instant**: Steem and Hatari reload the counter three lines before the
-   field's end (line 310, cycle 70/74) and again at the VBL; the-st reloads only at the wrap
-   (313). So for a guest that writes `$FF8205`/`$FF8207` in lines 310–312 the-st still walks
-   from the written counter where both oracles have the base; nothing in the demo does this
-   (its handler writes at the VBL), so no row and no change in this landing.
+2. **The reload instant — taken from Hatari (`38fe5c5d`)**: the owner's word after this
+   comparison was "follow Hatari for the TWO reload instants", so the-st now reloads the counter
+   at the wrap **and** at Hatari's intermediate HBL — line 310 (50 Hz) / 260 (60 Hz), cycle 60
+   (`RESTART_VIDEO_COUNTER_CYCLE_STE`, "only in low/med res" in Hatari; high res keeps the wrap
+   alone). Steem's own second instant (line 310 cycle 70, mono line 500 cycle 0) is not the
+   one modelled: the owner named Hatari's. Witness: `check-counters` 19 → 22, `TheSecondReload`
+   — line 310 cycle 59 still walks from a VBL handler's store (`$057D40`), cycle 61 reads the
+   base (`$067840`), hi-res keeps its store through line 500; red on the parent at cycle 61.
 3. **Residue — the request's sub-line instant**: Steem raises the request 68 cycles into line 0
    (mono: 0), Hatari at HBL 0, the-st at the wrap instant (line 0, cycle 0 plus the CPU's
    interrupt latency). The demo's handler only cares that it is after the reload.
@@ -96,12 +100,12 @@ Three points from the comparison:
 
 | witness | parent | branch |
 |---|---|---|
-| `check-counters` | 17 ok (new row red: level 4 inside the VBLANK, the store after the wrap erased) | **19 ok** |
+| `check-counters` | 17 ok (new row red: level 4 inside the VBLANK, the store after the wrap erased; `TheSecondReload` red at cycle 61) | **22 ok** |
 | `check-ipl` | 17 ok 2 FAIL (60 Hz pair: level 4 inside the VBLANK) | **20 ok** |
-| `check-scu-trace` | 9 ok (golden `404ac1b1…`, 7 134 899 wakes) | 9 ok, golden `60079081…`, 7 134 778 wakes |
+| `check-scu-trace` | 9 ok (golden `404ac1b1…`, 7 134 899 wakes) | 9 ok, golden `390c8933…`, 7 134 840 wakes |
 | `check-mfp-trace` | 9 ok (golden `166b6399…`, 218 858 wakes) | 9 ok, golden `19b6a583…`, 218 905 wakes |
 | demo Release to 18 200 `--picture-at` | 15 000 / 15 250 / 15 500 one static mosaic (707-frame hold) | 15 000 icosahedron, 15 250 turning, 15 500 edge-on; 17 250 "GRAPHICS", 17 500 "Lancelot Owl" |
-| folds Debug `boot --frames 1400`, merged tip `9e286db5` | colour `ec6d726f…`/`09ac2451…` desktop 1121 (the #451 bless); mono `7e4061c2…`/`e1657716…` desktop 891 | colour **`fb4c52e9…`/`10b8e8ff…`** desktop 1121, 68 251.7 pops; mono **`322a4b07…`/`d3f8bf2f…`** desktop **1191**, 17 802 497 instructions, 73 460.7 pops — **bless asked** |
+| folds Debug `boot --frames 1400`, tip `38fe5c5d` | colour `ec6d726f…`/`09ac2451…` desktop 1121 (the #451 bless); mono `7e4061c2…`/`e1657716…` desktop 891 | colour **`18f00f48…`/`10b8e8ff…`** desktop 1121, 68 251.7 pops; mono **`acac2e84…`/`d3f8bf2f…`** desktop **1191**, 17 802 497 instructions, 73 460.7 pops — **bless asked** |
 
 On the pre-#451 base (`5ae8a5f7`, parent `456a4d97`) the same rule read colour
 `e2ab604d…`/`7ae065b6…` (desktop 1121, 68 251.7 pops) and mono `2548bc57…`/`de6e312d…`
@@ -110,9 +114,17 @@ takes its longer timeout, +300 frames), the colour tube stays 1121.
 
 New rows: `check-counters` `TheVblRequestAtTheWrap` (level 0 1 000 ticks into the 50 Hz
 `VBLANK`, 4 1 000 ticks after the wrap; a counter store at line 2 after the wrap reads `$050180`
-at line 65); `check-ipl`'s 60 Hz pair re-based with the VBLANK assertion. `scripts/validate.sh`
-L1's mono desktop window 700–1000 → 700–1400. Design: `design/beam-raster.md` §4.3,
-`design/system-control-unit.md` §9.
+at line 65) and `TheSecondReload` (line 310 cycle 59 walks `$057D40`, cycle 61 reads the base
+`$067840`, hi-res keeps its store through line 500); `check-ipl`'s 60 Hz pair re-based with the
+VBLANK assertion. `scripts/validate.sh` L1's mono desktop window 700–1000 → 700–1400. Design:
+`design/beam-raster.md` §4.3/§4.5, `design/system-control-unit.md` §9.
+
+**After the Steem comparison (`38fe5c5d`)**: the second reload at Hatari's instants (line 310 /
+260 cycle 60, not hi-res) adds one wake a field with no records — the **digest moves, the
+stream does not**: colour `fb4c52e9…`→`18f00f48…` (stream `10b8e8ff…` unchanged), mono
+`322a4b07…`→`acac2e84…` (stream `d3f8bf2f…` unchanged, the mono boot opens in 60 Hz colour);
+`check-scu-trace` wakes 7 134 778 → 7 134 840 (golden re-blessed `390c8933…`); `check-mfp-trace`
+unchanged. The bless numbers above are the `38fe5c5d` tip's.
 
 Checks unchanged and green (this sitting's runs): `check-fdc` 83, `check-beam` 36, `check-view`
 96, `check-video` 32, `check-phases` 14, `check-bus` 24, `check-reset` 25, `check-host-reset`

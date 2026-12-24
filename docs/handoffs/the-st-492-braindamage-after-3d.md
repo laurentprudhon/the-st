@@ -23,9 +23,10 @@
 >   `$53BA`), walking eleven `$050000…$0A0000` buffers one a field; before the rule the reload
 >   five lines later erased the store and the sections displayed the stale base buffer (the
 >   "completely broken" mosaic screen, and the credits mis-timed).
->   Witness: `check-counters` `TheVblRequestAtTheWrap` (17 → 19), `check-ipl` 60 Hz pair
->   re-based (20 ok); wake-chain goldens re-blessed; fold pair asked (merged tip:
->   colour `fb4c52e9…`/`10b8e8ff…` desktop 1121, mono `322a4b07…`/`d3f8bf2f…` desktop 1191).
+>   Witness: `check-counters` `TheVblRequestAtTheWrap` (17 → 19) and `TheSecondReload` (19 → 22),
+>   `check-ipl` 60 Hz pair re-based (20 ok); wake-chain goldens re-blessed; fold pair asked (tip
+>   `38fe5c5d`: colour `18f00f48…`/`10b8e8ff…` desktop 1121, mono `acac2e84…`/`d3f8bf2f…` desktop
+>   1191).
 
 ## 0. Setup — the one thing first
 
@@ -56,7 +57,7 @@ done
 The env exports must be in the same command string as the run. Expected readings (re-take them
 on the tip; the fifth sitting's numbers): `check-probe` 42, `check-trace-diff` 18, `check-fdc`
 83, `check-phases` 14, `check-bus` 24, `check-reset` 25, `check-host-reset` 23, **`check-counters`
-19**, `check-beam` 36, `check-view` 96, `check-video` 32, `check-io-polls` 66,
+22**, `check-beam` 36, `check-view` 96, `check-video` 32, `check-io-polls` 66,
 `check-io-widths` 75, `check-scu-registers` 22, **`check-ipl` 20**.
 
 ## 1. What the tree hands you
@@ -95,10 +96,8 @@ insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release repl
   holds a striped block and is **not** in the walk (the ring covers `$050000…$0A0000`).
 - **The VBL request is at the wrap, after the reload** (fifth sitting); Steem SSE agrees (reload
   at line 310 cycle 70 + again at the trigger, request at line 0 cycle 68; mono line 500 cycle 0,
-  request line 0 cycle 0 — record §1b). **Residue, not measured**: Steem and Hatari reload the
-  counter three lines before the field's end (line 310) as well as at the VBL; the-st reloads only
-  at the wrap, so lines 310–312 still walk from a written counter. Nothing in the demo writes
-  there.
+  request line 0 cycle 0 — record §1b). **The second reload follows Hatari** (`38fe5c5d`):
+  line 310 (50 Hz) / 260 (60 Hz) cycle 60, not in hi-res; `check-counters` `TheSecondReload`.
 - **The VBL handler's shape** (this section, `$53BA`): a palette write (8 words from `$97AC`),
   then a 14-byte-record ring at `$635C` (`move.b (a0)+,$FF8205`, `move.b (a0)+,$FF8207`,
   `sf.b $FF820F`), plus the 28-byte `movep` sound buffer into `$401–$437` from the `$6350`
@@ -144,9 +143,10 @@ STE counter-store rule (#524); the base-latch rule (#534); **the VBL request at 
   `--picture-at 15000/15250/15500` show the icosahedron, `17250` "GRAPHICS", `17500` "Lancelot
   Owl" (the fifth sitting's replay stopped at 18 200: 254 531 074 instructions).
 - Folds: the constants are #451's (`ec6d726f…`/`09ac2451…`, mono `7e4061c2…`/`e1657716…`
-  desktop 891); the fifth sitting's bless ask is colour `fb4c52e9…`/`10b8e8ff…` (desktop 1121)
-  and mono `322a4b07…`/`d3f8bf2f…` (desktop 1191) on the merged tip `9e286db5` — if not yet
-  blessed, re-take both boots and ask again before relying on them.
+  desktop 891); the fifth sitting's bless ask on the tip `38fe5c5d` is colour `18f00f48…`/
+  `10b8e8ff…` (desktop 1121) and mono `acac2e84…`/`d3f8bf2f…` (desktop 1191) — the streams are
+  unchanged by the second reload, the digests moved — if not yet blessed, re-take both boots
+  and ask again before relying on them.
 - `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean committed
   tree (quote the stamp with its commit).
 
