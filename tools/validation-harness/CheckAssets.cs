@@ -32,7 +32,10 @@
 //      BITBLK; the header offsets are the canonical layout's (EmuTOS draft.c), the read-back
 //      model equals the fixture and Write(Read(bytes)) is byte-identical;
 //   8. CLI `assets`: screen (with PNG round trip), sprite, tile, sndh, rsc — the envelope,
-//      determinism, --out, and no absolute host path.
+//      determinism, --out, and no absolute host path;
+//   9. the STE DMA sound capture (#450, in SteDmaChecks.cs): a literal 68000 program's
+//      programmed-state writes, the Sound chip's completed FrameBlocks, SREQ/SLOAD and the
+//      Microwire/LMC commands, cut at the completed block.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -76,6 +79,8 @@ internal static class AssetsChecks
         PngWriter();
         Console.WriteLine();
         PsgCapture();
+        Console.WriteLine();
+        _failures += SteDmaChecks.Run();
         Console.WriteLine();
         SndhWrap();
         Console.WriteLine();
@@ -1539,6 +1544,38 @@ internal static class AssetsChecks
         Check(capture.Writes.Length > 0 && first.Instant == capture.Writes[0].Instant && capture.Writes[0].Instant < 641_024,
             "the first scripted write lands in frame 0, as the literal program's first instructions do",
             $"first write at tick {first.Instant} (frame {first.Frame}), {AnalysisHash.Sha256Hex(captureHash)[..16]}…");
+
+        // #451: the PSG register anchor — the Sound chip's own channel holds one record per
+        // accepted data-port write, equal to the bus-wire capture's writes in register and value
+        // and in order (the capture cuts at the CPU's assertion instant; the anchor is stamped
+        // with the chip's own instant, when the System Control Unit answered and the store landed —
+        // check-sound's anchor row compares the anchor with the bus cycle's release instant).
+        IWireLog anchors = program.Machine.Engine.Log(Channels.PsgRegisters);
+        bool anchored = anchors.Count == capture.Writes.Length && capture.Writes.Length == 7;
+
+        for (int index = 0; index < capture.Writes.Length && anchored; index++)
+        {
+            Record record = anchors[index];
+            PsgWrite write = capture.Writes[index];
+            anchored &= record.Instant >= write.Instant
+                && record.Mask == 0xFFFF
+                && (record.Value >> 8) == write.Register
+                && (record.Value & 0xFF) == write.Value;
+        }
+
+        Check(anchored,
+            "Channels.PsgRegisters holds one anchor per accepted data write — 7 records equal to the capture's bus-wire writes, register and value, in order, stamped at the answering bus cycle",
+            anchored
+                ? $"{anchors.Count} anchor(s) = {capture.Writes.Length} write(s): " +
+                  string.Join(" ", capture.Writes.Select((w, i) => $"{w.Instant}→{anchors[i].Instant}:R{w.Register}=${w.Value:X2}"))
+                : $"{anchors.Count} anchor(s)" +
+                  (anchors.Count > 0 ? $", first at {anchors[0].Instant} value ${anchors[0].Value:X4}" : string.Empty) +
+                  $" vs {capture.Writes.Length} write(s)" +
+                  (capture.Writes.Length > 0 ? $", first at {capture.Writes[0].Instant} R{capture.Writes[0].Register}=${capture.Writes[0].Value:X2}" : string.Empty));
+
+        Check(anchors.Count == capture.Writes.Length && capture.SelectWrites == 8 && capture.IgnoredWrites == 2,
+            "the select writes and the chip's ignored writes append no anchor — 7 anchors for 7 accepted writes beside 8 selects and 2 ignored writes",
+            $"{anchors.Count} anchor(s) for {capture.Writes.Length} accepted write(s), {capture.SelectWrites} select(s), {capture.IgnoredWrites} ignored write(s)");
     }
 
     /// <summary>
