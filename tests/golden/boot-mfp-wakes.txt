@@ -12,9 +12,9 @@ grid_samples=12900
 rung 1 5aa1c52a3ceeb5943c5796834a7c169146d43a263f7bead613c064b9439a98bd
 rung 3 f09039947e6c70d631334970ecdb242cc25a6b62ec871948632eb05eb0d5731b
 rung 6 7270def2be2094fefa777233e5e865ce6b10d66ce26c4efc020653babd9fa3b2
-rung 12 0431de7c1cd0d986674b07d39e1d4f49aa545685b3338ebf592f3d783ebda531
-rung 25 ead57b21271891a0976db8d2b31de90e8ba4bec34d2f06f0417a6c7967181c3f
-rung 50 62fbd75c2bd1fa2e3ef200d86a40a4c94c8920b08c52276e22627be5779f6d8a
-rung 100 d2e5e97b8a1c42a8b44a7538f390530e8f63f2f1df21ceed10f0692cd8fe8c0a
+rung 12 b463ae37cfc74494630d3765351b00fa1c48c00a6434362727344e7ec73a5b18
+rung 25 19b5a6e64445f14783dd00507a588bca2e57eeea961015fbb29f8f03e22644a1
+rung 50 88c0fc647f1f6cbaacd4bf97c301e12fd33bf8e47d61548c99029d330e6b4df3
+rung 100 19b6a583a3c907e441226ddf70afc789118b6cbcfbb4223a4cebbf408e5019be
 first=760 wire:RESET#296 a=0 b=0 c=0 d=0 aexp=none aedge=none cexp=none dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=0000 msk=0000 ins=0000 irq=0 dl=none recs=0 fold=cbf29ce484222325
-last=64102272 wire:DE#23748836 a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64171912 dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64171912 recs=0 fold=cbf29ce484222325
+last=64102272 wire:DE#23748840 a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64171912 dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64171912 recs=0 fold=cbf29ce484222325
