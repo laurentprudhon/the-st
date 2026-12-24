@@ -75,6 +75,16 @@ public sealed partial class Video : Chip, IVideoView
     /// <summary>The shared 4-bit HSCROLL latch written by either `$FF8264` or `$FF8265` (#389).</summary>
     byte _hscroll;
 
+    /// <summary>The prefetch flag: the last `$FF8265` write's low nibble is non-zero.</summary>
+    bool _prefetch;
+
+    // #538: a scroll write after DE opened on a display line is held for the next line (Hatari's
+    // Video_HorScroll_Write: "the new values will be used for line n+1"); the pair takes effect at
+    // the line's boundary stored in _hscrollFrom.
+    byte _pendingHscroll;
+    bool _pendingPrefetch;
+    long _hscrollFrom = long.MinValue;
+
     /// <summary>The Shifter's own plane latch (`shmode`): the last `$FF8260` or `$FF8261` write, low two bits.</summary>
     byte _shmode;
 
@@ -327,7 +337,8 @@ public sealed partial class Video : Chip, IVideoView
     public long PaletteWritesReplayed { get; private set; }
     public long PaletteWritesDropped { get; private set; }
     public int PrefetchGroups => Prefetch ? 1 : 0;
-    public int PixelPhase => Prefetch ? 0 : _hscroll & 0x0F;
+    public int PixelPhase => PixelPhaseAt(Clock);
+    public int PixelPhaseAt(long instant) => PrefetchAt(instant) ? 0 : ScrollAt(instant) & 0x0F;
 
     public Video(Engine engine, int id, Machine machine)
         : base(engine, id, "Video")
@@ -370,10 +381,63 @@ public sealed partial class Video : Chip, IVideoView
     public const int ModeRegister = 0x20;
 
     /// <summary>The prefetch flag: the last `$FF8265` write's low nibble is non-zero (`$FF8265 ≠ 0`).</summary>
-    public bool Prefetch => (_shifter[0x25] & 0x0F) != 0;
+    public bool Prefetch => PrefetchAt(Clock);
 
     /// <summary>The fine-scroll offset the shared latch holds, 0–15 px.</summary>
-    public int PixelOffset => _hscroll & 0x0F;
+    public int PixelOffset => ScrollAt(Clock) & 0x0F;
+
+    // ---- the scroll latch at an instant (#538) -------------------------------------------------
+
+    /// <summary>
+    /// The shared 4-bit HSCROLL latch as of an instant: a write made after `DE` opened on a display
+    /// line is held for the next line (Hatari's `Video_HorScroll_Write`: before `HDE_On` on the
+    /// line, or on a line with no display, the value changes at once; else line n+1).
+    /// </summary>
+    public byte ScrollAt(long instant)
+    {
+        Materialize(instant);
+        return _hscroll;
+    }
+
+    /// <summary>The prefetch flag as of an instant (held with the scroll latch).</summary>
+    public bool PrefetchAt(long instant)
+    {
+        Materialize(instant);
+        return _prefetch;
+    }
+
+    void Materialize(long instant)
+    {
+        if (_hscrollFrom != long.MinValue && instant >= _hscrollFrom)
+        {
+            _hscroll = _pendingHscroll;
+            _prefetch = _pendingPrefetch;
+            _hscrollFrom = long.MinValue;
+        }
+    }
+
+    /// <summary>
+    /// The instant a scroll write lands at: the write instant when it is at or before `DE` opens
+    /// on a line with a display (or on a line with none), else the end of the line it fell in.
+    /// </summary>
+    long ScrollLatchAt(long instant)
+    {
+        SystemControlUnit scu = _machine.SystemControlUnit;
+        if (!scu.VerticalActive)
+        {
+            return instant;
+        }
+
+        (int _, long start, long ticks) = scu.LineGeometryAt(instant);
+        long deOn = start + DeOnOffset(ticks);
+        return instant <= deOn ? instant : start + ticks;
+    }
+
+    /// <summary>The tick into a line at which `DE` opens: 56 clocks (50 Hz), 52 (60 Hz), 4 (high res).</summary>
+    static long DeOnOffset(long ticks) =>
+        ticks == SystemControlUnit.MonoLineTicks ? SystemControlUnit.MonoDeAssert
+        : ticks >= SystemControlUnit.LineTicks ? SystemControlUnit.DeAssertOffset
+        : SystemControlUnit.DeAssertOffset - 16;
 
     /// <summary>Whether the debug capture of the per-tick beam field is on (design §7; off by default).</summary>
     public bool CaptureBeam
@@ -972,7 +1036,7 @@ public sealed partial class Video : Chip, IVideoView
         // #389: with a fine-scroll phase (`$FF8264` non-zero and no `$FF8265` prefetch) the pixel
         // counter misses the reloads of the line's two edge groups — index 0 and the last — so those
         // four words are never loaded; the first and last sixteen pixels come from a missed reload.
-        bool edgeGroup = PixelPhase != 0 && (groupIndex == 0 || groupIndex == 19);
+        bool edgeGroup = PixelPhaseAt(g) != 0 && (groupIndex == 0 || groupIndex == 19);
 
         if (!edgeGroup && TryEmitLowBlock(g, md, first))
         {
@@ -1176,7 +1240,28 @@ public sealed partial class Video : Chip, IVideoView
                 _shifter[index] = (byte)(value & 0xFF);
                 if (index is 0x24 or 0x25)
                 {
-                    _hscroll = (byte)(value & 0x0F);
+                    // #538: the latch changes at once when written at or before DE opens on the
+                    // line (or on a line with no display); a write after DE opened is held for
+                    // the next line and applied at that line's boundary
+                    byte scroll = (byte)(value & 0x0F);
+                    Materialize(instant);
+                    // a `$FF8264` write leaves the prefetch flag alone — the pair it carries is the
+                    // one already pending, when a write of this line is still waiting for the boundary
+                    bool prefetch = index == 0x25 ? scroll != 0
+                        : _hscrollFrom != long.MinValue ? _pendingPrefetch : _prefetch;
+                    long at = ScrollLatchAt(instant);
+                    if (at <= instant)
+                    {
+                        _hscroll = scroll;
+                        _prefetch = prefetch;
+                        _hscrollFrom = long.MinValue;
+                    }
+                    else
+                    {
+                        _pendingHscroll = scroll;
+                        _pendingPrefetch = prefetch;
+                        _hscrollFrom = at;
+                    }
                 }
             }
 
@@ -1186,7 +1271,7 @@ public sealed partial class Video : Chip, IVideoView
 
         if (index == 0x25)
         {
-            return (ushort)(_hscroll & 0x0F);
+            return (ushort)(ScrollAt(Clock) & 0x0F);
         }
 
         if (index == ModeRegister || index == ModeRegister + 1)

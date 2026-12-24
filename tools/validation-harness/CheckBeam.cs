@@ -58,10 +58,12 @@ internal static class BeamChecks
         MidLinePaletteWrite();
         MidLineResolutionSwitch();
         MidFieldBaseWrite();
+        VsyncAtTheSecondReload();
+        ScrollWaitsForTheNextLine();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "beam PASS — the 12 §8.2 witnesses on the tube picture and the beam field"
+            ? "beam PASS — the 12 §8.2 witnesses on the tube picture and the beam field, and the #538 latches"
             : $"beam FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -538,6 +540,133 @@ internal static class BeamChecks
         Check(field0 == White && field0Low == White && field1 == Red,
             "in the picture: the field the write landed in still shows the first screen on its later lines, and the next field shows the second",
             $"field 0 line 105 ${field0:X4}, line 120 ${field0Low:X4}; field 1 line 105 ${field1:X4} (expected ${White:X4}, ${White:X4}, ${Red:X4})");
+        Console.WriteLine();
+    }
+
+    // ---- 13. VSYNC at the second reload, its fall at the wrap, VBLANK's release (#538) ---------
+
+    static void VsyncAtTheSecondReload()
+    {
+        Console.WriteLine("13. VSYNC at the second reload (Hatari's HBL 310/260 cycle 60) and its fall at the wrap; VBLANK released at line 25 — #538");
+
+        bool Level(Bench b, Channel wire) => (b.Machine.View.Wire(wire) & 1) != 0;
+
+        // ---- 50 Hz colour ----
+        var b = new Bench();
+        b.Setup(50);
+        long reload = 310 * Line + (60 * 4);
+
+        b.RunTo(Frame + 308 * Line + 1_000);
+        bool vsInBlank = Level(b, Wires.Vsync);
+        bool blankInBlank = b.Machine.SystemControlUnit.VerticalBlanked;
+        Check(!vsInBlank && blankInBlank,
+            "50 Hz: VBLANK at line 308 does not raise VSYNC — Hatari raises it at the reload",
+            $"VSYNC wire {vsInBlank}, VBLANK {blankInBlank} 1 000 ticks into line 308");
+
+        b.RunTo(Frame + reload);
+        bool vsAtReload = Level(b, Wires.Vsync);
+        Check(vsAtReload,
+            "line 310 cycle 60: VSYNC rises at the same instant as the second reload",
+            $"VSYNC wire {vsAtReload} at line 310 cycle 60");
+
+        b.RunTo(2 * Frame - 4);
+        bool vsBeforeWrap = Level(b, Wires.Vsync);
+        b.RunTo(2 * Frame);
+        bool vsAtWrap = Level(b, Wires.Vsync);
+        bool blankAtWrap = b.Machine.SystemControlUnit.VerticalBlanked;
+        Check(vsBeforeWrap && !vsAtWrap && blankAtWrap,
+            "the wrap writes the VSYNC fall; VBLANK stays on across the wrap (Hatari releases it at line 25, not at the VBL)",
+            $"VSYNC {vsBeforeWrap} → {vsAtWrap} across the wrap; VBLANK {blankAtWrap} at the wrap");
+
+        b.RunTo(2 * Frame + 24 * Line + 1_000);
+        bool blankBefore = b.Machine.SystemControlUnit.VerticalBlanked;
+        b.RunTo(2 * Frame + 25 * Line);
+        bool blankAfter = b.Machine.SystemControlUnit.VerticalBlanked;
+        Check(blankBefore && !blankAfter,
+            "VBLANK is released at line 25 (Hatari's check line 24)",
+            $"VBLANK {blankBefore} 1 000 ticks into line 24, {blankAfter} at line 25");
+
+        // ---- 60 Hz colour ----
+        var s = new Bench();
+        s.Setup(60);
+        long line60 = 508 * 4;
+        long frame60 = 263 * line60;
+        s.RunTo(frame60 + 258 * line60 + 1_000);
+        bool vs60InBlank = Level(s, Wires.Vsync);
+        s.RunTo(frame60 + 260 * line60 + (60 * 4));
+        bool vs60AtReload = Level(s, Wires.Vsync);
+        s.RunTo(2 * frame60);
+        bool vs60AtWrap = Level(s, Wires.Vsync);
+        Check(!vs60InBlank && vs60AtReload && !vs60AtWrap,
+            "60 Hz: VSYNC at line 260 cycle 60 and its fall at the 263-line wrap",
+            $"VSYNC {vs60InBlank} at line 258, {vs60AtReload} at 260 cycle 60, {vs60AtWrap} at the wrap");
+
+        s.RunTo(2 * frame60 + 15 * line60 + 1_000);
+        bool blank60Before = s.Machine.SystemControlUnit.VerticalBlanked;
+        s.RunTo(2 * frame60 + 16 * line60);
+        bool blank60After = s.Machine.SystemControlUnit.VerticalBlanked;
+        Check(blank60Before && !blank60After,
+            "60 Hz: VBLANK is released at line 16 (Hatari's check line 15)",
+            $"VBLANK {blank60Before} 1 000 ticks into line 15, {blank60After} at line 16");
+
+        // ---- 71 Hz mono: the VSYNC rises with VBLANK at line 466 and falls at the wrap ----
+        var m = new Bench();
+        m.Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
+        m.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, true, 0);
+        m.Machine.SystemControlUnit.TimingLatchWrite(0x02, 0);
+        m.RunTo(4);
+        long monoLine = SystemControlUnit.HiResLineTicks;
+        long monoField = 501 * monoLine;
+        m.RunTo(2 * monoField + 465 * monoLine + (220 * 4));
+        bool vsMono = Level(m, Wires.Vsync);
+        bool blankMono = m.Machine.SystemControlUnit.VerticalBlanked;
+        m.RunTo(3 * monoField);
+        bool vsMonoWrap = Level(m, Wires.Vsync);
+        bool blankMonoWrap = m.Machine.SystemControlUnit.VerticalBlanked;
+        Check(vsMono && blankMono && !vsMonoWrap && !blankMonoWrap,
+            "71 Hz mono: VSYNC and VBLANK rise at line 466 and the wrap clears both (no release test there)",
+            $"VSYNC {vsMono} / VBLANK {blankMono} at line 466, {vsMonoWrap} / {blankMonoWrap} at the wrap");
+        Console.WriteLine();
+    }
+
+    // ---- 14. the scroll latch: after DE opens it waits for the next line (#538) -----------------
+
+    static void ScrollWaitsForTheNextLine()
+    {
+        Console.WriteLine("14. the scroll latch — a write before DE opens changes this line, after DE opens it waits for the next (Hatari's Video_HorScroll_Write, #538)");
+
+        var b = new Bench();
+        b.Setup(50);
+
+        // line 100, cycle 40 (tick 160, before DE opens at tick 224): the latch changes at once
+        long early = 100 * Line + 160;
+        b.RunTo(early);
+        b.Machine.Video.RegisterShifter(0x24, 3, true, early);
+        int phaseEarly = b.Machine.Video.PixelPhaseAt(100 * Line + 400);
+        Check(phaseEarly == 3,
+            "a $FF8264 write before DE opens is this line's phase",
+            $"pixel phase {phaseEarly} at line 100 tick 400 (expected 3)");
+
+        // line 101, cycle 100 (tick 400, DE open): held for line 102
+        long late = 101 * Line + 400;
+        b.RunTo(late);
+        b.Machine.Video.RegisterShifter(0x24, 7, true, late);
+        int phaseNow = b.Machine.Video.PixelPhaseAt(101 * Line + 800);
+        int phaseNext = b.Machine.Video.PixelPhaseAt(102 * Line + 100);
+        Check(phaseNow == 3 && phaseNext == 7,
+            "a $FF8264 write after DE opened leaves this line's phase and is the next line's",
+            $"phase {phaseNow} at line 101 tick 800, {phaseNext} at line 102 tick 100 (expected 3, 7)");
+
+        // a prefetch write after DE opened: the prefetch counts for the next line's PRELOAD, not this one
+        long prefetchAt = 103 * Line + 400;
+        b.RunTo(prefetchAt);
+        b.Machine.Video.RegisterShifter(0x25, 1, true, prefetchAt);
+        bool prefetchNow = b.Machine.Video.PrefetchAt(103 * Line + 800);
+        bool prefetchNext = b.Machine.Video.PrefetchAt(104 * Line + 10);
+        int phaseNext2 = b.Machine.Video.PixelPhaseAt(104 * Line + 100);
+        Check(!prefetchNow && prefetchNext && phaseNext2 == 0,
+            "a $FF8265 write after DE opened takes its prefetch (and zero phase) at the next line's boundary",
+            $"prefetch {prefetchNow} at line 103, {prefetchNext} at line 104; phase {phaseNext2} at line 104 (expected false, true, 0)");
         Console.WriteLine();
     }
 

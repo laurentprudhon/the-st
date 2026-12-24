@@ -287,6 +287,12 @@ public sealed partial class SystemControlUnit
     /// <summary>True while the vertical window term V is high.</summary>
     public bool VerticalActive => _v;
 
+    /// <summary>
+    /// True while the vertical blanking window term (`VBLANK`, sheets 29/30) is high: set at line
+    /// 308 (50 Hz) / 258 (60 Hz), released at line 25 / 16 (#538, Hatari's check lines 24 / 15).
+    /// </summary>
+    public bool VerticalBlanked => _vblank;
+
     /// <summary>True while composite blanking is asserted.</summary>
     public bool Blanking => _blank;
 
@@ -481,10 +487,12 @@ public sealed partial class SystemControlUnit
     void RunTests(long instant)
     {
         // the counter's second reload: a field event inside the line (Hatari's intermediate HBL),
-        // before the fixed tests of that instant — the counter the tests read is the reloaded one
+        // before the fixed tests of that instant — the counter the tests read is the reloaded one.
+        // #538: Hatari sets the VSYNC signal at the same intermediate HBL, in colour only.
         if (_reloadAt >= 0 && instant >= _reloadAt)
         {
             _reloadAt = -1;
+            RaiseVsync(instant);
             ReloadVideoCounter();
         }
 
@@ -704,9 +712,21 @@ public sealed partial class SystemControlUnit
         {
             VerticalBlank(instant);
         }
+
+        // #538: VBLANK's release — Hatari's check lines 15 / 24, the first line the term is OFF
+        // 16 (60 Hz) / 25 (50 Hz); the test instant is cycle 502 of the line before it
+        if ((next == 16 && !fifty) || (next == 25 && fifty))
+        {
+            _vblank = false;
+        }
     }
 
-    /// <summary>VBLANK = TRUE: the field's blanking begins (the VBL request waits for the wrap).</summary>
+    /// <summary>
+    /// VBLANK = TRUE: the field's blanking begins (the VBL request waits for the wrap). In colour
+    /// the VSYNC signal is not raised here but at the field's second reload (#538: Hatari's
+    /// intermediate HBL, "same place where video counter is reloaded"); the high-res field has no
+    /// intermediate reload and keeps raising it with VBLANK.
+    /// </summary>
     void VerticalBlank(long instant)
     {
         if (!_vblank)
@@ -716,6 +736,15 @@ public sealed partial class SystemControlUnit
 
         SetBlank(true, instant);
 
+        if (HiResAt(instant))
+        {
+            RaiseVsync(instant);
+        }
+    }
+
+    /// <summary>The VSYNC wire goes high; the fall is written at the field's wrap (#538).</summary>
+    void RaiseVsync(long instant)
+    {
         if (!_vsync)
         {
             _vsync = true;
@@ -802,7 +831,7 @@ public sealed partial class SystemControlUnit
 
         // $FF8265's prefetch buys one extra group a line (#389): the groups stay on the same
         // 64-tick grid and the line fetches four more words.
-        int prefetchWords = (_machine.Video.Prefetch ? 4 : 0);
+        int prefetchWords = (_machine.Video.PrefetchAt(instant) ? 4 : 0);
 
         if (words == 1)
         {
@@ -899,7 +928,8 @@ public sealed partial class SystemControlUnit
     {
         _h = false;
         _hsync = false;
-        _vsync = false;
+        // #538: `_vsync` is not a per-line flag — it holds the field's assertion until the wrap
+        // writes the fall (`EndRasterLine`); clearing it here swallowed the off-write
         _preload = false;
         _preloadEndAt = -1;
         _groupActive = false;
@@ -1000,7 +1030,14 @@ public sealed partial class SystemControlUnit
             _frameStart = instant;
             ReloadVideoCounter();
             _v = false;
-            _vblank = false;
+            if (hi)
+            {
+                // #538: in colour VBLANK spans the wrap — Hatari releases it at line 25 (50 Hz)
+                // / 16 (60 Hz) of the next field; hi-res has no release test (it is raised at
+                // line 466 and cleared here)
+                _vblank = false;
+            }
+
             _vbl = true;
             VblRecords++;
             RecomputeIpl(instant);

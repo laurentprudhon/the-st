@@ -284,7 +284,7 @@ reload; **inside the display or its right border** the chip delays it to the lin
 current line's fetch keeps the old address, the next line starts from the written value, the shift
 persists until the frame's reload (`fieldBase`, #492), and a read answers the delayed value (Hatari
 `Video_ScreenCounter_WriteByte`/`ReadByte`, `VideoCounterDelayedOffset`; the counter itself reloads
-from the base registers twice a field, at the wrap and at line 310/260 cycle 60 — see below). The slot-edge floor is pinned by `check-counters` and
+from the base registers twice a field, at the wrap and at line 310/260 cycle 60 — where the colour field also raises `VSYNC` (#538) — see below). The slot-edge floor is pinned by `check-counters` and
 the oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`); the delayed store by `check-counters`'
 counter-store row (#492).
 
