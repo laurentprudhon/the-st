@@ -154,7 +154,8 @@ STE counter-store rule (#524); the base-latch rule (#534); **the VBL request at 
   `10b8e8ff…` (desktop 1121) and mono `acac2e84…`/`d3f8bf2f…` (desktop 1191) — the streams are
   unchanged by the second reload, the digests moved — if not yet blessed, re-take both boots
   and ask again before relying on them. At `9da1afc3` (#538) both pairs moved and the streams
-  with them: colour `6c132185…`/`d059c301…`, mono `3e21ad1b…`/`7bceed69…` (desktop 1121 / 1191).
+  with them: colour `6c132185…`/`d059c301…`, mono `3e21ad1b…`/`7bceed69…` (desktop 1121 / 1191) —
+  blessed on the owner's word (`scripts/cpu-shape-check.sh`).
 - `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean committed
   tree (quote the stamp with its commit).
 

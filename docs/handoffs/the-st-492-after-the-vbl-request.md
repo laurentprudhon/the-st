@@ -237,7 +237,8 @@ Checks unchanged and green (this sitting's runs): `check-fdc` 83, `check-beam` 3
     317 500 PASS, interface PASS, **G8 PASS** (parent 11.66 / 11.58 / 11.23 vs child 11.49 /
     10.97 / 11.07 ms, deltas −0.51 / −0.28 / −0.04, median −0.28 ms, frames median 11.07 ms);
     the two fold rows FAIL = the bless ask (colour `6c132185…`/`d059c301…`, mono
-    `3e21ad1b…`/`7bceed69…` desktop 1191).
+    `3e21ad1b…`/`7bceed69…` desktop 1191) — **blessed on the owner's word** in the commit after
+    `f55d5224` (`scripts/cpu-shape-check.sh` EXPECT_* constants and the bless block).
   - `scripts/validate.sh` → `runs/20261224T134702Z` **PASS** (3 790 ok, 0 FAIL).
 - Earlier, before the second reload:
   - shape on `9e286db5` (parent `f48cdf1d`) → `runs/20261224T003611Z/shape`: G8 PASS, fold rows

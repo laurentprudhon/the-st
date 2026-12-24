@@ -499,13 +499,26 @@ EXPECT_MAME_FILES=127
 # Wake chains re-blessed on the same tree: SCU 7 134 899 wakes (hash `404ac1b1…` → `5fe5d73d…`),
 # MFP 218 858 wakes (hash `166b6399…` → `09cd4d0d…`) — the wake counts identical to the parent's,
 # the hashes moved by the first PSG writes in frames 6–12; scripted legs unchanged.
-EXPECT_DIGEST=ec6d726f
-EXPECT_STREAM=09ac2451
+# **Blessed 2026-12-24, on the owner's word** (*"bless the folds, merge, push, close"*) for **#538**,
+# the STE video timings aligned on Hatari: VSYNC raised at the field's second reload (line 310/260,
+# cycle 60), its fall written at the wrap, VBLANK spanning the wrap (released line 25/16), the hscroll
+# latch held to the next line when written after `DE` opened. Measured on `9da1afc3` (parent
+# `origin/main`):
+#   colour  **6c132185… / d059c301…**, desktop executed **1121**, 68 251.7 pops a frame,
+#           17 103 054 instructions, 40 487 532 bus cycles, 58 633 304 batches
+#   mono    **3e21ad1b… / 7bceed69…**, desktop executed **1191**, 73 460.1 pops a frame,
+#           17 802 497 instructions, 42 175 417 bus cycles, 65 017 118 batches
+# Both the digest and the stream moved (the VSYNC write instants are recorded); wake chains
+# re-blessed on the same tree: SCU 7 134 840 wakes (`390c8933…` → `47433e34…`), MFP 218 905 wakes
+# (`19b6a583…` → `3837fd09…`); scripted traces re-cut 29 807 lines (`5aa8fec7…` → `ceb186d6…`) and
+# 5 225 lines (`90833001…` → `53565343…`, reason only).
+EXPECT_DIGEST=6c132185
+EXPECT_STREAM=d059c301
 EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=7e4061c2
-EXPECT_MONO_STREAM=e1657716
-EXPECT_MONO_DESKTOP=891
+EXPECT_MONO_DIGEST=3e21ad1b
+EXPECT_MONO_STREAM=7bceed69
+EXPECT_MONO_DESKTOP=1191
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
 # allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
