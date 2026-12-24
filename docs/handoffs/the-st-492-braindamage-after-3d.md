@@ -93,6 +93,12 @@ insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release repl
 - **The 11 buffers** `$050080 + k·$8000` (`k = 0..10`) hold the icosahedron frames; the section's
   init (`$5286`) copies the `$ED4E` template into them (black + the "LAUNCH" column). `$0A8000`
   holds a striped block and is **not** in the walk (the ring covers `$050000…$0A0000`).
+- **The VBL request is at the wrap, after the reload** (fifth sitting); Steem SSE agrees (reload
+  at line 310 cycle 70 + again at the trigger, request at line 0 cycle 68; mono line 500 cycle 0,
+  request line 0 cycle 0 — record §1b). **Residue, not measured**: Steem and Hatari reload the
+  counter three lines before the field's end (line 310) as well as at the VBL; the-st reloads only
+  at the wrap, so lines 310–312 still walk from a written counter. Nothing in the demo writes
+  there.
 - **The VBL handler's shape** (this section, `$53BA`): a palette write (8 words from `$97AC`),
   then a 14-byte-record ring at `$635C` (`move.b (a0)+,$FF8205`, `move.b (a0)+,$FF8207`,
   `sf.b $FF820F`), plus the 28-byte `movep` sound buffer into `$401–$437` from the `$6350`

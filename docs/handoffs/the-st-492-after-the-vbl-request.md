@@ -41,6 +41,36 @@ Reference: Hatari asserts its VBL at HBL 0 and calls `Video_RestartVideoCounter(
 real-ST order ("done 3 HBL before starting a new VBL"). The demo works on hardware, so the
 reload precedes the interrupt.
 
+## 1b. The Steem cross-check (added after the landing)
+
+Steem SSE 4.2.0 R10 (`/opt/data/the-st/steemsse-V4.2.0_R10/steem`): `TGlue::GetNextVideoEvent`
+(glue.cpp), `event_start_vbl` / `event_trigger_vbi` (run.cpp), `VBLInterrupt` (glue.cpp),
+constants in `headers/parameters.h`. Steem agrees with the rule: the counter reloads from
+`vbase` **before** the VBL request, and the request is raised on **line 0** of the new field:
+
+| machine | counter reload | VBL request |
+|---|---|---|
+| Steem (50 Hz, STE) | line **310** (nLines−3), cycle 70 (`GLU_RELOADVC_50` 70, `HblShift` 0) and again at the trigger (`Mmu.VideoCounter = vbase`, "we copy at start and stop") | line 0, cycle **68** (`GLU_ENABLEVBI_50` 64 + 4 on STE) — `vbl_pending = true`, `update_ipl` |
+| Steem (60 Hz) | line 260, cycle 66 | line 0, cycle 64 |
+| Steem (71 Hz mono) | line **500** (nLines−1), cycle 0 (`GLU_RELOADVC_70` 0) | line 0, cycle **0** (`ENABLE_VBI[71] = 0`) |
+| Hatari | HBL 310 cycle 48 (special case), and `Video_RestartVideoCounter` at the VBL | HBL 0 |
+| the-st (this rule) | the wrap (313 / 263 / 501) | the wrap, after the reload |
+
+Three points from the comparison:
+
+1. **Order**: both oracles reload before the request — the-st now matches. Steem's comment is
+   explicit: "Video counter is reloaded 3 lines before the end of the frame (colour); VBLANK is
+   already on since a couple of scanlines" — which also confirms `VBLANK` as a separate window
+   term (the-st's 308) from the request.
+2. **Residue — the reload instant**: Steem and Hatari reload the counter three lines before the
+   field's end (line 310, cycle 70/74) and again at the VBL; the-st reloads only at the wrap
+   (313). So for a guest that writes `$FF8205`/`$FF8207` in lines 310–312 the-st still walks
+   from the written counter where both oracles have the base; nothing in the demo does this
+   (its handler writes at the VBL), so no row and no change in this landing.
+3. **Residue — the request's sub-line instant**: Steem raises the request 68 cycles into line 0
+   (mono: 0), Hatari at HBL 0, the-st at the wrap instant (line 0, cycle 0 plus the CPU's
+   interrupt latency). The demo's handler only cares that it is after the reload.
+
 ## 2. The measurement that named it
 
 - **Hatari at the anchor** (`hatari-shots.py`, `b pc=$0c3062 :8784` + `m w 0xff8201-0xff8209`,
