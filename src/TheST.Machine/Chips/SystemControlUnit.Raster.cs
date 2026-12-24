@@ -75,6 +75,13 @@ public sealed partial class SystemControlUnit
     public const int HiResVerticalTestCycle = 220;
 
     /// <summary>
+    /// The counter's second reload, three lines before the field's end: Hatari's
+    /// `RESTART_VIDEO_COUNTER_CYCLE_STE` (60 on the STE timing table; 56 on the STF's) at HBL 310
+    /// (50 Hz) or 260 (60 Hz) — the VBL's reload at the wrap is the first (#492).
+    /// </summary>
+    public const int ReloadCycle = 60;
+
+    /// <summary>
     /// One raster's nominal numbers for the latches as they stand — a *description* of the timing
     /// machine in force, never the field's length (that is emergent). Kept the shape the readers
     /// (<c>RasterNow.Lines</c>, <c>FirstActive</c>, <c>Groups</c>, …) already ask for.
@@ -217,6 +224,7 @@ public sealed partial class SystemControlUnit
     /// and the next line starts shifted by this delta (Hatari `VideoCounterDelayedOffset`).
     /// </summary>
     long _vaPendingDelta;
+    long _reloadAt = -1;
 
     // the line history (LineAt answers the line containing an instant — no divided modulo)
     readonly long[] _histStart = new long[1024];
@@ -278,6 +286,12 @@ public sealed partial class SystemControlUnit
 
     /// <summary>True while the vertical window term V is high.</summary>
     public bool VerticalActive => _v;
+
+    /// <summary>
+    /// True while the vertical blanking window term (`VBLANK`, sheets 29/30) is high: set at line
+    /// 308 (50 Hz) / 258 (60 Hz), released at line 25 / 16 (#538, Hatari's check lines 24 / 15).
+    /// </summary>
+    public bool VerticalBlanked => _vblank;
 
     /// <summary>True while composite blanking is asserted.</summary>
     public bool Blanking => _blank;
@@ -352,6 +366,19 @@ public sealed partial class SystemControlUnit
             uint raw = (_vaLineStart + (uint)(2 * words)) & 0xFFFFFF;
             _vaPendingDelta = (long)written - (long)raw;
         }
+    }
+
+    /// <summary>
+    /// The `FRAME` pulse: the counter takes the base latches and its line offset starts again.
+    /// Read twice a field — at the wrap (the VBL line, #492's first reload) and three lines before
+    /// the field's end (line 310 / 260 cycle 60, Hatari's intermediate HBL — #492's second).
+    /// </summary>
+    void ReloadVideoCounter()
+    {
+        _frameVaBase = VideoBase & 0xFFFFFE;
+        _fieldVaOffset = 0;
+        _vaPendingDelta = 0;
+        _vaLineStart = _frameVaBase;
     }
 
     /// <summary>The software's video base: `$FF8201`/`$FF8203`/`$FF820D` (A23–A16, A15–A8, A7–A0).</summary>
@@ -443,6 +470,11 @@ public sealed partial class SystemControlUnit
             next = _preloadEndAt;
         }
 
+        if (_reloadAt >= clock && _reloadAt < next)
+        {
+            next = _reloadAt;
+        }
+
         if (_groupActive && _groupNextTick >= clock && _groupNextTick < next)
         {
             next = _groupNextTick;
@@ -454,6 +486,16 @@ public sealed partial class SystemControlUnit
     /// <summary>Evaluate every horizontal test whose cycle is this instant.</summary>
     void RunTests(long instant)
     {
+        // the counter's second reload: a field event inside the line (Hatari's intermediate HBL),
+        // before the fixed tests of that instant — the counter the tests read is the reloaded one.
+        // #538: Hatari sets the VSYNC signal at the same intermediate HBL, in colour only.
+        if (_reloadAt >= 0 && instant >= _reloadAt)
+        {
+            _reloadAt = -1;
+            RaiseVsync(instant);
+            ReloadVideoCounter();
+        }
+
         // ---- the fixed cycle tests (each at its own stored instant) -----------------------------
         while (_testIdx < _lineTestTicks.Length && _lineTestTicks[_testIdx] <= instant)
         {
@@ -670,21 +712,39 @@ public sealed partial class SystemControlUnit
         {
             VerticalBlank(instant);
         }
+
+        // #538: VBLANK's release — Hatari's check lines 15 / 24, the first line the term is OFF
+        // 16 (60 Hz) / 25 (50 Hz); the test instant is cycle 502 of the line before it
+        if ((next == 16 && !fifty) || (next == 25 && fifty))
+        {
+            _vblank = false;
+        }
     }
 
-    /// <summary>VBLANK = TRUE: the field's blanking begins, and the VBL request is raised (per field).</summary>
+    /// <summary>
+    /// VBLANK = TRUE: the field's blanking begins (the VBL request waits for the wrap). In colour
+    /// the VSYNC signal is not raised here but at the field's second reload (#538: Hatari's
+    /// intermediate HBL, "same place where video counter is reloaded"); the high-res field has no
+    /// intermediate reload and keeps raising it with VBLANK.
+    /// </summary>
     void VerticalBlank(long instant)
     {
         if (!_vblank)
         {
             _vblank = true;
-            _vbl = true;
-            VblRecords++;
-            RecomputeIpl(instant);
         }
 
         SetBlank(true, instant);
 
+        if (HiResAt(instant))
+        {
+            RaiseVsync(instant);
+        }
+    }
+
+    /// <summary>The VSYNC wire goes high; the fall is written at the field's wrap (#538).</summary>
+    void RaiseVsync(long instant)
+    {
         if (!_vsync)
         {
             _vsync = true;
@@ -771,7 +831,7 @@ public sealed partial class SystemControlUnit
 
         // $FF8265's prefetch buys one extra group a line (#389): the groups stay on the same
         // 64-tick grid and the line fetches four more words.
-        int prefetchWords = (_machine.Video.Prefetch ? 4 : 0);
+        int prefetchWords = (_machine.Video.PrefetchAt(instant) ? 4 : 0);
 
         if (words == 1)
         {
@@ -868,7 +928,8 @@ public sealed partial class SystemControlUnit
     {
         _h = false;
         _hsync = false;
-        _vsync = false;
+        // #538: `_vsync` is not a per-line flag — it holds the field's assertion until the wrap
+        // writes the fall (`EndRasterLine`); clearing it here swallowed the off-write
         _preload = false;
         _preloadEndAt = -1;
         _groupActive = false;
@@ -890,6 +951,19 @@ public sealed partial class SystemControlUnit
         // until the next frame boundary; the write nets `WVIDBH*` have no other reader, #492).
         // `EndRasterLine`'s wrap block is that reload — nothing samples the base here.
         _vaLineStart = (_frameVaBase + _fieldVaOffset) & 0xFFFFFF;
+
+        // #492: the field's second reload (Hatari's intermediate HBL: `RestartVideoCounter` at HBL
+        // 310 cycle 60 for 50 Hz, 260 cycle 60 for 60 Hz — `RESTART_VIDEO_COUNTER_LINE_50HZ` is
+        // `SCANLINES_PER_FRAME_50HZ-3`, and Hatari runs it "only in low/med res")
+        _reloadAt = -1;
+        if (!HiResAt(instant))
+        {
+            bool f50 = Freq50At(instant);
+            if ((f50 && _line == 310) || (!f50 && _line == 260))
+            {
+                _reloadAt = instant + ((long)ReloadCycle * CycleClockTicks);
+            }
+        }
 
         for (int i = 0; i < TestClocks.Length; i++)
         {
@@ -954,12 +1028,19 @@ public sealed partial class SystemControlUnit
         {
             _line = 0;
             _frameStart = instant;
-            _fieldVaOffset = 0;
-            _vaPendingDelta = 0;
-            _frameVaBase = VideoBase & 0xFFFFFE;
-            _vaLineStart = _frameVaBase;
+            ReloadVideoCounter();
             _v = false;
-            _vblank = false;
+            if (hi)
+            {
+                // #538: in colour VBLANK spans the wrap — Hatari releases it at line 25 (50 Hz)
+                // / 16 (60 Hz) of the next field; hi-res has no release test (it is raised at
+                // line 466 and cleared here)
+                _vblank = false;
+            }
+
+            _vbl = true;
+            VblRecords++;
+            RecomputeIpl(instant);
             if (_vsync)
             {
                 _vsync = false;
