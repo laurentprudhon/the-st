@@ -75,6 +75,73 @@ Three points from the comparison:
    (mono: 0), Hatari at HBL 0, the-st at the wrap instant (line 0, cycle 0 plus the CPU's
    interrupt latency). The demo's handler only cares that it is after the reload.
 
+## 1c. The STE timings against Hatari's STE table, at 50 Hz, 60 Hz and 71 Hz
+
+Measured by a scratch probe (`/opt/data/cache/scratch-492/timcmp`: `Machine`, `Launch` both chips,
+sync latch / mode latch at 0, three fields to settle, then one full field sampled every 4 ticks on
+`Wires.De`, `Wires.Blank`, `Wires.Hsync`, `Wires.Vsync` and `VerticalActive`), against Hatari's
+STE timing table (`hatari/src/video.c:1013–1065`, `src/includes/video.h:41–72,127–130`).
+
+| term | 50 Hz Hatari | 50 Hz the-st | 60 Hz Hatari | 60 Hz the-st | 71 Hz Hatari | 71 Hz the-st |
+|---|---|---|---|---|---|---|
+| line clocks | 512 | 512 | 508 | 508 | 224 | 224 |
+| field lines | 313 | 313 | 263 | 263 | 501 | 501 |
+| PRELOAD start | 40 | 40 | 36 | 36 | 0 | 0 |
+| H / DE on | 56 | 56 | 52 | 52 | 4 | 4 |
+| H / DE off | 376 | 376 | 372 | 372 | 164 | 164 |
+| BLANK off | 28 | 28 | 24 | 24 | — | — |
+| BLANK on | 448 | 448 | 448 | 448 | 184 | 184 |
+| HSYNC on / off | 460 / 500 | 460 / 500 | 456 / 496 | 456 / 496 | none modelled | 172 / 212 |
+| V on line | 63 | 63 (test at 62 c502) | 34 | 34 (33 c502) | **34** (`FIXME: 34 is not verified`) | **66** (65 c220) |
+| V off line | 263 | 263 (262 c502) | 234 | 234 (233 c502) | **434** | **466** (465 c220) |
+| VBLANK on | 308 (check 307) | 308 (307 c502) | 258 (check 257) | 258 | **none** (`VBlank_On_Hi_CheckLine` = 501, never reached; "no blank in mono mode ?") | **466** |
+| VBLANK off | line **25** (check 24) | **the wrap (line 0)** | line **16** (check 15) | the wrap | — | the wrap |
+| VSYNC on | **310 c60** (the intermediate HBL — same instant as the 2nd reload) | **308 c502** (at VBLANK) | **260 c60** | **258 c502** | **501** (`not tested on real HW`) | **466** |
+| VSYNC off | at the VBL (`Video_ClearOnVBL`) | at the wrap — *never written* (see 3) | same | same | same | same |
+| 2nd counter reload | 310 c60 | 310 c60 | 260 c60 | 260 c60 | none | none |
+| VBL (level 4) | HBL 0 | the wrap | the wrap | the wrap | the wrap | the wrap |
+| HBL interrupt | line end (`Hbl_Int_Pos` 512/508/224 on the STE) | line end | ✓ | ✓ | ✓ | ✓ |
+
+Agrees: the lengths, the whole colour horizontal table (preload, H/DE, BLANK, HSYNC), V in
+colour, VBLANK-on in colour, the second reload, VBL, HBL.
+
+Still differs (colour):
+1. **VSYNC assertion** — the-st raises it at `VBLANK` (308/258, cycle 502); Hatari at the
+   intermediate HBL (310/260, cycle 60), "same place where video counter is reloaded" (release
+   notes 2.3.0). About 1.9 lines later in Hatari.
+2. **VBLANK release** — the-st clears it at the wrap; Hatari at line 25 (50 Hz) / 16 (60 Hz).
+3. **The VSYNC wire never falls in the model** — `BeginRasterLine` sets `_vsync = false` at
+   every line start (no write), so the wrap's `if (_vsync) Write(0)` never runs: after the first
+   assertion the wire stays 1 (the probe saw no edge in 315 lines). A defect of the model
+   (pre-existing), invisible to the tube (which commits on `SealField`).
+
+Still differs (71 Hz mono):
+4. **The V window**: 66…466 here, 34…434 in Hatari — both declared (Hatari's own comment says 34
+   is not verified; the design calls the mono table "a declared reading, not a silicon claim").
+5. **VBLANK in mono**: raised at 466 here, never set in Hatari ("no blank in mono mode ?").
+6. **VSYNC in mono**: at 466 here, `VSync_On_Line_Hi = 501` in Hatari (never reached, untested).
+7. **HSYNC in mono**: 172/212 here (LINE−52/−12); Hatari has no hi-res HSYNC position.
+
+## 1d. When a register value is latched — the-st, Hatari, and the silicon study
+
+| register | the-st | Hatari | `research/gstmcu-silicon-implementation.md` |
+|---|---|---|---|
+| `$FF8201/03/0D` video base | stored at the store; read **only at the two FRAME reloads** (wrap, 310/260 c60); a write to 01/03 clears 0D; high byte `& $3F` | `Video_ScreenBase_WriteByte` stores (masked; 0D cleared on STE); read at `Video_RestartVideoCounter` (both reloads) | **documented**: `WVIDB*` write nets, no reader but the counter's reload path, gated by `FRAME` (§5.3, §5.5 step 4) — the reload-at-FRAME rule is the study's |
+| `$FF8205/07/09` counter | immediate before the line's fetch window / on a line that never fetches; inside the display or right border held to the line's close; shift persists to the frame reload; read answers the delayed value | immediate if `LineCycles <= MMUStartCycle` on the line or outside active lines; right border deferred to the line's close; display on → `VideoCounterDelayedOffset` | **not in the study**: the counter's 24-bit storage and read-back pair are documented, the write-to-effect rule is oracle-only (Hatari, Steem `UpdateVideoCounter`) — a declared reading |
+| `$FF820A` sync | stored; **FREQ effective one CPU clock (4 ticks) later** (`_freqEffectiveAt = instant + 4`), RES immediate | `Video_Sync_WriteByte`: applied at the store (`Video_Update_Glue_State` decides if this line still changes) — no lag | study: `SYNCSEL` bit 0, window-term polarity (sheets 3/29) — nothing on a one-clock latency: the **lag is the community model's** (Troed's page: "820a is latched one cycle later than 8260"), not the study's |
+| `$FF8260/$FF8261` mode | GSTMCU timing latch `_mde` immediate; Shifter plane latch immediate; line length decided at the cycle 56 test | `Video_Res_WriteByte` → `Video_WriteToGlueRes` (immediate, in-line cut-off) + Shifter latch | **documented twice-decoded**: the register exists in the GLUE and in the Shifter (§3.5 nets, §6.7) — the duplication is the study's; the take-effect instant is not timed there |
+| `$FF8264/$FF8265` hscroll | one shared 4-bit latch taken **at the store** (the write changes the pixel phase/offset from the next pixel) | `Video_HorScroll_Write`: now if before `HDE_On` on the line or outside active lines, else **line n+1** (`NewHWScroll*` applied at line end) | study: `$FF8264/65` fine scroll exist beside the `$FF820A` overlap bit (§4, line 257) — no instant → the "next line" rule is Hatari's, not ours |
+| `$FF820F` line width | stored; stride applied at the line's close (`LineWidthBytes()`) | `Video_LineWidth_WriteByte`: `LineWidth = NewWidth` if active and `LineCycles <= DisplayEndCycle`, else delayed | study: `RLOCH` line-width register (sheet 15) — no instant |
+| palette `$FF8240–$FF825E` | sampled **at the pixel's own tick** (a store shows from the next pixel emitted) | `Video_ColorReg_WriteWord` → `pHBLPalettes[idx]` for the scanline (line granularity; Spec512 for cycle palettes) | the Shifter's palette path is the shifter study's (`research/gst-shifter-implementation.md`); the pins carry the colour of the pixel being emitted — our per-tick rule is that study's, Hatari's per-line is its rendering model |
+
+So the mapping: the base latch and the two reloads are the study's; the duplicated mode register
+is the study's; the **rest of the latch instants — the counter's delayed store, the one-clock
+FREQ lag, the hscroll next-line rule, the line-width cut-off, the palette tick — have no
+sheet-level source**: they are the oracles' (Hatari and Steem) or the community model's, and
+are declared readings. Two differences against Hatari stand there: the hscroll write is immediate
+here and next-line in Hatari; the palette is per-pixel here and per-line in Hatari (Hatari's
+is a rendering granularity; the real Shifter's pins follow the pixel).
+
 ## 2. The measurement that named it
 
 - **Hatari at the anchor** (`hatari-shots.py`, `b pc=$0c3062 :8784` + `m w 0xff8201-0xff8209`,
