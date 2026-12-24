@@ -207,19 +207,23 @@ Checks unchanged and green (this sitting's runs): `check-fdc` 83, `check-beam` 3
 
 ## 4. Gates
 
-- `scripts/cpu-shape-check.sh origin/main` on the **merged tip** `9e286db5` (parent `f48cdf1d`)
-  → `runs/20261224T003611Z/shape`: corpus 317 500 / 317 500 PASS, interface PASS, **G8 PASS**
-  (parent 11.65 / 11.14 / 11.34 vs child 10.97 / 10.93 / 10.84 ms, deltas −0.63 / −0.05 /
-  −0.24, median −0.24 ms, frames median 10.93 ms, `pops a frame` 68 221.3 vs 68 251.7); the
-  two fold rows FAIL = the bless ask (colour bar `ec6d726f…`/`09ac2451…`, mono
-  `7e4061c2…`/`e1657716…` desktop 891).
-  An earlier run on `5ae8a5f7` (parent `456a4d97`, before #450–#451 landed) read G8 red on the
-  absolute with the parent above the budget too (parent 12.16 / 12.42 / 11.40 ms, child
-  11.79 / 11.62 / 11.18, median −0.11 ms) — a host reading, siblings grading.
-- `scripts/validate.sh` on the **merged tip** `9e286db5` → `runs/20261224T004930Z` **PASS**
-  (3 777 ok, 0 FAIL; G5/G6 green on the colour tube, L1's desktop at 1191, G9 green). The
-  pre-#451 run on `5ae8a5f7` had one FAIL, L1's mono desktop window (1191 outside 700–1000),
-  re-based in `384930c5`.
+- Tip `38fe5c5d` (the second reload) + docs `8f7c7f46`, `6bb9cb9e` (docs only: the tree's
+  `src tools tests TheST.sln` hash is `9d1c11ba…` at all three).
+  - `scripts/cpu-shape-check.sh origin/main` on `38fe5c5d` (parent `f48cdf1d`) →
+    `runs/20261224T055031Z/shape`: corpus 317 500 / 317 500 PASS, interface PASS, **G8 PASS**
+    (parent 11.66 / 11.29 / 11.14 vs child 10.90 / 11.63 / 11.06 ms, deltas −0.75 / +0.73 /
+    +0.00, median +0.00 ms, frames median 11.06 ms); the two fold rows FAIL = the bless ask
+    (colour `18f00f48…`/`10b8e8ff…`, mono `acac2e84…`/`d3f8bf2f…` desktop 1191).
+  - `scripts/validate.sh` on `38fe5c5d` → `runs/20261224T055948Z` **PASS** (3 780 ok, 0 FAIL).
+- Earlier, before the second reload:
+  - shape on `9e286db5` (parent `f48cdf1d`) → `runs/20261224T003611Z/shape`: G8 PASS, fold rows
+    the bless ask (`fb4c52e9…`/`10b8e8ff…`, `322a4b07…`/`d3f8bf2f…`); validate on `9e286db5` →
+    `runs/20261224T004930Z` PASS (3 777 ok).
+  - shape on `5ae8a5f7` (parent `456a4d97`) → `runs/20261223T232920Z/shape`: G8 red on the
+    absolute with the parent above the budget too (parent 12.16 / 12.42 / 11.40 ms, child
+    11.79 / 11.62 / 11.18, median −0.11 ms) — a host reading, siblings grading; validate on
+    `5ae8a5f7` → one FAIL, L1's mono desktop window (1191 outside 700–1000), re-based in
+    `384930c5`.
 
 ## 5. What the rule does not fix
 
