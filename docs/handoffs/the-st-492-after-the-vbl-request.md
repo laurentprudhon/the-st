@@ -122,6 +122,13 @@ Still differs (71 Hz mono):
 6. **VSYNC in mono**: at 466 here, `VSync_On_Line_Hi = 501` in Hatari (never reached, untested).
 7. **HSYNC in mono**: 172/212 here (LINE−52/−12); Hatari has no hi-res HSYNC position.
 
+**Ruled and landed as #538 (`9da1afc3`).** Aligned on Hatari, where its value carries a
+community-fix history: the VSYNC assertion at the second reload's instant (310/260 cycle 60) with
+its fall written at the wrap (the wire was stuck high: `BeginRasterLine` cleared `_vsync` every
+line), VBLANK released at line 25 / 16, and the hscroll latch held to the next line when written
+after `DE` opened (below, §1d). Kept: the 71 Hz mono table (Hatari's mono values are its own
+`FIXME` / never-reached / untested), the per-pixel palette and the one-clock FREQ lag.
+
 ## 1d. When a register value is latched — the-st, Hatari, and the silicon study
 
 | register | the-st | Hatari | `research/gstmcu-silicon-implementation.md` |
@@ -141,6 +148,16 @@ sheet-level source**: they are the oracles' (Hatari and Steem) or the community 
 are declared readings. Two differences against Hatari stand there: the hscroll write is immediate
 here and next-line in Hatari; the palette is per-pixel here and per-line in Hatari (Hatari's
 is a rendering granularity; the real Shifter's pins follow the pixel).
+
+**Ruled and landed as #538 (`9da1afc3`).** The hscroll instant now follows Hatari (`$FF8264`/
+`$FF8265` written at or before `DE` opens change this line; after `DE` opened they wait for the next
+line's boundary — `Video.ScrollAt`/`PrefetchAt`/`PixelPhaseAt`, `ScrollLatchAt`). The palette stays
+per-tick and the FREQ lag stays one clock. Witnesses: `check-beam` 36 → 46 (sections 13 and 14,
+red on the parent: 8 of 10 rows fail); goldens re-blessed (`ceb186d6…` scu scripted, `47433e34…`
+boot scu 7 134 840 wakes, `53565343…` mfp scripted 1 125 lines — only the `reason` field, the
+engine-global record seq shifting with the new VSYNC record, `3837fd09…` boot mfp 218 905 wakes);
+folds at `9da1afc3`: colour `6c132185…`/`d059c301…` (desktop 1121, 68 251.7 pops), mono
+`3e21ad1b…`/`7bceed69…` (desktop 1191, 17 802 497 instructions, 73 460.1 pops).
 
 ## 2. The measurement that named it
 
@@ -215,6 +232,13 @@ Checks unchanged and green (this sitting's runs): `check-fdc` 83, `check-beam` 3
     +0.00, median +0.00 ms, frames median 11.06 ms); the two fold rows FAIL = the bless ask
     (colour `18f00f48…`/`10b8e8ff…`, mono `acac2e84…`/`d3f8bf2f…` desktop 1191).
   - `scripts/validate.sh` on `38fe5c5d` → `runs/20261224T055948Z` **PASS** (3 780 ok, 0 FAIL).
+- Tip `9da1afc3` (#538: VSYNC at the reload, its wire fall, VBLANK release, the hscroll latch):
+  - `scripts/cpu-shape-check.sh origin/main` → `runs/20261224T133801Z/shape`: corpus 317 500 /
+    317 500 PASS, interface PASS, **G8 PASS** (parent 11.66 / 11.58 / 11.23 vs child 11.49 /
+    10.97 / 11.07 ms, deltas −0.51 / −0.28 / −0.04, median −0.28 ms, frames median 11.07 ms);
+    the two fold rows FAIL = the bless ask (colour `6c132185…`/`d059c301…`, mono
+    `3e21ad1b…`/`7bceed69…` desktop 1191).
+  - `scripts/validate.sh` → `runs/20261224T134702Z` **PASS** (3 790 ok, 0 FAIL).
 - Earlier, before the second reload:
   - shape on `9e286db5` (parent `f48cdf1d`) → `runs/20261224T003611Z/shape`: G8 PASS, fold rows
     the bless ask (`fb4c52e9…`/`10b8e8ff…`, `322a4b07…`/`d3f8bf2f…`); validate on `9e286db5` →
@@ -241,7 +265,8 @@ remaining difference is a shape/phase one with agreeing RAM — the next sitting
   and OOM'd three times on this 15 GB host whenever a sibling boot was in flight; the
   200-frame mono boot answers the same shas before and after (`e192bb20…`/`425f0269…`).
 - **Fixed** (`384930c5`): `validate.sh` L1's mono desktop window (891 → 1191).
-- Nothing filed.
+- **Filed #538, landed on this branch** (`9da1afc3`): the four aligned timelines above, witnesses
+  `check-beam` 13/14, goldens re-blessed, design updated.
 
 ## 7. Traps that turned out real
 

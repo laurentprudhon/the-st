@@ -98,6 +98,13 @@ insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release repl
   at line 310 cycle 70 + again at the trigger, request at line 0 cycle 68; mono line 500 cycle 0,
   request line 0 cycle 0 — record §1b). **The second reload follows Hatari** (`38fe5c5d`):
   line 310 (50 Hz) / 260 (60 Hz) cycle 60, not in hi-res; `check-counters` `TheSecondReload`.
+- **#538 landed (`9da1afc3`)**: the STE timings Hatari carries a community-fix history for —
+  VSYNC raised at the second reload (310/260 cycle 60) and its fall written at the wrap, VBLANK
+  released at line 25 / 16 (it spans the wrap), the hscroll latch held to the next line when
+  written after `DE` opened; kept: the 71 Hz mono table, the per-pixel palette, the one-clock
+  FREQ lag (record §1c/§1d). Witnesses `check-beam` 36 → 46; goldens re-blessed (scu `ceb186d6…`/
+  `47433e34…`, mfp `53565343…`/`3837fd09…`); folds moved: colour `6c132185…`/`d059c301…`, mono
+  `3e21ad1b…`/`7bceed69…`.
 - **The VBL handler's shape** (this section, `$53BA`): a palette write (8 words from `$97AC`),
   then a 14-byte-record ring at `$635C` (`move.b (a0)+,$FF8205`, `move.b (a0)+,$FF8207`,
   `sf.b $FF820F`), plus the 28-byte `movep` sound buffer into `$401–$437` from the `$6350`
@@ -146,7 +153,8 @@ STE counter-store rule (#524); the base-latch rule (#534); **the VBL request at 
   desktop 891); the fifth sitting's bless ask on the tip `38fe5c5d` is colour `18f00f48…`/
   `10b8e8ff…` (desktop 1121) and mono `acac2e84…`/`d3f8bf2f…` (desktop 1191) — the streams are
   unchanged by the second reload, the digests moved — if not yet blessed, re-take both boots
-  and ask again before relying on them.
+  and ask again before relying on them. At `9da1afc3` (#538) both pairs moved and the streams
+  with them: colour `6c132185…`/`d059c301…`, mono `3e21ad1b…`/`7bceed69…` (desktop 1121 / 1191).
 - `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean committed
   tree (quote the stamp with its commit).
 
