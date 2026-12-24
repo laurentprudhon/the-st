@@ -75,6 +75,13 @@ public sealed partial class SystemControlUnit
     public const int HiResVerticalTestCycle = 220;
 
     /// <summary>
+    /// The counter's second reload, three lines before the field's end: Hatari's
+    /// `RESTART_VIDEO_COUNTER_CYCLE_STE` (60 on the STE timing table; 56 on the STF's) at HBL 310
+    /// (50 Hz) or 260 (60 Hz) — the VBL's reload at the wrap is the first (#492).
+    /// </summary>
+    public const int ReloadCycle = 60;
+
+    /// <summary>
     /// One raster's nominal numbers for the latches as they stand — a *description* of the timing
     /// machine in force, never the field's length (that is emergent). Kept the shape the readers
     /// (<c>RasterNow.Lines</c>, <c>FirstActive</c>, <c>Groups</c>, …) already ask for.
@@ -217,6 +224,7 @@ public sealed partial class SystemControlUnit
     /// and the next line starts shifted by this delta (Hatari `VideoCounterDelayedOffset`).
     /// </summary>
     long _vaPendingDelta;
+    long _reloadAt = -1;
 
     // the line history (LineAt answers the line containing an instant — no divided modulo)
     readonly long[] _histStart = new long[1024];
@@ -354,6 +362,19 @@ public sealed partial class SystemControlUnit
         }
     }
 
+    /// <summary>
+    /// The `FRAME` pulse: the counter takes the base latches and its line offset starts again.
+    /// Read twice a field — at the wrap (the VBL line, #492's first reload) and three lines before
+    /// the field's end (line 310 / 260 cycle 60, Hatari's intermediate HBL — #492's second).
+    /// </summary>
+    void ReloadVideoCounter()
+    {
+        _frameVaBase = VideoBase & 0xFFFFFE;
+        _fieldVaOffset = 0;
+        _vaPendingDelta = 0;
+        _vaLineStart = _frameVaBase;
+    }
+
     /// <summary>The software's video base: `$FF8201`/`$FF8203`/`$FF820D` (A23–A16, A15–A8, A7–A0).</summary>
     public uint VideoBase =>
         ((uint)_regs[0x201] << 16)
@@ -443,6 +464,11 @@ public sealed partial class SystemControlUnit
             next = _preloadEndAt;
         }
 
+        if (_reloadAt >= clock && _reloadAt < next)
+        {
+            next = _reloadAt;
+        }
+
         if (_groupActive && _groupNextTick >= clock && _groupNextTick < next)
         {
             next = _groupNextTick;
@@ -454,6 +480,14 @@ public sealed partial class SystemControlUnit
     /// <summary>Evaluate every horizontal test whose cycle is this instant.</summary>
     void RunTests(long instant)
     {
+        // the counter's second reload: a field event inside the line (Hatari's intermediate HBL),
+        // before the fixed tests of that instant — the counter the tests read is the reloaded one
+        if (_reloadAt >= 0 && instant >= _reloadAt)
+        {
+            _reloadAt = -1;
+            ReloadVideoCounter();
+        }
+
         // ---- the fixed cycle tests (each at its own stored instant) -----------------------------
         while (_testIdx < _lineTestTicks.Length && _lineTestTicks[_testIdx] <= instant)
         {
@@ -888,6 +922,19 @@ public sealed partial class SystemControlUnit
         // `EndRasterLine`'s wrap block is that reload — nothing samples the base here.
         _vaLineStart = (_frameVaBase + _fieldVaOffset) & 0xFFFFFF;
 
+        // #492: the field's second reload (Hatari's intermediate HBL: `RestartVideoCounter` at HBL
+        // 310 cycle 60 for 50 Hz, 260 cycle 60 for 60 Hz — `RESTART_VIDEO_COUNTER_LINE_50HZ` is
+        // `SCANLINES_PER_FRAME_50HZ-3`, and Hatari runs it "only in low/med res")
+        _reloadAt = -1;
+        if (!HiResAt(instant))
+        {
+            bool f50 = Freq50At(instant);
+            if ((f50 && _line == 310) || (!f50 && _line == 260))
+            {
+                _reloadAt = instant + ((long)ReloadCycle * CycleClockTicks);
+            }
+        }
+
         for (int i = 0; i < TestClocks.Length; i++)
         {
             _lineTestTicks[i] = instant + ((long)TestClocks[i] * CycleClockTicks);
@@ -951,10 +998,7 @@ public sealed partial class SystemControlUnit
         {
             _line = 0;
             _frameStart = instant;
-            _fieldVaOffset = 0;
-            _vaPendingDelta = 0;
-            _frameVaBase = VideoBase & 0xFFFFFE;
-            _vaLineStart = _frameVaBase;
+            ReloadVideoCounter();
             _v = false;
             _vblank = false;
             _vbl = true;

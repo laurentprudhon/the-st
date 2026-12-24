@@ -226,6 +226,7 @@ internal static class CounterChecks
         TheReadPair();
         TheCounterWrites();
         TheVblRequestAtTheWrap();
+        TheSecondReload();
         TheVideoBaseLatches();
         TheSoundCounter();
 
@@ -304,6 +305,53 @@ internal static class CounterChecks
         Check(shown == expected,
             "a counter store made after the wrap (the VBL handler's) is the field's screen — the reload does not erase it",
             $"line {SystemControlUnit.FirstActiveLine + 2} of the field after the store: ${shown:X6} (expected ${expected:X6})");
+        Console.WriteLine();
+    }
+
+    static void TheSecondReload()
+    {
+        Console.WriteLine("the counter reloads from the base a second time, three lines before the field's end (Hatari's HBL 310 cycle 60, #492)");
+
+        var bench = new Bench();
+        bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
+        long line = SystemControlUnit.LineTicks;
+        long frame = Ticks.Frame;                       // 313 lines of 2 048 ticks at 50 Hz
+
+        // a VBL handler's walk store: the field displays from it (the first reload's rule)
+        bench.RunTo(frame + (2 * line));
+        bench.Scu.WriteRegister(0xFF8205, 0x05);
+        bench.Scu.WriteRegister(0xFF8207, 0x00);
+        long before = frame + (310 * line) + (59L * 4);
+        bench.RunTo(before);
+        uint walked = bench.CounterAt(before);
+        uint walkedExpected = 0x050040 + (uint)(SystemControlUnit.ActiveLines * 160);
+        Check(walked == walkedExpected,
+            "line 310 before cycle 60: the field still walks from the handler's store",
+            $"line 310 cycle 59: ${walked:X6} (expected ${walkedExpected:X6})");
+
+        // three lines before the end the counter returns to the base — Hatari's intermediate HBL
+        long after = frame + (310 * line) + (61L * 4);
+        bench.RunTo(after);
+        uint reloaded = bench.CounterAt(after);
+        Check(reloaded == VideoBase,
+            "line 310 cycle 60: the counter takes the base again — the second reload (Hatari `RestartVideoCounter`)",
+            $"line 310 cycle 61: ${reloaded:X6} (expected the base ${VideoBase:X6})");
+
+        // high res has no such reload (Hatari: "only in low/med res")
+        var mono = new Bench();
+        mono.SetVideoBase(BaseHigh, BaseMid, BaseLow);
+        mono.Machine.SystemControlUnit.WriteRegister(0xFF8260, 0x02);
+        long monoLine = SystemControlUnit.HiResLineTicks;
+        long monoField = 501 * monoLine;
+        mono.RunTo(monoField + (2 * monoLine));
+        mono.Scu.WriteRegister(0xFF8205, 0x05);
+        mono.Scu.WriteRegister(0xFF8207, 0x00);
+        long monoBefore = monoField + (500 * monoLine) + 4;
+        mono.RunTo(monoBefore);
+        uint monoWalked = mono.CounterAt(monoBefore);
+        Check(monoWalked != VideoBase,
+            "high res keeps its walk store through line 500 — no intermediate reload there",
+            $"line 500: ${monoWalked:X6} (not the base ${VideoBase:X6})");
         Console.WriteLine();
     }
 

@@ -264,10 +264,11 @@ line reconstructible without replaying the frame.
 `fieldBase + offsetLines * LineWidthBytes()`, where `$FF820F` is an additive word stride (#390: 160 +
 2×value colour, 80 + 2×value mono) and `fieldBase` is the video base the counter reloaded with at the
 frame (#492: `$FF8201`/`$FF8203`/`$FF820D` are latches the counter reads only at the `FRAME` pulse —
-the field's wrap; their write nets `WVIDBH*` have no other reader, so the value written is invisible
-until the next frame boundary (`research/gstmcu-silicon-implementation.md` §5.3, §5.5 step 4). A base
+the field's wrap and, a second time, line 310 (50 Hz) / 260 (60 Hz) cycle 60; their write nets
+`WVIDBH*` have no other reader, so the value written is invisible
+until the next reload (`research/gstmcu-silicon-implementation.md` §5.3, §5.5 step 4). A base
 store anywhere inside the field, the top and bottom borders included, is therefore invisible until
-the next wrap, and a launch's first field counts from whatever the latches hold; the witness is
+the next reload, and a launch's first field counts from whatever the latches hold; the witness is
 `check-counters`' base-latch row; mid-frame redirection is the writable counter's job). While `DE`
 is open the counter is
 `lineBase + 2 * floor((instant − deAssert) / 16)`, clamped to the line's slots — 80 words (160 bytes)
@@ -283,9 +284,19 @@ reload; **inside the display or its right border** the chip delays it to the lin
 current line's fetch keeps the old address, the next line starts from the written value, the shift
 persists until the frame's reload (`fieldBase`, #492), and a read answers the delayed value (Hatari
 `Video_ScreenCounter_WriteByte`/`ReadByte`, `VideoCounterDelayedOffset`; the counter itself reloads
-from the base registers at the frame, HBL 310). The slot-edge floor is pinned by `check-counters` and
+from the base registers twice a field, at the wrap and at line 310/260 cycle 60 — see below). The slot-edge floor is pinned by `check-counters` and
 the oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`); the delayed store by `check-counters`'
 counter-store row (#492).
+
+**The `FRAME` reload happens twice a field (#492).** Besides the wrap (the VBL line) the counter
+takes the base again three lines before the field's end — line 310 at 50 Hz, 260 at 60 Hz, **cycle
+60** (`RESTART_VIDEO_COUNTER_CYCLE_STE`: Hatari's intermediate HBL, `Video_RestartVideoCounter` on
+`RestartVideoCounter_Line_50/60`, "only in low/med res" — high res has the wrap alone). Taken from
+Hatari, per the owner's word after Steem SSE 4.2.0 R10 was read for the same instant (Steem:
+`event_start_vbl` at `nLines−3`, `GLU_RELOADVC_50` = 70, cycle 70 on the colour tube and 0 on the
+mono one; record `docs/handoffs/the-st-492-after-the-vbl-request.md` §1b). The witness is
+`check-counters`' second-reload row: line 310 cycle 59 still walks from the handler's store
+(`$057D40`), cycle 61 reads the base (`$067840`), and high res keeps its store through line 500.
 
 **The VBL request is raised at the field's wrap, after the reload (#492).** `VINTB` (level 4) is not
 raised at the `VBLANK` window term (`design/beam-raster.md` §4.3): a request there would arrive five
