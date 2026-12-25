@@ -121,11 +121,16 @@ public sealed class PsgCapture
 /// its byte in the low lane; a word cycle uses the high byte, the PSG's D15–D8 wiring —
 /// <c>SystemControlUnit.AccessIo</c>).
 ///
-/// <para><b>Why the bus wire and not <c>Channels.PsgRegisters</c>:</b> that channel is registered
-/// (slot <c>0x4B</c>, the coverage audit's home for the finding) and has no writer today — the
-/// machine's own comment says PSG register writes are "visible only on the shared bus wire". The
-/// bus wire is the machine's record of what was written; the capture reads it and does not touch
-/// the machine, so the boot pair and the folds do not move.</para>
+/// <para><b>Why the bus wire and not <c>Channels.PsgRegisters</c>:</b> until #451 that channel was
+/// registered (slot <c>0x4B</c>, the coverage audit's home for the finding) with no writer, and the
+/// machine's own comment said PSG register writes were "visible only on the shared bus wire".
+/// #451 gave the channel its anchor — one record per accepted data-port write, Value = register
+/// bits 11–8 and byte bits 7–0 — but this capture stays on the bus wire, unchanged: its public
+/// shape and its frames (cut at the CPU's assertion record's instant) are what #430 landed, and
+/// the channel's records equal its writes in register and value (the anchor is stamped with the
+/// cycle's answer instant, when the store landed — <c>check-sound</c>'s anchor row). The capture
+/// reads the machine's records and does not touch it, so the boot pair and the folds do not move
+/// by the reading.</para>
 /// </summary>
 public sealed class PsgRecorder
 {

@@ -1,34 +1,47 @@
-# #492 — braindamage after the 3D part: the base latches are FRAME-gated (brief, fourth sitting)
+# #492 — braindamage after the 3D part: the terrain and the cloth flag (brief, sixth sitting)
 
-> **Rewritten 2026-12-23, after the fourth sitting**, on `origin/main` `ec4ea3c4` plus the
-> base-latch fix (record `the-st-492-after-the-base-latches.md`). The owner's sentence
-> (round 3, verbatim): *"on the braindamage demo, several sections of the demo don't work
-> properly after the 3D part : the white and blue floating flag is half displayed for
-> example, some screens are completely broken, a late 3D part is not displaying properly.
-> I think you would compare screens of an hatari execution with this machine execution
+> **Rewritten 2026-12-23, after the fifth sitting landed the VBL request at the field's wrap** —
+> branch `492-terrain-flag`, record `docs/handoffs/the-st-492-after-the-vbl-request.md`
+> (`e90b20fc` the rule, `6786204a` the two wake-chain goldens, `5ae8a5f7` the streaming digest
+> writer). The owner's sentence (round 3, verbatim): *"on the braindamage demo, several sections
+> of the demo don't work properly after the 3D part : the white and blue floating flag is half
+> displayed for example, some screens are completely broken, a late 3D part is not displaying
+> properly. I think you would compare screens of an hatari execution with this machine execution
 > after the last point you compared until now"*
+>
+> **Executed 2026-12-25 (sixth sitting, branch `492-ask-c`): ask C answered, docs only — no
+> machine change, no fold or golden moved.** Record: `docs/handoffs/the-st-492-after-the-anchor-drift.md`.
 >
 > **Load `the-st-machine-debugging` first** — and its `references/braindamage-map.md`,
 > `references/tools.md`, `references/process.md`. `the-st-handoffs` governs the landing.
 >
-> **Landed so far**: ball section 8488–8987 (fix `2188e418`, `check-beam` witness 12);
-> the STE video-counter store rule (`#492` slice 2, `check-counters` counter-store row);
-> **the video-base rule (this sitting): `$FF8201`/`$FF8203`/`$FF820D` are latches read
-> only at the `FRAME` pulse — the field's wrap — so a base store anywhere in the field
-> waits for the wrap; the late 3D corridor (18 500–20 000) now shows its filled walls
-> and gradient floor; the terrain/flag frames 11 100–13 200 are byte-identical; folds
-> unmoved** (`check-counters` base-latch row, 2 assertions). What is left: the terrain
-> and flag sections' own differences (ask C) and the timeline rows (ask D).
+> **Landed so far** (all merged; all folds unmoved by the earlier ones):
+> - the ball section 8488–8987 — fix `2188e418`, `check-beam` witness 12;
+> - the STE video-counter store rule — `#524`;
+> - the video-base rule — `#534` (`ab74ccf8`): `$FF8201`/`$FF8203`/`$FF820D` are latches read
+>   only at the `FRAME` pulse;
+> - **the VBL request rule** (fifth sitting): `VINTB` (level 4) is raised at the field's wrap,
+>   *after* the counter's reload — not at the `VBLANK` window term (line 308/258). The demo's
+>   post-3D handlers write `$FF8205`/`$FF8207` from the VBL handler (`$0c3062` → vector `$74` →
+>   `$53BA`), walking eleven `$050000…$0A0000` buffers one a field; before the rule the reload
+>   five lines later erased the store and the sections displayed the stale base buffer (the
+>   "completely broken" mosaic screen, and the credits mis-timed).
+>   Witness: `check-counters` `TheVblRequestAtTheWrap` (17 → 19) and `TheSecondReload` (19 → 22),
+>   `check-ipl` 60 Hz pair re-based (20 ok); wake-chain goldens re-blessed; fold pair asked (tip
+>   `38fe5c5d`: colour `18f00f48…`/`10b8e8ff…` desktop 1121, mono `acac2e84…`/`d3f8bf2f…` desktop
+>   1191).
 
 ## 0. Setup — the one thing first
+
+The ticket branch has landed and been deleted; **off `origin/main`, a new branch**:
 
 ```sh
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH \
        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 export TMPDIR=/opt/data/cache/scratch-492; mkdir -p "$TMPDIR"
 git -C /opt/data/the-st fetch -q origin
-git -C /opt/data/the-st worktree add -b 492-braindamage-after-3d /opt/data/the-st-wt/492-braindamage-after-3d origin/main
-cd /opt/data/the-st-wt/492-braindamage-after-3d
+git -C /opt/data/the-st worktree add -b 492-terrain-cloth /opt/data/the-st-wt/492-terrain-cloth origin/main
+cd /opt/data/the-st-wt/492-terrain-cloth
 ln -sfn /opt/data/the-st/research/vendor research/vendor
 ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
 ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
@@ -38,147 +51,160 @@ dotnet build TheST.sln -c Debug -v q -nologo
 dotnet build TheST.sln -c Release -v q -nologo
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
 for c in check-probe check-trace-diff check-fdc check-phases check-bus check-reset \
-         check-host-reset check-counters check-beam check-view check-video check-io-polls; do
+         check-host-reset check-counters check-beam check-view check-video check-io-polls \
+         check-io-widths check-scu-registers check-ipl; do
   printf '%-18s %s ok\n' "$c" "$($H $c | grep -cE '^ *ok ')"
 done
 ```
 
-Expected readings (re-taken on the base-latch tree, 2026-12-23):
-
-```
-check-probe        42 ok
-check-trace-diff   18 ok
-check-fdc          83 ok
-check-phases       14 ok
-check-bus          24 ok
-check-reset        25 ok
-check-host-reset   23 ok
-check-counters     17 ok     (15 before the base-latch row; 14 before the counter-store row)
-check-beam         36 ok
-check-view         96 ok
-check-video        32 ok
-check-io-polls     66 ok
-```
-
-(A count that is off is a stale harness binary — rebuild
-`tools/validation-harness/validation-harness.csproj`, not the model.)
+The env exports must be in the same command string as the run. Expected readings (re-take them
+on the tip; the fifth sitting's numbers): `check-probe` 42, `check-trace-diff` 18, `check-fdc`
+83, `check-phases` 14, `check-bus` 24, `check-reset` 25, `check-host-reset` 23, **`check-counters`
+22**, `check-beam` 36, `check-view` 96, `check-video` 32, `check-io-polls` 66,
+`check-io-widths` 75, `check-scu-registers` 22, **`check-ipl` 20**.
 
 ## 1. What the tree hands you
 
-**The rule that was missing (now in `design/system-control-unit.md` §9 and
-`design/beam-raster.md` §4.5)**: the base latches have one reader, the video counter's
-reload path, gated by `FRAME` (`research/gstmcu-silicon-implementation.md` §5.3, §5.5
-step 4 — the value written is invisible until the next frame boundary). The model used
-to re-sample the latches at every line outside the active display, so a store at line
-5 switched the base *in the same field*; braindamage's late section flips at line 5.8
-and draws into the bank it just flipped to, so the beam was scanning the bank the job
-was erasing. Now the flip lands on the next field and the beam reads a completed bank.
+**The demo and the two machines.** Probe floppy `/opt/data/the-st/store/9079582d5988370c.msa`,
+insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release replay ~5 min to
+20 000 (never replay in Debug). Hatari: `/opt/data/cache/hatari-build/src/hatari`, oracle
+`scripts/hatari-oracle.py`; screenshots `.bmp`, control socket via `hatari-shots.py` (scratch-492).
 
-**Harness convention to keep**: a bench writes the base latches *before* the machine
-runs (`CounterChecks.Bench` launches at its first `RunTo`; `CheckBeam.Bench.Setup`
-writes before running; `CheckView` always did). A store inside the field is invisible
-until the next wrap — `IoPollChecks`' video-poll row sits one 60 Hz field (534 416
-ticks) later for that reason.
+**The sections after the 3D part, as the tree now renders them** (Release `analysis-cli probe`,
+`--picture-at`, `--frames-csv`):
 
-**Bank layout (cost the third sitting a false lead)**: the low-res bank is
-group-interleaved — 20 groups of 4 plane words per 256-byte row (`row + 2*(4*g + plane)`),
-palette `$20026`, 200 rows (rows 118–199 the `$FFFF` floor band). A planar decode reads
-as grey vertical bars in both machines; do not trust it.
+| frames | the-st (now) | Hatari at hit = frame−6216 | verdict |
+|---|---|---|---|
+| 11 100–11 700 | terrain wireframe, dotted mesh | same object, other view/phase | **same at equal `$1FFE`** (the-st 11 069 ↔ h4 884) |
+| 12 100 | "Call Necronomicon" | same | match |
+| 12 400–13 200 | cloth 4×4 grid / ribbon, wider wave | same object, tighter wave | **same at equal `$604F`** (the-st 12 356 ↔ h6 184) |
+| 13 600–14 500 | ring, silhouette, outlines | same shape, palette | agree in shape |
+| 14 954–15 734 | icosahedron turning (`$050000…$0A0000` walk) | icosahedron turning | **fixed by the VBL rule** |
+| 15 819–16 736 | yellow insect | insect | same shape |
+| 16 889–17 752 | credits: EDGE, GRAPHICS, Lancelot Owl, Taque | same cards | **fixed by the VBL rule** (re-compare) |
+| 18 167–20 025 | corridor | corridor | fixed in #534 |
 
-**The late section (18 167–20 025) is still a beam race by design**: flip at model
-line 5.8, job 5.9–94, spans to 115.5, wait-loop exit 180.2, palette blocks 180.2–262.9,
-XOR blit 262.9–5.0; Hatari HBL 5 / 126 / 180 / 181 / 262 (display line = HBL − 62).
-The-st runs ~11 lines ahead of Hatari. With the fix the corridor (walls, floor, sky,
-per-line ramp) is what the beam sees from 18 500 on.
+**What the fifth sitting measured, to keep:**
 
-**Anchors**: the `$0c3062` hit counts one per field (`hit = frame − 6 216` early,
-exact at hit 2 284 ↔ frame 8 500) but drifts by ~60 by the late section (at the `$0A`
-bank phase Hatari 11 884, the-st 11 944–11 951). **Anchor on demo state, not hit
-arithmetic.**
+- **Hatari at h8 784 / the-st at 15 000**: `m w 0xff8201-0xff8209` → Hatari base `$031C00`,
+  counter high/mid `$08 $00` (the `$080000` walk buffer); the-st before the rule base `$021C00`,
+  counter `$0236xx` = base + 43 lines of the boundary. A boundary's `VideoAddressAt` is mid-line
+  (`base + 43 × 160` on this section's boundary); the screen is the **base latch**.
+- **RAM at the same anchor** (`ram-15000.bin` vs Hatari `ram-h8784.bin`): 97 non-screen bytes + 65
+  stack, 53 921 graphics — the guest's data agrees, the display address did not. The same diff
+  still holds (the non-screen cells are the sound buffer `$401–$437`, `$53B8` the section's
+  countdown, `$6350/$6353` the sound/palette script pointers and the `$635C` record ring).
+- **The 11 buffers** `$050080 + k·$8000` (`k = 0..10`) hold the icosahedron frames; the section's
+  init (`$5286`) copies the `$ED4E` template into them (black + the "LAUNCH" column). `$0A8000`
+  holds a striped block and is **not** in the walk (the ring covers `$050000…$0A0000`).
+- **The VBL request is at the wrap, after the reload** (fifth sitting); Steem SSE agrees (reload
+  at line 310 cycle 70 + again at the trigger, request at line 0 cycle 68; mono line 500 cycle 0,
+  request line 0 cycle 0 — record §1b). **The second reload follows Hatari** (`38fe5c5d`):
+  line 310 (50 Hz) / 260 (60 Hz) cycle 60, not in hi-res; `check-counters` `TheSecondReload`.
+- **#538 landed (`9da1afc3`)**: the STE timings Hatari carries a community-fix history for —
+  VSYNC raised at the second reload (310/260 cycle 60) and its fall written at the wrap, VBLANK
+  released at line 25 / 16 (it spans the wrap), the hscroll latch held to the next line when
+  written after `DE` opened; kept: the 71 Hz mono table, the per-pixel palette, the one-clock
+  FREQ lag (record §1c/§1d). Witnesses `check-beam` 36 → 46; goldens re-blessed (scu `ceb186d6…`/
+  `47433e34…`, mfp `53565343…`/`3837fd09…`); folds moved: colour `6c132185…`/`d059c301…`, mono
+  `3e21ad1b…`/`7bceed69…`.
+- **The VBL handler's shape** (this section, `$53BA`): a palette write (8 words from `$97AC`),
+  then a 14-byte-record ring at `$635C` (`move.b (a0)+,$FF8205`, `move.b (a0)+,$FF8207`,
+  `sf.b $FF820F`), plus the 28-byte `movep` sound buffer into `$401–$437` from the `$6350`
+  pointer and a countdown at `$53B8` (`subq.w #1`; `rts` at zero). The sphere section before it
+  double-buffers by the **base latch** (`$021C00`/`$031C00` alternating, seen in `sp6`'s log).
+- **The terrain and cloth sections do the same base-latch flip** — `sp6` (`ReplayProbe` printing
+  `VideoBase`, `HeldAt`, `VideoAddressAt` per frame) is the instrument; `check-ipl`'s old 60 Hz
+  row and the `VBLANK` line are not the issue any more.
 
-**The comparison table from the second sitting** (rows > 18 000 are now the fixed late
-corridor; re-anchor the rest on state): 11 100–11 700 terrain shape+colour differ;
-12 100 match; 12 400–13 200 cloth flag phase and palette differ; 13 600–14 500 same
-shape/palette differs; 15 000–15 500 timeline (state agrees at 15 000); 16 000–17 000
-same shape, 17 000 match; 17 500 timeline; 18 000 cube same shape; 20 500 "AMEN."
-match. Colour-only differences are not evidence (PPM 3-bit cube; Hatari `screenshot`
-collapses a per-scanline palette).
+## 2. Ask C — answered (2026-12-25, `492-ask-c`; no machine change)
 
-## 2. The asks, in order
+Record: `docs/handoffs/the-st-492-after-the-anchor-drift.md`.
 
-**C. Terrain (11 100–11 700) and flag (12 400–13 200).** Both untouched by the last
-three fixes (pixels byte-identical). Pick the anchor by state: the screen-bank phase
-(the demo's `$FF8201` flips), or a RAM cell that advances per frame; read `$FF8205–09`
-at the phase in Hatari and match it in a `ReplayProbe` run. Then compare the RAM banks
-(decoded with the group-interleaved layout and the section's own palette) rather than
-screenshots; and look for the section's own raster writes (a trace hunt for `8240`
-palette and `8205/07/09` counter targets) — the flag is "half displayed", which is the
-signature of a per-scanline palette split or a stride left half-applied.
+**Both differences are a demo-timeline offset, not a rendering defect.** Anchored on the
+demo's own counters instead of `frame = hit + 6 216`, the two machines show the same picture and
+the same RAM:
 
-**D. Timeline rows (15 000–15 500, 17 500).** Re-anchor on demo state and re-compare.
-At 15 000 the RAM state agrees (97 cells) while the screen differs (matrix text vs
-outlines) — probably a real picture difference, not drift.
+- terrain `$1FFE`: the-st frame 11 100 reads `$00A4`, Hatari hit 4 884 reads `$0085` (31 fields
+  apart). At the-st frame **11 069** (`$1FFE = $0085`) the displayed bank `$0B3E00` is
+  byte-identical to Hatari's at hit 4 884, the diff is 951 bytes (the other bank being drawn);
+- cloth `$604F`: the-st frame 12 400 reads `$66`, Hatari hit 6 184 reads `$92` (44 fields
+  apart). At the-st frame **12 356** (`$604F = $92`) the cloth shape and the state counters
+  match Hatari's h6 184.
 
-**Ruled out**: the #452 crash at 9 456 / parked halt at `$31A`; the #467 answer rule up
-to hit 5; audio (#450/#451); the ball-section base reload (`2188e418`); the counter
-store rule (slice 2); the base latch rule (this sitting).
+The offset is made in the dot-sphere section (~9 800–10 238): its loop (`$792…$7F4`) waits on a
+VBL flag (`$828` sets `$864 = −1`, `bsr $818` waits and clears) and renders two buffers an
+iteration — one field a render while a render fits the field. the-st's render measures 617 456
+ticks = 301.49 lines of 313 (0.9632 field, `--trace 10200:10202`); Hatari's overruns first, so
+its demo drops 23 fields by 10 500, 31 by the terrain's reset and 44 by the cloth.
+
+Rules that survive: anchor on the demo's counters or the bank phase, never `hit + 6 216` (the
+rule the traps already carried); the terrain/cloth callback, the `check-*` rows, the folds and
+the goldens do not move.
+
+Residue (not this ticket's): whether the-st's 301.5-line render is what silicon does (bus/video
+contention during the effect) is open; Hatari needs ~4 % more to cross the field.
+
+**Ruled out already (do not re-derive)**: the #452 crash at 9 456 / parked halt at `$31A`; the
+#467 answer rule up to hit 5; audio (#450/#451); the ball-section base reload (`2188e418`); the
+STE counter-store rule (#524); the base-latch rule (#534); the VBL request at the VBLANK line
+(fifth sitting); **a terrain/cloth rendering rule (sixth sitting — there is none)**.
 
 ## 3. The bar to reproduce
 
-- Replay to 11 000: `pc=002014`, 155 166 054 instructions, `machineTime=7 051 264 000`,
+- Replay to 11 000 (Release): `pc=002014`, 155 166 054 instructions, `machineTime=7 051 264 000`,
   `$21634` ring 550 hits (frames 7 569–8 118).
-- Replay to 20 001 (Release): `pc=026e60`, 281 590 268 instructions,
-  `machineTime=12 821 121 024`; `--picture-at 19000` shows the corridor.
-- Replay to 14 001: `pc=00000b`, 194 530 171 instructions, `machineTime=8 974 977 024`.
-- Folds: colour `90dd15a9…`/`d9c67e7d…` (desktop 1121), mono `f51dbedf…`/`fd8dcfd0…`
-  (desktop 891) — a moved pair is the owner's blessing.
-- `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean
-  committed tree.
+- Replay to 20 001: `pc=026e60`, 281 590 268 instructions, `machineTime=12 821 121 024`;
+  `--picture-at 15000/15250/15500` show the icosahedron, `17250` "GRAPHICS", `17500` "Lancelot
+  Owl" (the fifth sitting's replay stopped at 18 200: 254 531 074 instructions).
+- Folds: the constants are #451's (`ec6d726f…`/`09ac2451…`, mono `7e4061c2…`/`e1657716…`
+  desktop 891); the fifth sitting's bless ask on the tip `38fe5c5d` is colour `18f00f48…`/
+  `10b8e8ff…` (desktop 1121) and mono `acac2e84…`/`d3f8bf2f…` (desktop 1191) — the streams are
+  unchanged by the second reload, the digests moved — if not yet blessed, re-take both boots
+  and ask again before relying on them. At `9da1afc3` (#538) both pairs moved and the streams
+  with them: colour `6c132185…`/`d059c301…`, mono `3e21ad1b…`/`7bceed69…` (desktop 1121 / 1191) —
+  blessed on the owner's word (`scripts/cpu-shape-check.sh`).
+- `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean committed
+  tree (quote the stamp with its commit).
 
 ## 4. What a machine change costs
 
-A `src/TheST.Machine` change moves a fold only if the boot's raster path changes
-(`boot --frames 1400` Debug, both tubes); this sitting's change moved nothing, but
-quote both pairs before landing anyway. Harness rows that write the base need the
-convention of §1 (write before the machine runs).
+A `src/TheST.Machine` change can move a fold (boot `--frames 1400` Debug, both tubes) and the
+`check-scu-trace`/`check-mfp-trace` boot chains; measure the pair and both chains before asking,
+and never land a moved pair without the owner's word. Harness benches write the base latches
+**before** the machine runs (the field's reload reads them); a bench that stores `$FF8201/03/0D`
+mid-field sees it only at the next wrap (`CounterChecks.Bench`, `CheckBeam.Bench.Setup`,
+`IoPollChecks`, `RegisterChecks`, `IoWidthChecks`, `VideoOracleChecks` were all re-based in
+`#534`). A VBL request's instant is now the wrap (after the reload): a bench that reads
+`ResolvedLevelAt` inside the `VBLANK` window reads 0 (`CombinerChecks.TwoSimultaneous`).
 
 ## 5. Traps
 
-1. **The `$0c3062` hit drifts from the demo frame** (~60 by frame 18 000): anchor on
-   demo state and quote both.
-2. **The bank layout is group-interleaved** (20 groups × 4 plane words per 256-byte
-   row); a planar decode reads as bars in both machines.
-3. **Hatari `screenshot` collapses a per-scanline palette**; compare pixel indices
-   through the RAM banks, not RGB triples.
-4. **The probe's `frame` boundary is the END of the slab** (`Engine.Run(frame ×
-   641 024)`): tick 0 of slab `F` is model line **106.12** of the field in flight
-   (display line 43.12); `--ram-at F` dumps mid-draw.
-5. **The demo's loop ends in `STOP #$2300`** and the `$0c3062` handler resumes it at the
-   flip (`$255C6`); the handler entry is HBL 0 / cycle ~136 — it is not the frame job.
-6. **A `:once` Hatari breakpoint fires at the first execution after arming** — arm the
-   next marker from the flip's file (`hatari-frame-timeline3.py`). Heavy work in a
-   marker file (`savebin` 128 KiB) kills the open control socket: send the gate, close
-   the socket, let the chain live in Hatari's files (`hatari-b2.py`).
-7. **Hatari is realtime only**: `--fast-forward` loops the AMEN starfield; hex needs
-   `0x`/`$`; the control socket wants `hatari-debug`/`hatari-option` prefixes;
-   `--picture-at` frames beyond `--frames` are silently absent; `--no-digest` leaves
-   `sha16` as `-`.
-8. **A Debug probe is ~6× slower** than Release — never replay in Debug.
+1. **The `$0c3062` hit drifts from the demo frame** (~60 by the late section): anchor on demo
+   state (bank phase / the base latch's value at the boundary) and quote both machines' values.
+2. **The bank layout is group-interleaved** (20 groups × 4 plane words per 256-byte row).
+3. **Hatari `screenshot` collapses a per-scanline palette**; the-st PPM is a 3-bit cube.
+4. **The probe's `frame` boundary is the END of the slab**; tick 0 of slab F is field line
+   106.12 (display 43.12), so the boundary counter is mid-line.
+5. **A 1400-frame boot's digest is ~0.9 GB**; the harness now streams it (`5ae8a5f7`), before
+   that the write OOM'd the 15 GB host whenever a sibling boot was in flight — run gates alone
+   where you can, and expect a sibling's gate to void G8.
+6. **Hatari's `m w 0xff8201-0xff8209`** prints words at odd byte addresses: `8201` high,
+   `8203` mid (base), `8205/8207/8209` (counter).
+7. The `$0c3062` handler is the demo's VBL handler (one hit a field; resumes the loop at
+   `$255C6`), the `$74` vector is its tail; `STOP #$2300` ends the main loop.
+8. Hatari is realtime only; `--fast-forward` loops the AMEN starfield; screenshots `.bmp` only.
 
 ## 6. Reading list
 
-- `docs/handoffs/the-st-492-after-the-base-latches.md` — this sitting's record: the
-  base-latch rule, the witness, the benches re-based, the bank layout evidence.
-- `docs/handoffs/the-st-492-after-the-counter-store.md` — the counter-store rule and
-  the frame timeline of both machines; `the-st-492-after-the-late-3d.md` — the anchored
-  comparison and the section table; `the-st-492-after-the-frame-base.md` — the ball
-  section.
-- `the-st-machine-debugging` — SKILL.md, `references/braindamage-map.md`,
-  `references/tools.md`, `references/process.md`.
+- `docs/handoffs/the-st-492-after-the-vbl-request.md` — the VBL rule, the rows, the mono/colour
+  folds, the harness streaming fix (this sitting's record).
+- `docs/handoffs/the-st-492-after-the-base-latches.md`, `...-after-the-counter-store.md`,
+  `...-after-the-late-3d.md`, `...-after-the-frame-base.md` — the earlier slices.
+- `the-st-machine-debugging` — SKILL.md, `references/braindamage-map.md`, `references/tools.md`,
+  `references/process.md`.
 - `research/gstmcu-silicon-implementation.md` §5.3, §5.5 (FRAME, the base latches).
-- Hatari source: `/opt/data/the-st/hatari/src/video.c` —
-  `Video_ScreenCounter_WriteByte`/`ReadByte`, `Video_ScreenBase_WriteByte`,
-  `Video_RestartVideoCounter`.
-- `design/system-control-unit.md` §9, `design/beam-raster.md` §4.5,
-  `design/blitter.md` §5–§6, `design/machine-debugging.md`,
+- Hatari source: `/opt/data/the-st/hatari/src/video.c` — `Video_ScreenCounter_WriteByte`,
+  `Video_ScreenBase_WriteByte`, `Video_RestartVideoCounter`, `Video_ClearOnVBL`.
+- `design/beam-raster.md` §4.3, `design/system-control-unit.md` §9, `design/blitter.md` §5–§9,
   `design/emulator-limitations.md`.

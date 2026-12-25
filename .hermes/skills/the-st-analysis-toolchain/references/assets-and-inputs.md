@@ -17,8 +17,11 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Geometry from `VideoView.Mode`: low 320 x 200 x 4, medium 640 x 200 x 2, mono 640 x 400 x 1.
 - Video base `MemoryView.ScreenBase` (`$44E`); an explicit base may be passed for a fixture.
-- Decode: word-interleaved (plane words interleaved 16 pixels a group) or contiguous planes, as
-  `PlanarGeometry.Layout` data.
+- Decode: word-interleaved (plane words interleaved 16 pixels a group), contiguous planes, or
+  plane-byte-rows (#485: each row carries plane 0's bytes then plane 1's …, `width / 8` bytes a
+  plane; bit 7 the leftmost pixel; an 8 × 8 four-plane tile is 32 B, eight rows of four plane
+  bytes, width % 8), as `PlanarGeometry.Layout` data. Token `plane-byte-rows` (the layout tokens
+  are `word-interleaved`, `contiguous-planes`, `plane-byte-rows`).
 - Low-res pixel `(x, y)` -> tube face: column `112 + 2x` (`Video.LeftBorderColumns`),
   row `FaceRow(63 + y) = ceil((63 + y) * 758 / 313 - 0.5)`; `63` is `SystemControlUnit.FirstActiveLine`,
   313 lines x 2 048 ticks a frame, 200 active lines.
@@ -29,7 +32,19 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Rows of 16-pixel groups; each group is 5 big-endian 16-bit fields: mask, plane 0, plane 1,
   plane 2, plane 3. Set mask bit = transparent (index recorded 0); plane 0 is the LSB.
-- Tile set: consecutive planar images of one `PlanarGeometry` (either layout).
+- Longword-row sprites (#486): 32-pixel groups of four big-endian 32-bit planes (plane 0 at +0,
+  plane 3 at +12; bit 31 the leftmost pixel); 16 B a group; no mask field — a pixel with all four
+  plane bits clear is transparent (`~(p0|p1|p2|p3)`). Width % 32. `SpriteLayouts.Token`/`Parse`:
+  `masked`, `longword-row`. CLI `assets sprite … --layout longword-row [--png … --png-roundtrip]`;
+  the sheet rule is `sheet=sprites,<width>,<height>,<count>,longword-row` and `LongwordSprites.FromSheet`
+  partitions it back.
+- Tile set: consecutive planar images of one `PlanarGeometry` (any of the three layouts).
+- Tile sheet PNG (#485): `Tiles.ToSheet` composes a tile set into one `PlanarImage` (up to
+  `Tiles.SheetColumns` = 16 tiles a row, unused cells index 0); the PNG's `tEXt` metadata carries
+  `;sheet=tiles,<width>,<height>,<count>,<layout>` and `Tiles.FromSheet` partitions the picture back
+  from that rule alone. CLI: `assets tile … --layout plane-byte-rows --png <out> --png-roundtrip`
+  writes it and asserts the round trip (`png.identical`); `--png-roundtrip` without `--png` still
+  runs the round trip in memory. `--offset` and the other integer options accept `0x…`/`$…` hex.
 
 ## PNG (`Assets/Png.cs`)
 
@@ -37,13 +52,20 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   `tEXt` chunk keyword `the-st`, IDAT (zlib, filter 0), IEND; CRC-32 validated on read; filters 0-4
   accepted on read.
 - Metadata schema `the-st-asset/1`: first word, palette words, geometry (width, height, planes,
-  layout). `binary -> PNG -> binary` must be byte-identical.
+  layout); an optional `sheet=<kind>,<width>,<height>,<count>,<layout>` field carries a tile or
+  sprite sheet's partition rule (#485/#486). `binary -> PNG -> binary` must be byte-identical.
 
 ## PSG capture (`Assets/PsgCapture.cs`)
 
-- Source of truth is the shared bus wire `Wires.Bus`: `Channels.PsgRegisters` (0x4B) and
-  `Channels.PsgEnvelope` (0x4C) are registered but no machine code appends to them; the design's
-  table names the bus wire as the record for the PSG registers.
+- Source of truth is the shared bus wire `Wires.Bus`. #451 gave `Channels.PsgRegisters` (0x4B) its
+  anchor: one record per **accepted data-port write** from `Sound.Register`, `Mask = 0xFFFF`,
+  `Value = (register 0-15 << 8) | byte` (the byte as the port received it, before the register's
+  mask); a select write and the writes the chip ignores (odd alias, data write with no register
+  selected) append nothing. `Channels.PsgEnvelope` (0x4C) stays empty — the counters are arithmetic
+  by ADR 0013 §4, a named exception like `TimerD`. The capture itself still reads the bus wire,
+  unchanged: its writes equal the anchor in register and value, but the capture cuts at the CPU's
+  **assertion** record while the anchor is stamped at the **answer** instant (the release record,
+  +16 ticks in the fixtures) — `check-sound` compares anchor to bus cycle instant for instant.
 - A captured write is a data-port store (`$FF8802`) to a selected register 0-15; select-port writes
   (`$FF8800`) and ignored writes (odd aliases, select values >= 16, `$FF` read-backs) are counted
   apart.
@@ -51,6 +73,36 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   cycle high byte).
 - Frame cut: `Ticks.Frame` = 313 x 2 048 = 641 024 ticks (20.032 ms); frame `f` opens at
   `f * Ticks.Frame`.
+
+## STE DMA sound capture (`Assets/SteDmaCapture.cs`, #450)
+
+- Types: `SteDmaCapture` — `Blocks` (`ImmutableArray<FrameBlock>`, the completed blocks in order),
+  `Writes` (`SteDmaWrite(Instant, Block, Register, Value)`), `Loads` (`SteDmaLoad(Instant, Block,
+  Word)` — `SLOAD`), `Requests` (`SteDmaRequest(Instant, Block, Level)` — `SREQ`),
+  `MicrowireCommands` (`SteDmaMicrowireCommand(Instant, Block, Word)`), `MicrowireTransfers` /
+  `MicrowireAborts`, plus `BlockOf(instant)` and `WritesIn`/`LoadsIn`/`RequestsIn`/`MicrowireIn`.
+  `SteDmaRecorder(Machine)` — the `PsgRecorder` shape: `RunTo(instant)`, `Capture()`, `Clear()`.
+- Three decisions: (1) samples are the chip's committed `FrameBlock` through
+  `FrameSnapshotProjection.Of` (never a second oscillator); the programmed writes come from the
+  shared bus wire because `Channels.AudioFifo` (0x4D) has no writer; `SREQ`/`SLOAD` are the chip's
+  wires and the commands its `MicrowireLog`. (2) The block cut is the completed block's own
+  `FirstTick` stamps, not `Ticks.Frame`: the reset 60 Hz field is 263 x 508 x 4 = 534 416 ticks
+  (where `Ticks.Frame` = 641 024). (3) The LMC1992's volume is the Microwire command stream, kept
+  by block index — the machine's only volume record.
+- Canonical register addresses and values (`SteDmaWrite.Register`, `.Value`): `$FF8920` SAMPMOD
+  (`low byte & $83`), `$FF8922` Microwire shift word (the word written; a byte write duplicates
+  the byte on both halves, `byte * $0101`), `$FF8924` its mask; the SCU channel's odd bytes
+  `$FF8901` SCNTL (`& $03`), `$FF8903/05/07` base and `$FF890F/11/13` top (high `& $3F`, mid full,
+  low `& $FE`). A word at an even address `$FF8902-$FF8912` stores its low byte into the odd
+  register; the count triple `$FF8909/0B/0D` is read only and ignored.
+- Slot collision: `Sound.MicrowireLog` and `Channels.BlitterCommand` are both `Internal 0x44` and
+  share one `ValueLog`; the recorder keeps only records whose `Driver` is the Sound chip.
+- Witness: `check-assets` section 9 (`SteDmaChecks.cs`, 15 rows) — a literal bare-machine 68000
+  program (mask `$0FFE`, sample buffer `0x1234 0x5678 0x9ABC 0xDEF0` at `$400` with top `$408`,
+  base/top, SAMPMOD 3, one Microwire transfer aborted by a mask write, the four LMC frames,
+  SCNTL `$03`) run 3 frames; 15 programmed writes, 3 blocks (5 008 entries at 0/641 024/1 282 048),
+  `SLOAD` = `SoundFetches` = 3 003, `SREQ` = `RequestEdges` = 4 740, 5 transfers / 1 abort /
+  4 LMC frames, and a 60 Hz run whose block 1 is at 534 416 ticks. `check-assets` total: 109 `ok` on the merged tree (92 from #485–#487/#516/#518 + 15 #450 + 2 #451).
 
 ## Recording the sound out (`Analysis/Sound/SoundRecord.cs`, `Wav.cs`, `sound-record`, #516)
 
@@ -123,6 +175,35 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4
   ASCII bytes + big-endian 32-bit length + data padded to even; `'HDNS'` + zero terminator; then the
   unmodified driver. `Read` resolves the entries relative to the code and returns tags + code.
+- Tracker decode (`Assets/SoundTracker.cs`, #487): `TrackerLayout` holds every offset of the driver
+  region (8 070 B; body base `0x367FC`; four linear-decodable code spans `0x000..0x2F8`,
+  `0x3F6..0x486`, `0x506..0x82A`, `0x87A..0xB10`). `SoundTrackerDriver.Read` validates the length,
+  that each span linear-decodes to its exact end with the tree's own reader, and the table ranges;
+  `DecodeSong` answers the pattern-stream opcodes (selector `<0x80`, tick count `0x80..0xBF` low
+  five bits, scratch write `0xC0..0xFD` + byte, `0xFE` + transpose, `0xFF` end) and the note-stream
+  opcodes (`<0x80` note / `0x7E` hi lo raw period / `0x7F` rest, each + duration byte,
+  `0x80..0x88` instrument from the scratch slot, `0x89..0xBF` flag nibble, `0xC0..0xFD` effect —
+  `0xC2` alone, the others skip 3 bytes — and `0xFF` end). Selector words are read unbounded at
+  `0x386EC + selector*2`: selectors 51..54 land on envelope row 0 (`03DE..03F6`, inside the
+  1 032-byte blob); a word past the blob is refused by name.
+- Tracker engine (`TrackerEngine`): the music path transcribed — `Play(booking, replayFlag)` is
+  `sound_play`, `Tick()` is `sound_tick` (mix update, then the channel step), each answering an
+  `ImmutableArray<TrackerRegisterWrite>`; `RenderSong(driver, song, ticks)` prefixes the first
+  tick with `Play`'s writes.
+- SNDH player (`Assets/SoundTrackerPlayer.cs`, #487): `FindRelocations` scans the code spans with
+  the disassembly reader for absolute-long operands and long immediates whose value lies in the
+  region (the timer install's `move.l #$00036C0E,$134` immediate included); `Wrap` appends the
+  relocation table (count word + 4-byte offsets), the 9-word subtune table (booking per song) and
+  the init shim (delta from `lea 0(pc)` − `subi.l #self,d0`, `subi.l #$00367FC,d1`, a `dbf`-driven
+  rebase loop with `subq.w #1,d2`, subtune bound `cmpi.w #9` → 0, `adda.w` into the table,
+  `jsr 1014(a0)` = `sound_timer_install`, `jsr 190(a0)` = `sound_play`). SNDH `init` = the shim,
+  `play` = `sound_tick` (`0x1FC`), `exit` = `psg_reset` (0). `assets sndh <driver> --player`
+  emits it; `assets sndh decode <driver> [--song n] [--frames n]` answers JSON.
+- Testing a wrapped player on a bare machine: put the test program at **`$1000`**, not `$100` —
+  `sound_timer_install` writes the Timer A vector at `$134` and a program loaded there loses its
+  code to the relocated vector. The shim's `dbf` loop counts from `n-1` (`subq.w #1,d2` is
+  `0x5342`; `0x5142` is `subq #8`). The note-stream flag nibble (`0x89..0xBF`) is the envelope **row
+  index**: a nibble past 5 indexes past `Envelopes + 0x30` and outside the 8 070-byte region.
 
 ## RSC (`Assets/Rsc.cs`)
 

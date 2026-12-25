@@ -600,6 +600,17 @@ else
     bad "rebuild — see $stampdir/check-rebuild.log"
 fi
 
+# ---- the Medway packer decoder and analysis-cli depack (#479) ------------------------------------
+# Literal fixtures only: a hand-built packed GEMDOS PRG whose stream covers all six tokens across
+# eight refills and decodes to a literal 52-byte PRG (bytes, sha256, header, dead second seed), the
+# depack envelope with --out writing the PRG, and eight named refusals (ok:false, exit 1).
+step "depack — the Medway packer decoder and analysis-cli depack (#479)"
+if harness Debug check-depack | tee "$stampdir/check-depack.log"; then
+    ok "depack: $(grep -c '^  ok  ' "$stampdir/check-depack.log") assertions"
+else
+    bad "depack — see $stampdir/check-depack.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because
@@ -1309,11 +1320,13 @@ if [ -z "${mono_ticks:-}" ]; then
     bad "L1: the mono boot wrote no run.state — see $stampdir/mono.log"
 else
     # The window, not the digit: the desktop's frame moved 780 → 929 when the drive's pin started rising on an
-    # empty drive (#305/#306's re-bless) — a ~25 % longer boot, because EmuTOS polls with its shorter timeout.
-    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 1000 ]; then
+    # empty drive (#305/#306's re-bless) — a ~25 % longer boot, because EmuTOS polls with its shorter timeout —
+    # and 891 → 1191 when the VBL request moved to the field's wrap (#492, the fifth sitting: EmuTOS's
+    # empty-drive probe takes its longer timeout, +300 frames; the colour tube stayed 1121).
+    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 1400 ]; then
         ok "L1: the desktop is reached on the SM124 at frame $mono_desk"
     else
-        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', outside the 700–1000 window the fold is blessed in (929)"
+        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', outside the 700–1400 window the fold is blessed in (1191)"
     fi
     if [ "${mono_stuck:-1}" = "0" ]; then
         ok "L1: no frame on the desktop found the part stuck — cpu $mono_state at the end ($mono_ins instructions)"

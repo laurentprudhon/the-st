@@ -201,12 +201,26 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   checked on read; the `tEXt` metadata (`the-st`, schema `the-st-asset/1`) carries the first word,
   palette and geometry so `binary -> PNG -> binary` is byte-identical. The CLI writes the PNG with
   `--png <path>` (`--png-roundtrip` asserts it); `--write <path>` is the `sndh` verb's write-out,
-  not the screen's.
-- PSG capture reads the **shared bus wire** (`Wires.Bus`), not a Sound channel: `Channels.PsgRegisters`
-  (0x4B) and `PsgEnvelope` (0x4C) are registered with no writer, and the design's own table names
-  the bus wire as the record. Decode with the chip's lane rule, cut frames at `Ticks.Frame`
-  (313 x 2 048 = 641 024 ticks; frame `f` opens at `f x Ticks.Frame`), and count selects and ignored
-  writes apart from captured writes.
+  not the screen's. **Asset options are parsed globally and consumed per verb:**
+  `ParseAssetOptions` accepts `--png`/`--png-roundtrip` for every asset kind while only `assets
+  screen` writes one (`assets tile`/`assets sprite` silently ignore them — no error, no file); wire a
+  new option in the verb's own handler and have the check assert the file appeared and round-trips.
+- PSG capture reads the **shared bus wire** (`Wires.Bus`), not a Sound channel. #451 gave
+  `Channels.PsgRegisters` (0x4B) its anchor from `Sound.Register` — one record per accepted
+  data-port write, `Mask = 0xFFFF`, `Value = (register << 8) | byte` as written; a select write and
+  the ignored writes append nothing; `PsgEnvelope` (0x4C) is the arithmetic exception like `TimerD`
+  (no anchor owed). The capture stays on the bus wire, unchanged: its writes equal the anchor's
+  register/value but the capture cuts at the assertion record while the anchor is stamped at the
+  answer instant (+16 ticks). Decode the PSG page with the chip's lane rule, cut frames at
+  `Ticks.Frame` (313 x 2 048 = 641 024 ticks; frame `f` opens at `f x Ticks.Frame`), and count
+  selects and ignored writes apart from captured writes.
+- The STE DMA sound capture (`Assets/SteDmaCapture.cs`, #450): `SteDmaRecorder(Machine)` in the
+  `PsgRecorder` shape; blocks are the chip's committed `FrameBlock`s via
+  `FrameSnapshotProjection.Of`, cut at the block's own `FirstTick` stamps (never `Ticks.Frame` —
+  the reset 60 Hz field turns over at 534 416 ticks); programmed writes (`$FF8900-$FF8915` SCU
+  channel, `$FF8920-$FF8925` page) decode from the shared bus wire with the parts' own rules,
+  `SREQ`/`SLOAD` are the wires, and the LMC commands are `Sound.MicrowireLog` records (kept only
+  when `Driver == Sound.Id`: `MicrowireLog` and `BlitterCommand` share Internal 0x44).
 - SNDH: `bra.w` at 0/4/8, `'SNDH'` at 12, tags as 4 ASCII bytes + big-endian 32-bit length + data
   (even-padded), `'HDNS'` + 0, then the unmodified driver; `Read -> Wrap` must reproduce the bytes.
 - RSC: the 36-byte header is 18 big-endian words in EmuTOS 1.4 `include/rsdefs.h` order (`vrsn,
@@ -239,8 +253,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   expected value, observe the FAIL rows, restore, then record the green run.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
-  check-reversec/disasm/volume/st-calls, `   ok ` for the seam/emutos checks) — a copied row with the
-  wrong pattern prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
+  check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-rebuild, `   ok ` for the
+  seam/emutos checks, check-sound, check-stx and check-write) — a copied row with the wrong pattern
+  prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
   asserts elapsed <= budget and prints the census/timings inside it (e.g. 120 s for a 30–40 s check).
   Build both Debug and Release, run `scripts/check-layers.sh`, and leave the full gate to
   `the-st-handoffs` (clean bulk `runs/`, clean tree, no sibling harness). An analysis-only ticket

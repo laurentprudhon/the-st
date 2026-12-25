@@ -19,11 +19,12 @@ public sealed class PictureAsset
     /// <summary>The metadata block's schema token.</summary>
     public const string MetadataSchema = "the-st-asset/1";
 
-    public PictureAsset(ushort firstWord, PlanarImage image)
+    public PictureAsset(ushort firstWord, PlanarImage image, string? sheet = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         FirstWord = firstWord;
         Image = image;
+        Sheet = sheet;
     }
 
     /// <summary>The picture's first word — kept in metadata so nothing is normalised away.</summary>
@@ -31,6 +32,13 @@ public sealed class PictureAsset
 
     /// <summary>The decoded planar picture and its palette.</summary>
     public PlanarImage Image { get; }
+
+    /// <summary>
+    /// A sheet's composition rule, when the picture is a sheet of tiles or frames rather than one
+    /// picture (#485/#486): comma-separated <c>kind,width,height,count,layout</c>, kept in the
+    /// metadata so the partition back into tiles or frames needs no out-of-band constant.
+    /// </summary>
+    public string? Sheet { get; }
 
     /// <summary>The bytes the picture takes: first word, palette words, planar data.</summary>
     public static int HeaderBytes(PlanarGeometry geometry) => 2 + (geometry.ColourCount * 2);
@@ -107,6 +115,11 @@ public sealed class PictureAsset
             text.Append(paletteWords[index].ToString("X4", CultureInfo.InvariantCulture));
         }
 
+        if (Sheet is not null)
+        {
+            text.Append(";sheet=").Append(Sheet);
+        }
+
         return text.ToString();
     }
 
@@ -160,7 +173,16 @@ public sealed class PictureAsset
         }
 
         Palette palette = Palette.FromStWords(paletteWords);
-        return new PictureAsset(firstWord, new PlanarImage(geometry, cells.MoveToImmutable(), palette));
+        string? sheet = null;
+        foreach (string part in parts)
+        {
+            if (part.StartsWith("sheet=", StringComparison.Ordinal))
+            {
+                sheet = part["sheet=".Length..];
+            }
+        }
+
+        return new PictureAsset(firstWord, new PlanarImage(geometry, cells.MoveToImmutable(), palette), sheet);
     }
 
     static string Field(string[] parts, string name)

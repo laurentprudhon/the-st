@@ -77,10 +77,18 @@ public static class Channels
     /// <summary>MFP Timer D — arithmetic by ADR 0013 §4, so no anchor exists today.</summary>
     public static readonly Channel TimerD = new(ChannelKind.Internal, 0x4A, "timer D");
 
-    /// <summary>PSG register file writes — visible only on the shared bus wire today.</summary>
+    /// <summary>
+    /// PSG register file writes (#451): one anchor per accepted data-port write — the register
+    /// (0–15) in bits 11–8 and the byte the port received in bits 7–0, full mask
+    /// (<c>Sound.Register</c>). A select write and the writes the chip ignores (the odd alias, a
+    /// data write with no register selected) append nothing.
+    /// </summary>
     public static readonly Channel PsgRegisters = new(ChannelKind.Internal, 0x4B, "PSG registers");
 
-    /// <summary>PSG tone/noise/envelope counters and levels — no anchor exists today.</summary>
+    /// <summary>
+    /// PSG tone/noise/envelope counters and levels — arithmetic over the register file by ADR 0013
+    /// §4, a named exception like <see cref="TimerD"/>: registered, no anchor owed (#451).
+    /// </summary>
     public static readonly Channel PsgEnvelope = new(ChannelKind.Internal, 0x4C, "PSG envelope");
 
     /// <summary>The audio requester's FIFO occupancy and latches — no anchor exists today.</summary>

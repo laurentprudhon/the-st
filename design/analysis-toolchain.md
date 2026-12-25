@@ -301,8 +301,8 @@ and so on."* So there is no separate view object and no `Sample(now)` record str
 | Timers `TimerD`, `DExpiry` | **no history** (arithmetic by ADR 0013 §4) — **channel added**: `Channels.TimerD` (0x4A) |
 | Timers `Lines` | channel: slot 4 `port` |
 | Timers `Pending`/`Enabled`/`Masked`/`InService`/`Irq` | channels: slot 0 `register`, slot 5 `IRQ`, slot 6 `acknowledge`; wire `IRQ` |
-| **Sound** `SelectedRegister`, `Psg(0..15)`, `TonePeriod`, `NoisePeriod`, `EnvelopePeriod`, `EnvelopeShape`, `SampleMode` | wire `bus` (`$FF8800`/`$FF8802` writes in the shared ring) — **no dedicated log — channel added**: `Channels.PsgRegisters` (0x4B) |
-| Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **no history — channel added**: `Channels.PsgEnvelope` (0x4C) |
+| **Sound** `SelectedRegister`, `Psg(0..15)`, `TonePeriod`, `NoisePeriod`, `EnvelopePeriod`, `EnvelopeShape`, `SampleMode` | channel **`Channels.PsgRegisters` (0x4B)** — one anchor per accepted data-port write (#451): the register (0–15) in bits 11–8, the byte the port received in bits 7–0, full mask; a select write and the writes the chip ignores (the odd alias, a data write with no register selected) append nothing. The bus wire stays the PSG capture's source (`PsgCapture` cuts at the CPU's assertion record; the anchor is stamped at the cycle's answer instant) |
+| Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **arithmetic by ADR 0013 §4 — a named exception like `TimerD`**: the counters are formulas over the register file and there is no per-edge record (`Sound`), so `Channels.PsgEnvelope` (0x4C) is registered and owes no anchor (#451) |
 | Sound `Playing`, `SoundRequest` | wires `SREQ` (`Wires.SoundRequest`) and `SLOAD` (`Wires.SoundLoad`) |
 | Sound `FifoOccupancy`, `NextSample`, `LeftLatch`/`RightLatch`, `WordsLatched`, `SamplesDrained` | **no history — channel added**: `Channels.AudioFifo` (0x4D) |
 | Sound `Underruns`, `MicrowireShift`, `MicrowireWord`/`Mask` | counters; command bytes on channel `Microwire` (slot 0x44), request wires `SREQ`/`SLOAD`; shift derived from it |
@@ -326,7 +326,10 @@ The fourteen new channel homes (0x47 `CPU registers`, 0x48 `CPU prefetch`, 0x49 
 `IKBD input`, 0x50 `FDC transfer`, 0x51 `disk DMA`, 0x52 `IKBD buffers`, 0x53 `SCU registers`, 0x54
 `drive state`) are registered in `Channels.cs`; registering a channel appends no record, so the boot pair
 stays unmoved. Writing anchors into them is the finding's follow-up (a folded record would move both
-folds and is the owner's bless, not this ticket's); Sound's two homes are `#451`.
+folds and is the owner's bless, not S1's). **#451 took Sound's two homes:** `Channels.PsgRegisters`
+(0x4B) carries the anchor above from `Sound.Register` — a folded record, so its pair is the owner's
+bless; `Channels.PsgEnvelope` (0x4C) is settled as the arithmetic exception like `TimerD` (ADR 0013
+§4): registered, no anchor owed, and no second model of the counters.
 
 ### 3.3 Memory keeps one previous value
 
@@ -655,20 +658,61 @@ from the view rather than from a search over the file:
   latches (`view.Video.Palette(i)`), ST `$0RGB` and STE 12-bit words side by side; the committed frame
   (`FrameSnapshot`, exists) is the reference a decode is compared against.
 - **Sprites and tiles**: the mask field ahead of the planes, a set bit means transparent; a sprite set
-  is a typed data structure the agent names; the tilemap renderer (`#518`: `assets map` composes a
+  is a typed data structure the agent names. Two sprite layouts: `masked` (five 16-bit fields a
+  16-pixel group, the mask first) and `longword-row` (#486: 32-pixel groups of four big-endian
+  32-bit planes, bit 31 the leftmost pixel, no mask — a pixel whose four plane bits are all clear is
+  transparent). Three planar layouts as data: `word-interleaved`
+  (width % 16), `contiguous-planes`, and `plane-byte-rows` (#485: each row carries plane 0's bytes,
+  then plane 1's, …, `width / 8` bytes a plane, bit 7 the leftmost pixel — an 8 × 8 four-plane tile
+  is 32 bytes, eight rows of four plane bytes). A tile set composes into a sheet PNG (up to 16 tiles
+  a row) whose `tEXt` metadata carries the partition rule (`sheet=tiles,8,8,256,plane-byte-rows`), so
+  `binary → sheet PNG → binary` rebuilds every tile byte; a longword-row sprite set does the same
+  (`sheet=sprites,32,21,256,longword-row`); the tilemap renderer (`#518`: `assets map` composes a
   tileset and a big-endian cell grid — `--cols`, `--rows`, `--cell`, `--index-mask`, `--scale` — into
   a `PlanarImage`, writes it through `Png`/`PictureAsset` so the round trip holds, and `--rows-out`
   prints one text line per cell row).
 - **PNG writer**: ours, over `System.IO.Compression` (the shared framework's DEFLATE — no package), the
-  metadata block holding the first word and the palette so `binary → PNG → binary` returns the identical
-  bytes.
-- **Sound**: the YM2149 register-write capture per frame read from the shared bus wire (the
-  design's `Channels.PsgRegisters`/`PsgEnvelope` have no writer until `#451`), the SNDH wrap of an
-  unmodified driver, the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take), and
-  the machine's own sound block recorded to a 16-bit PCM WAV with a per-frame log (`#516`:
-  `Analysis/Sound/SoundRecord.cs` + `Wav.cs`, the `sound-record` verb — the block is stereo
-  interleaved and is written as two channels, pushed once per `Sound.BlockCompletions` and resampled
-  through the Emulator's `BlockResampler`).
+  metadata block holding the first word, the palette and (for a tile/sprite sheet) its sheet rule so
+  `binary → PNG → binary` returns the identical bytes.
+- **Sound**: the YM2149 register-write capture per frame (`Assets/PsgCapture.cs`, cut at the video
+  frame `Ticks.Frame`, read from the shared bus wire — `Channels.PsgRegisters`, 0x4B, now carries the
+  Sound chip's own anchor, one record per accepted data-port write, #451, and the capture's writes
+  equal it in register and value, stamped at the cycle's assertion vs answer instant), the SNDH wrap
+  of an unmodified driver, the machine's own sound block recorded to a 16-bit PCM WAV with a per-frame
+  log (`#516`: `Analysis/Sound/SoundRecord.cs` + `Wav.cs`, the `sound-record` verb — the block is
+  stereo interleaved and is written as two channels, pushed once per `Sound.BlockCompletions` and
+  resampled through the Emulator's `BlockResampler`), the tracker decode and the relocatable player
+  (`#487`, below), and the STE DMA sound capture (`Assets/SteDmaCapture.cs`, #450): a recorder over
+  the live machine and a typed capture whose **three decisions** are fixed here and in the class doc
+  — (1) *whose record is the reference*: the Sound chip's committed `FrameBlock` for the samples
+  (through `FrameSnapshotProjection.Of`, never a second oscillator), the shared bus wire for the
+  programmed-state writes `$FF8900–$FF8915` and `$FF8920–$FF8925` (since `Channels.AudioFifo`, 0x4D,
+  has no writer), the chip's own wires for `SREQ`/`SLOAD` and its `MicrowireLog` for the commands;
+  (2) *the block cut*: the completed block's own stamps (`BlockFirstTick`/`BlockCompletions`/
+  `BlockCount`), not the video-frame cut the PSG capture uses — the block follows the raster, so the
+  reset 60 Hz field turns it over at 534 416 ticks where `Ticks.Frame` is 641 024; (3) *the mixer's
+  volume writes belong in the same capture*, as Microwire command records indexed by block: that
+  command stream is the only record the machine keeps of the LMC1992's volume, selector, faders and
+  shelves.
+- **Tracker decode and player (#487)**: `SoundTrackerDriver.Read` reads the engine's 8 070-byte
+  region (`TrackerLayout`): the 29 × 8 channel table, the 9 × 6 song table (bookings 0..7 and
+  27 → songs 0..8), the 84 periods, the 51 note-offset words (selectors 51..54 read the words that
+  follow the table — envelope row 0's `03DE..03F6` — exactly as the reader does without a bound; a
+  selector whose word is past the 1 032-byte blob is refused by name), the 9 × 10 instruments,
+  20 × 13 effects and 6 × 8 envelopes. `DecodeSong` walks each channel's pattern stream (selector,
+  tick count `0x80..0xBF`, scratch write `0xC0..0xFD`, `0xFE` transpose, `0xFF` end) and the
+  phrases it selects (note / `0x7E` raw period / `0x7F` rest each with its duration byte,
+  `0x80..0x88` scratch-slot instrument, `0x89..0xBF` flag nibble, effect commands, `0xFF` phrase
+  end); `TrackerEngine` is the music path's port (`Play` the SNDH init for a booking and the replay
+  flag, `Tick` the per-tick play entry) rendering each tick's register writes in bus order.
+  `SoundTrackerPlayer.Wrap` emits the relocatable SNDH: the driver's absolute-long
+  self-references (44 sites in the four linear-decodable code spans, the timer-vector install's
+  `$134 ← $00036C0E` immediate among them) are found with the tree's own instruction reader,
+  listed in a rebase table, and added to the load delta by a 43-word init shim that takes the SNDH
+  subtune in `d0` (0..8 → the channel-table booking), calls `sound_timer_install` and
+  `sound_play(booking, 1)`; play stays `sound_tick`, exit `psg_reset`. `assets sndh <driver>
+  --player` wraps; `assets sndh decode <driver> [--song n] [--frames n]` answers the tables, the
+  decoded streams and a rendered register-write stream per song and tick.
 - **Inputs**: the ACIA receive ledger with the reading PC; deterministic injection of a make/break pair
   through the host's existing input path; each state change attributed to the handler that read it —
   the per-screen input map.
@@ -689,6 +733,7 @@ stable for an agent to script (S3–S6):
 | `survey <image>` | container, geometry, BPB, volume label, root directory, FAT map, per-track entropy, boot-sector verdict (`$1234` or not) |
 | `files`, `extract` | the file tree; extraction of one file or all to a directory |
 | `prg <file>` | header fields, segment sizes, the relocation table, DRI symbols, the PRG verdict (packed or not) |
+| `depack <file> [--out <prg>]` | the Medway Boys / Zippy packer decoder (#479): the packed GEMDOS PRG's bytes to the GEMDOS PRG it holds — `outlen`, the output `sha256`, `words` (32-bit stream words consumed), the decoded `header` (`magic`, `tlen`, `dlen`, `blen`, `slen`, `flags`, `absflag`); `--out` is the decoded PRG (the verb's own flag, like `extract`, so stdout keeps the one envelope); malformed streams are the named `ok:false` refusal, exit 1 |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
 | `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]` | the C project (statements + declarations + manifest); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
@@ -805,7 +850,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
 | `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address | S4 |
 | catalogue sugars (§8, §11 of `check-reversec`) | the 856-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines; section 11: the four EmuTOS-sourced GEMDOS rows (Cconos 0x10, Cprnos 0x11, Cauxos 0x13, Super 0x20) and the packed-Pea BIOS/XBIOS calls (`_selpack`/`_pack`, both shapes, prefix-pushed form, five stack adjusts) compile to hand-written words, decompile to one statement each and round-trip equal; GEMDOS 0x16 / XBIOS 11 / XBIOS 255 stay unrowed named refusals — 102 `ok` | S8, #461 |
-| `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player; the tilemap renderer (`#518`: a literal two-tile tileset and a 3 × 2 cell grid — composed pixel sha256, the PNG read back pixel for pixel and `--png-roundtrip`, the rows text, byte-identical second run, `--scale 2`, `--index-mask 1`, the refusals) — 64 `  ok  ` | S5 |
+| `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player; the tilemap renderer (`#518`: a literal two-tile tileset and a 3 × 2 cell grid — composed pixel sha256, the PNG read back pixel for pixel and `--png-roundtrip`, the rows text, byte-identical second run, `--scale 2`, `--index-mask 1`, the refusals); `Channels.PsgRegisters` equals the bus-wire capture's writes in register and value, and `check-sound` compares the anchors with the decoded bus-wire cycles record for record, instant for instant (#451); the STE DMA capture (#450): a literal 68000 program's 15 programmed-state writes, three completed `FrameBlock`s equal to `FrameSnapshotProjection.Of`, the literal buffer's `SREQ`/`SLOAD` words and the Microwire/LMC commands, the reset 60 Hz field's block cut at 534 416 ticks — 109 `  ok  ` | S5, #450, #451, #518 |
 | `check-input-map` | one injected scancode changes the state and is attributed to its reading PC; the uninjected run's frame equals the injected run's up to the key | S5 |
 | `check-input-inject` | literal fixtures only (#490, the S4 input instrument): the raw schedule parser (`MAKE:DOWN:UP`, `PORT:LEVELS:DOWN:UP`) and its named refusals (malformed triple, make above `$7F`, port outside 0–1, levels bits 4–6, down not below up, frame outside `[0, frames)`); a bare machine's polling handler with one scancode make/break and one port-1 stick `$80` trigger + release through `RawInjection.Post` (`Controllers.Press`/`Release`/`Stick`) — the ledger's `$14`/`$94`/`$FF`/`$80`/`$FF`/`$00` bytes all read at the handler's PC, the state byte `$94` then `$80`, the control run untouched; and `keys --floppy` over a literal ROM loader (FDC sector 1 → `$080000`, jump) and a literal 368 640-byte `.st` whose boot sector polls the ACIA — exit 0, the `injected[]` rows, a byte-stable payload with no host path, the ledger attributed to the boot program's reading PC `0x08005C`, `--out`, the same schedule without `--floppy` logging no byte, and a make above `$7F` refused — 23 `  ok  ` in ~43–50 s inside a stated 120 s budget | #490 |
 | `check-citations` | literal fixtures only (#517): a project document (a ROM manifest, two arrays, a struct and three functions), a store and a ledger under the temp directory beside three markdown guides: the clean guide's four counts (2 files, 10 address tokens, 4 pairs, 8 mentions, 0 unresolved) and exit 0; the vocabulary's counts (the 32-byte array kept, the 240/256 blob skipped, 1 store name, 4 measured PCs); the dirty guide's three unresolved rows (a `name` at a wrong address, an address inside the skipped blob, an unknown symbol) and exit 1; both sides of the five-hex-digit rule and the pair/mention split; a name placed at two addresses unresolved; `excerpt`'s verbatim fenced block and its two named refusals; `--out`, determinism, no host path — 15 `  ok  ` | #517 |
@@ -815,6 +860,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-sound-record` | `analysis-cli sound-record` over literal fixtures (a 256 KB "ROM" whose 68000 program selects the 50 Hz field, writes a PSG tone and programs the LMC1992's selector through the Microwire; the same program with those writes removed as the silent control): `--out`'s small envelope and payload keys; the WAV's RIFF/WAVE header, PCM 16-bit stereo at the asked rate, length N × rate / 50 within one block, non-zero samples on both channels (the block's own stereo pair); the per-frame log `{frame, blocks, samples, peeks}` with `blocks` equal to the machine's own `Sound.BlockCount` (5 008, not 5 000) and a peek answering the guest's counter; `--from-frame`'s window; `drops` = 0; two runs byte-identical; the named refusals and the reader refusing a mutated header — 33 `  ok  `, Debug harness, ~8 s | #516 |
 | `check-trace-diff` | `analysis-cli trace-diff` over inline literal fixtures: a clean match with symbol-loading noise filtered, a one-instruction divergence (opcode, pc and a short stream), the per-PC/loop/spin counts, the field anchor, the RAM diff in every §1.4 class, the frames-CSV lag-4 repeat and non-repeat, and the error envelopes — 18 `ok` | #472 |
 | `check-rebuild` | literal fixtures only (`#478`, S5): a 368 640-byte FAT12 `.st` at the owner image's geometry (80×1×9×512, BPB 512/2/1/2/112/720/$F8/5/9/1) with a contiguous file (`HELLO.BIN`, chain 2→3), a fragmented one (`FRAG.BIN`, chain 8→5), a same-named copy in `AUTO`, sentinel tails: `VolumeWriter.ReplaceFile` reads back equal through a fresh volume, the diff census keeps every changed byte inside the file's own clusters below its Size, the boot sector / both FAT copies / root directory / other files byte-identical, the last partial cluster's tail kept, the fragmented chain written at cluster 8 then 5 with its contiguous neighbour untouched, the refusals (size change 1499/1501, missing path, directory) leaving the image byte-identical; `StWriter.Encode` verbatim and refusing 368 639 bytes, round-tripping through the reader; `rebuild` end to end (init + compile --verify, both same-named entries replaced, three files preserved, image sha256 equal, geometry, no host path, byte-stable, `--write` equals the input, `--path` selects one, missing entry and size-change volume `ok:false` exit 1 with no output) — 39 `  ok  ` | #478 |
+| `check-depack` | literal fixtures only (`#479`): a hand-built packed GEMDOS PRG (TEXT 60 B, absflag `$FFFF`, 4-byte trailer) whose stream covers all six tokens (short/long literal runs, copies of 2/3/4/longer bytes, overlapping copies, the refill sentinel crossed eight words deep, 11 words consumed) decodes to a literal 52-byte PRG (bytes, sha256 `3483f003…`, header magic `601A`/tlen 20, `PrgFile.Parse` clean, a different dead second seed at `text_end - 8` decoding identically); `analysis-cli depack` envelope, determinism, no host path, `--out` writing the PRG with stdout keeping the depack object; eight named refusals (not a PRG, TEXT length not fitting, outlen below a header, stream past TEXT, copy beyond the written output, literal past outlen, decoded magic not `601A`, decoded sizes too big) through `InvalidDataException` and the CLI's `ok:false` exit 1 — 22 `  ok  ` | #479 |
 | `check-reversec` section 10 | a literal ROM: a decoded `move.l #handler,vector` seeds the CFG, the unknown bytes carry reasons, the ROM manifest carries the whole image, the round trip equals the 24 bytes, a symbol names a function entry or data piece (RAM sysvars name nothing), two decompiles equal, the manifest round-trips through the JSON, a wrong statement is reported at its address, the CLI `decompile --symbols` / `compile --verify` / `init --rom` path | S9 |
 | `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), the census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 382 721 B project, 868 038 B gzip, GPL-2 notice) regenerated byte-identically and embedded in the Emulator — 36.0 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | `check-emutos-step` | the project's address ↔ line bijection over 54 178 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |

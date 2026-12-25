@@ -74,13 +74,16 @@ internal static class DigestArtifacts
 
     static void WriteWords(string directory, string name, IReadOnlyList<ulong> words)
     {
-        var text = new StringBuilder(words.Count * 17);
+        // #492: whatever the memory findings say, stream the words out — a mono 1400-frame boot's
+        // run.digest is ~850 MB and one StringBuilder + ToString of it took 4-6 GB and OOM'd on
+        // this host; a buffered writer produces the same bytes with a megabyte of heap.
+        using var writer = new StreamWriter(Path.Combine(directory, name), append: false,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), bufferSize: 1 << 20);
         foreach (ulong word in words)
         {
-            text.Append(word.ToString("x16", CultureInfo.InvariantCulture)).Append('\n');
+            writer.Write(word.ToString("x16", CultureInfo.InvariantCulture));
+            writer.Write('\n');
         }
-
-        File.WriteAllText(Path.Combine(directory, name), text.ToString());
     }
 }
 #endif

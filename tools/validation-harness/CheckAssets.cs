@@ -10,6 +10,16 @@
 //      for pixel (face column 112 + 2x, FaceRow(63 + y)) and the palette words equal its pixels;
 //   3. masked sprites and tiles: five fields a group with the mask first, a set mask bit
 //      transparent, plane 0 the LSB — decoded, re-encoded, and the set's shape as data;
+//   3b. the plane-byte-rows tile layout (#485): an 8 × 8 four-plane tile is 8 rows of 4 plane
+//      bytes (bit 7 leftmost), width 8 and width 16 decode and re-encode identically, a 17-tile
+//      sheet PNG rebuilds its 544 tile bytes from the PNG's own sheet rule, one mutated byte red;
+//   3c. the longword-row sprite layout (#486): 32-px rows of four big-endian plane longs, no mask
+//      field (all planes zero transparent), re-encoded identically, a sheet PNG rebuilt from its
+//      metadata, one mutated byte red;
+//   3d. the tracker decode and the relocatable SNDH player (#487): a literal 8 070-byte driver
+//      with every pattern- and note-stream opcode form, its tables read back, a five-tick render
+//      equal to a hand-computed register script, the relocation scan's two sites, the wrapped
+//      image's shim decoded through the tree's own reader, and each refusal named;
 //   4. the PNG writer: indexed 8-bit PNG over System.IO.Compression, valid IHDR/PLTE/tEXt/IDAT/
 //      IEND (every CRC checked here), binary → PNG → binary byte-identical, and a corrupt PNG
 //      refused;
@@ -22,7 +32,10 @@
 //      BITBLK; the header offsets are the canonical layout's (EmuTOS draft.c), the read-back
 //      model equals the fixture and Write(Read(bytes)) is byte-identical;
 //   8. CLI `assets`: screen (with PNG round trip), sprite, tile, sndh, rsc — the envelope,
-//      determinism, --out, and no absolute host path.
+//      determinism, --out, and no absolute host path;
+//   9. the STE DMA sound capture (#450, in SteDmaChecks.cs): a literal 68000 program's
+//      programmed-state writes, the Sound chip's completed FrameBlocks, SREQ/SLOAD and the
+//      Microwire/LMC commands, cut at the completed block.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -57,9 +70,17 @@ internal static class AssetsChecks
         Console.WriteLine();
         MaskedSpritesAndTiles();
         Console.WriteLine();
+        PlaneByteRowsTiles();
+        Console.WriteLine();
+        LongwordRowSprites();
+        Console.WriteLine();
+        TrackerSound();
+        Console.WriteLine();
         PngWriter();
         Console.WriteLine();
         PsgCapture();
+        Console.WriteLine();
+        _failures += SteDmaChecks.Run();
         Console.WriteLine();
         SndhWrap();
         Console.WriteLine();
@@ -234,6 +255,65 @@ internal static class AssetsChecks
     }
 
     static int FaceRow(int line) => (int)Math.Ceiling((line * 758.0 / 313.0) - 0.5);
+
+    // #485: the row-interleaved plane-byte layout — each row carries plane 0's bytes, then plane
+    // 1's, up to plane 3, Width / 8 bytes a plane; bit 7 of a byte is its group's leftmost pixel.
+    static byte[] BuildPlaneByteRows(byte[] indices, int width, int height, int planes)
+    {
+        int rowBytes = width / 8;
+        var bytes = new byte[rowBytes * planes * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int index = indices[(y * width) + x];
+                for (int plane = 0; plane < planes; plane++)
+                {
+                    if (((index >> plane) & 1) != 0)
+                    {
+                        bytes[(y * rowBytes * planes) + (plane * rowBytes) + (x / 8)] |= (byte)(1 << (7 - (x & 7)));
+                    }
+                }
+            }
+        }
+
+        return bytes;
+    }
+
+    // #486: the unmasked longword-row sprite shape — each row is four big-endian 32-bit planes,
+    // bit 31 of each long the leftmost pixel; a pixel with all four planes zero is transparent.
+    static byte[] BuildLongwordRows(byte[] indices, int width, int height, int count)
+    {
+        int wordsPerRow = width / 32;
+        int rowBytes = wordsPerRow * 16;
+        int spriteBytes = rowBytes * height;
+        var bytes = new byte[spriteBytes * count];
+        for (int sprite = 0; sprite < count; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int index = indices[(sprite * width * height) + (y * width) + x];
+                    int word = x / 32;
+                    int byteInLong = (x & 31) / 8;
+                    int mask = 1 << (7 - (x & 7));
+                    for (int plane = 0; plane < 4; plane++)
+                    {
+                        if (((index >> plane) & 1) == 0)
+                        {
+                            continue;
+                        }
+
+                        int at = (sprite * spriteBytes) + (y * rowBytes) + (word * 16) + (plane * 4);
+                        bytes[at + byteInLong] |= (byte)mask;
+                    }
+                }
+            }
+        }
+
+        return bytes;
+    }
 
     // =========================================================================================
     // 1. planar screen and palette
@@ -539,6 +619,693 @@ internal static class AssetsChecks
     }
 
     // =========================================================================================
+    // 3b. the plane-byte-rows tile layout and its sheet PNG (#485)
+    // =========================================================================================
+
+    static void PlaneByteRowsTiles()
+    {
+        Console.WriteLine("3b. plane-byte-rows — 8 rows of 4 plane bytes a tile, width-8 and width-16, sheet PNG");
+
+        bool tokenOk = PlanarGeometry.Token(PlanarLayout.PlaneByteRows) == "plane-byte-rows"
+                       && PlanarGeometry.ParseLayout("plane-byte-rows") == PlanarLayout.PlaneByteRows;
+        var tileGeometry = new PlanarGeometry(8, 8, 4, PlanarLayout.PlaneByteRows);
+        string wordInterleavedRefusal = string.Empty;
+        bool wordInterleavedRefused = false;
+        try
+        {
+            _ = new PlanarGeometry(8, 8, 4, PlanarLayout.WordInterleaved);
+        }
+        catch (ArgumentException exception)
+        {
+            wordInterleavedRefused = true;
+            wordInterleavedRefusal = exception.Message;
+        }
+
+        Check(tokenOk && wordInterleavedRefused && tileGeometry.DataBytes == 32 && tileGeometry.RowBytes == 1
+              && tileGeometry.StrideBytes == 4,
+            "the layout token is plane-byte-rows: an 8 × 8 four-plane tile is 32 bytes (four plane bytes a row)",
+            $"token {PlanarGeometry.Token(tileGeometry.Layout)}, {tileGeometry.DataBytes} bytes a tile; word-interleaved width 8: {wordInterleavedRefusal}");
+
+        var indices = new byte[8 * 8];
+        for (int y = 0; y < 8; y++)
+        {
+            for (int x = 0; x < 8; x++)
+            {
+                indices[(y * 8) + x] = (byte)((x + (2 * y)) & 0xF);
+            }
+        }
+
+        byte[] tileBytes = BuildPlaneByteRows(indices, 8, 8, 4);
+        bool literalShape = tileBytes.Length == 32
+                            && tileBytes[0] == 0x55 && tileBytes[1] == 0x33 && tileBytes[2] == 0x0F && tileBytes[3] == 0x00
+                            && tileBytes[4] == 0x55 && tileBytes[5] == 0xCC && tileBytes[6] == 0x3C && tileBytes[7] == 0x03;
+        Check(literalShape,
+            "one tile is eight rows of four plane bytes: row y at y*4 holds plane 0..3, bit 7 the leftmost pixel",
+            $"row 0 {tileBytes[0]:X2} {tileBytes[1]:X2} {tileBytes[2]:X2} {tileBytes[3]:X2}, row 1 {tileBytes[4]:X2} {tileBytes[5]:X2} {tileBytes[6]:X2} {tileBytes[7]:X2}");
+
+        TileSet set = Tiles.Decode(tileBytes, 8, 8, 4, 1, PlanarLayout.PlaneByteRows);
+        byte[] reencoded = Tiles.Encode(set);
+        Check(set.TileBytes == 32 && set.Tiles[0].Indices.AsSpan().SequenceEqual(indices),
+            "assets tile decodes the plane-byte-rows tile to its eight-pixel rows (plane 0 the LSB)",
+            $"{set.Count} tile, {set.TileBytes} bytes, indices {AnalysisHash.Sha256Hex(set.Tiles[0].Indices.AsSpan())[..16]}…");
+        Check(reencoded.AsSpan().SequenceEqual(tileBytes),
+            "encode(decode(bytes)) returns the identical plane-byte-rows tile bytes");
+
+        // the width-16 generalisation: two bytes a plane a row, eight bytes a row.
+        var wideIndices = new byte[16 * 2];
+        for (int y = 0; y < 2; y++)
+        {
+            for (int x = 0; x < 16; x++)
+            {
+                wideIndices[(y * 16) + x] = (byte)((x + (3 * y)) & 0xF);
+            }
+        }
+
+        byte[] wideBytes = BuildPlaneByteRows(wideIndices, 16, 2, 4);
+        var wideGeometry = new PlanarGeometry(16, 2, 4, PlanarLayout.PlaneByteRows);
+        PlanarImage wideImage = PlanarScreen.Decode(wideBytes, wideGeometry, Palette.FromStWords(BuildPaletteWords()));
+        byte[] wideReencoded = PlanarScreen.Encode(wideImage);
+        Check(wideGeometry.RowBytes == 2 && wideGeometry.StrideBytes == 8 && wideGeometry.DataBytes == 16
+              && wideImage.Indices.AsSpan().SequenceEqual(wideIndices) && wideReencoded.AsSpan().SequenceEqual(wideBytes),
+            "the layout generalises to width 16: two bytes a plane a row, eight bytes a row, decoded and re-encoded identically",
+            $"RowBytes {wideGeometry.RowBytes}, StrideBytes {wideGeometry.StrideBytes}, {wideBytes.Length} bytes; row 0 plane 0 = {wideBytes[0]:X2} {wideBytes[1]:X2}");
+
+        // the sheet: 17 tiles fill a 16 × 2 grid of 8 × 8 cells (128 × 16); the fifteenth cell of row 2 is padding.
+        const int sheetCount = 17;
+        var sheetBytes = new byte[sheetCount * 32];
+        var sheetIndices = new byte[sheetCount * 8 * 8];
+        for (int tile = 0; tile < sheetCount; tile++)
+        {
+            for (int y = 0; y < 8; y++)
+            {
+                for (int x = 0; x < 8; x++)
+                {
+                    sheetIndices[(tile * 64) + (y * 8) + x] = (byte)((x + (y * 2) + tile) & 0xF);
+                }
+            }
+
+            BuildPlaneByteRows(sheetIndices[(tile * 64)..((tile + 1) * 64)], 8, 8, 4)
+                .CopyTo(sheetBytes, tile * 32);
+        }
+
+        TileSet sheetSet = Tiles.Decode(sheetBytes, 8, 8, 4, sheetCount, PlanarLayout.PlaneByteRows);
+        Palette sheetPalette = Palette.FromStWords(BuildPaletteWords());
+        PlanarImage sheetImage = Tiles.ToSheet(sheetSet, sheetPalette);
+        var sheetAsset = new PictureAsset(0x0000, sheetImage, Tiles.SheetRule(sheetSet));
+        byte[] sheetPng = sheetAsset.ToPng();
+        PictureAsset sheetBack = PictureAsset.FromPng(sheetPng);
+        string sheetRule = sheetBack.Sheet ?? string.Empty;
+        TileSet sheetAgain = Tiles.FromSheet(sheetBack);
+        byte[] sheetRebuilt = Tiles.Encode(sheetAgain);
+        bool paddingZero = true;
+        for (int x = 8; x < 128; x++)
+        {
+            if (sheetImage.Indices[(8 * 128) + x] != 0)
+            {
+                paddingZero = false;
+            }
+        }
+
+        Check(sheetImage.Geometry == new PlanarGeometry(128, 16, 4, PlanarLayout.PlaneByteRows)
+              && paddingZero,
+            "a 17-tile sheet composes into a 16 × 2 grid of 8 × 8 cells (128 × 16), the unused cell left at index 0",
+            $"sheet {sheetImage.Geometry.Width} × {sheetImage.Geometry.Height}, rule '{Tiles.SheetRule(sheetSet)}'");
+        Check(sheetRule == "tiles,8,8,17,plane-byte-rows" && sheetAgain.Count == sheetCount
+              && sheetRebuilt.AsSpan().SequenceEqual(sheetBytes),
+            "binary → sheet PNG → binary rebuilds the 544 tile bytes from the PNG's own sheet metadata",
+            $"rule '{sheetRule}', {sheetPng.Length}-byte PNG, {sheetRebuilt.Length} bytes rebuilt");
+
+        // a wrong byte is observed red in both directions: a mutated source byte changes a pixel, a
+        // mutated pixel changes one source byte.
+        byte[] mutatedBytes = (byte[])tileBytes.Clone();
+        mutatedBytes[1] ^= 0x01;
+        TileSet mutatedSet = Tiles.Decode(mutatedBytes, 8, 8, 4, 1, PlanarLayout.PlaneByteRows);
+        int pixelMismatches = 0;
+        for (int at = 0; at < 64; at++)
+        {
+            if (mutatedSet.Tiles[0].Indices[at] != indices[at])
+            {
+                pixelMismatches++;
+            }
+        }
+
+        var mutatedIndices = (byte[])indices.Clone();
+        mutatedIndices[0] ^= 0x08;
+        byte[] mutatedEncode = BuildPlaneByteRows(mutatedIndices, 8, 8, 4);
+        int byteMismatches = 0;
+        for (int at = 0; at < tileBytes.Length; at++)
+        {
+            if (mutatedEncode[at] != tileBytes[at])
+            {
+                byteMismatches++;
+            }
+        }
+
+        Check(pixelMismatches == 1 && byteMismatches == 1 && !Tiles.Encode(mutatedSet).SequenceEqual(tileBytes),
+            "one mutated plane byte changes exactly one pixel and one mutated pixel changes exactly one plane bit (the rows can go red)",
+            $"{pixelMismatches} pixel mismatch, {byteMismatches} byte mismatch");
+    }
+
+    // =========================================================================================
+    // 3c. the longword-row sprite layout and its sheet PNG (#486)
+    // =========================================================================================
+
+    static void LongwordRowSprites()
+    {
+        Console.WriteLine("3c. longword-row sprites — four big-endian plane longs a 32-px row, no mask field, sheet PNG");
+
+        bool tokens = SpriteLayouts.Token(SpriteLayout.LongwordRow) == "longword-row"
+                      && SpriteLayouts.Token(SpriteLayout.Masked) == "masked"
+                      && SpriteLayouts.Parse("longword-row") == SpriteLayout.LongwordRow
+                      && SpriteLayouts.Parse("masked") == SpriteLayout.Masked;
+
+        // one 32 × 2 literal: row 0 plane 0 = $80000000 (pixel 0 index 1), plane 1 = $40000000
+        // (pixel 1 index 2); row 1 plane 3 = $00000001 (pixel 31 index 8).
+        byte[] literal =
+        [
+            0x80, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        ];
+        LongwordSpriteSet one = LongwordSprites.Decode(literal, 32, 2, 1);
+        LongwordSprite frame = one.Sprites[0];
+        bool literalShape = one.SpriteBytes == 32 && LongwordSpriteSet.WordPixels == 32 && LongwordSpriteSet.BytesPerWordRow == 16
+                            && frame.IndexAt(0, 0) == 1 && frame.IndexAt(1, 0) == 2
+                            && frame.IsTransparent(2, 0) && frame.IndexAt(2, 0) == 0
+                            && frame.IndexAt(31, 1) == 8 && !frame.IsTransparent(31, 1) && frame.IsTransparent(0, 1)
+                            && LongwordSprites.Encode(one).AsSpan().SequenceEqual(literal);
+        Check(tokens && literalShape,
+            "a 32-px row is four big-endian plane longs, bit 31 the leftmost pixel, no mask: all planes zero is transparent",
+            $"32 × 2 sprite = {one.SpriteBytes} B; pixel 0 = {frame.IndexAt(0, 0)}, pixel 1 = {frame.IndexAt(1, 0)}, pixel 31 row 1 = {frame.IndexAt(31, 1)}, {frame.TransparentCount} transparent pixels");
+
+        // a two-frame set of 32 × 3 (16 bytes a row, 48 bytes a frame)
+        const int width = 32;
+        const int height = 3;
+        const int count = 2;
+        var indices = new byte[count * width * height];
+        for (int sprite = 0; sprite < count; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    byte value = (byte)((x + (y * 5) + (sprite * 7)) & 0xF);
+                    indices[(sprite * width * height) + (y * width) + x] = value == 0 ? (byte)0 : value;
+                }
+            }
+        }
+
+        byte[] bytes = BuildLongwordRows(indices, width, height, count);
+        LongwordSpriteSet set = LongwordSprites.Decode(bytes, width, height, count);
+        byte[] reencoded = LongwordSprites.Encode(set);
+        bool cellsAgree = true;
+        for (int sprite = 0; sprite < count && cellsAgree; sprite++)
+        {
+            LongwordSprite item = set.Sprites[sprite];
+            for (int y = 0; y < height && cellsAgree; y++)
+            {
+                for (int x = 0; x < width && cellsAgree; x++)
+                {
+                    int at = (sprite * width * height) + (y * width) + x;
+                    if (item.IsTransparent(x, y) != (indices[at] == 0) || item.IndexAt(x, y) != indices[at])
+                    {
+                        cellsAgree = false;
+                    }
+                }
+            }
+        }
+
+        Check(set.SpriteBytes == 48 && set.DataBytes == 96 && cellsAgree,
+            "the longword-row decode reads indices and derives transparency (all four planes zero)",
+            $"{set.Count} frames × {set.SpriteBytes} B, transparent {set.Sprites[0].TransparentCount} + {set.Sprites[1].TransparentCount} pixels");
+        Check(reencoded.AsSpan().SequenceEqual(bytes),
+            "encode(decode(bytes)) returns the identical longword-row sprite bytes");
+
+        string widthRefusal = string.Empty;
+        bool widthRefused = false;
+        try
+        {
+            LongwordSprites.Decode(new byte[64], 16, 2, 1);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            widthRefused = true;
+            widthRefusal = exception.Message;
+        }
+
+        Check(widthRefused, "a longword-row width that is not a multiple of 32 is refused by name", widthRefusal);
+
+        // a 17-frame sheet (16 columns × 2 rows of 32 × 3 frames = 512 × 6) through the PNG
+        const int sheetCount = 17;
+        var sheetIndices = new byte[sheetCount * width * height];
+        for (int sprite = 0; sprite < sheetCount; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    sheetIndices[(sprite * width * height) + (y * width) + x] = (byte)((x + (y * 3) + sprite) & 0xF);
+                }
+            }
+        }
+
+        byte[] sheetBytes = BuildLongwordRows(sheetIndices, width, height, sheetCount);
+        LongwordSpriteSet sheetSet = LongwordSprites.Decode(sheetBytes, width, height, sheetCount);
+        PlanarImage sheetImage = LongwordSprites.ToSheet(sheetSet, Palette.FromStWords(BuildPaletteWords()));
+        var sheetAsset = new PictureAsset(0x0000, sheetImage, LongwordSprites.SheetRule(sheetSet));
+        byte[] sheetPng = sheetAsset.ToPng();
+        PictureAsset sheetBack = PictureAsset.FromPng(sheetPng);
+        string sheetRule = sheetBack.Sheet ?? string.Empty;
+        LongwordSpriteSet sheetAgain = LongwordSprites.FromSheet(sheetBack);
+        byte[] sheetRebuilt = LongwordSprites.Encode(sheetAgain);
+        bool paddingZero = true;
+        for (int x = width; x < 512; x++)
+        {
+            if (sheetImage.Indices[(3 * 512) + x] != 0)
+            {
+                paddingZero = false;
+            }
+        }
+
+        Check(sheetImage.Geometry == new PlanarGeometry(512, 6, 4, PlanarLayout.ContiguousPlanes) && paddingZero,
+            "a 17-frame sprite sheet composes into a 16 × 2 grid of 32 × 3 frames (512 × 6), the unused cell left at index 0",
+            $"sheet {sheetImage.Geometry.Width} × {sheetImage.Geometry.Height}, rule '{LongwordSprites.SheetRule(sheetSet)}'");
+        Check(sheetRule == "sprites,32,3,17,longword-row" && sheetAgain.Count == sheetCount
+              && sheetRebuilt.AsSpan().SequenceEqual(sheetBytes),
+            "binary → sheet PNG → binary rebuilds the 816 longword-row bytes from the PNG's own sheet metadata",
+            $"rule '{sheetRule}', {sheetPng.Length}-byte PNG, {sheetRebuilt.Length} bytes rebuilt");
+
+        byte[] mutatedBytes = (byte[])bytes.Clone();
+        mutatedBytes[3] ^= 0x01;
+        LongwordSpriteSet mutatedSet = LongwordSprites.Decode(mutatedBytes, width, height, count);
+        int pixelMismatches = 0;
+        for (int at = 0; at < width * height; at++)
+        {
+            if (mutatedSet.Sprites[0].Indices[at] != indices[at])
+            {
+                pixelMismatches++;
+            }
+        }
+
+        var mutatedIndices = (byte[])indices.Clone();
+        mutatedIndices[5] ^= 0x04;
+        byte[] mutatedEncode = BuildLongwordRows(mutatedIndices, width, height, count);
+        int byteMismatches = 0;
+        for (int at = 0; at < bytes.Length; at++)
+        {
+            if (mutatedEncode[at] != bytes[at])
+            {
+                byteMismatches++;
+            }
+        }
+
+        Check(pixelMismatches == 1 && byteMismatches == 1 && !LongwordSprites.Encode(mutatedSet).SequenceEqual(bytes),
+            "one mutated longword byte changes exactly one pixel and one mutated pixel changes exactly one plane bit (the rows can go red)",
+            $"{pixelMismatches} pixel mismatch, {byteMismatches} byte mismatch");
+    }
+
+    // =========================================================================================
+    // 3d. the tracker decode and the relocatable SNDH player (#487)
+    // =========================================================================================
+
+    static void TrackerSound()
+    {
+        Console.WriteLine("3d. tracker decode and SNDH player — literal 8 070-byte driver, tables, render, relocation");
+
+        byte[] fixture = BuildTrackerDriver();
+        SoundTrackerDriver driver = SoundTrackerDriver.Read(fixture);
+
+        // the tables
+        bool tables = driver.Channels.Length == TrackerLayout.ChannelCount
+                      && driver.Channels[0].Command == 0 && driver.Channels[0].Param == 0
+                      && driver.Channels[8].Command == 2 && driver.Channels[8].StreamPointer == 0x0003FB72
+                      && driver.Channels[27].Command == 0 && driver.Channels[27].Param == 8
+                      && driver.Channels[1].Command == 0 && driver.Channels[1].Param == 1
+                      && driver.Periods.Length == TrackerLayout.PeriodCount
+                      && driver.Periods[0] == 0x0400 && driver.Periods[35] == 0x0423 && driver.Periods[83] == 0x0453
+                      && driver.NoteOffsets.Length == TrackerLayout.NoteOffsetCount
+                      && driver.NoteOffsets[0] == 0x0000 && driver.NoteOffsets[1] == 0x0020
+                      && driver.NoteOffsets[2] == 0x0040 && driver.NoteOffsets[3] == 0x0000
+                      && driver.Instruments.Length == 90 && driver.Instruments[0] == 0x7F
+                      && driver.Instruments[1] == 0xFE && driver.Instruments[4] == 0x6C
+                      && driver.Instruments[9] == 0x01
+                      && driver.Effects.Length == 260 && driver.Effects[0] == 0x7F
+                      && driver.Envelopes.Length == 48 && driver.Envelopes[0] == 0x03
+                      && driver.Envelopes[1] == 0xDE && driver.Envelopes[8] == 0x92
+                      && driver.SongBookings.Length == 9
+                      && driver.SongBookings.SequenceEqual([0, 1, 2, 3, 4, 5, 6, 7, 27]);
+        Check(tables,
+            "the literal driver's tables read back: 29 channel entries, 9 music bookings (0..7, 27), 84 periods, 51 note offsets, 9 instruments, 20 effects, 6 envelopes",
+            $"{driver.Channels.Length} channels, bookings {string.Join(",", driver.SongBookings)}, periods[35] = ${driver.Periods[35].ToString("X4", CultureInfo.InvariantCulture)}");
+
+        // the note-offset quirk: selectors 51..54 read the words that follow the 51-word table
+        // (envelope row 0), selector 55 reads envelope row 1's first word ($9262) and is refused.
+        int stream51 = 0;
+        string selector55 = string.Empty;
+        try
+        {
+            stream51 = driver.NoteStream(51);
+        }
+        catch (InvalidDataException exception)
+        {
+            selector55 = "selector 51 refused: " + exception.Message;
+        }
+
+        string stream55 = string.Empty;
+        try
+        {
+            _ = driver.NoteStream(55);
+        }
+        catch (InvalidDataException exception)
+        {
+            stream55 = exception.Message;
+        }
+
+        Check(stream51 == TrackerLayout.NoteStreams + 0x03DE && selector55.Length == 0
+              && stream55.Contains("selector 55", StringComparison.Ordinal)
+              && stream55.Contains("0x9262", StringComparison.Ordinal),
+            "the note-offset lookup has no bound exactly as the engine reads it: selector 51 names 0x03DE (envelope row 0), selector 55's 0x9262 is refused by name",
+            $"selector 51 → 0x{stream51:X4}; {stream55}");
+
+        // every pattern-stream and note-stream opcode form, read from the streams to their 0xFF.
+        TrackerSongDecode song0 = driver.DecodeSong(0);
+        TrackerSongChannel ch0 = song0.Channels[0];
+        TrackerSongChannel ch1 = song0.Channels[1];
+        TrackerSongChannel ch2 = song0.Channels[2];
+        string patternKinds = string.Join(",", ch0.Commands.Select(c => c.Kind));
+        string phraseKinds = string.Join(",", ch0.Phrases[0].Commands.Select(c => c.Kind));
+        bool patternOk = song0.Booking == 0 && ch0.StreamOffset == 0x1D58 && ch1.StreamOffset == 0x1D68
+                         && ch2.StreamOffset == 0x1D78
+                         && patternKinds == "Phrase,TickCount,Transpose,ScratchWrite,Phrase,End"
+                         && ch0.Commands[0].Value == 0 && ch0.Commands[1].Value == 8
+                         && ch0.Commands[2].Value == -5 && ch0.Commands[3].Value == 3 && ch0.Commands[3].Second == 5
+                         && ch0.Commands[4].Value == 0
+                         && ch1.Commands.Length == 3 && ch1.Commands[1].Value == 0x1F
+                         && ch2.Commands.Length == 1 && ch2.Commands[0].Kind == TrackerCommandKind.End;
+        bool phraseOk = ch0.Phrases.Length == 1
+                        && ch0.Phrases[0].Selector == 0 && ch0.Phrases[0].StreamOffset == 0x191A
+                        && ch1.Phrases.Length == 1
+                        && ch1.Phrases[0].Selector == 1 && ch1.Phrases[0].StreamOffset == 0x193A
+                        && phraseKinds == "Instrument,Flags,Note,Rest,RawPeriod,Effect,Effect,End"
+                        && ch0.Phrases[0].Commands[0].Value == 0
+                        && ch0.Phrases[0].Commands[1].Value == 5
+                        && ch0.Phrases[0].Commands[2].Value == 23 && ch0.Phrases[0].Commands[2].Second == 16
+                        && ch0.Phrases[0].Commands[3].Value == 0 && ch0.Phrases[0].Commands[3].Second == 4
+                        && ch0.Phrases[0].Commands[4].Value == 0x01FA && ch0.Phrases[0].Commands[4].Second == 2
+                        && ch0.Phrases[0].Commands[5].Value == 0xC4 && ch0.Phrases[0].Commands[5].Second == 3
+                        && ch0.Phrases[0].Commands[6].Value == 0xC2 && ch0.Phrases[0].Commands[6].Second == 0
+                        && ch1.Phrases[0].Commands.Length == 4
+                        && ch1.Phrases[0].Commands[2].Value == 24 && ch1.Phrases[0].Commands[2].Second == 8;
+        Check(patternOk && phraseOk,
+            "song 0 decodes: every pattern-stream opcode (phrase selector, tick count, transpose -5, scratch write slot 3, end) and every note-stream opcode (instrument, flags, note, rest, raw period, 3-byte effect, 1-byte 0xC2 effect, end)",
+            $"ch0 pattern [{patternKinds}], phrase 0 [{phraseKinds}], offsets 0x{ch0.StreamOffset:X4}/0x{ch0.Phrases[0].StreamOffset:X4}");
+
+        TrackerSongDecode song8 = driver.DecodeSong(8);
+        Check(song8.Booking == 27 && song8.Channels[0].StreamOffset == 0x1D98
+              && song8.Channels[0].Phrases.Length == 1 && song8.Channels[0].Phrases[0].StreamOffset == 0x195A
+              && song8.Channels[0].Phrases[0].Commands.Length == 2
+              && song8.Channels[0].Phrases[0].Commands[0].Kind == TrackerCommandKind.Rest,
+            "song 8 (booking 27) decodes to its shared stream and the rest-only phrase 2",
+            $"booking {song8.Booking}, stream 0x{song8.Channels[0].StreamOffset:X4}, phrase 0x{song8.Channels[0].Phrases[0].StreamOffset:X4}");
+
+        // the five-tick render, equal to the hand-computed script: play's four mute writes and the
+        // first tick's eleven; then the mix update's eleven writes a tick, the period from the
+        // literal table (index 23 + 0x0C = 35 → $0423), the attack's peak $6C/8 = $0D and the decay
+        // $6C→$6A→$68→$66 landing $0C by the fifth tick.
+        (byte Register, byte Value)[] script =
+        [
+            (7, 0x3F), (8, 0x00), (9, 0x00), (10, 0x00),
+            (7, 0x3F), (0, 0x00), (1, 0x00), (2, 0x00), (3, 0x00), (4, 0x00), (5, 0x00), (6, 0x00), (8, 0x00), (9, 0x00), (10, 0x00),
+            (7, 0x3C), (0, 0x23), (1, 0x04), (2, 0x24), (3, 0x04), (4, 0x00), (5, 0x00), (6, 0x00), (8, 0x0D), (9, 0x0D), (10, 0x00),
+            (7, 0x3C), (0, 0x23), (1, 0x04), (2, 0x24), (3, 0x04), (4, 0x00), (5, 0x00), (6, 0x00), (8, 0x0D), (9, 0x0D), (10, 0x00),
+            (7, 0x3C), (0, 0x23), (1, 0x04), (2, 0x24), (3, 0x04), (4, 0x00), (5, 0x00), (6, 0x00), (8, 0x0D), (9, 0x0D), (10, 0x00),
+            (7, 0x3C), (0, 0x23), (1, 0x04), (2, 0x24), (3, 0x04), (4, 0x00), (5, 0x00), (6, 0x00), (8, 0x0C), (9, 0x0C), (10, 0x00),
+        ];
+        TrackerSongRender render = TrackerEngine.RenderSong(driver, 0, 5);
+        var rendered = render.Ticks.SelectMany(t => t.Select(w => (w.Register, w.Value))).ToArray();
+        bool scriptOk = rendered.Length == script.Length;
+        int mismatch = -1;
+        for (int at = 0; at < Math.Min(rendered.Length, script.Length); at++)
+        {
+            if (rendered[at].Register != script[at].Register || rendered[at].Value != script[at].Value)
+            {
+                scriptOk = false;
+                mismatch = at;
+                break;
+            }
+        }
+
+        Check(scriptOk,
+            "the five-tick render equals the hand-computed register script: the periods from the literal table, the attack's peak and the decay's volume steps on R8/R9",
+            mismatch >= 0
+                ? $"first mismatch at {mismatch}: rendered R{rendered[mismatch].Register}={rendered[mismatch].Value.ToString("X2", CultureInfo.InvariantCulture)} against script R{script[mismatch].Register}={script[mismatch].Value.ToString("X2", CultureInfo.InvariantCulture)}"
+                : $"{rendered.Length} writes, {render.Ticks.Length} ticks");
+
+        // a mutated source byte moves the render: the note's period index changes.
+        byte[] mutated = (byte[])fixture.Clone();
+        mutated[0x191C] = 0x18;
+        TrackerSongRender mutatedRender = TrackerEngine.RenderSong(SoundTrackerDriver.Read(mutated), 0, 3);
+        bool moved = mutatedRender.Ticks[1].Any(w => w.Register == 0 && w.Value == 0x24)
+                     && mutatedRender.Ticks[1].Any(w => w.Register == 1 && w.Value == 0x04);
+        Check(moved && !mutatedRender.Ticks[1].SequenceEqual(render.Ticks[1]),
+            "one mutated note byte moves the rendered period (index 0x24 → $0424) and the tick's write list goes red",
+            $"mutated tick 1 R0 = ${mutatedRender.Ticks[1].First(w => w.Register == 0).Value.ToString("X2", CultureInfo.InvariantCulture)}");
+
+        // the refusals, each by name
+        var refusals = new List<string>();
+        void Refused(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (InvalidDataException exception)
+            {
+                refusals.Add(exception.Message);
+                return;
+            }
+
+            refusals.Add("(accepted)");
+        }
+
+        Refused(() => SoundTrackerDriver.Read(new byte[8069]));
+        byte[] badCommand = (byte[])fixture.Clone();
+        Put16(badCommand, TrackerLayout.ChannelTable + TrackerLayout.ChannelBytes, 3);
+        Refused(() => SoundTrackerDriver.Read(badCommand));
+        byte[] badSong = (byte[])fixture.Clone();
+        Put16(badSong, TrackerLayout.SongTable, 0x0010);
+        Refused(() => SoundTrackerDriver.Read(badSong));
+        byte[] badOffset = (byte[])fixture.Clone();
+        Put16(badOffset, TrackerLayout.NoteOffsets, 0xFFF0);
+        Refused(() => SoundTrackerDriver.Read(badOffset));
+        byte[] badSpan = (byte[])fixture.Clone();
+        Put16(badSpan, TrackerLayout.ChannelTable - 2, 0x303C);   // a 4-byte instruction at a span's last word
+        Refused(() => SoundTrackerDriver.Read(badSpan));
+        byte[] badSelector = (byte[])fixture.Clone();
+        badSelector[TrackerLayout.SongTable + 0x76] = 55;
+        Refused(() => SoundTrackerDriver.Read(badSelector).DecodeSong(8));
+        byte[] badNote = (byte[])fixture.Clone();
+        badNote[0x195A] = 0x7C;
+        Refused(() => TrackerEngine.RenderSong(SoundTrackerDriver.Read(badNote), 8, 1));
+        byte[] noBooking = (byte[])fixture.Clone();
+        Put16(noBooking, TrackerLayout.ChannelTable + TrackerLayout.ChannelBytes, 1);
+        SoundTrackerDriver unbooked = SoundTrackerDriver.Read(noBooking);
+        Refused(() => unbooked.DecodeSong(1));
+        Refused(() => SoundTrackerPlayer.Wrap(unbooked));
+
+        bool refusalsOk = refusals.Count == 9
+                          && refusals[0].Contains("8069 bytes", StringComparison.Ordinal)
+                          && refusals[1].Contains("command 3", StringComparison.Ordinal)
+                          && refusals[2].Contains("outside the song streams", StringComparison.Ordinal)
+                          && refusals[3].Contains("0xFFF0", StringComparison.Ordinal)
+                          && refusals[4].Contains("decodes past its end", StringComparison.Ordinal)
+                          && refusals[5].Contains("selector 55", StringComparison.Ordinal)
+                          && refusals[6].Contains("period index -120", StringComparison.Ordinal)
+                          && refusals[7].Contains("no music booking", StringComparison.Ordinal)
+                          && refusals[8].Contains("subtune 1 cannot be mapped", StringComparison.Ordinal);
+        Check(refusalsOk,
+            "each refusal names its cause: a short driver, an unknown channel command, a song offset outside the streams, a note offset past the blob, a code span overrunning, selector 55, period index -120, a song without a booking and a subtune it cannot map",
+            string.Join(" | ", refusals.Select(r => r.Length > 70 ? r[..70] + "…" : r)));
+
+        // the player: the two relocated longwords, the subtune table, the shim decoded through the
+        // tree's own reader, and the image read back.
+        ImmutableArray<int> relocations = SoundTrackerPlayer.FindRelocations(fixture);
+        SoundTrackerPlayer.PlayerImage player = SoundTrackerPlayer.Wrap(driver, [new SndhTag("TITL", "Fixture\0"u8.ToArray())]);
+        SndhImage read = Sndh.Read(player.Image);
+        int expectedShim = 8070 + 2 + (2 * 4) + (9 * 2);
+        bool playerOk = relocations.Length == 2 && relocations[0] == 0x002 && relocations[1] == 0x00C
+                        && player.SubtuneBookings.SequenceEqual([0, 1, 2, 3, 4, 5, 6, 7, 27])
+                        && player.ShimOffset == expectedShim && player.Shim.Length == 43
+                        && player.Init == expectedShim && player.Exit == TrackerLayout.PsgReset
+                        && player.Play == TrackerLayout.SoundTick
+                        && read.Init == expectedShim && read.Exit == 0 && read.Play == 0x1FC
+                        && read.Code.Length == expectedShim + 86
+                        && Word(read.Code, 8070) == 2
+                        && Sndh.Wrap(read.Code, read.Init, read.Exit, read.Play, read.Tags).AsSpan().SequenceEqual(player.Image);
+        Check(playerOk,
+            "the wrapped image: the two in-region longwords relocated (0x002 the timer-vector immediate, 0x00C the absolute lea), the 9-word subtune table, the 43-word shim at 8098, play = sound_tick (0x1FC), exit = psg_reset, read back byte-identical",
+            $"relocations {string.Join(",", relocations)}, shim 0x{player.ShimOffset:X}, code {read.Code.Length} B, image {player.Image.Length} B");
+
+        var shimTexts = new List<string>();
+        int shimBytes = 0;
+        int cursor = player.ShimOffset;
+        while (cursor < read.Code.Length)
+        {
+            var instruction = TheST.Emulator.Analysis.Disassembly.InstructionReader.Read(
+                read.Code, 0, (uint)cursor);
+            if (instruction is null)
+            {
+                shimTexts.Add("(undecodable)");
+                break;
+            }
+
+            shimTexts.Add(instruction.Text);
+            shimBytes += instruction.Length;
+            cursor += instruction.Length;
+        }
+
+        string joined = string.Join(";", shimTexts);
+        Check(shimBytes == player.Shim.Length * 2 && shimTexts.Count == 30
+              && shimTexts[^1] == "rts"
+              && joined.Contains("subi.l #$000367FC,d1", StringComparison.Ordinal)
+              && joined.Contains("jsr 1014(a0)", StringComparison.Ordinal)
+              && joined.Contains("jsr 190(a0)", StringComparison.Ordinal),
+            "the shim decodes through the tree's reader over all 86 bytes: the load delta against $00367FC, the two jsr offsets (sound_timer_install 1014, sound_play 190)",
+            $"{shimTexts.Count} instructions, {shimBytes} bytes; then: {shimTexts[^6]} … {shimTexts[^1]}");
+    }
+
+    /// <summary>
+    /// The literal tracker driver fixture: 8 070 bytes at the measured layout's offsets, four NOP
+    /// spans with two in-region absolute-long references, the channel table (bookings 0..7 → songs
+    /// 0..7, entry 8 a timer effect, entry 27 → song 8), the song table, streams carrying every
+    /// opcode form, and the tables. No bytes of the title's driver.
+    /// </summary>
+    static byte[] BuildTrackerDriver()
+    {
+        byte[] driver = new byte[TrackerLayout.RegionBytes];
+
+        foreach ((int start, int end) in TrackerLayout.CodeSpans)
+        {
+            for (int at = start; at < end; at += 2)
+            {
+                Put16(driver, at, 0x4E71);                              // nop
+            }
+        }
+
+        // 0x000: move.l #$0036C0E,$00000134 — the timer-A vector install (the immediate is in-region)
+        Put16(driver, 0x000, 0x23FC);
+        Put32(driver, 0x002, 0x0036C0E);
+        Put32(driver, 0x006, 0x00000134);
+        // 0x00A: lea $0036C84,a1 (the channel structs, absolute long)
+        Put16(driver, 0x00A, 0x43F9);
+        Put32(driver, 0x00C, 0x0036C84);
+        // 0x010: lea $00000010(pc),a0 (PC-relative — not a relocation site)
+        Put16(driver, 0x010, 0x41FA);
+        Put16(driver, 0x012, 0x0010);
+
+        for (int index = 0; index < TrackerLayout.ChannelCount; index++)
+        {
+            int at = TrackerLayout.ChannelTable + (index * TrackerLayout.ChannelBytes);
+            int command = 1;
+            int param = 0;
+            uint pointer = 0;
+            if (index < 8)
+            {
+                command = 0;
+                param = index;
+            }
+            else if (index == 8)
+            {
+                command = 2;
+                pointer = 0x0003FB72;
+            }
+            else if (index == 27)
+            {
+                command = 0;
+                param = 8;
+            }
+
+            Put16(driver, at, (ushort)command);
+            Put16(driver, at + 2, (ushort)param);
+            Put32(driver, at + 4, pointer);
+        }
+
+        Put16(driver, TrackerLayout.SongTable + 0, 0x0036);
+        Put16(driver, TrackerLayout.SongTable + 2, 0x0046);
+        Put16(driver, TrackerLayout.SongTable + 4, 0x0056);
+        for (int song = 1; song < TrackerLayout.SongCount; song++)
+        {
+            for (int channel = 0; channel < 3; channel++)
+            {
+                Put16(driver, TrackerLayout.SongTable + (song * TrackerLayout.SongGraphBytes) + (channel * 2), 0x0076);
+            }
+        }
+
+        byte[] stream0 = [0x00, 0x88, 0xFE, 0xFB, 0xC3, 0x05, 0x00, 0xFF];
+        byte[] stream1 = [0x01, 0xBF, 0xFF];
+        byte[] stream2 = [0xFF];
+        byte[] shared = [0x02, 0xFF];
+        stream0.CopyTo(driver, TrackerLayout.SongTable + 0x36);
+        stream1.CopyTo(driver, TrackerLayout.SongTable + 0x46);
+        stream2.CopyTo(driver, TrackerLayout.SongTable + 0x56);
+        shared.CopyTo(driver, TrackerLayout.SongTable + 0x76);
+
+        byte[] phrase0 = [0x80, 0x95, 0x17, 0x10, 0x7F, 0x04, 0x7E, 0x01, 0xFA, 0x02, 0xC4, 0x11, 0x22, 0x33, 0xC2, 0xFF];
+        byte[] phrase1 = [0x80, 0x95, 0x18, 0x08, 0xFF];
+        byte[] phrase2 = [0x7F, 0x02, 0xFF];
+        phrase0.CopyTo(driver, TrackerLayout.NoteStreams + 0x00);
+        phrase1.CopyTo(driver, TrackerLayout.NoteStreams + 0x20);
+        phrase2.CopyTo(driver, TrackerLayout.NoteStreams + 0x40);
+
+        for (int index = 0; index < TrackerLayout.NoteOffsetCount; index++)
+        {
+            ushort offset = index switch
+            {
+                0 => 0x0000,
+                1 => 0x0020,
+                2 => 0x0040,
+                _ => 0x0000,
+            };
+            Put16(driver, TrackerLayout.NoteOffsets + (index * 2), offset);
+        }
+
+        for (int index = 0; index < TrackerLayout.PeriodCount; index++)
+        {
+            Put16(driver, TrackerLayout.NotePeriods + (index * 2), (ushort)(0x0400 + index));
+        }
+
+        byte[] instrument0 = [0x7F, 0xFE, 0x20, 0xF8, 0x6C, 0xFF, 0x00, 0x00, 0x00, 0x01];
+        instrument0.CopyTo(driver, TrackerLayout.Instruments);
+        byte[] effect0 = [0x7F, 0xF6, 0x20, 0xFC, 0x7F, 0x00, 0x01, 0x23, 0x00, 0x02, 0x9B, 0x00, 0x02];
+        effect0.CopyTo(driver, TrackerLayout.Effects);
+
+        // the psg struct masks (tone/noise on and off per channel), as the driver carries them
+        byte[][] psgMasks =
+        [
+            [0xFE, 0xF7, 0x09],
+            [0xFD, 0xEF, 0x12],
+            [0xFB, 0xDF, 0x24],
+        ];
+        for (int channel = 0; channel < 3; channel++)
+        {
+            psgMasks[channel].CopyTo(driver, TrackerLayout.PsgStructs + (channel * TrackerLayout.PsgStructBytes));
+        }
+
+        byte[] envelope0 = [0x03, 0xDE, 0x03, 0xE8, 0x03, 0xF1, 0x03, 0xF6];
+        byte[] envelope1 = [0x92, 0x62, 0xC2, 0x00, 0x00, 0x00, 0x00, 0x00];
+        envelope0.CopyTo(driver, TrackerLayout.Envelopes);
+        envelope1.CopyTo(driver, TrackerLayout.Envelopes + 8);
+        return driver;
+    }
+
+    static void Put16(byte[] target, int offset, ushort value)
+    {
+        target[offset] = (byte)(value >> 8);
+        target[offset + 1] = (byte)value;
+    }
+
+    static int Word(byte[] source, int at) => (source[at] << 8) | source[at + 1];
+
+    // =========================================================================================
     // 4. the PNG writer
     // =========================================================================================
 
@@ -777,6 +1544,38 @@ internal static class AssetsChecks
         Check(capture.Writes.Length > 0 && first.Instant == capture.Writes[0].Instant && capture.Writes[0].Instant < 641_024,
             "the first scripted write lands in frame 0, as the literal program's first instructions do",
             $"first write at tick {first.Instant} (frame {first.Frame}), {AnalysisHash.Sha256Hex(captureHash)[..16]}…");
+
+        // #451: the PSG register anchor — the Sound chip's own channel holds one record per
+        // accepted data-port write, equal to the bus-wire capture's writes in register and value
+        // and in order (the capture cuts at the CPU's assertion instant; the anchor is stamped
+        // with the chip's own instant, when the System Control Unit answered and the store landed —
+        // check-sound's anchor row compares the anchor with the bus cycle's release instant).
+        IWireLog anchors = program.Machine.Engine.Log(Channels.PsgRegisters);
+        bool anchored = anchors.Count == capture.Writes.Length && capture.Writes.Length == 7;
+
+        for (int index = 0; index < capture.Writes.Length && anchored; index++)
+        {
+            Record record = anchors[index];
+            PsgWrite write = capture.Writes[index];
+            anchored &= record.Instant >= write.Instant
+                && record.Mask == 0xFFFF
+                && (record.Value >> 8) == write.Register
+                && (record.Value & 0xFF) == write.Value;
+        }
+
+        Check(anchored,
+            "Channels.PsgRegisters holds one anchor per accepted data write — 7 records equal to the capture's bus-wire writes, register and value, in order, stamped at the answering bus cycle",
+            anchored
+                ? $"{anchors.Count} anchor(s) = {capture.Writes.Length} write(s): " +
+                  string.Join(" ", capture.Writes.Select((w, i) => $"{w.Instant}→{anchors[i].Instant}:R{w.Register}=${w.Value:X2}"))
+                : $"{anchors.Count} anchor(s)" +
+                  (anchors.Count > 0 ? $", first at {anchors[0].Instant} value ${anchors[0].Value:X4}" : string.Empty) +
+                  $" vs {capture.Writes.Length} write(s)" +
+                  (capture.Writes.Length > 0 ? $", first at {capture.Writes[0].Instant} R{capture.Writes[0].Register}=${capture.Writes[0].Value:X2}" : string.Empty));
+
+        Check(anchors.Count == capture.Writes.Length && capture.SelectWrites == 8 && capture.IgnoredWrites == 2,
+            "the select writes and the chip's ignored writes append no anchor — 7 anchors for 7 accepted writes beside 8 selects and 2 ignored writes",
+            $"{anchors.Count} anchor(s) for {capture.Writes.Length} accepted write(s), {capture.SelectWrites} select(s), {capture.IgnoredWrites} ignored write(s)");
     }
 
     /// <summary>
@@ -1163,6 +1962,37 @@ internal static class AssetsChecks
                 Check(ok, "CLI assets sprite: the typed grid facts, 16 transparent pixels of 64, round trip true");
             }
 
+            // longword-row sprites with a sheet PNG round trip (#486)
+            const int lwWidth = 32;
+            const int lwHeight = 2;
+            var lwIndices = new byte[lwWidth * lwHeight];
+            for (int i = 0; i < lwIndices.Length; i++)
+            {
+                lwIndices[i] = (byte)(((i % lwWidth) + (i / lwWidth)) & 0xF);
+            }
+
+            byte[] lwBytes = BuildLongwordRows(lwIndices, lwWidth, lwHeight, 1);
+            string lwPath = Path.Combine(directory, "frames.bin");
+            File.WriteAllBytes(lwPath, lwBytes);
+            string lwPng = Path.Combine(directory, "frames.png");
+            string lwRun = RunCli($"assets sprite {lwPath} --width {lwWidth} --height {lwHeight} --count 1 --layout longword-row --png {lwPng} --png-roundtrip", out int lwExit);
+            using (JsonDocument document = JsonDocument.Parse(lwRun))
+            {
+                JsonElement root = document.RootElement;
+                bool ok = lwExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("asset").GetString() == "sprite"
+                          && root.GetProperty("layout").GetString() == "longword-row"
+                          && !root.GetProperty("maskFirst").GetBoolean()
+                          && root.GetProperty("transparentWhere").GetString() == "all-planes-zero"
+                          && root.GetProperty("roundTrip").GetBoolean()
+                          && root.GetProperty("png").GetProperty("identical").GetBoolean()
+                          && root.GetProperty("png").GetProperty("sheet").GetString() == "sprites,32,2,1,longword-row"
+                          && root.GetProperty("sprites").GetArrayLength() == 1
+                          && File.Exists(lwPng)
+                          && File.ReadAllBytes(lwPng).Length == root.GetProperty("png").GetProperty("bytes").GetInt32();
+                Check(ok, "CLI assets sprite --layout longword-row: decoded, --png writes the frame sheet PNG, --png-roundtrip identical");
+            }
+
             // tile
             var tile = new byte[16 * 16];
             for (int i = 0; i < tile.Length; i++)
@@ -1182,6 +2012,31 @@ internal static class AssetsChecks
                           && root.GetProperty("roundTrip").GetBoolean()
                           && root.GetProperty("tiles").GetArrayLength() == 1;
                 Check(ok, "CLI assets tile: 16 × 16 four-plane tile decoded and round-tripped");
+            }
+
+            // tile in the plane-byte-rows layout with a sheet PNG round trip (#485)
+            var glyph = new byte[8 * 8];
+            for (int i = 0; i < glyph.Length; i++)
+            {
+                glyph[i] = (byte)(((i / 8) + (i % 8)) & 0xF);
+            }
+
+            byte[] planeBytes = BuildPlaneByteRows(glyph, 8, 8, 4);
+            string planePath = Path.Combine(directory, "font.bin");
+            File.WriteAllBytes(planePath, planeBytes);
+            string planePng = Path.Combine(directory, "font.png");
+            string planeRun = RunCli($"assets tile {planePath} --width 8 --height 8 --planes 4 --count 1 --layout plane-byte-rows --png {planePng} --png-roundtrip", out int planeExit);
+            using (JsonDocument document = JsonDocument.Parse(planeRun))
+            {
+                JsonElement root = document.RootElement;
+                bool ok = planeExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("layout").GetString() == "plane-byte-rows"
+                          && root.GetProperty("roundTrip").GetBoolean()
+                          && root.GetProperty("png").GetProperty("identical").GetBoolean()
+                          && root.GetProperty("png").GetProperty("sheet").GetString() == "tiles,8,8,1,plane-byte-rows"
+                          && File.Exists(planePng)
+                          && File.ReadAllBytes(planePng).Length == root.GetProperty("png").GetProperty("bytes").GetInt32();
+                Check(ok, "CLI assets tile plane-byte-rows: an 8 × 8 tile decoded, --png writes the sheet PNG, --png-roundtrip identical");
             }
 
             // sndh
@@ -1207,6 +2062,49 @@ internal static class AssetsChecks
                           && File.Exists(sndhPath)
                           && File.ReadAllBytes(sndhPath).Length == root.GetProperty("imageBytes").GetInt32();
                 Check(ok, "CLI assets sndh: wrapped driver read back identical, tags listed, --write writes the image");
+            }
+
+            // sndh decode and the relocatable player (#487)
+            string fixturePath = Path.Combine(directory, "tracker.bin");
+            File.WriteAllBytes(fixturePath, BuildTrackerDriver());
+            string decodeRun = RunCli($"assets sndh decode {fixturePath} --song 0 --frames 2", out int decodeExit);
+            using (JsonDocument document = JsonDocument.Parse(decodeRun))
+            {
+                JsonElement root = document.RootElement;
+                JsonElement songs = root.GetProperty("songs");
+                JsonElement ticks = root.GetProperty("render").GetProperty("songs")[0].GetProperty("ticks");
+                bool ok = decodeExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("decode").GetBoolean()
+                          && songs.GetArrayLength() == 1
+                          && songs[0].GetProperty("booking").GetInt32() == 0
+                          && songs[0].GetProperty("channels")[0].GetProperty("commands")[0].GetProperty("kind").GetString() == "phrase"
+                          && songs[0].GetProperty("channels")[0].GetProperty("phrases")[0].GetProperty("commands")[2].GetProperty("value").GetInt32() == 23
+                          && ticks.GetArrayLength() == 2
+                          && ticks[0].GetArrayLength() == 15
+                          && ticks[1].GetArrayLength() == 11
+                          && ticks[1][0][0].GetInt32() == 7 && ticks[1][0][1].GetInt32() == 0x3C
+                          && ticks[1][1][0].GetInt32() == 0 && ticks[1][1][1].GetInt32() == 0x23;
+                Check(ok, $"CLI assets sndh decode: tables, song 0's stream and phrases, and the rendered register writes per tick ({songs[0].GetProperty("channels")[0].GetProperty("commands").GetArrayLength()} commands, {ticks.GetArrayLength()} ticks)");
+            }
+
+            string playerPath = Path.Combine(directory, "tracker.sndh");
+            string playerRun = RunCli($"assets sndh {fixturePath} --player --title Fixture --write {playerPath}", out int playerExit);
+            using (JsonDocument document = JsonDocument.Parse(playerRun))
+            {
+                JsonElement root = document.RootElement;
+                JsonElement playerRoot = root.GetProperty("player");
+                bool ok = playerExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("identical").GetBoolean()
+                          && root.GetProperty("init").GetInt32() == 8098
+                          && root.GetProperty("play").GetInt32() == 508 && root.GetProperty("exit").GetInt32() == 0
+                          && playerRoot.GetProperty("relocations").GetInt32() == 2
+                          && playerRoot.GetProperty("shimOffset").GetInt32() == 8098
+                          && playerRoot.GetProperty("relocationOffsets")[0].GetString() == "0x2"
+                          && playerRoot.GetProperty("relocationOffsets")[1].GetString() == "0xC"
+                          && playerRoot.GetProperty("subtuneBookings").GetArrayLength() == 9
+                          && File.Exists(playerPath)
+                          && Sndh.Read(File.ReadAllBytes(playerPath)).Init == 8098;
+                Check(ok, "CLI assets sndh --player: init is the shim at 8098, play 508, exit 0, the two relocations, the nine subtune bookings, identical read back");
             }
 
             // rsc
