@@ -22,14 +22,15 @@ files, 201 address tokens, 0 name+address pairs, 289 symbol mentions, **0 unreso
 
 ## 2. Residue that is not #517's — and the next sitting
 
-- **#519 — inject runs: run conditions, peek-diff and a reached-play report.** Open; the program is
-  `docs/handoffs/the-st-519-inject-run-conditions.md`, written on `2c51417c` with its own §0
-  readings and `bullet | the tree today` table. It rides on **#490**: `keys --floppy` and the raw
-  IKBD schedule (`--scancode`, `--stick`), `RawInjection` and `check-input-inject` (23 `  ok  `)
-  were executed on branch `490-input-inject` (`c327f5b4`…`8a685097`, PR #533) and were not on
-  `main` at writing; that brief says to land #490 first when `main` lacks it. The 519 brief also
-  fixes the one collision the batch text could not see: `keys`' envelope already carries `reached`
-  as a number (`KeysCli.cs:148`, read as `Int64` by `check-input-map`), so the condition summary
-  lands as a new `stop` object (`{reached, frame, kind, condition}`) and the numeric `reached`
-  stays.
-- **Next sitting: #519**, per that brief (its first slice is #490 if the branch has not landed).
+- **#519 — inject runs: run conditions, peek-diff and a reached-play report — landed 2026-12-25**
+  (PR #543, cut from `origin/main` `c38b550b` after #490 landed there as `c38b550b`/PR #533). Its
+  closing state is `docs/handoffs/the-st-519-inject-run-conditions.md`; the record of both tickets
+  is `docs/handoffs/the-st-517-519-after-verification-instruments.md`. The collision the batch
+  text could not see — `keys`' envelope already carries `reached` as a number — landed as the
+  brief fixed: a `stop` object always present `{reached, frame, kind, condition}` and the numeric
+  `reached` untouched. `check-input-inject` now carries #519's sections 4–8 (44 `  ok  ` with
+  #490's).
+- **Open beside these tickets**: **#531** (probe/keys read the CPU's PC as `000008`/`000006` at
+  frame boundaries while a level-4 VBL handler runs — filed from the #519 witness work).
+- **Next sittings** are the sibling briefs on `main` (`the-st-450-451-sound-records.md`, the
+  `the-st-492-*` sittings, …); #517 and #519 owe nothing further.

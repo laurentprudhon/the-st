@@ -16,6 +16,22 @@
 //      the raw schedule, the payload is byte-stable and free of host paths, the ledger's bytes are
 //      attributed to the boot program's reading PC, and the same command without --floppy logs
 //      no byte at all (the disk is the program's source).
+//
+// #519 — the run's conditions, its peeks and peek-diff, and the stop report — on the same verb,
+// literal fixtures only (two 256 KiB ROMs built in C#: a counter guest whose level-4 VBL handler
+// adds one to the word at $400 while it is below six, with the overlay released and interrupts
+// unmasked, and a `bra.s *` spin guest with the reset mask):
+//   4. the condition parser: ADDR:MASK:VALUE and LO:HI, the RAM window, the 16-bit width, an odd
+//      address, the peek's frames [1, frames] and window, --peek-diff without a --peek word;
+//   5. the fixture's own count: a peek sweep at every boundary shows the counter's values and the
+//      boundary each value first appears at (never a guessed frame);
+//   6. --expect stops at the boundary the word holds the value, reports stop {reached, frame, kind,
+//      condition} and the peek rows; a value the counter never holds → ok:false, exit 1, the
+//      payload still printed (and --out keeps the exit code); the mask ANDs the value too;
+//   7. --stop-when ends without failing; --stop-when-pc holds in the spin guest's own range and
+//      never in a RAM range the guest never executes; an --expect cut short is a failed run;
+//   8. --peek-diff writes one text line per change in frame order — first value `<frame> <addr:x6>
+//      -- -> <value>`, then `<frame> <addr:x6> <old> -> <new>` — in a file beside the JSON.
 // ============================================================================================
 
 using System.Diagnostics;
@@ -61,6 +77,8 @@ internal static class InputInjectChecks
         TheBareMachineRawInjection();
         Console.WriteLine();
         TheCliFloppyBoot();
+        Console.WriteLine();
+        TheRunConditions();
 
         Console.WriteLine();
         Console.WriteLine($"census/timing: {watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s of the stated {Budget.TotalSeconds:0} s budget");
@@ -501,6 +519,446 @@ internal static class InputInjectChecks
                 // a leftover temp directory is harmless
             }
         }
+    }
+
+    // =========================================================================================
+    // 4..8. the run's conditions, its peeks and peek-diff, and the stop report (#519)
+    // =========================================================================================
+
+    const uint CounterAddress = StateAddress;
+    const ushort CounterLimit = 6;
+    const int ConditionFrames = 12;
+
+    static uint GuestAddress => 0x00E0_0000 + ProgramBase;
+
+    static uint HandlerAddress => GuestAddress + 0x20;
+
+    sealed record ConditionFixture(string[] Values, int[] FirstFrame);
+
+    static void TheRunConditions()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "conditions-519-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string romPath = Path.Combine(directory, "counter-rom.bin");
+            File.WriteAllBytes(romPath, BuildCounterRom());
+            string spinPath = Path.Combine(directory, "spin-rom.bin");
+            File.WriteAllBytes(spinPath, BuildSpinRom());
+
+            TheConditionParser(romPath, directory);
+            Console.WriteLine();
+            ConditionFixture fixture = TheConditionFixturesOwnCount(romPath);
+            Console.WriteLine();
+            TheExpectCondition(romPath, fixture, directory);
+            Console.WriteLine();
+            TheStopConditions(romPath, spinPath, fixture, directory);
+            Console.WriteLine();
+            ThePeekDiff(romPath, fixture, directory);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // a leftover temp directory is not a failing assertion
+            }
+        }
+    }
+
+    static string Brief(string text) => text.Length <= 200 ? text : text[..200] + "…";
+
+    static string RunCliArgs(string[] arguments, out int exitCode)
+    {
+        var writer = new StringWriter();
+        exitCode = Cli.Run(arguments, writer);
+        return writer.ToString().TrimEnd('\n', '\r');
+    }
+
+    static string[] Keys(string romPath, params string[] extra) =>
+        ["keys", romPath, "--frames", ConditionFrames.ToString(CultureInfo.InvariantCulture), .. extra];
+
+    /// <summary>ADDR:MASK:VALUE in the payload's own spelling — the address 8 hex, the mask and value 4.</summary>
+    static string ConditionWord(int value) =>
+        $"{CounterAddress.ToString("X8", CultureInfo.InvariantCulture)}:FFFF:{value.ToString("X4", CultureInfo.InvariantCulture)}";
+
+    static string ConditionTriple(uint address, string mask, string value) =>
+        $"{address.ToString("X8", CultureInfo.InvariantCulture)}:{mask}:{value}";
+
+    /// <summary>The machine's reached instant stops inside the boundary's frame (the engine leaves the clock at its last event).</summary>
+    static bool InFrame(long reached, int frame, long frameTicks) =>
+        reached <= frame * frameTicks && reached > (frame - 1) * frameTicks;
+
+    // =========================================================================================
+    // 4. the condition parser — every refusal named
+    // =========================================================================================
+
+    static void TheConditionParser(string romPath, string directory)
+    {
+        Console.WriteLine("4. the condition parser — ADDR:MASK:VALUE, LO:HI, the RAM window, the width, an odd address, the peek's frames");
+
+        string malformed = RunCliArgs(Keys(romPath, "--expect", "400:FFFF"), out int malformedExit);
+        Check(malformedExit == 1
+              && malformed.Contains("\"ok\":false", StringComparison.Ordinal)
+              && malformed.Contains("--expect '400:FFFF' is not 'ADDR:MASK:VALUE'", StringComparison.Ordinal),
+            "--expect needs ADDR:MASK:VALUE", malformed);
+
+        string outside = RunCliArgs(Keys(romPath, "--expect", "00100000:FFFF:0001"), out int outsideExit);
+        string wide = RunCliArgs(Keys(romPath, "--expect", "400:10000:0001"), out int wideExit);
+        string odd = RunCliArgs(Keys(romPath, "--expect", "401:FFFF:0001"), out int oddExit);
+        Check(outsideExit == 1 && outside.Contains("RAM window $000000-$0FFFFF", StringComparison.Ordinal)
+              && wideExit == 1 && wide.Contains("at most $FFFF", StringComparison.Ordinal)
+              && oddExit == 1 && odd.Contains("is odd", StringComparison.Ordinal),
+            "an address outside the 1 MiB RAM window, a mask wider than 16 bits and an odd address are refused by name",
+            $"{Brief(outside)} | {Brief(wide)} | {Brief(odd)}");
+
+        string inverted = RunCliArgs(Keys(romPath, "--stop-when-pc", "0010:0000"), out int invertedExit);
+        Check(invertedExit == 1 && inverted.Contains("above HI", StringComparison.Ordinal),
+            "--stop-when-pc refuses LO above HI by name", inverted);
+
+        string peekPast = RunCliArgs(Keys(romPath, "--peek", "1:400:1100000"), out int peekPastExit);
+        string peekZero = RunCliArgs(Keys(romPath, "--peek", "0:400:2"), out int peekZeroExit);
+        string peekLast = RunCliArgs(Keys(romPath, "--peek", "13:400:2"), out int peekLastExit);
+        Check(peekPastExit == 1 && peekPast.Contains("past the machine's RAM window", StringComparison.Ordinal)
+              && peekZeroExit == 1 && peekZero.Contains("outside [1, 12]", StringComparison.Ordinal)
+              && peekLastExit == 1 && peekLast.Contains("outside [1, 12]", StringComparison.Ordinal),
+            "a peek past the RAM window, frame 0 and a frame past the run's last boundary are refused by name",
+            $"{Brief(peekPast)} | {Brief(peekZero)} | {Brief(peekLast)}");
+
+        string empty = RunCliArgs(Keys(romPath, "--peek", "1:400:0"), out int emptyExit);
+        Check(emptyExit == 1 && empty.Contains("1..1048576", StringComparison.Ordinal),
+            "a peek of length 0 is refused by name", empty);
+
+        string noPeek = RunCliArgs(Keys(romPath, "--peek-diff", Path.Combine(directory, "never-written.txt")), out int noPeekExit);
+        Check(noPeekExit == 1 && noPeek.Contains("at least one --peek", StringComparison.Ordinal),
+            "--peek-diff without a --peek word is refused by name", noPeek);
+    }
+
+    // =========================================================================================
+    // 5. the fixture's own count — a peek sweep at every boundary
+    // =========================================================================================
+
+    static ConditionFixture TheConditionFixturesOwnCount(string romPath)
+    {
+        Console.WriteLine("5. the fixture's own count — a peek of the counter at every boundary, and the boundary each value first appears at");
+
+        var arguments = Keys(romPath).ToList();
+        for (int frame = 1; frame <= ConditionFrames; frame++)
+        {
+            arguments.Add("--peek");
+            arguments.Add($"{frame}:{CounterAddress.ToString("X", CultureInfo.InvariantCulture)}:2");
+        }
+
+        string payload = RunCliArgs([.. arguments], out int exitCode);
+        using JsonDocument document = JsonDocument.Parse(payload);
+        JsonElement root = document.RootElement;
+        JsonElement peeks = root.GetProperty("peeks");
+        var values = new string[peeks.GetArrayLength()];
+        int index = 0;
+        foreach (JsonElement row in peeks.EnumerateArray())
+        {
+            values[index++] = row.GetProperty("bytes").GetString() ?? string.Empty;
+        }
+
+        Check(exitCode == 0 && values.Length == ConditionFrames
+              && values[^1] == CounterLimit.ToString("X4", CultureInfo.InvariantCulture),
+            $"the counter reaches {CounterLimit:X4} within {ConditionFrames} boundaries",
+
+            string.Join(" ", values));
+        Check(root.GetProperty("ok").GetBoolean()
+              && root.GetProperty("stop").GetProperty("reached").GetBoolean() == false
+              && root.GetProperty("stop").GetProperty("kind").ValueKind == JsonValueKind.Null
+              && root.GetProperty("stop").GetProperty("condition").ValueKind == JsonValueKind.Null,
+            "with no condition the run ends at --frames with stop {reached:false, frame:null, kind:null, condition:null} and exit 0",
+            root.GetProperty("stop").ToString());
+
+        bool monotone = true;
+        for (int step = 1; step < values.Length; step++)
+        {
+            if (string.CompareOrdinal(values[step], values[step - 1]) < 0)
+            {
+                monotone = false;
+            }
+        }
+
+        var firstFrame = new int[CounterLimit + 1];
+        for (int value = 0; value <= CounterLimit; value++)
+        {
+            int at = Array.IndexOf(values, value.ToString("X4", CultureInfo.InvariantCulture));
+            firstFrame[value] = at < 0 ? -1 : at + 1;
+        }
+
+        Check(monotone && firstFrame[3] >= 0 && firstFrame[CounterLimit] >= 0,
+            "the sweep is monotone; the boundary each value first appears at is the fixture's own reading (not a guessed frame)",
+            $"value -> first boundary: {string.Join(", ", Enumerable.Range(0, CounterLimit + 1).Select(value => $"{value}={firstFrame[value]}"))}");
+
+        return new ConditionFixture(values, firstFrame);
+    }
+
+    // =========================================================================================
+    // 6. --expect — the first boundary the word holds the value
+    // =========================================================================================
+
+    static void TheExpectCondition(string romPath, ConditionFixture fixture, string directory)
+    {
+        Console.WriteLine("6. --expect — the run stops at the boundary the word holds the value, and fails loudly when it never does");
+
+        long frameTicks = TheST.Machine.Ticks.Frame;
+        int target = fixture.FirstFrame[CounterLimit];
+        string payload = RunCliArgs(
+            Keys(romPath, "--expect", ConditionWord(CounterLimit), "--peek", $"{target}:{CounterAddress.ToString("X", CultureInfo.InvariantCulture)}:2"),
+            out int exitCode);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            JsonElement peeks = root.GetProperty("peeks");
+            long reached = root.GetProperty("reached").GetInt64();
+            bool holds = exitCode == 0
+                         && root.GetProperty("ok").GetBoolean()
+                         && root.GetProperty("verb").GetString() == "keys"
+                         && stop.GetProperty("reached").GetBoolean()
+                         && stop.GetProperty("frame").GetInt32() == target
+                         && stop.GetProperty("kind").GetString() == "expect"
+                         && stop.GetProperty("condition").GetString() == "expect " + ConditionWord(CounterLimit)
+                         && peeks.GetArrayLength() == 1
+                         && peeks[0].GetProperty("frame").GetInt32() == target
+                         && peeks[0].GetProperty("address").GetString() == CounterAddress.ToString("X8", CultureInfo.InvariantCulture)
+                         && peeks[0].GetProperty("bytes").GetString() == CounterLimit.ToString("X4", CultureInfo.InvariantCulture)
+                         && InFrame(reached, target, frameTicks);
+            Check(holds,
+                $"the run stops at boundary {target} (the boundary the fixture's counter first reads {CounterLimit:X4}), reports stop kind expect and the peek row there",
+                $"exit {exitCode}; stop {stop}; peeks {peeks}; reached instant {reached}");
+
+            JsonElement ledger = root.GetProperty("ledger");
+            Check(ledger.GetProperty("vectors").GetArrayLength() >= 1 && root.GetProperty("injected").GetArrayLength() == 0,
+                "the stopped run's ledger and injected[] keep the keys envelope's shape",
+                $"{ledger.GetProperty("vectors").GetArrayLength()} vector record(s)");
+        }
+
+        // The mask ANDs the value too: MASK 000F, VALUE 0016 reads 0006.
+        string maskedPayload = RunCliArgs(Keys(romPath, "--expect", ConditionTriple(CounterAddress, "000F", "0016")), out int maskedExit);
+        using (JsonDocument document = JsonDocument.Parse(maskedPayload))
+        {
+            JsonElement stop = document.RootElement.GetProperty("stop");
+            Check(maskedExit == 0 && stop.GetProperty("frame").GetInt32() == target
+                  && stop.GetProperty("condition").GetString() == "expect " + ConditionTriple(CounterAddress, "000F", "0016"),
+                "the mask ANDs the value as well: 000F:0016 holds on the counter's own 0006 at the same boundary",
+                $"exit {maskedExit}; stop {stop}");
+        }
+
+        // A value the counter never holds: ok false, reached false, exit 1, the payload still printed.
+        string neverPayload = RunCliArgs(Keys(romPath, "--expect", ConditionWord(0xFF)), out int neverExit);
+        using (JsonDocument document = JsonDocument.Parse(neverPayload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            long reached = root.GetProperty("reached").GetInt64();
+            bool failed = neverExit == 1
+                          && !root.GetProperty("ok").GetBoolean()
+                          && !stop.GetProperty("reached").GetBoolean()
+                          && stop.GetProperty("frame").ValueKind == JsonValueKind.Null
+                          && stop.GetProperty("kind").ValueKind == JsonValueKind.Null
+                          && stop.GetProperty("condition").ValueKind == JsonValueKind.Null
+                          && InFrame(reached, ConditionFrames, frameTicks);
+            Check(failed,
+                "--expect of a value the counter never holds: ok:false, reached false, frame null, exit 1, the run still to its last boundary",
+                $"exit {neverExit}; stop {stop}; reached {reached}");
+        }
+
+        // --out keeps the exit code: the payload file carries ok:false, stdout the small envelope.
+        string outPath = Path.Combine(directory, "never.json");
+        string outRun = RunCliArgs([.. Keys(romPath, "--expect", ConditionWord(0xFF)), "--out", outPath], out int outExit);
+        using (JsonDocument document = JsonDocument.Parse(outRun))
+        {
+            JsonElement root = document.RootElement;
+            bool payloadFile = outExit == 1
+                               && !root.GetProperty("ok").GetBoolean()
+                               && root.GetProperty("outBytes").GetInt32() > 50
+                               && File.Exists(outPath)
+                               && File.ReadAllText(outPath).Contains("\"ok\":false", StringComparison.Ordinal);
+            Check(payloadFile, "--out writes the failing payload (ok:false) to the file and keeps the exit code", outRun);
+        }
+    }
+
+    // =========================================================================================
+    // 7. --stop-when and --stop-when-pc — the conditions that end the run without failing
+    // =========================================================================================
+
+    static void TheStopConditions(string romPath, string spinPath, ConditionFixture fixture, string directory)
+    {
+        Console.WriteLine("7. --stop-when and --stop-when-pc — an end without a failure, and an --expect cut short");
+
+        long frameTicks = TheST.Machine.Ticks.Frame;
+        int stopAt = fixture.FirstFrame[3];
+        string stopValue = ConditionTriple(CounterAddress, "FFFF", "0003");
+        string stopText = "stop-when " + stopValue;
+        string payload = RunCliArgs(Keys(romPath, "--stop-when", stopValue), out int exitCode);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            long reached = root.GetProperty("reached").GetInt64();
+            bool stops = exitCode == 0
+                         && root.GetProperty("ok").GetBoolean()
+                         && stop.GetProperty("reached").GetBoolean()
+                         && stop.GetProperty("frame").GetInt32() == stopAt
+                         && stop.GetProperty("kind").GetString() == "stop-when"
+                         && stop.GetProperty("condition").GetString() == stopText
+                         && InFrame(reached, stopAt, frameTicks);
+            Check(stops,
+                $"--stop-when ends the run at boundary {stopAt} (the counter's own boundary for 0003) with exit 0",
+                $"exit {exitCode}; stop {stop}; reached {reached}");
+        }
+
+        // The spin guest's PC rests in its own range at every boundary; the range is the guest's own
+        // first 16 bytes.
+        string pcLo = GuestAddress.ToString("X8", CultureInfo.InvariantCulture);
+        string pcHi = (GuestAddress + 0x10).ToString("X8", CultureInfo.InvariantCulture);
+        string pcRangeText = "stop-when-pc " + pcLo + ":" + pcHi;
+        string pcPayload = RunCliArgs(Keys(spinPath, "--stop-when-pc", pcLo + ":" + pcHi), out int pcExit);
+        using (JsonDocument document = JsonDocument.Parse(pcPayload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            long reached = root.GetProperty("reached").GetInt64();
+            bool stops = pcExit == 0
+                         && stop.GetProperty("reached").GetBoolean()
+                         && stop.GetProperty("frame").GetInt32() == 1
+                         && stop.GetProperty("kind").GetString() == "stop-when-pc"
+                         && stop.GetProperty("condition").GetString() == pcRangeText
+                         && InFrame(reached, 1, frameTicks);
+            Check(stops,
+                "--stop-when-pc holds at the first boundary the spin guest's PC is inside the guest's own range (kind stop-when-pc)",
+                $"exit {pcExit}; stop {stop}; reached {reached}");
+        }
+
+        string pcNeverPayload = RunCliArgs(Keys(spinPath, "--stop-when-pc", "00001000:00001FFF"), out int pcNeverExit);
+        using (JsonDocument document = JsonDocument.Parse(pcNeverPayload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            long reached = root.GetProperty("reached").GetInt64();
+            bool never = pcNeverExit == 0
+                         && root.GetProperty("ok").GetBoolean()
+                         && !stop.GetProperty("reached").GetBoolean()
+                         && stop.GetProperty("frame").ValueKind == JsonValueKind.Null
+                         && stop.GetProperty("kind").ValueKind == JsonValueKind.Null
+                         && InFrame(reached, ConditionFrames, frameTicks);
+            Check(never,
+                "--stop-when-pc over a RAM range the guest never executes: no stop, kind null, exit 0, the run to its last boundary",
+                $"exit {pcNeverExit}; stop {stop}; reached {reached}");
+        }
+
+        string cutPayload = RunCliArgs(
+            Keys(romPath, "--expect", ConditionWord(CounterLimit), "--stop-when", stopValue),
+            out int cutExit);
+        using (JsonDocument document = JsonDocument.Parse(cutPayload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement stop = root.GetProperty("stop");
+            bool cut = cutExit == 1
+                       && !root.GetProperty("ok").GetBoolean()
+                       && stop.GetProperty("reached").GetBoolean()
+                       && stop.GetProperty("frame").GetInt32() == stopAt
+                       && stop.GetProperty("kind").GetString() == "stop-when"
+                       && stop.GetProperty("condition").GetString() == stopText;
+            Check(cut,
+                "an --expect cut short by a --stop-when is a failed run: ok:false, exit 1, the stop named with kind stop-when",
+                $"exit {cutExit}; stop {stop}");
+        }
+
+        string outPath = Path.Combine(directory, "stopped.json");
+        RunCliArgs([.. Keys(romPath, "--stop-when", stopValue), "--out", outPath], out int outExit);
+        Check(outExit == 0 && File.Exists(outPath) && File.ReadAllText(outPath).Contains("\"reached\":true", StringComparison.Ordinal),
+            "--out on a stopped run keeps exit 0 and writes the stop's report to the payload file");
+    }
+
+    // =========================================================================================
+    // 8. --peek-diff — one line per change of the watched word, in a text file
+    // =========================================================================================
+
+    static void ThePeekDiff(string romPath, ConditionFixture fixture, string directory)
+    {
+        Console.WriteLine("8. --peek-diff — the watched word's first value and every change, in a text file beside the JSON");
+
+        string diffPath = Path.Combine(directory, "peek-diff.txt");
+        string payload = RunCliArgs(
+            Keys(romPath, "--peek", $"{ConditionFrames}:{CounterAddress.ToString("X", CultureInfo.InvariantCulture)}:2", "--peek-diff", diffPath),
+            out int exitCode);
+        string[] lines = File.Exists(diffPath) ? File.ReadAllText(diffPath).Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
+        string address = CounterAddress.ToString("x6", CultureInfo.InvariantCulture);
+
+        // The change lines are derived from the fixture's own sweep: the first value at boundary 1,
+        // then one line at each boundary where the value differs from the boundary before it.
+        var changes = new List<string> { $"1 {address} -- -> {fixture.Values[0]}" };
+        for (int step = 1; step < fixture.Values.Length; step++)
+        {
+            if (fixture.Values[step] != fixture.Values[step - 1])
+            {
+                changes.Add($"{step + 1} {address} {fixture.Values[step - 1]} -> {fixture.Values[step]}");
+            }
+        }
+
+        Check(exitCode == 0 && lines.Length == changes.Count && lines.SequenceEqual(changes),
+            "--peek-diff writes exactly one line per change of the watched word, its first value first, at the sweep's own boundaries",
+            $"{lines.Length} line(s): {string.Join(" | ", lines)}");
+
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement root = document.RootElement;
+            bool jsonStaysJson = root.GetProperty("ok").GetBoolean()
+                                 && root.GetProperty("peeks").GetArrayLength() == 1
+                                 && root.GetProperty("peeks")[0].GetProperty("frame").GetInt32() == ConditionFrames
+                                 && !payload.Contains(" -> ", StringComparison.Ordinal);
+            Check(jsonStaysJson,
+                "the diff lines stay in the text file: the JSON envelope carries the peek row and no diff line",
+                $"{payload.Length} chars, {root.GetProperty("peeks").GetArrayLength()} peek row(s)");
+        }
+    }
+
+    /// <summary>
+    /// The counter guest: release the overlay (a sync-mode store, as TOS does before its vectors
+    /// answer from RAM), install the level-4 VBL vector ($70) with the handler at $E03020, unmask
+    /// interrupts, spin; the handler reads the word at $400 and while it is below the limit adds
+    /// one (an interrupt handler returns with rte, which restores the mask).
+    /// </summary>
+    static byte[] BuildCounterRom()
+    {
+        ushort[] words =
+        [
+            0x13FC, 0x0000, 0x00FF, 0x820A,                                   // move.b #0,$FF820A — the overlay off
+            0x23FC, (ushort)(HandlerAddress >> 16), unchecked((ushort)HandlerAddress), 0x0000, 0x0070,  // move.l #handler,$70
+            0x46FC, 0x2000,                                                   // move.w #$2000,sr — unmask
+            0x60FE,                                                           // bra.s *
+            0x4E71, 0x4E71, 0x4E71, 0x4E71,                                   // pad to $20
+            0x3039, (ushort)(CounterAddress >> 16), (ushort)CounterAddress,   // move.w $400,d0
+            0x0C40, CounterLimit,                                             // cmpi.w #limit,d0
+            0x6C06,                                                           // bge.s skip
+            0x5279, (ushort)(CounterAddress >> 16), (ushort)CounterAddress,   // addq.w #1,$400
+            0x4E73,                                                           // skip: rte
+        ];
+        return BuildConditionRom(words);
+    }
+
+    /// <summary>The spin guest: `bra.s *` at the guest's first address, the reset interrupt mask holding the VBL off.</summary>
+    static byte[] BuildSpinRom() => BuildConditionRom([0x60FE]);
+
+    static byte[] BuildConditionRom(ushort[] words)
+    {
+        var rom = new byte[0x40000];
+        Put32(rom, 0, 0x0007_F000);
+        Put32(rom, 4, GuestAddress);
+        for (int index = 0; index < words.Length; index++)
+        {
+            rom[(int)ProgramBase + (index * 2)] = (byte)(words[index] >> 8);
+            rom[(int)ProgramBase + (index * 2) + 1] = (byte)words[index];
+        }
+
+        return rom;
     }
 
     // =========================================================================================
