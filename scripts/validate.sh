@@ -563,6 +563,17 @@ else
     bad "input-map — see $stampdir/check-input-map.log"
 fi
 
+# ---- the input instrument: raw IKBD traffic on a floppy boot (#490) --------------------------
+# Literal fixtures only: the raw schedule parser and its refusals, a bare machine's polling
+# handler with a scancode and a port-1 stick record through the raw path, and a literal ROM
+# loader + 368 640-byte .st whose boot sector polls the ACIA through `keys --floppy`.
+step "input-inject — raw IKBD traffic on a floppy boot, the ACIA ledger (#490)"
+if harness Debug check-input-inject | tee "$stampdir/check-input-inject.log"; then
+    ok "input-inject: $(grep -c '^  ok  ' "$stampdir/check-input-inject.log") assertions"
+else
+    bad "input-inject — see $stampdir/check-input-inject.log"
+fi
+
 # ---- the guide's citations (#517) --------------------------------------------------------------
 # Literal fixtures only: a project document, a store and a ledger built under the temp directory, a
 # clean guide and two dirty ones. The four counts and exit 0 over the clean guide; a `name` at a

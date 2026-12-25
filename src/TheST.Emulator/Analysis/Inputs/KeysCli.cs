@@ -1,8 +1,8 @@
-using System.Collections.Immutable;
 using System.Globalization;
 using TheST.Emulator.Analysis.Inputs;
 using TheST.Emulator.Debugger;
 using TheST.Emulator.Input;
+using TheST.Emulator.Media;
 using TheST.Machine;
 
 namespace TheST.Emulator.Analysis;
@@ -11,18 +11,21 @@ public static partial class Cli
 {
     // =========================================================================================
     // keys — the input map: the keyboard ACIA ledger with its reading PCs, vector installs and
-    // deterministic injection through the host's existing input path (#430 S5 A4)
+    // deterministic injection through the host's existing input path (#430 S5 A4); with
+    // --floppy it mounts a disk image in drive 0 before Start, and the raw schedule posts
+    // scancodes and stick records on the frame clock (#490, the S4 input instrument)
     // =========================================================================================
 
     static JsonOut KeysVerb(List<string> arguments)
     {
         if (arguments.Count == 0 || arguments[0].StartsWith("--", StringComparison.Ordinal))
         {
-            throw new ArgumentException("keys needs a ROM image: keys <rom> [--frames N] [--type <text> --type-frame F --layouts <file> --layout <id>|--image <name>]");
+            throw new ArgumentException("keys needs a ROM image: keys <rom> [--floppy <image>] [--frames N] [--type <text> --type-frame F --layouts <file> --layout <id>|--image <name>] [--scancode MAKE:DOWN:UP]... [--stick PORT:LEVELS:DOWN:UP]...");
         }
 
         string romPath = arguments[0];
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rawArguments = new List<(string Name, string Text)>();
         for (int index = 1; index < arguments.Count; index++)
         {
             string argument = arguments[index];
@@ -32,7 +35,14 @@ public static partial class Cli
             }
 
             string name = argument[2..];
-            if (name is not ("frames" or "type" or "type-frame" or "layouts" or "layout" or "image"))
+            if (name is "scancode" or "stick")
+            {
+                // Repeatable, kept in argument order: the raw schedule the machine posts frame by frame.
+                rawArguments.Add((name, arguments[++index]));
+                continue;
+            }
+
+            if (name is not ("frames" or "type" or "type-frame" or "layouts" or "layout" or "image" or "floppy"))
             {
                 throw new ArgumentException($"unknown keys option '--{name}'");
             }
@@ -48,6 +58,12 @@ public static partial class Cli
 
         long frameTicks = TheST.Machine.Ticks.Frame;
         long endInstant = frames * frameTicks;
+
+        var raw = new List<RawInjection>(rawArguments.Count);
+        foreach ((string rawName, string rawText) in rawArguments)
+        {
+            raw.Add(rawName == "scancode" ? RawInjection.ParseScancode(rawText, frames) : RawInjection.ParseStick(rawText, frames));
+        }
 
         KeyResolver? resolver = null;
         var planned = new List<(InjectedKey Key, int Index)>();
@@ -103,40 +119,81 @@ public static partial class Cli
 
         var machine = new TheST.Machine.Machine(TheST.Machine.Monitor.Colour);
         machine.LoadRom(File.ReadAllBytes(romPath));
+        if (options.TryGetValue("floppy", out string? floppyPath))
+        {
+            // The mount ReplayProbe makes: the image in drive 0 before the machine starts.
+            if (!File.Exists(floppyPath))
+            {
+                throw new FileNotFoundException($"no floppy image at {floppyPath}");
+            }
+
+            LoadedImage mounted = DiskImageLoader.Open(floppyPath);
+            machine.Disk.Drive(0).Insert(mounted.Media, 0);
+        }
+
         machine.Start();
         var debugger = new MachineDebugger(machine.Engine, machine.View);
 
-        var injected = ImmutableArray.CreateBuilder<InjectionRow>();
-        if (resolver is not null)
+        // The schedule: each typed character's down/up pair (two frames apart from typeFrame) and
+        // each raw injection's down/up pair, ordered by instant with the argument order breaking a
+        // tie; every end is posted at its own frame — the resolver's bytes for --type, the
+        // controllers' own Press/Release and Stick for the raw schedule.
+        var events = new List<ScheduledEvent>();
+        for (int index = 0; index < planned.Count; index++)
         {
-            // Run to the first typing frame before anything is posted, then each character down/up
-            // two frames apart (the host's own path: KeyResolver -> Controllers.Press/Release).
-            debugger.RunTo(planned.Count > 0 ? typeFrame * frameTicks : endInstant);
-            foreach ((InjectedKey key, int index) in planned)
+            events.Add(new ScheduledEvent((typeFrame + (index * 2)) * frameTicks, events.Count, ScheduledKind.TypeDown, index));
+            events.Add(new ScheduledEvent((typeFrame + (index * 2) + 1) * frameTicks, events.Count, ScheduledKind.TypeUp, index));
+        }
+
+        for (int index = 0; index < raw.Count; index++)
+        {
+            RawInjection injection = raw[index];
+            events.Add(new ScheduledEvent(injection.DownInstant(frameTicks), events.Count, ScheduledKind.RawDown, index));
+            events.Add(new ScheduledEvent(injection.UpInstant(frameTicks), events.Count, ScheduledKind.RawUp, index));
+        }
+
+        events.Sort((left, right) => left.Instant != right.Instant
+            ? left.Instant.CompareTo(right.Instant)
+            : left.Order.CompareTo(right.Order));
+
+        var downBytes = new int[planned.Count];
+        var upBytes = new int[planned.Count];
+        foreach (ScheduledEvent scheduled in events)
+        {
+            debugger.RunTo(scheduled.Instant);
+            switch (scheduled.Kind)
             {
-                long downInstant = (typeFrame + (index * 2)) * frameTicks;
-                debugger.RunTo(downInstant);
-                var stroke = new KeyStroke(key.Character, KeyBlock.Main, key.Character, HeldModifiers.None);
-                int downBytes = KeyInjection.Post(resolver, machine.Controllers, stroke, downInstant, down: true);
+                case ScheduledKind.TypeDown:
+                case ScheduledKind.TypeUp:
+                    if (resolver is null)
+                    {
+                        throw new InvalidOperationException("the typing schedule needs a resolved key");
+                    }
 
-                long upInstant = (typeFrame + (index * 2) + 1) * frameTicks;
-                debugger.RunTo(upInstant);
-                int upBytes = KeyInjection.Post(resolver, machine.Controllers, stroke, upInstant, down: false);
+                    InjectedKey key = planned[scheduled.Index].Key;
+                    var stroke = new KeyStroke(key.Character, KeyBlock.Main, key.Character, HeldModifiers.None);
+                    if (scheduled.Kind == ScheduledKind.TypeDown)
+                    {
+                        downBytes[scheduled.Index] = KeyInjection.Post(resolver, machine.Controllers, stroke, scheduled.Instant, down: true);
+                    }
+                    else
+                    {
+                        upBytes[scheduled.Index] = KeyInjection.Post(resolver, machine.Controllers, stroke, scheduled.Instant, down: false);
+                    }
 
-                injected.Add(new InjectionRow(
-                    key,
-                    Frame: typeFrame + (index * 2),
-                    UpFrame: typeFrame + (index * 2) + 1,
-                    DownBytes: downBytes,
-                    UpBytes: upBytes));
+                    break;
+
+                case ScheduledKind.RawDown:
+                    raw[scheduled.Index].Post(machine.Controllers, scheduled.Instant, down: true);
+                    break;
+
+                case ScheduledKind.RawUp:
+                    raw[scheduled.Index].Post(machine.Controllers, scheduled.Instant, down: false);
+                    break;
             }
+        }
 
-            debugger.RunTo(endInstant);
-        }
-        else
-        {
-            debugger.RunTo(endInstant);
-        }
+        debugger.RunTo(endInstant);
 
         InputKeyMap map = InputKeyMap.FromLedger(debugger.Input.Ledger);
 
@@ -230,19 +287,38 @@ public static partial class Cli
         json.EndObject();
 
         json.BeginArray("injected");
-        foreach (InjectionRow row in injected)
+        for (int index = 0; index < planned.Count; index++)
+        {
+            InjectedKey key = planned[index].Key;
+            json.BeginObject();
+            json.Prop("character", key.Character)
+                .Prop("position", key.Position)
+                .Prop("make", (int)key.Make)
+                .Prop("break", (int)key.Break)
+                .Prop("needsShift", key.NeedsShift)
+                .Prop("source", key.Source.ToString().ToLowerInvariant())
+                .Prop("frame", typeFrame + (index * 2))
+                .Prop("upFrame", typeFrame + (index * 2) + 1)
+                .Prop("downBytes", downBytes[index])
+                .Prop("upBytes", upBytes[index]);
+            json.EndObject();
+        }
+
+        // The raw schedule's rows, in argument order: what was posted, not a resolved character.
+        foreach (RawInjection injection in raw)
         {
             json.BeginObject();
-            json.Prop("character", row.Key.Character)
-                .Prop("position", row.Key.Position)
-                .Prop("make", (int)row.Key.Make)
-                .Prop("break", (int)row.Key.Break)
-                .Prop("needsShift", row.Key.NeedsShift)
-                .Prop("source", row.Key.Source.ToString().ToLowerInvariant())
-                .Prop("frame", row.Frame)
-                .Prop("upFrame", row.UpFrame)
-                .Prop("downBytes", row.DownBytes)
-                .Prop("upBytes", row.UpBytes);
+            json.Prop("kind", injection.Kind == RawInjectionKind.Scancode ? "scancode" : "stick");
+            if (injection.Kind == RawInjectionKind.Scancode)
+            {
+                json.Prop("make", (int)injection.Value);
+            }
+            else
+            {
+                json.Prop("port", injection.Port).Prop("levels", (int)injection.Value);
+            }
+
+            json.Prop("downFrame", injection.DownFrame).Prop("upFrame", injection.UpFrame);
             json.EndObject();
         }
 
@@ -251,7 +327,15 @@ public static partial class Cli
         return json;
     }
 
-    readonly record struct InjectionRow(InjectedKey Key, int Frame, int UpFrame, int DownBytes, int UpBytes);
+    enum ScheduledKind
+    {
+        TypeDown,
+        TypeUp,
+        RawDown,
+        RawUp,
+    }
+
+    readonly record struct ScheduledEvent(long Instant, int Order, ScheduledKind Kind, int Index);
 
     static int KeyInt(Dictionary<string, string> options, string name, int fallback)
     {
