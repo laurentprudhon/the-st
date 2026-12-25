@@ -9,6 +9,9 @@
 > properly. I think you would compare screens of an hatari execution with this machine execution
 > after the last point you compared until now"*
 >
+> **Executed 2026-12-25 (sixth sitting, branch `492-ask-c`): ask C answered, docs only — no
+> machine change, no fold or golden moved.** Record: `docs/handoffs/the-st-492-after-the-anchor-drift.md`.
+>
 > **Load `the-st-machine-debugging` first** — and its `references/braindamage-map.md`,
 > `references/tools.md`, `references/process.md`. `the-st-handoffs` governs the landing.
 >
@@ -72,9 +75,9 @@ insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release repl
 
 | frames | the-st (now) | Hatari at hit = frame−6216 | verdict |
 |---|---|---|---|
-| 11 100–11 700 | terrain wireframe, dotted mesh | same object, other view/phase | **differs (shape/phase)** |
+| 11 100–11 700 | terrain wireframe, dotted mesh | same object, other view/phase | **same at equal `$1FFE`** (the-st 11 069 ↔ h4 884) |
 | 12 100 | "Call Necronomicon" | same | match |
-|12 400–13 200 | cloth 4×4 grid / ribbon, wider wave | same object, tighter wave | **differs (phase)** |
+| 12 400–13 200 | cloth 4×4 grid / ribbon, wider wave | same object, tighter wave | **same at equal `$604F`** (the-st 12 356 ↔ h6 184) |
 | 13 600–14 500 | ring, silhouette, outlines | same shape, palette | agree in shape |
 | 14 954–15 734 | icosahedron turning (`$050000…$0A0000` walk) | icosahedron turning | **fixed by the VBL rule** |
 | 15 819–16 736 | yellow insect | insect | same shape |
@@ -114,33 +117,38 @@ insert `/opt/data/the-st/store/e5afa1ae565c150c.msa` at frame 2300. Release repl
   `VideoBase`, `HeldAt`, `VideoAddressAt` per frame) is the instrument; `check-ipl`'s old 60 Hz
   row and the `VBLANK` line are not the issue any more.
 
-## 2. The ask left — C: terrain (11 100–11 700) and cloth flag (12 400–13 200)
+## 2. Ask C — answered (2026-12-25, `492-ask-c`; no machine change)
 
-Both are wireframe meshes drawn with the blitter-family primitives; both differ from Hatari in
-*shape/phase* while the RAM agrees (the fifth sitting's diff at 15 000 has no terrain/cloth
-counter in it; take one at 12 400 too). Candidates, cheapest first:
+Record: `docs/handoffs/the-st-492-after-the-anchor-drift.md`.
 
-1. **Is the phase a per-field step count or a computation?** Find the demo's animation counter
-   (compare the RAM dumps at 12 400 vs 12 401: the cells that change per frame — `sp6`'s
-   consecutive-dump diff finds them) and read it on both machines at the same anchor
-   (Hatari `savebin` at the hit; the anchor is a screen-bank state or a digest match, not
-   `hit + 6 216`).
-2. **Timer B**: the VBL continuation `$215E2` arms `TBDR` (`$19`, then `$02` from `$21606`), the
-   heavy path `$21634` is the 3D frame job — count `TimerBExpiries` / `DeRecords` per field on
-   both machines (`call-ring` line numbers, or the harness's `Timers.TimerBExpiries`), and check
-   whether the number of heavy-path entries per field is the same on the two. A count that
-   differs by one every N fields is a drift that reaches ~60 hits by frame 18 160.
-3. **Blitter**: those sections use the blitter for the fills/copies (`$FF8A28+` block built in
-   `$52D4`'s job queue); `design/blitter.md` §9 lists what the model does not do (no line mode
-   (`SMUDGE` + `X COUNT = 1`), no mask arithmetic (guest-side), no priority). If a wireframe's
-   dots come out shifted, check the blit's X/Y count, HOP/LOP and the `X COUNT = 1` corner (B7).
-4. If it is a machine rule, the witness belongs in `check-counters` / `check-beam` /
-   `check-blitter`, the design sentence in place, and the fold pair measured before/after.
+**Both differences are a demo-timeline offset, not a rendering defect.** Anchored on the
+demo's own counters instead of `frame = hit + 6 216`, the two machines show the same picture and
+the same RAM:
+
+- terrain `$1FFE`: the-st frame 11 100 reads `$00A4`, Hatari hit 4 884 reads `$0085` (31 fields
+  apart). At the-st frame **11 069** (`$1FFE = $0085`) the displayed bank `$0B3E00` is
+  byte-identical to Hatari's at hit 4 884, the diff is 951 bytes (the other bank being drawn);
+- cloth `$604F`: the-st frame 12 400 reads `$66`, Hatari hit 6 184 reads `$92` (44 fields
+  apart). At the-st frame **12 356** (`$604F = $92`) the cloth shape and the state counters
+  match Hatari's h6 184.
+
+The offset is made in the dot-sphere section (~9 800–10 238): its loop (`$792…$7F4`) waits on a
+VBL flag (`$828` sets `$864 = −1`, `bsr $818` waits and clears) and renders two buffers an
+iteration — one field a render while a render fits the field. the-st's render measures 617 456
+ticks = 301.49 lines of 313 (0.9632 field, `--trace 10200:10202`); Hatari's overruns first, so
+its demo drops 23 fields by 10 500, 31 by the terrain's reset and 44 by the cloth.
+
+Rules that survive: anchor on the demo's counters or the bank phase, never `hit + 6 216` (the
+rule the traps already carried); the terrain/cloth callback, the `check-*` rows, the folds and
+the goldens do not move.
+
+Residue (not this ticket's): whether the-st's 301.5-line render is what silicon does (bus/video
+contention during the effect) is open; Hatari needs ~4 % more to cross the field.
 
 **Ruled out already (do not re-derive)**: the #452 crash at 9 456 / parked halt at `$31A`; the
 #467 answer rule up to hit 5; audio (#450/#451); the ball-section base reload (`2188e418`); the
-STE counter-store rule (#524); the base-latch rule (#534); **the VBL request at the VBLANK line
-(fifth sitting: it was what the "section-timeline" rows at 15 000–15 500 / 17 500 were)**.
+STE counter-store rule (#524); the base-latch rule (#534); the VBL request at the VBLANK line
+(fifth sitting); **a terrain/cloth rendering rule (sixth sitting — there is none)**.
 
 ## 3. The bar to reproduce
 
