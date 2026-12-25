@@ -64,6 +64,9 @@ span's duration (the #540 render), the skill's `decode-bank.py`, and the Hatari 
 - `scripts/validate.sh` → `runs/20261225T212537Z`: 3 106 ok, one FAIL — the G8 Release boot
   **11.85 ms** of 20.03 (budget 11.50, 10.69 on the desktop), n 1399, 68 251.7 pops a frame;
   rows `probe: 49 assertions`, `trace-diff: 34 assertions`.
+- A second `scripts/validate.sh` at 22:14 UTC → `runs/20261225T221429Z`: 3 106 ok, the one FAIL
+  again G8 — 12.01 ms of 20.03 (budget 11.50, 11.28 on the desktop), 68 251.7 pops a frame; a
+  sibling session's Debug build was running on the host at the time (loadavg 4.8 by the end).
 - **G8 re-taken alone** on the quiet host (loadavg 0.34), `boot --frames 1400` Release →
   **g8=green, frame_mean_ms=11.25**, 68 251.7 pops a frame: the same workload, a second reading of
   one series. The folds unmoved on both tubes is the machine-untouched proof beside it
