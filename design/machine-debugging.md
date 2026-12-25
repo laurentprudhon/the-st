@@ -251,7 +251,8 @@ quiet); errors are the CLI envelope `{"ok":false,"error":"…","where":"probe"}`
 Flags: `--rom PATH` (default `roms/emutos-1.4/etos256uk.img`), `--floppy PATH`, `--insert-at
 FRAME[:PATH]` (no `:PATH` remounts `--floppy`; neither with no `--floppy` is a named refusal),
 `--frames N` (default 100), `--dir DIR`, `--frames-csv`, `--no-digest`, `--fdc-log`, `--ram-at
-F,F,…`, `--ram-hit H,H,…`, `--picture-at F,F,…`, `--peek FRAME:ADDR:LEN` (repeatable; FRAME
+F,F,…`, `--ram-hit H,H,…`, `--picture-at F,F,…`, `--state-csv` and `--lines-at F,F,…` (#541),
+`--peek FRAME:ADDR:LEN` (repeatable; FRAME
 decimal, ADDR and LEN hexadecimal — the scratch probe's own contract), `--call-lo HEX --call-hi
 HEX --call-max N --call-from F --ring N`, `--trace F0:F1`, `--read-watch LO:HI --write-watch LO:HI
 --watch-from F --watch-to F` (Debug only).
@@ -263,6 +264,8 @@ Files written (only the ones asked for):
 | `trace.txt` | `--trace` only: `frame clock pc opcode` per instruction inside the window, lower-case hex fixed widths (`pc` 6+, `opcode` 4), no header |
 | `calls.txt` | `--call-*` only: per hit `== hit N pc=… clock=… op=… ring=… line=… cyc=… lineTicks=… tbe=… dec=… der=…`, then `ring` lines `  <clock> <pc> <op>` (the last entry is the hit itself) |
 | `frames.csv` | `--frames-csv`: header `frame,instructions,pc,fields,firstTick,outOfRange,sha16,pixelDiff`, one row per frame |
+| `state.csv` | `--state-csv` (#541): header `frame,pc,instructions,video_base,va,line,cyc,w8201,w8203,w820d,w820f,w8260`, one row per frame boundary — the SCU's raster state at `frame × 641 024` ticks (`video_base` = `VideoBase`; `va` = `VideoAddressAt(at)`; `line`/`cyc` from `LineGeometryAt`, `cyc` in CPU clocks; the five `HeldAt` bytes as the SCU holds them). The `sp1…sp7` scratch probe's per-frame print, in the tree |
+| `lines-F.csv` | `--lines-at F,F,…` (#541): header `line,tick,pc,video_base,va,w8201,w8203,w8205,w8207,w8209,w820f`, 313 rows — the same state at every line start of the slab that begins at boundary F (`Engine.Run` stepped to `F × 641 024 + n × 2 048`; line 0 is the boundary itself, so it agrees with `state.csv`'s row F) |
 | `ram-F.bin` | `--ram-at`: the full 1 048 576 bytes of machine RAM at the frame boundary |
 | `ram-hit-H.bin` | `--ram-hit`: the full 1 048 576 bytes of machine RAM at the call-ring hit |
 | `picture-F.ppm` | `--picture-at`: P6, `"P6\n{Columns} {Rows}\n255\n"`, three bytes a pixel from the tube's 0RGB word through the 3-bit cube (`R = ((w>>8)&7)*255/7`, `G = ((w>>4)&7)*255/7`, `B = (w&7)*255/7`); colour 1024 × 758, mono 896 × 555 |
@@ -311,6 +314,29 @@ analysis-cli trace-diff --st-trace trace.txt --hatari-log hatari.log
   `other` otherwise.
 - Exit 0 on success; errors are the usual envelope with `where = "trace-diff"`.
 
+### 4.2b `analysis-cli ram-diff` and `analysis-cli trace-spans` (#541)
+
+The two pure-analysis verbs every braindamage sitting wrote in scratch Python:
+
+```
+analysis-cli ram-diff <a.bin> <b.bin> [--words] [--limit N]
+analysis-cli trace-spans --trace trace.txt --from HEX --to HEX [--limit N]
+```
+
+- `ram-diff` diffs two dumps of equal length (two 1 MiB `ram-F.bin` boundary dumps, or a `ram-hit`
+  against Hatari's `savebin`): `bytes`, `grain` (`byte` or `word`), `changedBytes`, `changedGrains`,
+  `changedPages` (`{page, bytes}` ordered), and `cells` (the first `--limit`, default 32; 0 = all):
+  `{address, from, to, delta}` — byte cells (`from`/`to` two hex digits, `delta` signed 8-bit) or,
+  with `--words`, 16-bit big-endian word cells (`from`/`to` four hex digits, `delta` signed 16-bit,
+  wrapping). Unequal lengths, a lone file and an unknown option are named errors.
+- `trace-spans` pairs each occurrence of `--from` in a probe trace with the first `--to` after it and
+  reports `lines` (trace rows parsed), `spans`, `minTicks`, `medianTicks` (the upper middle),
+  `maxTicks`, and `rows` (`{fromLine, toLine, fromClock, toClock, ticks}`; `--limit`, default 8).
+  This is the instrument the #540 render was measured with: `--from 7ac --to 7dc` on
+  `--trace 10200:10202` gives 642 760 ticks (the wait's 210 spin iterations 23 552 of them, the
+  render 618 896 = 154 724 CPU clocks = 302.20 lines of 313). A malformed trace row is refused by
+  line number; a `--from` with no `--to` after it is ignored.
+
 ### 4.3 `scripts/hatari-oracle.py`
 
 The parameterised stdlib driver replacing the scratch `hatari_oracle.py` / `orch*.py`. Kept out of
@@ -341,6 +367,23 @@ no Hatari; `check-probe` runs it.
 
 `--help` reproduces the protocol and traps (realtime only, the prefixes, `:N` semantics, hex
 `0x`/`$`, the symbol-loading lines to filter, `.bmp` screenshots, the half-disk decodes).
+
+### 4.3b `scripts/hatari-shots.py` and `scripts/decode-bank.py` (#541)
+
+- **`hatari-shots.py`** — the shot/RAM ladder on top of `hatari-oracle.py` (`--disk-a`, `--disk-b`,
+  `--break-pc HEX`, `--hits H,H,…`, `--dump-hits` subset for a 1 MiB `savebin`, `--out DIR`,
+  `--timeout N`; imports the oracle module from its own directory, TOS default
+  `roms/emutos-1.4/etos256uk.img` beside the script). At each hit it takes `shot-hH.bmp`, and
+  `ram-hH.bin` where asked; `cmds-<H>.txt`, `hatari.log` and `summary.json` document the run.
+  Exit 0 ok, 3 timed out or no shot. This is the oracle side of a state-anchored compare (the
+  `hatari-shots.py --break-pc 0c3062 --hits 4884,6184` ladder of #492/#540).
+- **`decode-bank.py <ram.bin> <baseHex> <palette> <out.png> [--rows N] [--stride N]`** — decodes
+  one low-res screen bank out of a 1 MiB dump: group-interleaved (20 groups × 4 plane words per
+  row, word `4g+p` = plane `p` for pixels `16g…16g+15`, big-endian), **never plane-major** (a
+  plane-major decode turns the spans into convincing vertical bars on both machines). `<palette>`
+  is a hex offset of 16 big-endian words in the dump (braindamage late 3D: `$20026`) or the
+  sixteen words inline (`009,…,556`); `--stride` defaults to 256 (the late-3D corridor,
+  `$FF820F = $30`) and wants 160 for the 320-px terrain/cloth banks (`$FF820F = 0`).
 
 ### 4.4 The machines that make the process work — what the braindamage sessions know
 
@@ -430,7 +473,10 @@ Invariants the code and its witness hold:
 
 Witnesses (`scripts/validate.sh` rows, Debug harness):
 
-- **`check-probe`** — 42 `ok`, ~25 s: one literal fixture (a 256 KB fake ROM whose reset vector
+- **`check-probe`** — 49 `ok`, ~25 s (#541 added five rows for `state.csv`/`lines-F.csv` — the
+  header, the per-row format, the row that agrees with the envelope, the 313 line rows at
+  `5×641024 + n×2048`, line 0 equal to `state.csv`'s frame 5 — and two for the `scripts/` parse of
+  `decode-bank.py` and `hatari-shots.py`): one literal fixture (a 256 KB fake ROM whose reset vector
   points at a 370-byte guest program; two literal 720 KB `.st` disks whose sector 2 payloads
   differ). The guest starts the drive motor, reads track 0 side 0 sector 2 to `$080000`, waits, and
   reads it again to `$080800` after the `--insert-at 38:<disk B>` boundary, then loops incrementing
@@ -441,9 +487,12 @@ Witnesses (`scripts/validate.sh` rows, Debug harness):
   refusal, the `ReplayProbe` public surface, neutrality against a plain `Machine` run (identical
   instructions, PC, machine time, 1 MiB RAM and picture digest), and `scripts/hatari-oracle.py
   --self-check`.
-- **`check-trace-diff`** — 18 `ok`: the clean match with noise filtered, a one-instruction
+- **`check-trace-diff`** — 34 `ok`: the clean match with noise filtered, a one-instruction
   divergence (opcode, PC, short stream), per-PC/loop/spin counts, the field anchor, the RAM diff
-  in every address class, the frames-CSV lag-4 repeat and non-repeat, and the error envelopes.
+  in every address class, the frames-CSV lag-4 repeat and non-repeat, `ram-diff` (#541: two literal
+  dumps, byte and word grain, the signed/wrapped deltas, `--limit`, the pages, its three errors),
+  `trace-spans` (#541: two paired spans, the tick statistics, `--limit`, its two errors), and the
+  error envelopes.
 - **The probe changes no machine source**: `src/TheST.Machine` diff empty. The tree's folds are the
   ones **#467's bless** set (`EXPECT_DIGEST=90dd15a9`, `EXPECT_STREAM=d9c67e7d`,
   `EXPECT_DESKTOP=1121`, `EXPECT_MONO_DIGEST=f51dbedf`, `EXPECT_MONO_STREAM=fd8dcfd0`,

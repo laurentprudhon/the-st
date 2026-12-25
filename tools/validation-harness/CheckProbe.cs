@@ -77,6 +77,7 @@ internal static class ProbeChecks
             TheWatchAndReleaseSection(directory, fixture.Rom, romPath, diskAPath);
             TheDirectApiSection(romPath, diskAPath);
             TheOracleScriptSection();
+            TheBraindamageScriptsSection();
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0 ? "check-probe PASS" : $"check-probe FAIL ({_failures} failing)");
@@ -117,6 +118,7 @@ internal static class ProbeChecks
             "--call-max", "5", "--ring", "8",
             "--trace", "2:2",
             "--picture-at", "3,5",
+            "--state-csv", "--lines-at", "5",
             "--fdc-log"
         ];
 
@@ -167,6 +169,57 @@ internal static class ProbeChecks
         Check(csvLines[1].Split(',')[3] != "-1" && csvLines[1].Split(',')[4] != "-1",
             "the frame row carries the committed field count and first tick",
             $"fields {csvLines[1].Split(',')[3]}, firstTick {csvLines[1].Split(',')[4]}");
+
+        // ---- state.csv / lines-F.csv (#541) ---------------------------------------------------------
+        string[] stateLines = File.ReadAllLines(Path.Combine(outDir, "state.csv"));
+        var stateFormat = new Regex(
+            "^([0-9]+),([0-9a-f]{6}),([0-9]+),([0-9a-f]{6}),([0-9a-f]{6}),([0-9]+),([0-9]+)," +
+            "([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2})$");
+        Check(stateLines.Length == Frames + 1 &&
+              stateLines[0] == "frame,pc,instructions,video_base,va,line,cyc,w8201,w8203,w820d,w820f,w8260",
+            "--state-csv writes state.csv with the exact header and one row per frame",
+            $"{stateLines.Length} line(s), header '{stateLines[0]}'");
+        bool stateRowsOk = stateLines.Skip(1).All(line =>
+            stateFormat.IsMatch(line) &&
+            int.Parse(stateFormat.Match(line).Groups[6].Value, CultureInfo.InvariantCulture) is >= 0 and <= 312 &&
+            int.Parse(stateFormat.Match(line).Groups[7].Value, CultureInfo.InvariantCulture) is >= 0 and <= 511);
+        Check(stateRowsOk,
+            "every state.csv row is frame,pc,instructions,video_base,va,line,cyc and five held registers (line 0..312, cyc 0..511)",
+            stateLines.Length > 1 ? stateLines[1] : "no row");
+        Match stateLast = stateFormat.Match(stateLines[^1]);
+        Check(stateLast.Success && stateLast.Groups[1].Value == Frames.ToString(CultureInfo.InvariantCulture) &&
+              stateLast.Groups[2].Value == pc &&
+              long.Parse(stateLast.Groups[3].Value, CultureInfo.InvariantCulture) == instructions,
+            "state.csv's last row agrees with the envelope (frame, pc, instructions) and with frames.csv",
+            stateLines[^1]);
+
+        string[] lineLines = File.ReadAllLines(Path.Combine(outDir, "lines-5.csv"));
+        var lineFormat = new Regex(
+            "^([0-9]+),([0-9]+),([0-9a-f]{6}),([0-9a-f]{6}),([0-9a-f]{6})," +
+            "([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2}),([0-9a-f]{2})$");
+        bool lineRowsOk = lineLines.Length == 314 &&
+                          lineLines[0] == "line,tick,pc,video_base,va,w8201,w8203,w8205,w8207,w8209,w820f" &&
+                          lineLines.Skip(1).Select((line, index) =>
+                          {
+                              Match match = lineFormat.Match(line);
+                              return match.Success &&
+                                     match.Groups[1].Value == index.ToString(CultureInfo.InvariantCulture) &&
+                                     long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) == 5L * Ticks.Frame + index * Ticks.Line;
+                          }).All(ok => ok);
+        Check(lineRowsOk,
+            "--lines-at 5 writes lines-5.csv with the exact header and 313 rows, line k at tick 5*641024 + k*2048",
+            $"{lineLines.Length} line(s), header '{lineLines[0]}'");
+        Match lineZero = lineFormat.Match(lineLines[1]);
+        Match stateFifth = stateFormat.Match(stateLines[5]);
+        Check(lineZero.Success && stateFifth.Success &&
+              lineZero.Groups[3].Value == stateFifth.Groups[2].Value &&
+              lineZero.Groups[4].Value == stateFifth.Groups[4].Value &&
+              lineZero.Groups[5].Value == stateFifth.Groups[5].Value &&
+              lineZero.Groups[6].Value == stateFifth.Groups[8].Value &&
+              lineZero.Groups[7].Value == stateFifth.Groups[9].Value &&
+              lineZero.Groups[11].Value == stateFifth.Groups[11].Value,
+            "lines-5.csv line 0 is the frame boundary's own state: the same pc, video_base, va and held 8201/8203/820f as state.csv's frame 5",
+            $"{lineLines[1]} vs {stateLines[5]}");
 
         // ---- trace.txt ----------------------------------------------------------------------------
         string[] traceLines = File.ReadAllLines(Path.Combine(outDir, "trace.txt"));
@@ -590,6 +643,57 @@ internal static class ProbeChecks
         Check(running.ExitCode == 0 && output.Contains("self-check PASS", StringComparison.Ordinal),
             "scripts/hatari-oracle.py --self-check passes its parser/command unit checks",
             $"exit {running.ExitCode}: {Trim(output + error, 200)}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 6. the #541 instruments in scripts/
+    // =========================================================================================
+
+    static void TheBraindamageScriptsSection()
+    {
+        Console.WriteLine("6. scripts/decode-bank.py and scripts/hatari-shots.py — the #541 instruments parse under python3");
+
+        foreach (string name in new[] { "decode-bank.py", "hatari-shots.py" })
+        {
+            string script = Path.Combine(Directory.GetCurrentDirectory(), "scripts", name);
+            if (!File.Exists(script))
+            {
+                Check(false, $"scripts/{name} exists", script);
+                continue;
+            }
+
+            var start = new ProcessStartInfo("python3")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read()); print('parsed')");
+            start.ArgumentList.Add(script);
+            try
+            {
+                using Process? running = Process.Start(start);
+                if (running is null)
+                {
+                    Check(false, $"python3 parses scripts/{name}", "python3 did not start");
+                    continue;
+                }
+
+                string output = running.StandardOutput.ReadToEnd();
+                string error = running.StandardError.ReadToEnd();
+                running.WaitForExit();
+                Check(running.ExitCode == 0 && output.Contains("parsed", StringComparison.Ordinal),
+                    $"scripts/{name} parses under python3",
+                    $"exit {running.ExitCode}: {Trim(output + error, 200)}");
+            }
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or FileNotFoundException)
+            {
+                Check(false, $"python3 parses scripts/{name}", exception.Message);
+            }
+        }
 
         Console.WriteLine();
     }
