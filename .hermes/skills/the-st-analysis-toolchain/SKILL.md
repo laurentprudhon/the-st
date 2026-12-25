@@ -253,15 +253,17 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   expected value, observe the FAIL rows, restore, then record the green run.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
-  check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-rebuild, `   ok ` for the
+  check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-input-inject/check-citations/check-rebuild, `   ok ` for the
   seam/emutos checks, check-sound, check-stx and check-write) — a copied row with the wrong pattern
   prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
   asserts elapsed <= budget and prints the census/timings inside it (e.g. 120 s for a 30–40 s check).
   Build both Debug and Release, run `scripts/check-layers.sh`, and leave the full gate to
-  `the-st-handoffs` (clean bulk `runs/`, clean tree, no sibling harness). An analysis-only ticket
-  whose `src/TheST.Machine` diff is empty and that adds or moves no machine/harness row does not owe
-  `scripts/validate.sh` end to end: run the affected `check-*` rows and layers, and say in the record
-  that the gate was not run and why.
+  `the-st-handoffs` (clean bulk `runs/`, clean tree, no sibling harness). **Owner's ruling: work that
+  only adds tooling (analysis CLI, harness checks, docs) does not re-execute the machine's gates —
+  the machine was not touched.** When `src/TheST.Machine` is untouched (and the change adds or moves
+  no machine row), skip `scripts/validate.sh` end to end (no boot, G8, typed or mono chains): run the
+  affected `check-*` rows, `scripts/check-layers.sh` and the two builds, and say in the record that
+  the machine gates were not run because only tooling changed.
 - For reversible-C work, keep the same encoder as the lowering target, compile layouts in two passes,
   and make the round-trip gate compare TEXT, DATA, relocation stream and header fields, not only
   TEXT (see the section below).

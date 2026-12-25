@@ -253,6 +253,26 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   raw path, and a literal ROM loader (FDC sector 1 -> `$080000`, jump) whose disk boot sector
   polls the ACIA; `readingPc` is the read instruction's start + 8 (`0x08005C` for the read at
   `0x080054`).
+- Run conditions on `keys` (#519, `Analysis/Inputs/RunConditions.cs`): `--expect ADDR:MASK:VALUE`,
+  `--stop-when ADDR:MASK:VALUE`, `--stop-when-pc LO:HI`, `--peek FRAME:ADDR:LEN`, `--peek-diff <file>`.
+  A word test is 16 bits, `(word & MASK) == (VALUE & MASK)`, at an even ADDR through the RAM window
+  `$000000-$0FFFFF` (`machine.PeekWord`); `LO <= HI`; `--peek` frames are inside `[1, frames]` (frame 0 is
+  refused). Every refusal names its field. `keys` advances boundary by boundary (boundary `f` is the
+  instant `f x Ticks.Frame`; the schedule's frame-0 events are posted before the first boundary): the
+  events due at the boundary are posted first, then the peeks read and the conditions evaluated. The
+  envelope adds `peeks[]` (`{frame, address, bytes}`, option order then frame order) and a `stop` object
+  always present: `{reached, frame, kind, condition}` — `kind` is `expect`/`stop-when`/`stop-when-pc`,
+  the `null`s when the run simply reached `--frames`. The condition's text is the payload's own spelling:
+  `expect 0003C33E:FFFF:000A`, `stop-when-pc 0003F968:0003F990`. `reached` stays the reached instant;
+  `ok:false` and exit 1 iff an `--expect` was given and no `--expect` held (a `--stop-when` that holds is
+  success; an expect cut short is a failure). `--peek-diff` writes `<frame> <addr:x6> -- -> <value>` for
+  each watched word's first reading and `<frame> <addr:x6> <old> -> <new>` per change, in frame order, to
+  a text file beside the JSON — never into it. Fixture facts: a VBL handler returns with `rte` (`rts`
+  leaves SR on the stack and the mask at 4, so it runs once); release the overlay first
+  (`move.b #0,$FF820A`) so the vectors answer from RAM; the boundary sample of a VBL-counted counter can
+  skip a value, so derive frames from a peek sweep, never a schedule; a guest with the handler running
+  reads PC `000008`/`000006` at the boundaries (probe's pc column too — #531). Witness:
+  `check-input-inject` sections 4–8 (44 `  ok  ` with #490's).
 - Bus wire record shape: assertion group = mask `0xFF00` (address high), `0xFFFE` (address low),
   data words; cycle end = mask `0x8000`; the slave's store lands at the answer instant (the
   release record), so memory read at the assertion boundary is pre-write.
