@@ -134,15 +134,15 @@ the same RAM:
 
 The offset is made in the dot-sphere section (~9 800–10 238): its loop (`$792…$7F4`) waits on a
 VBL flag (`$828` sets `$864 = −1`, `bsr $818` waits and clears) and renders two buffers an
-iteration — one field a render while a render fits the field. the-st's render measures 617 456
-ticks = 301.49 lines of 313 (0.9632 field, `--trace 10200:10202`); Hatari's overruns first, so
+iteration — one field a render while a render fits the field. the-st's render measures 618 896
+ticks = 302.20 lines of 313 (0.9655 field; `trace-spans --from 7ac --to 7dc`, #541); Hatari's overruns first, so
 its demo drops 23 fields by 10 500, 31 by the terrain's reset and 44 by the cloth.
 
 Rules that survive: anchor on the demo's counters or the bank phase, never `hit + 6 216` (the
 rule the traps already carried); the terrain/cloth callback, the `check-*` rows, the folds and
 the goldens do not move.
 
-Residue (not this ticket's): whether the-st's 301.5-line render is what silicon does (bus/video
+Residue (not this ticket's): whether the-st's 302.2-line render is what silicon does (bus/video
 contention during the effect) is open; Hatari needs ~4 % more to cross the field.
 
 **Ruled out already (do not re-derive)**: the #452 crash at 9 456 / parked halt at `$31A`; the

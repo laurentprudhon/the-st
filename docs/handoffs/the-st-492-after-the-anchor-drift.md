@@ -11,8 +11,10 @@ and the displayed screen bank agree byte for byte. The `frame = hit + 6 216` anc
 by **31 fields** (terrain) and **44 fields** (cloth) because the demo's own timeline slips a few
 fields per section: its per-field loops wait on a VBL *flag* (`bsr $818`, hook `$828` sets
 `$864 = −1`) — a render that overruns a field silently loses one — and the-st's render in the
-section before the terrain (the dot sphere, ~9 800–10 238) measures **301.5 lines of 313**, so
-it stays VBL-locked while Hatari's overruns and free-runs.
+section before the terrain (the dot sphere, ~9 800–10 238) measures **302.2 lines of 313**, so
+it stays VBL-locked while Hatari's overruns and free-runs. (Corrected 2026-12-25 with
+`analysis-cli trace-spans`, #541: the render is 618 896 ticks = 302.20 lines; the scratch parse
+that first quoted 617 456 / 301.49 paired spin iterations one short.)
 
 ## 1. The demo's counters, read on both machines
 
@@ -73,12 +75,13 @@ the first gap appears at 10 500 and is 23 fields — so the offset is made in th
   `bsr $818`, `subq.w #2,$922; beq exit` — two renders, two fields an iteration **only while a
   render ends before the boundary**. A render that overruns leaves the flag set, the next
   `bsr $818` returns at once and the demo free-runs at its own speed — losing fields.
-- **the-st's render, measured** (`analysis-cli probe --trace 10200:10202`): the span between the
-  two `bsr $818` returns is **617 456 ticks = 154 364 CPU clocks = 301.49 lines of 313 =
-  0.9632 field**, with the wait's spin (104 ticks an iteration) filling the remaining 0.037
-  field. So here the render fits with 11.5 lines to spare and the demo stays VBL-locked;
-  Hatari's slightly longer render crosses the boundary and free-runs — the same demo, 23 fields
-  later by the time the section ends.
+- **the-st's render, measured** (`analysis-cli probe --trace 10200:10202`, then `analysis-cli
+  trace-spans --from 7ac --to 7dc`, #541): the loop segment `$7AC` → `$7DC` is **642 760 ticks**;
+  the wait's spin at `$818` is 210 passes, **23 552 ticks** (104 a pass); the render `$7B0` →
+  `$7DC` is **618 896 ticks = 154 724 CPU clocks = 302.20 lines of 313 = 0.9655 field**, 10.8
+  lines to the boundary. So here the render fits with ~10.8 lines to spare and the demo stays
+  VBL-locked; Hatari's slightly longer render crosses the boundary and free-runs — the same demo,
+  23 fields later by the time the section ends.
 
 ## 4. What it is and what it is not
 
@@ -93,7 +96,7 @@ the first gap appears at 10 500 and is 23 fields — so the offset is made in th
 
 ## 5. Residue
 
-Whether the-st's **301.5-line** render is what silicon does is not settled here — the number
+Whether the-st's **302.2-line** render is what silicon does is not settled here — the number
 is our own cycle model's (instruction timing is MAME-exact; the bus/video contention during the
 effect is the model's). Hatari needs ~4 % more for its render to cross the 313-line boundary.
 No machine change is asked for from this sitting; the measurement is recorded so a later
