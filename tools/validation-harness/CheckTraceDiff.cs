@@ -8,7 +8,9 @@
 //   2. a one-instruction divergence (opcode, pc, and a short log) — the firstDivergence fields;
 //   3. two literal RAM dumps with differences in every §1.4 address class — the ranges;
 //   4. a frames CSV with a lag-4 repeat, a non-repeat and a "-" digest — the scan;
-//   5. the error envelopes (unknown option, unpaired RAM files, unequal lengths, no marker).
+//   5. ram-diff (#541): two literal dumps, byte and word grain, the deltas, --limit, the pages;
+//   6. trace-spans (#541): a literal trace, the paired spans, the tick statistics, the errors;
+//   7. the error envelopes (unknown option, unpaired RAM files, unequal lengths, no marker).
 // ============================================================================================
 
 using System.Globalization;
@@ -37,6 +39,8 @@ internal static class TraceDiffChecks
             DivergenceSection(directory);
             RamClassSection(directory);
             FramesCsvSection(directory);
+            RamDiffSection(directory);
+            TraceSpansSection(directory);
             ErrorSection(directory);
 
             Console.WriteLine();
@@ -326,9 +330,153 @@ internal static class TraceDiffChecks
     // 5. the error envelopes
     // =========================================================================================
 
+    // =========================================================================================
+    // 5. ram-diff (#541)
+    // =========================================================================================
+
+    static void RamDiffSection(string directory)
+    {
+        Console.WriteLine("5. ram-diff — the changed bytes, pages and cells of two 1 MiB dumps");
+
+        const int Size = 0x2000;
+        byte[] a = new byte[Size];
+        byte[] b = new byte[Size];
+        a[0x10] = 0x40; b[0x10] = 0x42;                     // byte +2
+        a[0x20] = 0x00; a[0x21] = 0xFF;                     // word 00ff -> 0001: delta -254
+        b[0x20] = 0x00; b[0x21] = 0x01;
+        a[0x1105] = 0x10; b[0x1105] = 0x00;                 // a second page, one byte
+        string pathA = Path.Combine(directory, "ramdiff-a.bin");
+        string pathB = Path.Combine(directory, "ramdiff-b.bin");
+        File.WriteAllBytes(pathA, a);
+        File.WriteAllBytes(pathB, b);
+
+        (int exit, string stdout) = RunCli(["ram-diff", pathA, pathB, "--limit", "2"]);
+        Check(exit == 0 && stdout.Contains("\"ok\":true", StringComparison.Ordinal),
+            "ram-diff exits 0 with ok:true on two literal dumps",
+            $"exit {exit}: {Trim(stdout, 200)}");
+        Check(!stdout.Contains(directory, StringComparison.Ordinal) && !stdout.Contains('/', StringComparison.Ordinal),
+            "the payload carries no host path (basenames only)",
+            Trim(stdout, 160));
+
+        using JsonDocument document = JsonDocument.Parse(stdout);
+        JsonElement root = document.RootElement;
+        Check(root.GetProperty("verb").GetString() == "ram-diff" && root.GetProperty("bytes").GetInt32() == Size &&
+              root.GetProperty("changedBytes").GetInt32() == 3 && root.GetProperty("grain").GetString() == "byte",
+            "the envelope names the verb, the size, three changed bytes and the byte grain",
+            root.GetProperty("changedBytes").ToString());
+        JsonElement pages = root.GetProperty("changedPages");
+        Check(pages.GetArrayLength() == 2 &&
+              pages[0].GetProperty("page").GetString() == "000000" && pages[0].GetProperty("bytes").GetInt32() == 2 &&
+              pages[1].GetProperty("page").GetString() == "001000" && pages[1].GetProperty("bytes").GetInt32() == 1,
+            "the changed pages carry the page address and their byte counts in order",
+            pages.ToString());
+        JsonElement cells = root.GetProperty("cells");
+        Check(cells.GetArrayLength() == 2 &&
+              cells[0].GetProperty("address").GetString() == "000010" && cells[0].GetProperty("from").GetString() == "40" &&
+              cells[0].GetProperty("to").GetString() == "42" && cells[0].GetProperty("delta").GetInt32() == 2 &&
+              cells[1].GetProperty("address").GetString() == "000021" && cells[1].GetProperty("from").GetString() == "ff" &&
+              cells[1].GetProperty("to").GetString() == "01" && cells[1].GetProperty("delta").GetInt32() == -254,
+            "--limit 2 shows the first two byte cells with their from, to and signed delta",
+            cells.ToString());
+
+        (_, string wordStdout) = RunCli(["ram-diff", pathA, pathB, "--words"]);
+        using JsonDocument wordDocument = JsonDocument.Parse(wordStdout);
+        JsonElement wordRoot = wordDocument.RootElement;
+        JsonElement wordCells = wordRoot.GetProperty("cells");
+        Check(wordRoot.GetProperty("grain").GetString() == "word" && wordRoot.GetProperty("changedGrains").GetInt32() == 3 &&
+              wordCells.GetArrayLength() == 3 &&
+              wordCells[0].GetProperty("address").GetString() == "000010" && wordCells[0].GetProperty("from").GetString() == "4000" &&
+              wordCells[0].GetProperty("to").GetString() == "4200" && wordCells[0].GetProperty("delta").GetInt32() == 512 &&
+              wordCells[1].GetProperty("address").GetString() == "000020" && wordCells[1].GetProperty("from").GetString() == "00ff" &&
+              wordCells[1].GetProperty("to").GetString() == "0001" && wordCells[1].GetProperty("delta").GetInt32() == -254 &&
+              wordCells[2].GetProperty("address").GetString() == "001104" && wordCells[2].GetProperty("delta").GetInt32() == -16,
+            "--words reads 16-bit big-endian words: three changed words, their deltas (512, the wrapped -254, the second page's -16)",
+            wordCells.ToString());
+
+        string shortB = Path.Combine(directory, "ramdiff-short.bin");
+        File.WriteAllBytes(shortB, new byte[16]);
+        (int shortExit, string shortOut) = RunCli(["ram-diff", pathA, shortB]);
+        Check(shortExit == 1 && shortOut.Contains("differ in length", StringComparison.Ordinal),
+            "dumps of unequal length are refused",
+            Trim(shortOut, 160));
+        (int loneExit, string loneOut) = RunCli(["ram-diff", pathA]);
+        Check(loneExit == 1 && loneOut.Contains("ram-diff needs two dump files", StringComparison.Ordinal),
+            "a lone dump file is refused by name",
+            Trim(loneOut, 160));
+        (int bogusExit, string bogusOut) = RunCli(["ram-diff", pathA, pathB, "--bogus"]);
+        Check(bogusExit == 1 && bogusOut.Contains("unknown ram-diff option", StringComparison.Ordinal),
+            "an unknown ram-diff option is refused by name",
+            Trim(bogusOut, 160));
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 6. trace-spans (#541)
+    // =========================================================================================
+
+    static void TraceSpansSection(string directory)
+    {
+        Console.WriteLine("6. trace-spans — the ticks between one PC and the next occurrence of another");
+
+        string trace = Path.Combine(directory, "spans-trace.txt");
+        File.WriteAllText(trace,
+            "1 1000 000100 4e71\n" +
+            "1 1100 000200 6100\n" +
+            "1 1200 000300 4e71\n" +
+            "2 1400 000100 4e71\n" +
+            "2 1500 000200 6100\n" +
+            "2 1700 000300 4e71\n" +
+            "2 1800 000100 4e71\n");
+
+        (int exit, string stdout) = RunCli(["trace-spans", "--trace", trace, "--from", "100", "--to", "300"]);
+        Check(exit == 0 && stdout.Contains("\"ok\":true", StringComparison.Ordinal),
+            "trace-spans exits 0 with ok:true on a literal trace",
+            $"exit {exit}: {Trim(stdout, 200)}");
+        Check(!stdout.Contains(directory, StringComparison.Ordinal) && !stdout.Contains('/', StringComparison.Ordinal),
+            "the payload carries no host path (basenames only)",
+            Trim(stdout, 160));
+
+        using JsonDocument document = JsonDocument.Parse(stdout);
+        JsonElement root = document.RootElement;
+        Check(root.GetProperty("verb").GetString() == "trace-spans" && root.GetProperty("lines").GetInt32() == 7 &&
+              root.GetProperty("spans").GetInt32() == 2 &&
+              root.GetProperty("minTicks").GetInt64() == 200 && root.GetProperty("medianTicks").GetInt64() == 300 &&
+              root.GetProperty("maxTicks").GetInt64() == 300,
+            "two spans from 100 to 300 (ticks 200 and 300); a trailing from with no to is ignored; the median is the upper middle",
+            $"{root.GetProperty("spans")} spans, min {root.GetProperty("minTicks")}, median {root.GetProperty("medianTicks")}");
+        JsonElement rows = root.GetProperty("rows");
+        Check(rows.GetArrayLength() == 2 && rows[0].GetProperty("fromLine").GetInt32() == 1 &&
+              rows[0].GetProperty("toLine").GetInt32() == 3 && rows[0].GetProperty("fromClock").GetInt64() == 1000 &&
+              rows[0].GetProperty("toClock").GetInt64() == 1200 && rows[0].GetProperty("ticks").GetInt64() == 200 &&
+              rows[1].GetProperty("fromLine").GetInt32() == 4 && rows[1].GetProperty("ticks").GetInt64() == 300,
+            "each row carries the two trace line numbers, the two clocks and the tick delta",
+            rows.ToString());
+
+        (_, string limitStdout) = RunCli(["trace-spans", "--trace", trace, "--from", "100", "--to", "300", "--limit", "1"]);
+        using JsonDocument limitDocument = JsonDocument.Parse(limitStdout);
+        Check(limitDocument.RootElement.GetProperty("rows").GetArrayLength() == 1 &&
+              limitDocument.RootElement.GetProperty("spans").GetInt32() == 2,
+            "--limit cuts the rows shown, not the count",
+            limitDocument.RootElement.GetProperty("rows").ToString());
+
+        string bad = Path.Combine(directory, "spans-bad.txt");
+        File.WriteAllText(bad, "1 1000 zzzz 4e71\n");
+        (int badExit, string badOut) = RunCli(["trace-spans", "--trace", bad, "--from", "100", "--to", "300"]);
+        Check(badExit == 1 && badOut.Contains("is not a 'frame clock pc opcode' row", StringComparison.Ordinal),
+            "a malformed trace row is refused by line number",
+            Trim(badOut, 160));
+        (int missingExit, string missingOut) = RunCli(["trace-spans", "--trace", trace, "--from", "100"]);
+        Check(missingExit == 1 && missingOut.Contains("trace-spans needs --trace, --from and --to", StringComparison.Ordinal),
+            "a missing --to is refused by name",
+            Trim(missingOut, 160));
+
+        Console.WriteLine();
+    }
+
     static void ErrorSection(string directory)
     {
-        Console.WriteLine("5. the error envelopes — exit 1 with ok:false");
+        Console.WriteLine("7. the error envelopes — exit 1 with ok:false");
 
         string st = Path.Combine(directory, "err-trace.txt");
         File.WriteAllText(st, "1 1000 e00040 4e71\n");

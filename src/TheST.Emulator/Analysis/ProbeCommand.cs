@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using TheST.Emulator.Debugger;
+using TheST.Machine;
+using SystemControlUnitModel = TheST.Machine.Chips.SystemControlUnit;
 
 namespace TheST.Emulator.Analysis;
 
@@ -20,6 +22,7 @@ public static partial class Cli
         "[--frames-csv] [--ram-at F,F,...] [--ram-hit H,H,...] [--peek F:ADDR:LEN]... " +
         "[--call-lo HEX] [--call-hi HEX] [--call-max N] [--call-from F] [--ring N] [--trace F0:F1] " +
         "[--no-digest] [--picture-at F,F,...] [--fdc-log] " +
+        "[--state-csv] [--lines-at F,F,...] " +
         "[--read-watch LO:HI] [--write-watch LO:HI] [--watch-from F] [--watch-to F]";
 
     /// <summary>Run the probe verb: parse the flags, run the replay, write the observation files.</summary>
@@ -30,6 +33,8 @@ public static partial class Cli
         bool framesCsv = false;
         bool fdcLog = false;
         bool watchAsked = false;
+        bool stateCsv = false;
+        var linesAt = new HashSet<int>();
         var peeks = new List<ReplayPeekRequest>();
 
         for (int index = 0; index < arguments.Count; index++)
@@ -159,6 +164,16 @@ public static partial class Cli
                     break;
                 }
 
+                case "--state-csv":
+                    stateCsv = true;
+                    break;
+                case "--lines-at":
+                    foreach (string item in Next(arguments, ref index, "--lines-at").Split(','))
+                    {
+                        linesAt.Add(ParseProbeCount(item, "--lines-at"));
+                    }
+
+                    break;
                 case "--read-watch":
                     options.ReadWatch = ParseProbeRange(Next(arguments, ref index, "--read-watch"), "--read-watch");
                     watchAsked = true;
@@ -198,12 +213,19 @@ public static partial class Cli
         StreamWriter? callWriter = null;
         StreamWriter? peekWriter = null;
         StreamWriter? cycleWriter = null;
+        StreamWriter? stateWriter = null;
         try
         {
             if (framesCsv)
             {
                 framesWriter = new StreamWriter(Path.Combine(directory, "frames.csv"));
                 framesWriter.WriteLine("frame,instructions,pc,fields,firstTick,outOfRange,sha16,pixelDiff");
+            }
+
+            if (stateCsv)
+            {
+                stateWriter = new StreamWriter(Path.Combine(directory, "state.csv"));
+                stateWriter.WriteLine("frame,pc,instructions,video_base,va,line,cyc,w8201,w8203,w820d,w820f,w8260");
             }
 
             if (options.TraceFromFrame >= 0)
@@ -269,11 +291,42 @@ public static partial class Cli
 
             StreamWriter? csv = framesWriter;
             StreamWriter? peekSink = peekWriter;
+            StreamWriter? stateSink = stateWriter;
             probe.FrameCompleted += observation =>
             {
                 csv?.WriteLine(
                     $"{observation.Frame},{observation.Instructions},{observation.Pc:x6},{observation.Fields}," +
                     $"{observation.FirstTick},{observation.OutOfRange},{observation.Sha16},{observation.PixelDiff}");
+
+                if (stateSink is not null)
+                {
+                    SystemControlUnitModel scu = probe.Machine.SystemControlUnit;
+                    long at = (long)observation.Frame * Ticks.Frame;
+                    (int line, long lineStart, long _) = scu.LineGeometryAt(at);
+                    stateSink.WriteLine(
+                        $"{observation.Frame},{observation.Pc:x6},{observation.Instructions},{scu.VideoBase:x6}," +
+                        $"{scu.VideoAddressAt(at):x6},{line},{(at - lineStart) / 4}," +
+                        $"{scu.HeldAt(0xFF8201u):x2},{scu.HeldAt(0xFF8203u):x2},{scu.HeldAt(0xFF820Du):x2}," +
+                        $"{scu.HeldAt(0xFF820Fu):x2},{scu.HeldAt(0xFF8260u):x2}");
+                }
+
+                if (linesAt.Contains(observation.Frame))
+                {
+                    SystemControlUnitModel scu = probe.Machine.SystemControlUnit;
+                    long start = (long)observation.Frame * Ticks.Frame;
+                    int lineCount = (int)(Ticks.Frame / Ticks.Line);
+                    using var lineSink = new StreamWriter(Path.Combine(directory, $"lines-{observation.Frame}.csv"));
+                    lineSink.WriteLine("line,tick,pc,video_base,va,w8201,w8203,w8205,w8207,w8209,w820f");
+                    for (int line = 0; line < lineCount; line++)
+                    {
+                        long tick = start + line * Ticks.Line;
+                        probe.Machine.Engine.Run(tick);
+                        lineSink.WriteLine(
+                            $"{line},{tick},{probe.Pc:x6},{scu.VideoBase:x6},{scu.VideoAddressAt(tick):x6}," +
+                            $"{scu.HeldAt(0xFF8201u):x2},{scu.HeldAt(0xFF8203u):x2},{scu.HeldAt(0xFF8205u):x2}," +
+                            $"{scu.HeldAt(0xFF8207u):x2},{scu.HeldAt(0xFF8209u):x2},{scu.HeldAt(0xFF820Fu):x2}");
+                    }
+                }
 
                 if (peekSink is not null && observation.Peeks.Length > 0)
                 {
@@ -324,6 +377,7 @@ public static partial class Cli
             callWriter?.Dispose();
             peekWriter?.Dispose();
             cycleWriter?.Dispose();
+            stateWriter?.Dispose();
         }
     }
 
