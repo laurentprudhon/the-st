@@ -277,8 +277,11 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   a text file beside the JSON — never into it. Fixture facts: a VBL handler returns with `rte` (`rts`
   leaves SR on the stack and the mask at 4, so it runs once); release the overlay first
   (`move.b #0,$FF820A`) so the vectors answer from RAM; the boundary sample of a VBL-counted counter can
-  skip a value, so derive frames from a peek sweep, never a schedule; a guest with the handler running
-  reads PC `000008`/`000006` at the boundaries (probe's pc column too — #531). Witness:
+  skip a value, so derive frames from a peek sweep, never a schedule; **the counter guest masks level 2**
+  (`move.w #$2200,sr`): with every level unmasked and only `$70` installed, the SCU's level-2 HBL (`$68`,
+  every line end) vectors through the unset cell to `$000000` and the guest storms through vector 4 —
+  the boundary `pc` then reads `000008` inside that entry (probe's `pc` is the adder `_au`, #531) — and
+  with the mask it reads `e0301a` (the `bra.s *` at `$E03016` + 4). Witness:
   `check-input-inject` sections 4–8 (44 `  ok  ` with #490's).
 - Bus wire record shape: assertion group = mask `0xFF00` (address high), `0xFFFE` (address low),
   data words; cycle end = mask `0x8000`; the slave's store lands at the answer instant (the
