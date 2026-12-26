@@ -167,6 +167,7 @@ internal static class ControllersChecks
         TheSecondPort();
         TheMonitoringMode();
         TheTriggerMonitoring();
+        TheResumeEpilogue();
         TheResetWindowLatches();
         TheBothDisabledRule();
         TheWindowIsSilent();
@@ -1200,6 +1201,93 @@ internal static class ControllersChecks
             "a held trigger is $FF — eight samples of 1 — and a byte wholly after the release is $00",
             $"read a mixed byte, then ${held:x2} while held and ${released:x2} after the release; bytes={bench.Chip.FireBytes} " +
             $"(8 samples of {Char / 8} ticks a byte, {Char} a character)");
+    }
+
+    // =========================================================================================
+    // 30. The pause and the $F91B resume epilogue (#584): $13 holds the transmitter; every
+    //     completed handler that exits through $F91B resumes it ($14 here); $20 and the status
+    //     family exit through $F929 and leave it paused; $16 in a monitoring mode is silent.
+    // =========================================================================================
+    static void TheResumeEpilogue()
+    {
+        Console.WriteLine();
+        Console.WriteLine("30. $13 pause, then $14 — the $F91B epilogue resumes the transmitter every completed handler takes (#584)");
+
+        // leg A: paused — Return's make and break are queued and nothing reaches the ACIA; $14 resumes
+        var bench = new Bench();
+        bench.Program(1_000);
+        SendCommand(bench, 2_000, [0x13]);
+        long pausedAt = 2_000 + Char;
+        bench.Run(pausedAt + Char);
+        bench.Chip.Press(0x1C, pausedAt + (2 * Char));
+        bench.Chip.Release(0x1C, pausedAt + (4 * Char));
+        bench.Run(pausedAt + (20 * Char));
+
+        long cursor = pausedAt;
+        bool heardPaused = TryAwait(bench, ref cursor, out _, out _, silence: 10 * Char);
+        long sentPaused = bench.Chip.BytesSent;
+
+        long resumeSend = pausedAt + (30 * Char);
+        SendCommand(bench, resumeSend, [0x14]);
+        cursor = resumeSend + Char;
+        byte make = Await(bench, ref cursor);
+        byte release = Await(bench, ref cursor);
+
+        Check(!heardPaused && sentPaused == 0,
+            "$13 holds the transmitter — a Return pressed and released while paused puts nothing on the wire",
+            $"heard={heardPaused}, bytes sent={sentPaused}");
+        Check(make == 0x1C && release == 0x9C,
+            "and $14's $F91B epilogue resumes it — the held make and break drain in order",
+            $"read ${make:x2} ${release:x2} — expected $1C $9C");
+
+        // leg B: $20 exits through $FC0E's rts, never $F91B — the pause it found stays
+        var memory = new Bench();
+        memory.Program(1_000);
+        SendCommand(memory, 2_000, [0x13]);
+        long memoryPaused = 2_000 + Char;
+        memory.Run(memoryPaused + Char);
+        memory.Chip.Press(0x1C, memoryPaused + (2 * Char));
+        long memoryLoad = memoryPaused + (10 * Char);
+        SendCommand(memory, memoryLoad, [0x20, 0x00, 0x00, 0x00]);
+        long memoryAfter = memoryLoad + (4 * Char);
+        memory.Run(memoryAfter + (20 * Char));
+        long memoryCursor = memoryAfter;
+        bool heardMemory = TryAwait(memory, ref memoryCursor, out _, out _, silence: 10 * Char);
+
+        Check(!heardMemory && memory.Chip.BytesSent == 0,
+            "$20 does not resume — its handler exits through $F929, so the queued key stays held",
+            $"heard={heardMemory}, bytes sent={memory.Chip.BytesSent}");
+
+        // leg C: a status question ($92) queues its $F6 report and exits through $F929 — still paused
+        var status = new Bench();
+        status.Program(1_000);
+        SendCommand(status, 2_000, [0x13]);
+        long statusPaused = 2_000 + Char;
+        status.Run(statusPaused + Char);
+        SendCommand(status, statusPaused + (10 * Char), [0x92]);
+        long statusAfter = statusPaused + (11 * Char);
+        status.Run(statusAfter + (20 * Char));
+        long statusCursor = statusAfter;
+        bool heardStatus = TryAwait(status, ref statusCursor, out _, out _, silence: 10 * Char);
+
+        Check(!heardStatus && status.Chip.BytesSent == 0,
+            "a status opcode ($92) queues its $F6 report and its $F929 exit does not resume either",
+            $"heard={heardStatus}, bytes sent={status.Chip.BytesSent}");
+
+        // leg D: $16 in $17's monitoring mode — silent (ROM F9CC/F9D5: only $14 and $15 interrogate)
+        var monitor = new Bench();
+        monitor.Program(1_000);
+        SendCommand(monitor, 2_000, [0x17, 0x0A]);
+        long monitorAfter = 2_000 + (2 * Char);
+        SendCommand(monitor, monitorAfter, [0x16]);
+        long monitorSilent = monitorAfter + Char;
+        monitor.Run(monitorSilent + (10 * Char));
+        long monitorCursor = monitorSilent;
+        bool answered = TryAwait(monitor, ref monitorCursor, out byte monitorByte, out _, silence: 10 * Char);
+
+        Check(!answered,
+            "$16 in $17's monitoring mode answers nothing — only $14 (events) and $15 (interrogation) interrogate",
+            $"first byte ${monitorByte:x2}, bytes sent={monitor.Chip.BytesSent}");
     }
 
     // =========================================================================================
