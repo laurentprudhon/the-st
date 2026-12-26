@@ -390,6 +390,21 @@ internal static class SteDmaChecks
             string.Join(", ", capture.Blocks.Take(3).Select(b => $"tick {b.FirstTick}/{b.Count} entries")) +
             $"; Ticks.Frame is {Ticks.Frame}; BlockOf(534 415)={capture.BlockOf(ResetFieldTicks - 1)}, " +
             $"BlockOf(534 416)={capture.BlockOf(ResetFieldTicks)}, BlockOf(641 024)={capture.BlockOf(Ticks.Frame)}");
+
+        // #527: the nominal the SCU describes must be the field the SCU wraps — 508 clocks × 4 ticks
+        // over 263 lines = 534 416, not the 60*4 + Ticks.Line 2 288 this constant read before.
+        var nominal = program.Machine.SystemControlUnit.RasterNow;
+        Check(nominal.LineTicks == 2_032 && nominal.Lines == 263
+              && nominal.LineTicks * nominal.Lines == ResetFieldTicks,
+            "the 60 Hz nominal is the field the SCU wraps — Colour60's line is 2 032 ticks over 263 lines (534 416)",
+            $"RasterNow.LineTicks={nominal.LineTicks}, Lines={nominal.Lines}, LineTicks × Lines={nominal.LineTicks * nominal.Lines}");
+
+        // #527: with the nominal true, the reset 60 Hz block's turnover wake is at the field's wrap,
+        // so both blocks hold the field's whole 534 416 / 128 = 4 175 entries (4 171 was the defect).
+        Check(capture.Blocks.Length >= 2 && capture.Blocks[0].Count == 4_175 && capture.Blocks[1].Count == 4_175,
+            "the reset 60 Hz block is the field's whole 4 175 entries — both blocks at 4 175",
+            $"block 0: tick {capture.Blocks[0].FirstTick}/{capture.Blocks[0].Count} entries, " +
+            $"block 1: tick {capture.Blocks[1].FirstTick}/{capture.Blocks[1].Count} entries");
     }
 
     // ---- 8. the LMC1992's commands, transfers and aborts -------------------------------------------

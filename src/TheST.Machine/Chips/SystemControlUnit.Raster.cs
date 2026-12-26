@@ -108,7 +108,7 @@ public sealed partial class SystemControlUnit
 
     /// <summary>The 60 Hz colour raster: 263 lines of 2 032 ticks, 200 active from line 34, window cycles 52..372.</summary>
     public static readonly Raster Colour60 =
-        new(60 * 4 + LineTicks, 263, 34, ActiveLines, GroupsPerLine, GroupTicks, 52 * 4, LineBytes);
+        new(Line60Clocks * CycleClockTicks, 263, 34, ActiveLines, GroupsPerLine, GroupTicks, 52 * 4, LineBytes);
 
     /// <summary>The 71 Hz (high-res) raster: 501 lines of 896 ticks, 400 active from line 66, window cycles 4..164.</summary>
     public static readonly Raster HiRes71 =
