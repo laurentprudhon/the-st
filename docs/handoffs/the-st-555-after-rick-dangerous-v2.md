@@ -8,7 +8,14 @@ gate the brief named is green on `a3cf8880`'s docs tip (`src/TheST.Machine` diff
 projects are committed in `the-st-software` (`63ce9e8`).
 
 Host `7aecd6e9d21c`, 2026-12-26. Base `a3cf8880` (the #554 docs tip); worktree
-`/opt/data/the-st-wt/555-rick-dangerous-v2`, branch `555-rick-dangerous-v2`.
+`/opt/data/the-st-wt/555-rick-dangerous-v2`, branch `555-rick-dangerous-v2`. **Landed as
+`2908a432`** — the merge of `origin/main` `40eac9ea` into the docs tip `b7e9caa5`, pushed to
+`main` and to `555-rick-dangerous-v2`. The inbound range `#586` (Controllers: a joystick's fire
+is DR2's mouse-button line — `src/TheST.Machine/Chips/Controllers.cs` and its harness checks)
+landed since the base; the merge's source diff is #586's alone (`git diff --stat 40eac9ea HEAD --
+src/TheST.Machine` empty) and every gate row below was **re-taken on the merged tree, unmoved**:
+`check-reversec` 137 ok, `check-lowering-table` 17 ok, `check-citations` 15 ok,
+`check-emutos-reversible` 18 ok, `check-emutos-step` 18 ok, `check-layers.sh` PASS.
 
 ## The owner's ruling (A1) and how it was executed
 
@@ -32,7 +39,7 @@ declaration are listed below as residue for #556 / N1–N4.
    `src/statements.c` ×4) and that repo's `revivals/rick-dangerous/README.md` (the v2 shape, the
    names from the store). Pushed to `the-st-software` `main` (rebased over the hourly SNAPSHOT
    commits, which touch only `data/catalogue.db.gz`).
-2. **`the-st` docs commit 1** — `design/analysis-toolchain.md` §5, §5.5, §5.5.13, §5.5.14, §7.1
+2. **`the-st` docs commit 1 `450f8286`** — `design/analysis-toolchain.md` §5, §5.5, §5.5.13, §5.5.14, §7.1
    (both shipped projects are v2; `--notation old` serves no shipped project since #555; the bar);
    `.hermes/skills/the-st-analysis-toolchain/SKILL.md` (the same + #555's route, the relocation
    trap, the emitter-is-a-function-of-the-bytes lesson, **the four Rick Dangerous projects are v2
@@ -40,13 +47,15 @@ declaration are listed below as residue for #556 / N1–N4.
    projects live in `the-st-software`; the relocation-stream trap row); the installed copies of
    both reconciled (`diff -rq` clean); `roms/emutos-1.4/etos256uk-reversec/README.md`'s
    `--notation old` sentence.
-3. **`the-st` docs commit 2** — this record, the closing-state `the-st-555-rick-dangerous-v2.md`
-   and #556's brief `the-st-556-shared-structs-and-tables.md`.
+3. **`the-st` docs commit 2 `b7e9caa5`** — this record, the closing-state `the-st-555-rick-dangerous-v2.md`
+   and #556's brief `the-st-556-shared-structs-and-tables.md`; the merge `2908a432`; and this
+   follow-up that records the merge sha and the re-taken rows.
 
 Only project text (outside `the-st`) and docs landed: no `analysis-cli` verb was needed for the
-migration, and `the-st`'s `src/`, `tools/`, `tests/` are byte-identical to the base
-(`git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum` =
-`6e56195e5f54e330cf41ba35f6968eeca29d0fe542e4b6df17091f8d3dfb297d` before and after).
+migration, and the two `the-st` docs commits (`450f8286`, `b7e9caa5`) sit on a source tree
+byte-identical to the base (`git ls-tree -r <commit> -- src tools tests '*.sln' | sha256sum` =
+`6e56195e5f54e330cf41ba35f6968eeca29d0fe542e4b6df17091f8d3dfb297d` on `a3cf8880` and on both);
+the landed merge `2908a432` carries the inbound #586's source change alone.
 
 ## The witnesses
 

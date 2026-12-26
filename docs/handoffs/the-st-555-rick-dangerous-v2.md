@@ -1,8 +1,9 @@
 # #555 — the Rick Dangerous reversible-C projects migrated to v2 (closed)
 
 > **Closed 2026-12-26 on host `7aecd6e9d21c`**: the projects are committed in `the-st-software`
-> (`63ce9e8`); the `the-st` docs commit follows base **`a3cf8880`** (sources unchanged above it).
-> Numbers below were re-taken on the migrated projects and on `a3cf8880`'s docs tip. The record is
+> (`63ce9e8`); landed in `the-st` as **`2908a432`** (the merge of `origin/main` `40eac9ea` into the
+> docs tip `b7e9caa5`, base `a3cf8880`; sources unchanged above it but for #586).
+> Numbers below were re-taken on the migrated projects and on the merged tree. The record is
 > `docs/handoffs/the-st-555-after-rick-dangerous-v2.md`. Design: `design/analysis-toolchain.md`
 > §5.5 (5.5.1–5.5.14), §7.1.
 
