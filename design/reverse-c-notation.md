@@ -11,6 +11,12 @@ wins: its table is generated from the tree's own decoder, decompiler, lowerer an
 
 - **written** 2026-12-26, ticket **#550**; rows re-taken on `main` `f87a3a79` (sources unchanged above
   the `445e52e8` the brief names — the merge that added the briefs is docs only).
+- **validated and revised** 2026-12-26: the owner validated the table and answered the four questions
+  of §7 — 1 and 4 kept, 2 and 3 rule the *surface* of an assignment (the size inferred from the
+  expression on its right, constants typed `5b`/`5w`, addresses declared as typed variables, casts
+  avoided). The rulings change how a statement is written (#551/#552), not the equivalence: every
+  row's lowered instruction, bytes witness and intrinsic fallback stay as the tree produces them.
+  The spellings in §5 are today's tree's canonical text; §7 states the ruled surface.
 - **the table is derived, never typed**: `src/TheST.Emulator/Analysis/ReverseC/EquivalenceTable.cs`
   samples every one of the 65 536 first words the decoder produces under a fixed set of extension-word
   probes, renders each instruction with `Decompiler.RenderStatement`, lowers the rendered statement back
@@ -34,7 +40,9 @@ of that).
 **One statement per instruction.** No constant folding, no dead-code removal, no expression merging: a
 statement is one instruction (or, in tier 3, one fixed multi-instruction pattern). The types of the
 operands pin the size, the address expression in a dereference pins the addressing mode, and the
-mnemonic intrinsic names the encoding when no operator form reproduces it.
+mnemonic intrinsic names the encoding when no operator form reproduces it. (Which operand *states* the
+size is the surface: today the register alias or the cast, by the owner's ruling of 2026-12-26 the
+expression on the right of the assignment — §7.)
 
 **Three tiers** (`design/analysis-toolchain.md` §5.2): tier 1 the operator statements (§2), tier 2 the
 mnemonic intrinsics (§4) — every instruction family the decoder produces has one, so the notation is
@@ -65,7 +73,10 @@ index.
 | shift | `d0l <<= 3;` | `lsl.l #3,d0` |
 | | `*(s16*)a0 >>= 1;` | `asr.w (a0)` |
 
-**The size comes from the alias or the cast, never from a suffix.** A data register has one alias per
+**The size comes from the alias or the cast, never from a suffix.** (Ruled 2026-12-26, §7: in v2 the
+size is inferred from the expression on the right of the assignment — a typed constant `5b`/`5w` or a
+declared typed variable; the mode table and every row of §5 below are unchanged by that, only the
+surface is.) A data register has one alias per
 size — `d0b`/`d0w`/`d0l` (u8/u16/u32) — and a memory operand is a dereference of that width:
 `*(u8*)…` (byte), `*(u16*)…` (word), `*(u32*)…` (long). `*(s16*)…` is the signed word cast and is what
 picks `asl`/`asr` over `lsl`/`lsr` for the memory shifts; an alias or cast whose width contradicts the
@@ -97,7 +108,9 @@ register's own +1). A typed pointer `T*` is the same thing: `p + n` is bytes and
 
 The machine has a short encoding for a small constant in several places, and the operator form always
 means the short encoding. The size of the encoding the statement names is the one the table's row
-shows; the intrinsic spells the other.
+shows; the intrinsic spells the other. The spellings written below are today's tree's (register alias on
+the left, constant on the right); under the ruling of §7 the constant carries its width (`5b`/`5w`) and
+the assignment infers the size from it — the instruction each rule names is the same.
 
 - **`dNl = c`** (and `dNw = c`, `dNb = c`; the decompiler writes `dNl = c`) is `moveq #c,dN` whenever `c`
   is a signed byte (-128..127). Assigning a constant outside that range is `move.b/move.w/move.l`
@@ -166,6 +179,9 @@ is `w`); `—` is a mnemonic with no size token. Modes: the decoder's operand or
 (`—` = no operand); the index token `Xn` in a spelling is any of `dNw`, `dNl`, `aNw`, `aNl`. Tier: `1`
 the operator spelling, `2` the mnemonic intrinsic (its fallback column is `—` because the spelling is
 the intrinsic). Bytes: the witness instruction's words from `InstructionEncoder`, generated not typed.
+The spellings in the block are today's tree's canonical text (register aliases and casts); they are the
+rows of the equivalence — the owner's ruling of §7 changes the surface of a tier-1 assignment, not the
+instruction any row names.
 
 <!-- BEGIN GENERATED TABLE — check-lowering-table --write -->
 rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused)
@@ -2480,26 +2496,39 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
   the decompiler, the lowerer, the encoder or `LoweringTable`; then `git diff --exit-code` is the proof
   the block moved with the tree.
 
-## 7. Open questions for the owner's validation
+## 7. The owner's rulings, 2026-12-26 (the four questions, answered)
 
-Each is a place where the notation could be ruled the other way; the table records today's tree.
+The owner validated the table and ruled on the four contested spellings. 1 and 4 are kept; 2 and 3
+change the **surface** of an operator assignment — how the statement is written — not the equivalence:
+the instruction each row names, its lowered form, its bytes witness and its intrinsic fallback stay as
+the tree produces them. The new surface is syntax for #551 (declarations, types, typed constants) and
+#552 (compiler v2); today's spellings stay accepted until then.
 
-1. **`x = 0` is not `clr`.** The ruling's sketch says `x = 0` → `clr`; today `d0l = 0` is `moveq #0,d0`
-   and `*(u16*)a0 = 0` is `move.w #0,(a0)`, while `clr` is the intrinsic `clr_b/clr_w/clr_l(ea)` (CLR is
-   a different instruction — 1 word, its own flag answer). *Recommendation:* keep today's. *Cost:* the
-   other ruling is a lowering rule and a decompiler rule plus an EmuTOS re-census — #552's work, not
-   this table's.
-2. **`dNl = c` is moveq, whatever the alias.** `d0w = 5` and `d0b = 5` also lower to `moveq` (any alias
-   assignment of a signed-byte constant is moveq); the canonical text and the table's moveq spelling is
-   the long alias `dNl = c`, and `move.w #5,d0` is `move_w(5, d0w)`. *Recommendation:* keep (one rule;
-   the wider alias parse is permissive, not a second spelling). *Cost:* restricting moveq to `dNl` is
-   one check in the lowerer and moves no EmuTOS statement (the decompiler already writes `dNl`).
-3. **Address arithmetic is long.** `aN = src`, `aN += src`, `a0++` spell `movea.l`, `adda.l`, `addq.l`;
-   the word forms (`movea_w`, `adda_w`, `addq.w #n,An`) are intrinsics only. *Recommendation:* keep (an
-   address register is u32; the word encodings are named exactly by their intrinsics). *Cost:* giving
-   them an operator spelling needs syntax for a word-typed address operand — #551/#552.
-4. **`abs_l(v)` is the spelling for a long absolute that would encode short.** A value that does not
-   sign-extend from 16 bits is a bare number (`lea(0x00010001, a0)`), the same encoding for one that
-   does needs the wrapper (`lea(abs_l(0xFFFF8800), a0)`, `*(u8*)abs_l(0xFFFF8800)`). *Recommendation:*
-   keep (one spelling per encoding; without the wrapper `$FFFF8800` can only be `(xxx).w`). *Cost:* none
-   today; removing it needs a cast or annotation that #551 would have to add.
+1. **`x = 0` is not `clr` — kept.** *"ok"*. `dN = 0` is `moveq #0` (or the sized move for a typed
+   constant or a memory destination) and `clr_b/clr_w/clr_l(ea)` stays the intrinsic: CLR is a
+   different instruction (1 word, its own flags).
+2. **The size is inferred from the expression on the right; constants are typed.** His words:
+   *"i feel the data type / length (b,w) should be inferred from the expression on the right of the
+   assignment, so a constant should be 5b or 5w (inspired by typed literals in many languages)"*. An
+   assignment reads its size from its value side, not from the register alias: the typed constant
+   carries the width — `d0 = 5w` is the row `Move | w | #imm, Dn` (`move.w #5,d0`), `d0 = 5b` its byte
+   form, and for a memory destination `*(u16*)a0 = 5w` is `move.w #5,(a0)`. Today's spellings
+   (`d0w = 5` → moveq, `move_w(5, d0w)`) are the tree's reading of the same rows. #551/#552 must settle
+   and the owner confirm there: the literal syntax (decimal and hex, `b`/`w`/`l`, signedness), how a
+   small or untyped constant on a register picks `moveq` against `move.w #5,d0` now that `5w` says the
+   width, and whether the register side is written bare (`d0`) or keeps its alias.
+3. **Addresses are declared as typed variables; the instruction follows the declared type's length.**
+   His words: *"same remark as 2. : addresses should be declared as typed variables, constants should
+   be typed, and the right instructions should be infered from the length of the data types"*. An
+   address register becomes a declared variable placed at the register (a `u32` pointer at `a0`, a `u16`
+   variable at `d4w`), and its length chooses the encoding: `u32` gives `adda.l`/`addq.l`/`movea.l`, a
+   word-typed variable gives `addq.w`/`movea.w` — the word forms of the Adda, Movea and Addq rows
+   become ordinary inferences from the declared width, not intrinsics. The placement and declaration
+   syntax (`T name @ register;`) is #551's.
+4. **`abs_l(v)` kept; casts avoided as much as possible.** *"ok woth the recommendation, note that we
+   want to avoid casts as much as possible"*. The wrapper stays the spelling for a long absolute that
+   would encode short (`lea(abs_l(0xFFFF8800), a0)`), and the standing rule is that a cast is a last
+   resort: a memory operand comes from a declared typed variable or a typed pointer dereference
+   (`player->x`, `p[3]`), the signed memory shift from an `s16` declaration rather than `*(s16*)`, and
+   `*(u16*)…` remains only where no declaration exists yet. #551's typed declarations and call-site
+   inference are where the casts go away.
