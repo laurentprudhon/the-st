@@ -332,10 +332,10 @@ internal static class EmutosReversibleChecks
         bool license = filesExist && File.ReadAllBytes(licensePath).AsSpan().SequenceEqual(File.ReadAllBytes("roms/emutos-1.4/LICENSE.txt"));
         bool notice = filesExist && File.ReadAllText(readmePath).Contains("GNU GPL v2", StringComparison.Ordinal) &&
                       File.ReadAllText(readmePath).Contains("EmuTOS", StringComparison.Ordinal);
-        Check(filesExist && projectBytes == 4382721 && gzipBytes == 868038 && license && notice &&
-              projectSha == "2917bb8772ce0123fddd0a471e18eb57c8bf30362534273b8e1c2f2c9e93cf34" &&
-              gzipSha == "4f363ae35f2b883b355e152b8f4838beaaaa5a80d4887ff35bcf1eeee8bfec63",
-            "the shipped artifact exists (project.json 4 382 721 B, its gzip 868 038 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
+        Check(filesExist && projectBytes == 3907561 && gzipBytes == 811222 && license && notice &&
+              projectSha == "b9d35e1bbc00563028f72ceb04dd082728fc819ab7599c1a43bac14e254c9f3c" &&
+              gzipSha == "72088e9e285aaa0e8ca298c774267f73e47c1e075cded91ec19dfdb743b8a2b0",
+            "the shipped artifact exists (project.json 3 907 561 B in the v2 notation, its gzip 811 222 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
             $"project.json sha256 {projectSha}, project.json.gz sha256 {gzipSha}, license {license}, notice {notice}");
 
         string verifyOut = RunCli($"compile --verify {projectPath}", out int verifyExit);
@@ -348,10 +348,10 @@ internal static class EmutosReversibleChecks
         }
 
         string regeneratedPath = Path.Combine(directory, "regenerated.json");
-        RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {regeneratedPath}", out _);
+        RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {regeneratedPath}", out _);
         bool regenerated = filesExist && File.ReadAllBytes(regeneratedPath).AsSpan().SequenceEqual(File.ReadAllBytes(projectPath));
         Check(regenerated,
-            "the tool regeneration of the project document is byte-identical to the shipped artifact (the script's proof)",
+            "the tool regeneration of the project document (the default v2 emitter, as the script runs it) is byte-identical to the shipped artifact (the script's proof)",
             $"{new FileInfo(regeneratedPath).Length} bytes regenerated");
 
         EmutosProject? shipped = EmutosShipped.ShippedProject;
