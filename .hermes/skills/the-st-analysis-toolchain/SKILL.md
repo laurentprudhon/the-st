@@ -15,7 +15,7 @@ metadata:
 `src/TheST.Emulator/Analysis/` — the FAT12 volume reader (`Volume`), the big-endian PRG reader
 (`PrgFile`), the annotated disassembler with its data-driven encoder (`Disassembly/`), the
 annotation tables (`Annotations/`), the recursive CFG (`ControlFlow`), the `tools/analysis-cli`
-verbs (survey/files/extract/prg/disasm/cfg/decompile/compile/assets/keys/run/session/init), and the
+verbs (survey/files/extract/prg/disasm/cfg/decompile/compile/assets/keys/run/session/init/rename/retype/excerpt/check-citations), and the
 reversible-C layer that builds on them. This work is analysis-only:
 `TheST.Machine` does not move (no host facts, no widened public surface), no new packages, net11.0,
 and the CLI project references the Emulator only.
@@ -79,7 +79,11 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   the seam's `CommandSet.TryParseBreakDescriptor` so CLI and seam refuse the same strings. `session`
   reads/writes `<store>/analyses/<id>.json` (schema `the-st/analysis/1`, `id` = sha256[0..16] of the
   image file's bytes — the spool's handle; `format` comes from `Volume.Open`, so the subject must be
-  a loadable image, not a PRG). `init <dir> --prg <file> --base <addr>` writes the decompiled
+  a loadable image, not a PRG). `session --store <dir> --lint` without an image lints the whole store
+  (exit 1 while flagged). The v2 name-row fields `location`/`scope`/`offset` and kinds `parameter`,
+  `field`, `array`, `table`, `enum` are additive: the place key is `(address, location, scope)`; old
+  documents parse and lint clean; `rename`/`retype` record their row with `--store --evidence`.
+  `init <dir> --prg <file> --base <addr>` writes the decompiled
   project shape (`disks/ decl/ src/ assets/ analysis/ skills/ project.json verify`) and refuses a
   directory that already holds a `project.json`; `ProjectDocument.Open(dir)` reads the init shape
   (`decl/declarations.c` + `src/statements.c` under `project.json`). **Writers:** `MsaWriter.Encode`
@@ -292,12 +296,20 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   maps file offsets to addresses; a PC-relative loader decompiles plausibly at a wrong base — settle
   the base from the RAM snapshot before quoting absolute addresses.
 - Where it lives: `src/TheST.Emulator/Analysis/ReverseC/` (`Model.cs` types+AST+machine objects, `Parser.cs`,
-  `LoweringTable.cs` 78 rows, `Lowerer.cs` lowering core + sugars, `Decompiler.cs`, `Compiler.cs`,
-  `Project.cs` manifest/JSON/relocation-stream encoder, `RoundTrip.cs`, `EmutosProject.cs` the shipped
-  project index). CLI: `decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]`
-  (payload is the project document: manifest + declarations + statements + census; catalogue sugars
-  are on by default and `--no-sugars` keeps statements raw) and
-  `compile --verify <project>` (the JSON document, or a directory with `project.json` + the two `.c`).
+  `LoweringTable.cs` 78 rows, `EquivalenceTable.cs` the spelling table, `Lowerer.cs` lowering core + sugars,
+  `Decompiler.cs` + `Decompiler.V2.cs` (the v2 emitter; `enum Notation { V2, Old }`), `Compiler.cs`,
+  `Project.cs` manifest/JSON/relocation-stream encoder, `RoundTrip.cs`, `RenamePass.cs` + `RenameCli.cs`
+  (the rename and retype passes), `EmutosProject.cs` the shipped project index). CLI:
+  `decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation v2|old]`
+  (payload is the project document: manifest + declarations + statements + census; **v2 is the default**,
+  `--notation old` is the legacy emitter kept for the shipped EmuTOS regeneration until #554; catalogue
+  sugars are on by default and `--no-sugars` keeps statements raw),
+  `compile --verify <project>` (the JSON document, or a directory with `project.json` + the two `.c`),
+  `rename <project> <old> <new> [--scope <function|struct>] [--store <dir> --evidence <text>]` and
+  `retype <project> --address <addr> --name <name> (--type <T> | --struct <Name>) [--count N]
+  [--until <typed literal>] [--store <dir> --evidence <text>]` — deterministic, scope-aware, word-bounded,
+  refused by name on unknown/ambiguous names and layout/extent mismatches, and proven by `compile --verify`
+  `equal: true` before writing.
 - **A guide's citations are checked from the tree (#517).** `analysis-cli check-citations <guide-dir>
   [--project <dir>]… [--store <analysis.json>] [--ledger <keys.json>]…` reads every `*.md` (sorted by
   name) and keeps three classes apart: an **address token** is `0x` plus **five or more** hex digits (a
@@ -474,9 +486,21 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   fields and relocation set are copied so the gate can compare TEXT, DATA, relocation stream and
   header fields and name the first differing statement at its address.
 - The witness is a literal C# fixture PRG plus a mutation that must go red: a deliberately wrong
-  statement reported at its address with expected/actual words, and a rename/retype pass that
-  recompiles to the same bytes. The census prints the count of tier-1 vs tier-2 statements; it is a
-  report, not a hidden assertion.
+  statement reported at its address with expected/actual words, and the rename/retype passes
+  (`RenamePass`, exercised on every v2 declaration kind and through the CLI) that recompile to the same
+  bytes. The census prints the count of tier-1 vs tier-2 statements; it is a report, not a hidden
+  assertion.
+- **The v2 emitter never changes the shipped artifact until #554.** `Decompiler.Decompile`/`DecompileRom`
+  default to `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of
+  `CheckEmutosReversible.cs` pass `--notation old` so the shipped `project.json` regenerates
+  byte-identically (`check-emutos-reversible` 18 ok). A statement candidate is emitted only when the
+  compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
+  generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
+  intrinsic after #553; `check-lowering-table --write` rewrites the block).
+- **Citations read declarations through the compiler's parser.** `GuideCitations` uses
+  `Parser.ParseProject` for placed declarations (typed scalars, structs, enums, arrays and `[until S]`
+  views, whose extent is the compiler's own byte scan) and `SessionStore` names; `excerpt` copies the
+  v2 head (parameters and `uses(...)`) verbatim. `check-citations` is the witness (15 ok).
 
 ### Reversible C — derived tables and their generated documents
 

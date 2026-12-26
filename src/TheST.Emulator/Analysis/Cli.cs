@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, depack, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, trace-spans, ram-diff, rebuild, check-citations or excerpt", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, depack, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, trace-spans, ram-diff, rebuild, check-citations, excerpt, rename or retype", "args");
         }
 
         string verb = args[0];
@@ -70,6 +70,8 @@ public static partial class Cli
                 "rebuild" => RebuildVerb(arguments),
                 "check-citations" => CheckCitationsVerb(arguments),
                 "excerpt" => ExcerptVerb(arguments),
+                "rename" => RenameVerb(arguments),
+                "retype" => RetypeVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
@@ -675,14 +677,22 @@ public static partial class Cli
     // decompile / compile (#429, the reversible C)
     // =========================================================================================
 
+    static ReverseC.Notation ParseNotation(string value) => value switch
+    {
+        "old" => ReverseC.Notation.Old,
+        "v2" => ReverseC.Notation.V2,
+        _ => throw new ArgumentException($"unknown notation '{value}': write old or v2")
+    };
+
     static JsonOut DecompileVerb(List<string> arguments)
     {
         RequirePositional(arguments, 1,
-            "decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
+            "decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation old|v2]");
         string path = arguments[0];
         uint loadBase = 0;
         uint? baseGiven = null;
         bool emitSugars = true;
+        ReverseC.Notation notation = ReverseC.Notation.V2;
         string? symbolsPath = null;
         string? sourcePath = null;
         for (int i = 1; i < arguments.Count; i++)
@@ -712,10 +722,14 @@ public static partial class Cli
             {
                 emitSugars = false;
             }
+            else if (arguments[i] == "--notation")
+            {
+                notation = ParseNotation(Next(arguments, ref i, "--notation"));
+            }
             else
             {
                 throw new ArgumentException(
-                    $"unknown option '{arguments[i]}'; decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
+                    $"unknown option '{arguments[i]}'; decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation old|v2]");
             }
         }
 
@@ -729,7 +743,7 @@ public static partial class Cli
                 throw new ArgumentException("decompile --symbols names a ROM image; a PRG's names come from its relocations");
             }
 
-            decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars);
+            decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars, notation);
         }
         else
         {
@@ -739,7 +753,7 @@ public static partial class Cli
             }
 
             SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
-            decompiled = ReverseC.Decompiler.DecompileRom(bytes, loadBase, symbols, emitSugars);
+            decompiled = ReverseC.Decompiler.DecompileRom(bytes, loadBase, symbols, emitSugars, notation);
         }
 
         var json = new JsonOut();

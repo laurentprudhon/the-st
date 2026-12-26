@@ -156,7 +156,7 @@ internal static class EmutosReversibleChecks
         Console.WriteLine("2. the decompiled project — plain and symbol-named, both verified byte-identical");
 
         string plainPath = Path.Combine(directory, "plain.json");
-        string plainOut = RunCli($"decompile {imagePath} --base 0x00e00000 --out {plainPath}", out int plainExit);
+        string plainOut = RunCli($"decompile {imagePath} --base 0x00e00000 --notation old --out {plainPath}", out int plainExit);
         using (JsonDocument document = JsonDocument.Parse(plainOut))
         {
             Check(plainExit == 0 && document.RootElement.GetProperty("ok").GetBoolean(),
@@ -179,11 +179,11 @@ internal static class EmutosReversibleChecks
         }
 
         string symbolPath = Path.Combine(directory, "symbol.json");
-        string first = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {symbolPath}", out int symbolExit);
+        string first = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {symbolPath}", out int symbolExit);
         byte[] firstBytes = File.ReadAllBytes(symbolPath);
 
         string secondPath = Path.Combine(directory, "symbol-again.json");
-        string second = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {secondPath}", out int secondExit);
+        string second = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {secondPath}", out int secondExit);
         byte[] secondBytes = File.ReadAllBytes(secondPath);
         Check(symbolExit == 0 && secondExit == 0 && firstBytes.AsSpan().SequenceEqual(secondBytes),
             "the symbol-named decompile is byte-identical across two runs",
@@ -260,7 +260,7 @@ internal static class EmutosReversibleChecks
         Console.WriteLine("3. the init directory — the project's shape and its verify command");
 
         string projectDir = Path.Combine(directory, "emutos-project");
-        string init = RunCli($"init {projectDir} --rom {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --skill-source .hermes/skills/the-st-disk-analysis", out int initExit);
+        string init = RunCli($"init {projectDir} --rom {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --skill-source .hermes/skills/the-st-disk-analysis", out int initExit);
         using (JsonDocument document = JsonDocument.Parse(init))
         {
             JsonElement root = document.RootElement;
@@ -348,7 +348,7 @@ internal static class EmutosReversibleChecks
         }
 
         string regeneratedPath = Path.Combine(directory, "regenerated.json");
-        RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {regeneratedPath}", out _);
+        RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {regeneratedPath}", out _);
         bool regenerated = filesExist && File.ReadAllBytes(regeneratedPath).AsSpan().SequenceEqual(File.ReadAllBytes(projectPath));
         Check(regenerated,
             "the tool regeneration of the project document is byte-identical to the shipped artifact (the script's proof)",
