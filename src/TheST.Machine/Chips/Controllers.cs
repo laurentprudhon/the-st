@@ -995,6 +995,14 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
         Execute(opcode, instant);
     }
 
+    /// <summary>
+    /// The ROM's status family — the 13 defined opcodes of <c>$F930</c>'s table. Their handlers exit
+    /// through <c>$F929</c> (after the report is queued), never through <c>$F91B</c>: a status
+    /// question does not resume a paused transmitter (#584).
+    /// </summary>
+    static bool IsStatusOpcode(byte opcode) =>
+        opcode is 0x87 or 0x88 or 0x89 or 0x8A or 0x8B or 0x8C or 0x8F or 0x90 or 0x92 or 0x94 or 0x95 or 0x99 or 0x9A;
+
     /// <summary>The bytes a command takes, opcode included — the ROM's own counts ($F930's table).</summary>
     static bool Total(byte opcode, out int total)
     {
@@ -1004,7 +1012,7 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
             return true;
         }
 
-        if (opcode is 0x87 or 0x88 or 0x89 or 0x8A or 0x8B or 0x8C or 0x8F or 0x90 or 0x92 or 0x94 or 0x95 or 0x99 or 0x9A)
+        if (IsStatusOpcode(opcode))
         {
             total = 1;   // the status family: the 13 opcodes of the ROM's $F930 table; the seven gaps have no routine
             return true;
@@ -1052,9 +1060,15 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
     /// </summary>
     void Execute(byte opcode, long instant)
     {
+        // The $F91B resume epilogue: every completed handler tail-jumps to it except $13 (which
+        // sets the pause), $20, the status family ($87–$9A exit through $F929), $80, and the silent
+        // paths of $0D and $16 — those leave CB bit 3 as they found it (#584).
+        bool resumes = !IsStatusOpcode(opcode);
+
         switch (opcode)
         {
             case 0x80:
+                resumes = false;
                 if (_buffer[1] == 0x01)
                 {
                     ResetCommand(instant);
@@ -1120,9 +1134,10 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
                 break;
 
             // $F9AF — $13: pause output (CB bit 3) — the transmitter holds, the queue and the scan keep
-            // going, and the held bytes drain in order when $11 resumes.
+            // going, and the held bytes drain in order when a handler's $F91B epilogue resumes.
             case 0x13:
                 _paused = true;
+                resumes = false;
                 break;
 
             // $F91B — $11: resume output (CB bit 3 clear).
@@ -1140,13 +1155,16 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
                 _stickMode = StickMode.Interrogation;
                 break;
 
-            // $F9CC — $16: the interrogation's own record, valid while joysticks are enabled ($14/$15 —
-            // ROM F9CC tests CA bit 5; silent after $1A, Steem checks joy_mode != OFF; Hatari lacks the
-            // guard). Two data bytes, one a port (#311): the first is port 0's levels and its trigger,
-            // the second port 1's — the firmware's order, so a program asking about both sticks reads
-            // the pair it expects.
+            // $F9CC — $16: the interrogation's own record, answered only while joysticks are in an
+            // *interrogable* mode — $14 (events) or $15 (interrogation): ROM F9CC tests CA bit 5,
+            // F9D5 tests CA bits 3|4 and the monitoring modes ($17/$18/$19) fall to F9F0's silent
+            // exit, which is also why they never reach $F91B (Steem checks joy_mode != OFF; Hatari
+            // lacks the guard). Two data bytes, one a port (#311): the first is port 0's levels and
+            // its trigger, the second port 1's — the firmware's order, so a program asking about
+            // both sticks reads the pair it expects.
             case 0x16:
-                if (_stickMode != StickMode.Off)
+                resumes = _stickMode is StickMode.Events or StickMode.Interrogation;
+                if (resumes)
                 {
                     QueueReport([
                         0xFD,
@@ -1184,8 +1202,10 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
                 // $FB39 — the absolute position: answered only while the mouse is on and absolute mode
                 // is set (ROM FB39 tests C9 bit 7 and bit 5; Steem the same; Hatari lacks the guard).
                 // No internal position is kept ($09/$0C–$0E are consumed and dropped), so the record
-                // is the idle image rather than a fabricated coordinate.
-                if (_mouseOn && _absoluteMode)
+                // is the idle image rather than a fabricated coordinate. Its silent exit is $FB5C's
+                // `jmp $F929`, so a silent $0D does not resume (#584).
+                resumes = _mouseOn && _absoluteMode;
+                if (resumes)
                 {
                     QueueReport([0xF7, 0, 0, 0, 0, 0]);
                 }
@@ -1195,7 +1215,9 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
             case 0x20:
                 // Memory load: three parameters, then a data phase whose length the third names. No
                 // core, so the bytes are consumed and dropped (#143) without touching the command
-                // buffer (the parser stays aligned).
+                // buffer (the parser stays aligned). Its exit is $FC0E's `oim 808` / `rts`, never
+                // $F91B: $20 does not resume a paused transmitter (#584).
+                resumes = false;
                 _dataLeft = _buffer[3] & 0x7F;
                 break;
 
@@ -1249,9 +1271,22 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
                 break;
         }
 
+        if (resumes)
+        {
+            ResumeOutput();
+        }
+
         _count = 0;
         _missing = 0;
     }
+
+    /// <summary>
+    /// <c>$F91B</c> — the epilogue every completed command handler but a few tail-jumps to (the
+    /// <c>$11</c> RESUME routine): CB bit 3, the pause <c>$13</c> set, is cleared so the ring's held
+    /// records drain in order. The command buffer's own clear is the <c>$F929</c> tail of the same
+    /// epilogue (this method's caller does it). The exceptions are named at <see cref="Execute"/>.
+    /// </summary>
+    void ResumeOutput() => _paused = false;
 
     /// <summary>
     /// <c>$88</c>/<c>$89</c>/<c>$8A</c> — the mouse mode report: relative (<c>08</c>), absolute (<c>09</c>
