@@ -126,6 +126,111 @@ def breakpoint_command(break_pc, hit, commands_path):
     return f"hatari-debug b pc = ${pc:x}{skip} :trace :once :file {commands_path}"
 
 
+# ---------------------------------------------------------------------------------------------
+# arming the ladder, one rung per confirmation (#546)
+# ---------------------------------------------------------------------------------------------
+
+# The debugger's own confirmation, once per accepted rung:
+#   CPU condition breakpoint <n> with 1 condition(s) added:
+#   -> Execute debugger commands from '<path>' file on hit.
+# A `> b pc = …` echo is NOT a confirmation — a command line the socket split is echoed too
+# (#544's log: `> b pc = $c3062 :3350 :trace :once :file /op` followed by `ERROR: given file '/op'`).
+BREAKPOINT_CONFIRMED = "CPU condition breakpoint "
+DEBUGGER_ERROR_PREFIX = "ERROR:"
+
+
+def debugger_error(fresh_log_text):
+    """The first `ERROR:` line in this arming's fresh log text, or None.
+
+    Only the text written since the arming began is looked at: Hatari prints an `ERROR:` line
+    of its own at start-up (the joystick it cannot find), and a slice that reached back to it
+    would abort every arming.
+    """
+    for raw in fresh_log_text.splitlines():
+        line = raw.strip()
+        if line.startswith(DEBUGGER_ERROR_PREFIX):
+            return line
+    return None
+
+
+class ArmPacer:
+    """The arming state machine of #546: send one rung, wait for the debugger's confirmation.
+
+    The socket writes a burst of command lines that Hatari reads in more than one chunk, and the
+    debugger parses each chunk as a command (`/op` then `t/data/...`). The pace is therefore
+    the debugger's *confirmation* (`CPU condition breakpoint <n> …`), never the `> b pc` echo,
+    and it is bounded: a rung the debugger never confirms ends the arming with a sentence that
+    names it, and an `ERROR:` line in the fresh text aborts before the next rung is sent.
+    `now` is passed in so the state machine is a pure function of (log text, time).
+    """
+
+    def __init__(self, ladder, send, *, rung_timeout=5.0):
+        self.ladder = list(ladder)
+        self.send = send                  # send(hit) writes the rung's command and cmds file
+        self.rung_timeout = rung_timeout
+        self.sent = 0
+        self.offset = 0
+        self.deadline = None
+        self.failure = None
+
+    @property
+    def complete(self):
+        return self.failure is None and self.sent >= len(self.ladder)
+
+    def _send_next(self, now):
+        hit = self.ladder[self.sent]
+        self.send(hit)
+        self.sent += 1
+        self.deadline = now + self.rung_timeout if self.sent < len(self.ladder) else None
+
+    def start(self, log_text, now):
+        """Mark where the arming's fresh log text begins and send the first rung."""
+        self.offset = len(log_text)
+        if self.ladder:
+            self._send_next(now)
+
+    def poll(self, log_text, now):
+        """The fresh log text, read once: confirm the last rung and send the next, or fail."""
+        if self.complete or self.failure is not None:
+            return
+        fresh = log_text[self.offset:]
+        waiting = self.ladder[self.sent - 1]
+
+        error = debugger_error(fresh)
+        if error is not None:
+            self.failure = f"the debugger refused while arming rung {waiting}: {error}"
+            return
+
+        if fresh.count(BREAKPOINT_CONFIRMED) >= self.sent:
+            self._send_next(now)
+        elif self.deadline is not None and now >= self.deadline:
+            self.failure = f"rung {waiting} was not confirmed by the debugger in {self.rung_timeout:g} s"
+
+
+def arm_ladder(ladder, send, command_for, log_path, *, rung_timeout=5.0, poll_interval=0.03, on_armed=None):
+    """Arms the whole ladder through `ArmPacer`, polling `log_path` between rungs.
+
+    Returns None when every rung was confirmed, else the failure sentence (the caller names the
+    event and exits non-zero). `send(text)` appends one command line to the socket;
+    `command_for(hit)` writes the rung's cmds file and returns its breakpoint command.
+    """
+    armed = []
+
+    def arm(hit):
+        text = command_for(hit)
+        send(text)
+        armed.append(hit)
+        if on_armed is not None:
+            on_armed(hit)
+
+    pacer = ArmPacer(ladder, arm, rung_timeout=rung_timeout)
+    pacer.start(read_log(log_path), time.monotonic())
+    while not pacer.complete and pacer.failure is None:
+        time.sleep(poll_interval)
+        pacer.poll(read_log(log_path), time.monotonic())
+    return pacer.failure
+
+
 def swap_read_command(address):
     """The memory-window command that reads the swap word: m w <addr>-<addr+4>."""
     return f"hatari-debug m w 0x{address:08x}-0x{address + 4:08x}"
@@ -244,6 +349,51 @@ def self_check():
     command = hatari_command_line("hatari", "tos.img", "a.msa", "/s.sock")
     check("--fast-forward" not in command and "--control-socket" in command and "--patch-tos" in command,
           "the command line is realtime and carries the control socket")
+
+    # (#546) the arming: 80 rungs, and the pacing that keeps the socket from splitting a line.
+    rungs = list(range(1, 81))
+    lines = [breakpoint_command(0x21634, hit, f"/o/cmds-{hit}.txt") for hit in rungs]
+    check(len(lines) == 80 and len(set(lines)) == 80
+          and all(line.endswith(f"cmds-{hit}.txt") for line, hit in zip(lines, rungs)),
+          "an 80-rung ladder builds 80 distinct breakpoint commands in the ladder's order")
+    check(":1 " not in lines[0] and all(f" :{hit} " in line for line, hit in zip(lines[1:], rungs[1:])),
+          "` :N` rides every rung but hit 1 (`:1` is invalid on the control socket)")
+    ladder85 = parse_hits(",".join(str(hit) for hit in [*range(3285, 3546, 10), *range(2235, 2806, 10)]))
+    check(len(ladder85) == 85 and ladder85[0] == 2235 and ladder85[-1] == 3545,
+          "the #544 ladder's own ranges parse into one sorted 85-rung ladder")
+
+    sent = []
+    pacer = ArmPacer([10, 20, 30], sent.append, rung_timeout=5.0)
+    pacer.start("", 0.0)
+    check(sent == [10], "arming sends the first rung at the start, and nothing before it")
+    pacer.poll("> b pc = $21634 :10 :trace :once :file /o/cmds-10.txt\n", 0.1)
+    check(sent == [10], "a `> b pc` echo is not a confirmation — the next rung waits")
+    log = "CPU condition breakpoint 1 with 1 condition(s) added:\n"
+    pacer.poll(log, 0.2)
+    check(sent == [10, 20], "one confirmation sends exactly the next rung")
+    pacer.poll(log + "CPU condition breakpoint 2 with 1 condition(s) added:\n", 0.3)
+    pacer.poll(log + "CPU condition breakpoint 2 with 1 condition(s) added:\n"
+               "CPU condition breakpoint 3 with 1 condition(s) added:\n", 0.4)
+    check(sent == [10, 20, 30] and pacer.complete and pacer.failure is None,
+          "walking the confirmations arms every rung in order and completes")
+
+    stuck = []
+    silent = ArmPacer([10, 20], stuck.append, rung_timeout=5.0)
+    silent.start("ERROR: joystick 0 not found\n", 0.0)
+    silent.poll("ERROR: joystick 0 not found\n", 4.9)
+    check(silent.failure is None and stuck == [10],
+          "a stale ERROR before the arming starts is not this arming's — and no confirmation yet is no failure yet")
+    silent.poll("ERROR: joystick 0 not found\n", 5.1)
+    check(silent.failure is not None and "rung 10" in silent.failure and stuck == [10],
+          "a rung the debugger never confirms gives up after the bounded wait and names the rung")
+
+    refused = []
+    broken = ArmPacer([10, 20], refused.append, rung_timeout=5.0)
+    broken.start("", 0.0)
+    broken.poll("> b pc = $21634 :10 :trace :once :file /op\nERROR: given file '/op' doesn't exist!\n", 0.1)
+    check(broken.failure is not None and "rung 10" in broken.failure and "ERROR:" in broken.failure
+          and refused == [10],
+          "an ERROR line in the fresh log aborts the arming naming the rung, instead of running to the timeout")
     print("self-check PASS" if ok else "self-check FAIL")
     return 0 if ok else 1
 
@@ -359,13 +509,22 @@ def main(argv):
         def send(text):
             connection.sendall((text + "\n").encode())
 
-        for hit in ladder:
+        armed_commands = {}
+
+        def command_for(hit):
             commands = hook_commands(hit, out, args.trace_from_hit, args.trace_to_hit)
             commands_path = os.path.join(out, f"cmds-{hit}.txt")
             with open(commands_path, "w", encoding="ascii") as handle:
                 handle.write("\n".join(commands) + "\n")
-            send(breakpoint_command(break_pc, hit, commands_path))
-            event("arm", hit=hit, commands=commands)
+            armed_commands[hit] = commands
+            return breakpoint_command(break_pc, hit, commands_path)
+
+        failure = arm_ladder(ladder, send, command_for, log_path,
+                             on_armed=lambda hit: event("arm", hit=hit, commands=armed_commands[hit]))
+        if failure is not None:
+            event("arm-failed", error=failure)
+            print(f"hatari-oracle: {failure}", file=sys.stderr)
+            return 4
         time.sleep(0.5)
 
         last_poll = 0.0

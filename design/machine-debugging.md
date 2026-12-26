@@ -374,14 +374,19 @@ would otherwise be looked up there); the breakpoint PC is formatted from the int
 `$136756` and never fires). It binds and listens on `<out>/control.sock`, starts Hatari realtime
 with an isolated `HOME` and dummy SDL video/audio, arms the ladder (`--hits` plus the two trace endpoints) with per-hit
 `cmds-<N>.txt` files (`trace cpu_disasm` at the trace-from hit, `trace none` at the trace-to hit,
-`savebin <out>/hatari-hN.bin $0 $100000` on every hit), polls `hatari-debug m w <swap-addr>-…`
+`savebin <out>/hatari-hN.bin $0 $100000` on every hit) **one rung per debugger confirmation**
+(`arm_ladder`: a rung is sent only after `CPU condition breakpoint <n> …` shows in the fresh log
+text — never the whole ladder in one socket burst, which Hatari reads in split chunks, #546 — and
+an `ERROR:` line or a rung unconfirmed for 5 s ends the arming with an `arm-failed` event naming
+it), polls `hatari-debug m w <swap-addr>-…`
 every ~0.35 s and sends `hatari-option --disk-a <disk-b>` when the word matches, watches for the
 last dump to appear, takes a final `.bmp` screenshot, and writes: `hatari-hN.bin`, `hatari-trace.txt`
 (the lines between the markers), `hatari-final.bmp`, `hatari.log`, and the timeline JSON
 (`schema`, `hits`, `ladder`, `breakPc`, `swapWord`, `diskA`, `diskB`, `swapped`, `timedOut`,
 `elapsedSeconds`, `files{log, trace, traceLines, dumps, screenshot}`, `events[{t, kind, …}]`).
 Exit codes: 0 ok; 1 bad argument / missing file / Hatari never connected; 2 `--disk-b` was given
-and the swap word was never seen; 3 timed out. `--self-check` exercises the parser and command
+and the swap word was never seen; 3 timed out; 4 the arming failed (a rung refused by the debugger
+or never confirmed — the `arm-failed` event names it). `--self-check` exercises the parser and command
 builders (ladder, `:1` omitted, swap-word parsing, trace extraction, realtime command line) with
 no Hatari; `check-probe` runs it.
 
@@ -393,9 +398,11 @@ no Hatari; `check-probe` runs it.
 - **`hatari-shots.py`** — the shot/RAM ladder on top of `hatari-oracle.py` (`--disk-a`, `--disk-b`,
   `--break-pc HEX`, `--hits H,H,…`, `--dump-hits` subset for a 1 MiB `savebin`, `--out DIR`,
   `--timeout N`; imports the oracle module from its own directory, TOS default
-  `roms/emutos-1.4/etos256uk.img` beside the script). At each hit it takes `shot-hH.bmp`, and
+  `roms/emutos-1.4/etos256uk.img` beside the script). It arms the same ladder through the oracle's
+  `arm_ladder` (one rung per debugger confirmation, #546), takes `shot-hH.bmp` at each hit, and
   `ram-hH.bin` where asked; `cmds-<H>.txt`, `hatari.log` and `summary.json` document the run.
-  Exit 0 ok, 3 timed out or no shot. This is the oracle side of a state-anchored compare (the
+  Exit 0 ok, 3 timed out or no shot, 4 the arming failed (`arm-failed` names the rung). This is
+  the oracle side of a state-anchored compare (the
   `hatari-shots.py --break-pc 0c3062 --hits 4884,6184` ladder of #492/#540).
 - **`decode-bank.py <ram.bin> <baseHex> <palette> <out.png> [--rows N] [--stride N]`** — decodes
   one low-res screen bank out of a 1 MiB dump: group-interleaved (20 groups × 4 plane words per
