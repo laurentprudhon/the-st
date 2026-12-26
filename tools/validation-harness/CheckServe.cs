@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -168,6 +169,66 @@ internal static class ServeChecks
                 "an unversioned script is no-cache — nothing can be kept past a revalidation by accident",
                 $"main.js {(int)bare.StatusCode}, Cache-Control: {bare.Headers.CacheControl?.ToString() ?? "absent"}");
 
+            // ---- 6. the store's TOS image (#334): uploaded through the page's own chunks, listed in the
+            //         operating-system selector, never a row of the drive selectors, refused by disk-insert --
+            using var tos = ServeTosImage(image);
+            Check(tos.Token is not null,
+                "a second shell starts on a fixture store and accept-list — the TOS half is a directory, not a flag",
+                tos.Token is null ? "no `token=` line on its stdout in 60 s" : $"127.0.0.1:{tos.Port}");
+
+            if (tos.Token is not null)
+            {
+                using var page = new Page($"ws://127.0.0.1:{tos.Port}/seam?token={tos.Token}");
+                bool ready = page.Greet(TimeSpan.FromSeconds(30));
+                Check(ready, "its page is greeted", ready ? "welcome" : "no welcome in 30 s");
+
+                string? before = ready ? page.Projection("images") : null;
+                var beforeUk = before is null
+                    ? (Available: true, Language: (string?)null, Reason: (string?)"no images projection")
+                    : EntryNamed(before, "tos162-uk");
+                Check(before is not null && !beforeUk.Available
+                      && (beforeUk.Reason ?? "").Contains("no TOS 1.62 image is in the store", StringComparison.Ordinal),
+                    "an empty store lists TOS 1.62 unavailable, and the reason says the store is where one goes",
+                    beforeUk.Reason ?? "available");
+
+                SeamText? uploaded = ready ? UploadWholeTos(page, tos.Synthetic) : null;
+                Check(uploaded is { Complete: true, Format: "tos" } && uploaded.Hash is not null && uploaded.Name == "tos162uk.rom",
+                    "the TOS image uploads through the same `upload` chunks a disk takes, and is spooled as `tos`",
+                    uploaded is null ? "no completed upload-ack" : $"{uploaded.Name}, {uploaded.Format}, {uploaded.Bytes} B");
+
+                string? after = ready ? page.Projection("images") : null;
+                var afterUk = after is null
+                    ? (Available: false, Language: (string?)null, Reason: (string?)"no images projection")
+                    : EntryNamed(after, "tos162-uk");
+                Check(after is not null && afterUk.Available && afterUk.Language == "United Kingdom",
+                    "the same shell's `images` projection now lists it in the TOS 1.62 UK slot — no restart in between",
+                    afterUk.Available ? $"available, language '{afterUk.Language}'" : afterUk.Reason ?? "unavailable");
+
+                string? store = ready ? page.Projection("store") : null;
+                Check(store is not null && JsonDocument.Parse(store).RootElement.GetProperty("entries").GetArrayLength() == 0,
+                    "the `store` projection has no row for it — the drive selectors list disks only",
+                    store is null ? "no store projection" : $"{JsonDocument.Parse(store).RootElement.GetProperty("entries").GetArrayLength()} row(s)");
+
+                string? handle = uploaded?.Hash is null ? null : $"{uploaded.Hash}.{uploaded.Format}";
+                SeamText? refused = ready && handle is not null ? page.Command("disk-insert", $"0:{handle}") : null;
+                Check(refused is not null && refused.Ok == false
+                      && (refused.Error ?? "").Contains("TOS 1.62 image, not a disk", StringComparison.Ordinal),
+                    "`disk-insert` refuses the store's TOS image by name",
+                    refused?.Error ?? "no answer");
+
+                // The selector's verb takes it while the machine is off, and the identity cells follow the bytes.
+                SeamText? off = ready ? page.Command("power", "off") : null;
+                SeamText? chosen = ready && off is { Ok: true } ? page.Command("boot-image", "tos162-uk") : null;
+                string? identity = ready ? page.Projection("machine-identity") : null;
+                using JsonDocument identityDoc = identity is null ? JsonDocument.Parse("{}") : JsonDocument.Parse(identity);
+                JsonElement root = identityDoc.RootElement;
+                Check(chosen is { Ok: true }
+                      && root.TryGetProperty("os", out JsonElement identityOs) && identityOs.GetString() == "TOS"
+                      && root.TryGetProperty("osVersion", out JsonElement identityVersion) && identityVersion.GetString() == "1.62",
+                    "`boot-image tos162-uk` takes the stored image, and the identity cells say TOS 1.62",
+                    chosen is null ? "no command answer" : chosen.Error ?? $"{root.GetProperty("os").GetString()} {root.GetProperty("osVersion").GetString()} · {root.GetProperty("language").GetString()}");
+            }
+
             Console.WriteLine();
         }
         finally
@@ -243,6 +304,179 @@ internal static class ServeChecks
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
+    }
+
+    // ---- the store's TOS image (#334) -----------------------------------------------------------------
+
+    /// <summary>
+    /// A second shell whose working directory carries a fixture accept-list (`roms/tos-hashes.json`)
+    /// and an empty store: it is the live witness that a TOS 1.62 image uploaded through the page's own
+    /// upload lands in the operating-system selector, never in a drive's list, without a restart.
+    /// </summary>
+    static TosShell ServeTosImage(string image)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "the-st-serve-tos-" + Environment.ProcessId);
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        Directory.CreateDirectory(Path.Combine(root, "roms"));
+        Directory.CreateDirectory(Path.Combine(root, "store"));
+
+        byte[] synthetic = SyntheticTos();
+        string digest = Convert.ToHexString(SHA256.HashData(synthetic)).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(root, "roms", "tos-hashes.json"),
+            "{\"accepted\": {\"1.62-uk-synthetic\": {\"sha256\": \"" + digest
+            + "\", \"language\": \"United Kingdom\", \"provenance\": \"synthetic\"}}}");
+
+        int port = FreePort();
+        var shell = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                WorkingDirectory = root,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                ArgumentList =
+                {
+                    Path.GetFullPath(HostDll), "--port", port.ToString(CultureInfo.InvariantCulture),
+                    "--image", Path.GetFullPath(image),
+                    "--store", Path.Combine(root, "store"),
+                    "--layouts", Path.GetFullPath("research/keyboard-layouts.json"),
+                    "--keyboard-rows", Path.GetFullPath("research/keyboard-rows.json"),
+                }
+            }
+        };
+
+        shell.Start();
+        string? token = WaitForToken(shell, TimeSpan.FromSeconds(60));
+
+        if (token is not null)
+        {
+            // The token line is printed before Kestrel listens, so wait for the port to accept a connection
+            // before a page tries to greet it — a refused connect is not a retried one.
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            while (DateTime.UtcNow < deadline)
+            {
+                try
+                {
+                    using var probe = new TcpClient();
+                    probe.Connect(IPAddress.Loopback, port);
+                    break;
+                }
+                catch (SocketException)
+                {
+                    Thread.Sleep(50);
+                }
+            }
+        }
+
+        return new TosShell(shell, root, port, token, synthetic);
+    }
+
+    /// <summary>A synthetic TOS 1.62 image: header, PAL country code, and a pattern past the header.</summary>
+    static byte[] SyntheticTos()
+    {
+        var bytes = new byte[262_144];
+        bytes[0] = 0x60; bytes[1] = 0x2E; bytes[2] = 0x01; bytes[3] = 0x62;
+        bytes[0x1D] = 1;
+        for (int at = 0x40; at < bytes.Length; at++)
+        {
+            bytes[at] = (byte)((at * 31) ^ (at >> 8));
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Uploads a file the way the page does — 48 KiB of base64 a chunk — and answers the last ack.</summary>
+    static SeamText? UploadWholeTos(Page page, byte[] image)
+    {
+        const int Chunk = 48 * 1024;
+        SeamText? last = null;
+        int id = 1;
+        for (int offset = 0; offset < image.Length; offset += Chunk)
+        {
+            int count = Math.Min(Chunk, image.Length - offset);
+            SeamText? ack = page.Upload(id, "tos162uk.rom", offset, image.Length, image.AsSpan(offset, count).ToArray());
+            if (ack is null || ack.Error is not null)
+            {
+                return ack;
+            }
+
+            if (ack.Complete)
+            {
+                last = ack;
+            }
+        }
+
+        return last;
+    }
+
+    /// <summary>The named entry's `available`, `language` and `reason` out of an `images` projection.</summary>
+    static (bool Available, string? Language, string? Reason) EntryNamed(string json, string id)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        foreach (JsonElement entry in document.RootElement.GetProperty("images").EnumerateArray())
+        {
+            if (entry.GetProperty("id").GetString() == id)
+            {
+                return (entry.GetProperty("available").GetBoolean(),
+                    entry.TryGetProperty("language", out JsonElement language) ? language.GetString() : null,
+                    entry.TryGetProperty("reason", out JsonElement reason) ? reason.GetString() : null);
+            }
+        }
+
+        return (false, null, "no such entry");
+    }
+
+    /// <summary>The fixture shell of the TOS leg: its process, its working directory, its port and its image.</summary>
+    sealed class TosShell : IDisposable
+    {
+        readonly Process _shell;
+        readonly string _root;
+
+        internal TosShell(Process shell, string root, int port, string? token, byte[] synthetic)
+        {
+            _shell = shell;
+            _root = root;
+            Port = port;
+            Token = token;
+            Synthetic = synthetic;
+        }
+
+        internal int Port { get; }
+
+        internal string? Token { get; }
+
+        internal byte[] Synthetic { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (!_shell.HasExited)
+                {
+                    _shell.Kill(entireProcessTree: true);
+                    _shell.WaitForExit(5_000);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // already gone
+            }
+
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // a fixture left behind is the temp directory's problem
+            }
+        }
     }
 
     static void Check(bool condition, string what, string? detail = null)
@@ -369,6 +603,99 @@ internal static class ServeChecks
             catch (Exception exception) when (exception is WebSocketException or OperationCanceledException)
             {
                 // the next frame will do; the row is about the loop, not this socket
+            }
+        }
+
+        /// <summary>Asks one projection and returns its value's JSON, or null when the socket gave none.</summary>
+        internal string? Projection(string kind)
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                Send(SeamCodec.Encode(new SeamText(SeamType.Projection, Id: 3, Kind: kind)), deadline.Token);
+
+                while (true)
+                {
+                    string? text = ReceiveText(deadline.Token);
+                    if (text is null)
+                    {
+                        return null;
+                    }
+
+                    SeamText answer = SeamCodec.Decode(text);
+                    if (answer.Type == SeamType.ProjectionAnswer && answer.Kind == kind)
+                    {
+                        return answer.Value;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or JsonException or ObjectDisposedException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Sends one verb and answers its `command-answer` (ok, or the refusal's sentence).</summary>
+        internal SeamText? Command(string name, string? argument)
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                Send(SeamCodec.Encode(new SeamText(SeamType.Command, Id: 4, Name: name, Argument: argument)), deadline.Token);
+
+                while (true)
+                {
+                    string? text = ReceiveText(deadline.Token);
+                    if (text is null)
+                    {
+                        return null;
+                    }
+
+                    SeamText answer = SeamCodec.Decode(text);
+                    if (answer.Type == SeamType.CommandAnswer)
+                    {
+                        return answer;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or JsonException or ObjectDisposedException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>One upload chunk, as the page sends it, answered by its `upload-ack`.</summary>
+        internal SeamText? Upload(int id, string name, int offset, int total, byte[] chunk)
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                Send(SeamCodec.Encode(new SeamText(
+                    SeamType.Upload,
+                    Id: id,
+                    Name: name,
+                    Offset: offset,
+                    Total: total,
+                    Data: Convert.ToBase64String(chunk))), deadline.Token);
+
+                while (true)
+                {
+                    string? text = ReceiveText(deadline.Token);
+                    if (text is null)
+                    {
+                        return null;
+                    }
+
+                    SeamText answer = SeamCodec.Decode(text);
+                    if (answer.Type == SeamType.UploadAck)
+                    {
+                        return answer;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or JsonException or ObjectDisposedException)
+            {
+                return null;
             }
         }
 

@@ -23,6 +23,7 @@
 // minute. Without `--tos-dir` the TOS half is a documented skip and the EmuTOS half still runs.
 // ============================================================================================
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using TheST.Emulator.Host;
 using TheST.Emulator.Media;
@@ -67,6 +68,7 @@ internal static class BootImageChecks
         TheList(image, tosDirectory);
         TheRefusals(image, tosDirectory);
         TheImageReachesTheMachine(image, tosDirectory);
+        TheStoresTosImage(image);
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -288,6 +290,109 @@ internal static class BootImageChecks
         Check(projections.Identity.Os == "TOS" && projections.Identity.OsVersion == "1.62",
             "and the identity cells say TOS 1.62 while the ROM says so",
             $"{projections.Identity.Os} {projections.Identity.OsVersion} · {projections.Identity.Language}");
+    }
+
+    // ---- 4. the store's TOS image (#334): uploaded like a disk, listed in the selector, verified by the accept-list ----
+
+    static void TheStoresTosImage(string image)
+    {
+        Console.WriteLine();
+        Console.WriteLine("the store's TOS image (#334) — a file uploaded into the spool is the selector's entry, verified at every ask");
+
+        string root = Path.Combine(Path.GetTempPath(), "the-st-boot-image-store-" + Environment.ProcessId);
+        Directory.CreateDirectory(root);
+        try
+        {
+            byte[] synthetic = SyntheticTos();
+            string digest = Convert.ToHexString(SHA256.HashData(synthetic)).ToLowerInvariant();
+            string accepted = Path.Combine(root, "accepted.json");
+            File.WriteAllText(accepted,
+                "{\"accepted\": {\"1.62-uk-synthetic\": {\"sha256\": \"" + digest
+                + "\", \"language\": \"United Kingdom\", \"provenance\": \"synthetic\"}}}");
+
+            string spoolDirectory = Path.Combine(root, "spool");
+            var spool = new SpoolStore(spoolDirectory);
+            BootImageCatalogue catalogue = BootImageCatalogue.Describe(image, null, accepted, spool);
+
+            Check(!catalogue.Images[2].Available
+                  && catalogue.Images[2].Reason?.Contains("no TOS 1.62 image is in the store", StringComparison.Ordinal) == true,
+                "an empty store lists the TOS entries unavailable, and says the store is where a TOS image goes",
+                catalogue.Images[2].Reason ?? "available");
+
+            SpoolEntry? entry = spool.Commit("tos162uk.rom", synthetic, out string? error);
+            Check(entry is { IsTos: true, Format: "tos" } && entry.Name == "tos162uk.rom",
+                "the upload's signature check spools the TOS image as a `tos` entry under the picked name",
+                entry is null ? error ?? "refused" : $"{entry.Handle}, {entry.Bytes:N0} B, '{entry.Name}'");
+
+            // The `images` projection re-reads the store at every ask: the upload lands without a rebuild.
+            using var host = new MachineHost();
+            var projections = new ProjectionSource(host, new MachineIdentity("the-st 0.1", "1040 STE", Path.GetFileName(image)))
+            {
+                BootImages = catalogue
+            };
+            string json = projections.Answer("images") ?? "null";
+            using JsonDocument parsed = JsonDocument.Parse(json);
+            JsonElement uk = parsed.RootElement.GetProperty("images")[2];
+            Check(uk.GetProperty("id").GetString() == "tos162-uk" && uk.GetProperty("available").GetBoolean()
+                  && uk.GetProperty("language").GetString() == "United Kingdom",
+                "the `images` projection lists it in the TOS 1.62 UK slot, in the accept-list's own language",
+                $"{uk.GetProperty("id").GetString()} available {uk.GetProperty("available").GetBoolean()}, language '{uk.GetProperty("language").GetString()}'");
+
+            byte[]? stored = catalogue.Images[2].Bytes;
+            Check(stored is not null && stored.AsSpan().SequenceEqual(synthetic),
+                "the entry carries the stored file's bytes, every byte of them — what `boot-image` hands the machine",
+                stored is null ? "no bytes" : $"{stored.Length:N0} bytes identical");
+
+            var commands = new CommandSet(host, projections, File.ReadAllBytes(image), spool, catalogue);
+            CommandResult chosen = commands.Run("boot-image", "tos162-uk");
+            CommandResult powered = commands.Run("power", "on");
+            (bool same, int at) = SameRom(host.Machine!, synthetic);
+            Check(chosen.Ok && powered.Ok && same && projections.Identity.Os == "TOS",
+                "`boot-image tos162-uk` then `power on` puts the stored image in the machine's ROM store",
+                same ? $"{synthetic.Length:N0} bytes identical, identity {projections.Identity.Os} {projections.Identity.OsVersion}"
+                     : chosen.Error ?? powered.Error ?? $"first difference at ${0xE00000 + at:X6}");
+            commands.Run("power", "off");
+
+            // A store whose file the accept-list does not carry: listed unavailable, with the file's name in the
+            // sentence and never the spool's path (ADR 0016).
+            string refusing = Path.Combine(root, "refusing.json");
+            File.WriteAllText(refusing, """{"accepted": {}}""");
+            BootImageCatalogue other = BootImageCatalogue.Describe(image, null, refusing, spool);
+            string? reason = other.Images[2].Reason;
+            Check(!other.Images[2].Available && reason?.Contains("not on the accept-list", StringComparison.Ordinal) == true
+                  && reason.Contains("tos162uk.rom", StringComparison.Ordinal)
+                  && !reason.Contains(spoolDirectory, StringComparison.Ordinal),
+                "an image the accept-list refuses is listed unavailable with its sentence, naming the file and never the spool path",
+                reason ?? "available");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // a fixture left behind is the temp directory's problem, not the row's
+            }
+        }
+    }
+
+    /// <summary>
+    /// A synthetic TOS 1.62 image: 256 KiB, the header's <c>$60 $2E $01 $62</c>, a PAL country code (1)
+    /// at <c>$1D</c>, and a pattern past the header so "the bytes reach the ROM" compares real content.
+    /// </summary>
+    static byte[] SyntheticTos()
+    {
+        var bytes = new byte[262_144];
+        bytes[0] = 0x60; bytes[1] = 0x2E; bytes[2] = 0x01; bytes[3] = 0x62;
+        bytes[0x1D] = 1;
+        for (int at = 0x40; at < bytes.Length; at++)
+        {
+            bytes[at] = (byte)((at * 31) ^ (at >> 8));
+        }
+
+        return bytes;
     }
 
     /// <summary>Whether the machine's ROM store holds this file, and where the first difference is.</summary>

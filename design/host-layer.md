@@ -76,8 +76,8 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, **`cpu`** (`running`/`stopped`/`stuck`, #254 — the part's own answer, never the picture's), `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, **`sector`** (under the head, 0 when no map / machine off — #319), `side`, `rpm`, `activity` (the instant, `idle`/`seek`/`read`/`write`/`format`; `off` with no machine), **`latchedActivity`** (#319: the last action held until the next action or one revolution, `idle` once the motor is off; `off` with no machine), `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/3`, #232, #264), `layout` (the image's own table, never null in an answer that carries rows), `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) — and `grid`, the keyboard's **places** (#264, `the-st/keyboard-rows/1` below): `rows[]` of `name` and `slots[]` of `position`, `name` (only where the key's cap is a word), `left`, `width` and `class` (`legend`, `keypad`, `chrome`, `modifier`), `null` in a shell with no grid file. **The rows are the matrix's order and the grid is the keyboard's**: the page draws one grid and hangs the image's characters on it |
-| `images` | `current` (the id the next `power on` boots), `images[]` of `id`, `os`, `version`, `language`, `available`, `reason` — the four start-up images (#295): EmuTOS 1.4 and TOS 1.62, each in UK and FR. An entry the shell could not vouch for is **listed** with its sentence (`available: false`), never dropped: a missing option reads as a missing feature |
-| `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the outermost ceiling — the largest of `byFormat`'s five), `byFormat{}` (`st` 1 548 288, the geometry table's largest row; `stx` 3 147 664; `msa` 1 603 594; `dim` 1 603 616; `stt` 3 776 790 — **each format's own largest legal file**, #267), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
+| `images` | `current` (the id the next `power on` boots), `images[]` of `id`, `os`, `version`, `language`, `available`, `reason` — the four start-up images (#295): EmuTOS 1.4 and TOS 1.62, each in UK and FR. An entry the shell could not vouch for is **listed** with its sentence (`available: false`), never dropped: a missing option reads as a missing feature. The TOS 1.62 entries are the store's uploaded images verified against the accept-list (and `--tos-dir`'s), re-read at every ask — an upload lands here without a restart (#334) |
+| `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the outermost ceiling — the largest of `byFormat`'s five disk containers), `byFormat{}` (`st` 1 548 288, the geometry table's largest row; `stx` 3 147 664; `msa` 1 603 594; `dim` 1 603 616; `stt` 3 776 790 — **each format's own largest legal file**, #267; `tos` 262 145 — a TOS 1.62 image, #334), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path**, and a TOS 1.62 image in the store is **not a row** here: it is the `images` projection's (#334) |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
 "error"}` with no value. The text messages are `hello`, `welcome`, `post`, `post-ack`, `projection`,
@@ -389,7 +389,8 @@ record and #259–#265):
   toggle whose label and argument flip with it, one pause toggle (`pause`/`resume`), `reset`, the **monitor
   selector** (a start-up input, live only while the machine is off), the **operating system** selector
   beside it (`boot-image`, the same rule — four entries, an unavailable one disabled with its reason in
-  the `title`), the two ports, the volume, and the
+  the `title`; TOS 1.62 is uploaded into the store through the same file picker as a disk, recognised by
+  its signature, and listed here, never in a drive's selector — #334), the two ports, the volume, and the
   **text** selector — one scale for the chrome, `--ui-scale`, which the canvas is deliberately outside of (#259:
   the picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel);
 - **the main area**: the screen scaled by §5, and the two drive selectors, each showing the inserted disk's name
@@ -449,6 +450,15 @@ filesystem, so this is the only insert path both platforms can share — which i
   store when it opens the entry), so the listing still reads the name the user gave it and `entries[].id` is
   still the file's sha256. A mount and an eject with no write flushes nothing, so the file keeps its bytes, its
   name and its id — the two halves `check-spool` grades.
+
+- **A TOS 1.62 image lives in the same store, uploaded through the same chunks, and is never a disk (#334).**
+  The bytes name it: signature `60 2E 01 62` and a size of 262 144 (or 262 145 ending in rule 3's 0xFF) make
+  a file a `tos` entry (`<hash>.tos`, spooled like any upload; the accept-list of #295 is still the verdict),
+  and the upload's first chunk bounds it at 262 145 B. The `images` projection lists it in the
+  operating-system selector — verified, trimmed or refused with the accept-list's own sentence — and refreshes
+  at every ask, so an upload lands there without a restart. The `store` projection omits it and `disk-insert`
+  refuses it by name: the two drive selectors are disks only. `--tos-dir` remains beside the store as an extra
+  directory of the same files.
 
 The two verbs take one string each: `disk-insert` = `"<drive>:<handle>"`, `disk-eject` = `"<drive>"`, and both
 answer the drive's own `drive-views` object so the page needs no second question. A shell with no filesystem hands

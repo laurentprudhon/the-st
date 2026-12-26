@@ -266,10 +266,13 @@ public sealed partial class ProjectionSource
     /// The four start-up images (#295): each entry's id, the OS it carries, its version and language, and —
     /// for a file the shell could not vouch for — `available: false` with the reason. One projection, so a
     /// panel re-reads the list instead of inventing one, and `current` is the id the next `power on` boots.
+    /// The TOS 1.62 entries are the store's uploaded images (and `--tos-dir`'s), so the projection
+    /// re-reads them at every ask (#334): an upload lands in the selector without a restart.
     /// </summary>
     public string ImagesJson() => Write(writer =>
     {
         BootImageCatalogue? catalogue = BootImages;
+        catalogue?.Refresh();
         writer.WriteString("current", catalogue?.Current?.Id);
 
         writer.WriteStartArray("images");
@@ -426,10 +429,19 @@ public sealed partial class ProjectionSource
             writer.WriteNumber("msa", DiskImageLoader.MaxMsaBytes);
             writer.WriteNumber("dim", DiskImageLoader.MaxDimBytes);
             writer.WriteNumber("stt", DiskImageLoader.MaxSttBytes);
+            writer.WriteNumber("tos", TosImage.MaxBytes);
             writer.WriteEndObject();
             writer.WriteStartArray("entries");
             foreach (SpoolEntry entry in spool?.Entries ?? ImmutableArray<SpoolEntry>.Empty)
             {
+                // **A TOS 1.62 image is not a disk** (#334): its bytes live in the same store, uploaded
+                // through the same chunks, but the operating-system selector lists it (`images`); the
+                // drive selectors read this listing, so it is not one of their rows.
+                if (entry.IsTos)
+                {
+                    continue;
+                }
+
                 writer.WriteStartObject();
                 if (entry.Readable)
                 {

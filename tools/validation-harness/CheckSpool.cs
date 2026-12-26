@@ -67,6 +67,7 @@ internal static class SpoolChecks
         InsertWhileOff();
         Upload();
         Bounds();
+        TheTosImageInTheStore();
         Verbs();
         WriteBack();
         TheRleWriteBack();
@@ -321,11 +322,12 @@ internal static class SpoolChecks
         long msa = Format(listing.Value, "msa");
         long dim = Format(listing.Value, "dim");
         long stt = Format(listing.Value, "stt");
+        long tos = Format(listing.Value, "tos");
 
         Check(st == 1_548_288 && stx == 3_147_664 && msa == 1_603_594 && dim == 1_603_616 && stt == 3_776_790
-              && max == 3_776_790,
+              && tos == 262_145 && max == 3_776_790,
             "the store projection answers each format's own largest legal file, and the outermost ceiling beside them",
-            $"maxBytes {max}; st {st}, stx {stx}, msa {msa}, dim {dim}, stt {stt}");
+            $"maxBytes {max}; st {st}, stx {stx}, msa {msa}, dim {dim}, stt {stt}, tos {tos}");
 
         // The owner's Lethal Xcess disk 1 is 1 848 556 bytes — a legal Pasti layout, bigger than any raw
         // image, and refused at 1 548 288 before #267.
@@ -343,6 +345,58 @@ internal static class SpoolChecks
               && geometry.SectorsPerTrack == 18,
             "and the spooled container mounts: the loader assembles the 84 × 2 × 18 track layout",
             $"{mounted.Info.Format}, {geometry.Tracks} × {geometry.Sides} × {geometry.SectorsPerTrack}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 2c. The TOS 1.62 image in the store (#334): the same upload, recognised by its signature,
+    //     listed by the operating-system selector (`images`) and never by the drive selectors.
+    // =========================================================================================
+    static void TheTosImageInTheStore()
+    {
+        Console.WriteLine("The TOS image in the store (#334) — the same upload, recognised by its signature, never a floppy");
+
+        using var world = new World(Folder("tos-image"));
+
+        byte[] image = TosLiteral();
+        SpoolEntry entry = world.UploadWhole(image, "tos162uk.rom");
+
+        Check(entry.Format == "tos" && entry.IsTos && entry.Handle.EndsWith(".tos", StringComparison.Ordinal)
+              && entry.Name == "tos162uk.rom" && entry.Bytes == image.Length,
+            "a 256 KiB upload that starts $60 $2E $01 $62 spools as a `tos` entry — the signature, not the name, decides",
+            $"{entry.Handle}, {entry.Bytes:N0} B, format {entry.Format}, name '{entry.Name}'");
+
+        SeamText store = world.Ask("store");
+        Check(store.Value is not null && Entries(store.Value).Length == 0,
+            "the `store` projection omits it — the drive selectors list disks only",
+            store.Value is null ? "no value" : $"{Entries(store.Value).Length} entr{(Entries(store.Value).Length == 1 ? "y" : "ies")}");
+
+        SeamText refused = world.Command("disk-insert", $"0:{entry.Handle}");
+        Check(!refused.Ok && (refused.Error ?? "").Contains("TOS 1.62 image, not a disk", StringComparison.Ordinal),
+            "`disk-insert` refuses it by name — a TOS image is the operating-system selector's, not a drive's",
+            refused.Error ?? "accepted");
+
+        // The 262 145-byte dump: a `tos` entry when it ends in the 0xFF rule 3 strips, refused otherwise.
+        SpoolEntry dumped = world.UploadWhole(TosLiteral(trailing: true), "tos162fr.img");
+        Check(dumped.Format == "tos" && dumped.IsTos && dumped.Bytes == 262_145,
+            "the 262 145-byte dump ending in 0xFF is a `tos` entry too — the trim rule trims at the accept-list",
+            $"{dumped.Handle}, {dumped.Bytes:N0} B");
+
+        byte[] notTrimmed = TosLiteral(trailing: true);
+        notTrimmed[^1] = 0x00;
+        SeamText badDump = world.Upload(7, "tos162fr-bad.img", 0, notTrimmed.Length, notTrimmed);
+        Check(badDump.Error is not null && badDump.Error.Contains("not a multiple of 512", StringComparison.Ordinal),
+            "a 262 145-byte file not ending in 0xFF is not a TOS image by signature and the disk loader refuses it",
+            badDump.Error ?? "accepted");
+
+        // The door's bound belongs to the signature too: a TOS-headed upload over 262 145 is refused by name.
+        byte[] head = new byte[DataBytes];
+        head[0] = 0x60; head[1] = 0x2E; head[2] = 0x01; head[3] = 0x62;
+        SeamText oversized = world.Upload(8, "huge.rom", 0, 300_000, head);
+        Check(oversized.Error is not null && oversized.Error.Contains("a TOS 1.62 image is 262,144 bytes", StringComparison.Ordinal),
+            "a TOS-headed upload over its format's bound is refused by the TOS sentence, not the geometry table's",
+            oversized.Error ?? "not refused");
 
         Console.WriteLine();
     }
@@ -796,6 +850,8 @@ internal static class SpoolChecks
 
         public string Folder { get; }
 
+        int _uploadId = 900;
+
         public SpoolStore Spool { get; }
 
         public MachineHost Host { get; }
@@ -838,7 +894,7 @@ internal static class SpoolChecks
         /// <summary>An upload of a whole image, chunk by chunk, answered by the entry it became.</summary>
         public SpoolEntry UploadWhole(byte[] image, string name)
         {
-            int id = 900;
+            int id = _uploadId++;
             SeamText? last = null;
             for (int offset = 0; offset < image.Length; offset += SpoolStore.ChunkBytes)
             {
@@ -915,6 +971,24 @@ internal static class SpoolChecks
         string path = Path.Combine(_root, name);
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    /// <summary>
+    /// A synthetic TOS 1.62 image (#334): 256 KiB, the header's <c>$60 $2E $01 $62</c>, a PAL country
+    /// code (1) at <c>$1D</c>, zeros elsewhere — and with <paramref name="trailing"/> one extra trailing
+    /// <c>0xFF</c>, the 262 145-byte dump rule 3 trims.
+    /// </summary>
+    static byte[] TosLiteral(bool trailing = false)
+    {
+        var bytes = new byte[262_144 + (trailing ? 1 : 0)];
+        bytes[0] = 0x60; bytes[1] = 0x2E; bytes[2] = 0x01; bytes[3] = 0x62;
+        bytes[0x1D] = 1;
+        if (trailing)
+        {
+            bytes[^1] = 0xFF;
+        }
+
+        return bytes;
     }
 
     /// <summary>A <c>.st</c>: 80 × 2 × 9 sectors in logical order, each with its own pattern.</summary>

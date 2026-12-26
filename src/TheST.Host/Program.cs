@@ -88,7 +88,9 @@ internal static class Program
 
         // The four start-up images (#295), before the projections: the identity cells name the current
         // entry, so the catalogue is what the status bar reads rather than a second guess beside it.
-        BootImageCatalogue bootImages = BootImageCatalogue.Describe(options.Image, options.TosDirectory);
+        // The store is the TOS 1.62 half's primary source (#334): an image uploaded in the page is
+        // recognised by its signature and listed in the selector; `--tos-dir` stays beside it.
+        BootImageCatalogue bootImages = BootImageCatalogue.Describe(options.Image, options.TosDirectory, spool: spool);
         (string Os, string Version, string Language) described = bootImages.Current is { } startImage
             ? (startImage.Os, startImage.Version, startImage.Language)
             : BootImageCatalogue.DescribeFile(options.Image);
@@ -995,10 +997,11 @@ internal sealed record Options(
                           (default research/keyboard-rows.json, #264)
               --store     the spool the page's disk images live in — a directory beside
                           the binary by default, never under ui/ (#234)
-              --tos-dir   a directory holding the owner's own TOS 1.62 images, verified
+              --tos-dir   an extra directory of the owner's own TOS 1.62 images, verified
                           against roms/tos-hashes.json and offered in the page's
-                          operating-system selector (#295, ADR 0010 §4). Without it the
-                          two TOS entries are listed and explained, never hidden
+                          operating-system selector beside the ones uploaded into the store
+                          (#295, #334, ADR 0010 §4). Without either, the two TOS entries
+                          are listed and explained, never hidden
 
             The server prints one URL per address with a random token. A request without the token is
             refused before it reaches any verb; the first one that carries it earns a cookie.

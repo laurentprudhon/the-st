@@ -1145,7 +1145,11 @@ async function uploadDisk(file) {
     }
 
     if (answer.complete) {
-      line.textContent = `${answer.entry.name} — ${answer.entry.format}, ${answer.entry.bytes} bytes`;
+      // #334: a TOS 1.62 image takes the same upload and lands in the operating-system selector,
+      // never in a drive's list — the seam reads the signature, the page just says where it went.
+      line.textContent = answer.entry.format === 'tos'
+        ? `${answer.entry.name} — TOS 1.62 image, in the operating-system selector`
+        : `${answer.entry.name} — ${answer.entry.format}, ${answer.entry.bytes} bytes`;
       await askProjections();
       return;
     }
