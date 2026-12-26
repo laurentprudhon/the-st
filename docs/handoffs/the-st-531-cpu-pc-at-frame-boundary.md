@@ -3,7 +3,8 @@
 > **Executed and closed 2026-12-26.** Branch `531-cpu-pc-boundary`, cut from `origin/main`
 > `9ba46ff1` (#528's closing docs; sources unchanged above it — #551's docs-only `b61d28eb`
 > merged while the sitting ran). Harness commit `34f6fcc2` (the #519 counter fixture's mask) and
-> the docs commit; record `docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md`. Quick
+> the docs commit; merged as `f016e98a` (PR #589). Record
+> `docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md`. Quick
 > readings: `check-input-inject` **44 `  ok  `, 0 FAIL** (53.5 s of 120 s), `scripts/check-layers.sh`
 > PASS (16 `ok`), Debug and Release `0 Warning(s), 0 Error(s)`, `src/TheST.Machine` diff empty;
 > `scripts/validate.sh` not run (tooling and docs only — the owner's ruling), no fold moved, no

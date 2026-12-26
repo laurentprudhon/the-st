@@ -3,7 +3,8 @@
 > **Session 2026-12-26** on `origin/main` `9ba46ff1` (#528's closing docs; sources unchanged above
 > it — #551's docs-only `b61d28eb` merged while the sitting ran and is merged into the branch),
 > branch `531-cpu-pc-boundary`, worktree `/opt/data/the-st-wt/531-cpu-pc-boundary`. One harness
-> commit `34f6fcc2` (the #519 counter fixture's mask) and this docs commit. Ticket #531, claimed
+> commit `34f6fcc2` (the #519 counter fixture's mask) and this docs commit; merged as `f016e98a`
+> (PR #589). Ticket #531, claimed
 > and closed this sitting. **Machine unchanged** — `src/TheST.Machine` diff empty, no fold moved,
 > no bless owed; `scripts/validate.sh` was not run (tooling and docs only, the owner's ruling in
 > the `the-st-analysis-toolchain` skill): the evidence is `check-input-inject` **44 ok, 0 FAIL**

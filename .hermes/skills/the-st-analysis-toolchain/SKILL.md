@@ -528,9 +528,14 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
 11. In an Emulator `Observer` trace the clock is machine ticks: 4 ticks per CPU clock, 2 048 ticks
     a line, `Ticks.Frame` = 641 024 ticks; the harness frame boundary is mid-field, not raster
     line 0, so ask `SystemControlUnit.LineGeometryAt(clock)` for the line/cycle instead of
-    dividing the tick. `M68000.PC` is `_au` (the prefetch address): a `bra.s *` parked at `$31A`
-    reports `$31E`; resolve a reported PC into a statement by the containing statement, never by
-    exact address start only.
+    dividing the tick. `M68000.PC` is `_au`, the address adder (the prefetch PC): a `bra.s *`
+    parked at `$31A` reports `$31E` (opcode at `pc − 4`); a tick-boundary sample is not an
+    instruction boundary — inside an instruction it is the instruction stream's read position (a
+    loop count in the shifts/MUL/DIV), inside an exception entry the faulting instruction's
+    leftover (the #519 counter guest read `000008` inside a vector-4 storm after an unhandled
+    level-2 HBL `$68`; the instruction's own address is `_at`, the corpus's `ir_addr`; `#531`);
+    resolve a reported PC into a statement by the containing statement, never by exact address
+    start only.
 13. `Engine.Run(horizon)` drains only events at or before the horizon and leaves `MachineTime` where
     the last event was, so a stepping loop with a fixed four-tick horizon spins on a frozen instant
     whenever the CPU's next scheduled instant (a multi-clock instruction's wait) is farther — widen
