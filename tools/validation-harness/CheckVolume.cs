@@ -483,10 +483,14 @@ internal static class VolumeChecks
         PrgFile parsed = PrgFile.Parse(prg);
         Cfg cfg = ControlFlow.Build(parsed, loadBase);
         DecompiledProject decompiled = Decompiler.Decompile(prg, loadBase);
+        // The placed function's name is the header's text up to its parameter list.  Cut at the
+        // first `(`, not at `(void)`: the v2 renderer writes `void f(params) uses(...) @ 0xADDR`
+        // and a no-parameter function is `void f()`, so `IndexOf("(void)")` was -1 (#599 —
+        // origin/main a3cf8880 aborted here; the old notation read `void f(void) @ 0xADDR`).
         string[] placedFunctions = decompiled.Statements
             .Split('\n')
             .Where(line => line.StartsWith("void ", StringComparison.Ordinal))
-            .Select(line => line[..line.IndexOf("(void)", StringComparison.Ordinal)])
+            .Select(line => line[..line.IndexOf('(')])
             .ToArray();
         Check(cfg.Functions.Select(function => function.Entry).SequenceEqual([entry]) &&
               placedFunctions.SequenceEqual(["void sub_0001001C"]) &&
