@@ -28,6 +28,7 @@ using TheST.Emulator.Analysis;
 using TheST.Emulator.Analysis.Annotations;
 using TheST.Emulator.Analysis.Disassembly;
 using TheST.Emulator.Analysis.ReverseC;
+using TheST.Emulator.Analysis.Session;
 using TheST.Machine.Cpu;
 
 namespace TheST.Harness;
@@ -64,6 +65,9 @@ internal static class ReverseCChecks
         RomSection();
         Console.WriteLine();
         PackedPeaSugarsSection();
+
+        Console.WriteLine();
+        ReverseCV2Section();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -440,25 +444,25 @@ internal static class ReverseCChecks
             "one statement per decoded instruction: nothing dropped, nothing added",
             $"statement lines {statementLines}, census instructions {census.Instructions}");
 
-        // The operator forms the decompiler must choose where their lowering is the exact bytes.
+        // The v2 operator forms the decompiler must choose where their lowering is the exact bytes.
         (string fragment, string why)[] expected =
         [
-            ("d0l = 5;", "moveq #5,d0 -> operator (moveq)"),
-            ("d0l = d1l;", "move.l d1,d0 -> operator"),
-            ("*(u16*)(a0 + 4) = d0w;", "move.w d0,4(a0) -> operator"),
-            ("d1w = *(u16*)(a0++);", "move.w (a0)+,d1 -> operator"),
-            ("d2w = *(u16*)(--a1);", "move.w -(a1),d2 -> operator"),
-            ("d0w += d1w;", "add.w d1,d0 -> operator"),
+            ("d0 = 5;", "moveq #5,d0 -> v2 operator (moveq on a bare register)"),
+            ("d0 = d1l;", "move.l d1,d0 -> v2 operator (bare destination)"),
+            ("*(u16*)(a0 + 4) = d0;", "move.w d0,4(a0) -> v2 operator (bare source)"),
+            ("d1 = *(u16*)(a0++);", "move.w (a0)+,d1 -> v2 operator (cast deref carries the width)"),
+            ("d2 = *(u16*)(--a1);", "move.w -(a1),d2 -> v2 operator"),
+            ("d0 += d1w;", "add.w d1,d0 -> v2 operator"),
             ("sp += 8;", "addq.l #8,sp -> operator"),
             ("d0w += 0x0100;", "addi.w #$100,d0 -> operator (constant outside 1..8 lowers to addi)"),
             ("d0w += 4;", "addq.w #4,d0 -> operator"),
             ("d0w &= 0x0F;", "andi.w #$F,d0 -> operator"),
             ("d0l <<= 3;", "lsl.l #3,d0 -> operator"),
             ("d0l <<= d1l;", "lsl.l d1,d0 -> operator"),
-            ("d1l ^= d0l;", "eor.l d0,d1 -> operator"),
-            ("cmp_w(d0w, d1w);", "cmp.w d0,d1 -> intrinsic"),
-            ("tst_w(*(u16*)a0);", "tst.w (a0) -> intrinsic"),
-            ("lea(d_00010194, a0);", "lea abs.l(data),a0 -> intrinsic naming the placed data"),
+            ("d1 ^= d0l;", "eor.l d0,d1 -> operator"),
+            ("sr = d1w == d0w;", "cmp.w d0,d1 -> v2 comparison statement (sr = a op b)"),
+            ("sr = test(*(u16*)a0);", "tst.w (a0) -> v2 comparison statement (sr = test(a))"),
+            ("lea(d_00010194, a0);", "lea abs.l(data),a0 -> intrinsic naming the placed data view"),
             ("pea(a1 + 4);", "pea 4(a1) -> intrinsic"),
             ("lea(a1 + 4, a2);", "lea 4(a1),a2 -> intrinsic"),
             ("d0w++;", "addq.w #1,d0 -> operator"),
@@ -466,26 +470,26 @@ internal static class ReverseCChecks
             ("a0 += d1l;", "adda.l d1,a0 -> operator"),
             ("a1 = *(u32*)a0;", "movea.l (a0),a1 -> operator"),
             ("*(u16*)a0 = a1;", "move.w a1,(a0) -> operator"),
-            ("d0l = 0x12345678;", "move.l #$12345678,d0 -> operator"),
-            ("d0l = 0x0001001C;", "move.l #entry,d0 -> operator, the long sits at an original relocation slot"),
-            ("*(u8*)abs_l(0xFFFF8800) = d0b;", "move.b d0,$FFFF8800 -> operator with an explicit abs.l"),
+            ("d0 = 0x12345678l;", "move.l #$12345678,d0 -> v2 operator with a typed literal"),
+            ("d0 = 0x0001001Cl;", "move.l #entry,d0 -> v2 operator, the long sits at an original relocation slot"),
+            ("*(u8*)abs_l(0xFFFF8800) = d0;", "move.b d0,$FFFF8800 -> operator with an explicit abs.l"),
             ("btst(3, d0l);", "btst #3,d0 -> intrinsic"),
             ("btst(d1l, *(u8*)a0);", "btst d1,(a0) -> intrinsic"),
             ("jsr(sub_0001008C);", "jsr abs.l leaf -> intrinsic naming the label"),
             ("bsr_w(sub_0001008C);", "bsr.w leaf -> intrinsic short/long form"),
-            ("beq_s(L_00010080);", "beq.s L -> intrinsic short form"),
+            ("if (sr.eq) goto.s L_00010080;", "beq.s L -> v2 conditional branch statement"),
             ("trap(1);", "trap #1 -> intrinsic"),
-            ("dbf(d0w, L_00010080);", "dbra d0,L -> intrinsic"),
-            ("*(u16*)(--sp) = 0x3F;", "move.w #$3F,-(sp) -> operator"),
+            ("dbranch(d0w, sr.f, L_00010080);", "dbra d0,L -> v2 counted-branch statement"),
+            ("*(u16*)(--sp) = 0x003Fw;", "move.w #$3F,-(sp) -> v2 operator with a typed literal"),
             ("rts();", "rts -> intrinsic"),
             ("swap(d0l);", "swap d0 -> intrinsic"),
             ("exg(d0l, d1l);", "exg d0,d1 -> intrinsic"),
-            ("link(a6, -8);", "link a6,#-8 -> intrinsic"),
-            ("unlk(a6);", "unlk a6 -> intrinsic"),
+            ("enter_frame(a6, -8);", "link a6,#-8 -> v2 frame statement"),
+            ("leave_frame(a6);", "unlk a6 -> v2 frame statement"),
             ("mulu_w(*(u16*)a0, d0w);", "mulu.w (a0),d0 -> intrinsic"),
             ("movem_l_from(3, *(u32*)(--sp));", "movem.l d0-d1,-(sp) -> intrinsic with the logical mask"),
             ("movem_l_to(3, *(u32*)(sp++));", "movem.l (sp)+,d0-d1 -> intrinsic with the logical mask"),
-            ("seq(d0b);", "seq d0 -> intrinsic"),
+            ("d0b = sr.eq;", "seq d0 -> v2 set-on-condition statement"),
             ("tas(*(u8*)a0);", "tas (a0) -> intrinsic"),
             ("neg_w(d0w);", "neg.w d0 -> intrinsic"),
             ("not_b(d0b);", "not.b d0 -> intrinsic"),
@@ -493,7 +497,7 @@ internal static class ReverseCChecks
             ("ext_w(d1w);", "ext.w d1 -> intrinsic"),
             ("asl_w(1, d1w);", "asl.w #1,d1 -> intrinsic"),
             ("*(s16*)a0 >>= 1;", "asr.w (a0) -> operator (typed signed cast pins asr)"),
-            ("d3l = 7;", "moveq #7,d3 -> operator in the second run")
+            ("d3 = 7;", "moveq #7,d3 -> v2 operator in the second run")
         ];
         var missing = new List<string>();
         foreach ((string fragment, string why) in expected)
@@ -558,7 +562,7 @@ internal static class ReverseCChecks
             .Replace("L_00010080", "loop_top", StringComparison.Ordinal)
             .Replace("d_00010194", "payload", StringComparison.Ordinal);
         string renamedDeclarations = Regex.Replace(declarations,
-            @"u8 d_00010194\[4\] @ 0x00010194 = \{[^}]*\};\s*u32 d_00010198 @ 0x00010198 = 0x[0-9A-F]+;\s*u8 d_0001019C\[12\] @ 0x0001019C = \{[^}]*\};",
+            @"u8 d_00010194\[4\] @ 0x00010194;\s*u32 d_00010198 @ 0x00010198 = [0-9A-Za-z_]+;\s*u8 d_0001019C\[12\] @ 0x0001019C;",
             "struct Payload {\n  u16 magic;\n  u16 tag;\n  u32 next;\n  u8 raw[8];\n  u32 tail;\n};\n" +
             "struct Payload payload @ 0x00010194 = { 0xFFFF, 0xABCD, read_loop, { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88 }, 0xDEADBEEF };\n",
             RegexOptions.Singleline);
@@ -567,7 +571,6 @@ internal static class ReverseCChecks
             .Replace("d_0001018A", "run2_pointer", StringComparison.Ordinal);
         string commentedStatements = renamedStatements.Replace("// 0x00010028  add.w d1,d0", "// 0x00010028  add.w d1,d0  // the accumulator step");
         string commentedDeclarations = "/* retyped: the DATA segment's payload as a packed struct with a pointer field */\n" + renamedDeclarations;
-
         Check(renamedStatements != statements && commentedDeclarations != declarations &&
               commentedDeclarations.Contains("struct Payload payload @ 0x00010194", StringComparison.Ordinal),
             "the rewrite landed: functions, labels, data names and a packed struct replace the address names");
@@ -591,8 +594,8 @@ internal static class ReverseCChecks
         Console.WriteLine();
         Console.WriteLine("3. mutations — the gate names the first mismatch and the compiler names its refusals");
         string[] statementLinesArray = statements.Split('\n');
-        int addLine = Array.FindIndex(statementLinesArray, line => line.Contains("d0w += d1w;", StringComparison.Ordinal)) + 1;
-        string wrongStatements = ReplaceFirst(statements, "d0w += d1w;", "d0w += d2w;");
+        int addLine = Array.FindIndex(statementLinesArray, line => line.Contains("d0 += d1w;", StringComparison.Ordinal)) + 1;
+        string wrongStatements = ReplaceFirst(statements, "d0 += d1w;", "d0 += d2w;");
         RoundTripReport wrongReport = RoundTrip.Verify(new ProjectDocument(manifest, declarations, wrongStatements, null));
         MismatchInfo? wrongFirst = wrongReport.First;
         Check(!wrongReport.Equal && wrongReport.Compiled is not null && wrongReport.Compiled.Ok,
@@ -603,7 +606,9 @@ internal static class ReverseCChecks
             wrongFirst is null ? "no mismatch reported"
                 : $"{wrongFirst.Segment} at {wrongFirst.Address?.ToString("X8")} line {wrongFirst.Line} ({wrongFirst.Function}) '{wrongFirst.Statement}': expected {wrongFirst.Expected}, actual {wrongFirst.Actual}");
 
-        string wrongDataDeclarations = ReplaceFirst(declarations, "0xDE, 0xAD, 0xBE, 0xEF,", "0xDE, 0xAD, 0xBE, 0xEE,");
+        string wrongDataDeclarations = ReplaceFirst(declarations,
+            "u8 d_0001019C[12] @ 0x0001019C;",
+            "u8 d_0001019C[12] @ 0x0001019C = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0xDE, 0xAD, 0xBE, 0xEE };");
         RoundTripReport wrongDataReport = RoundTrip.Verify(new ProjectDocument(manifest, wrongDataDeclarations, statements, null));
         MismatchInfo? dataFirst = wrongDataReport.First;
         Check(!wrongDataReport.Equal && dataFirst is { Segment: "data" } &&
@@ -612,21 +617,21 @@ internal static class ReverseCChecks
             dataFirst is null ? "no mismatch reported"
                 : $"{dataFirst.Segment} at {dataFirst.Address?.ToString("X8")} line {dataFirst.Line} '{dataFirst.Statement}': expected {dataFirst.Expected}, actual {dataFirst.Actual}");
 
-        string typeErrorStatements = ReplaceFirst(statements, "d0w += d1w;", "d0w += d1l;");
+        string typeErrorStatements = ReplaceFirst(statements, "d0 += d1w;", "d0w += d1l;");
         RoundTripReport typeErrorReport = RoundTrip.Verify(new ProjectDocument(manifest, declarations, typeErrorStatements, null));
         Check(!typeErrorReport.Equal && typeErrorReport.CompileError is { File: Parser.StatementsFile, Line: var typeLine } typeError &&
               typeLine == addLine && typeError.Message.Contains("d1l", StringComparison.Ordinal),
             "a type/size contradiction is a named compile error at its statement's line",
             typeErrorReport.CompileError?.Locate() ?? "no compile error");
 
-        string unknownStatements = ReplaceFirst(statements, "d0w += d1w;", "frobnicate(d0l);");
+        string unknownStatements = ReplaceFirst(statements, "d0 += d1w;", "frobnicate(d0l);");
         RoundTripReport unknownReport = RoundTrip.Verify(new ProjectDocument(manifest, declarations, unknownStatements, null));
         Check(!unknownReport.Equal && unknownReport.CompileError is { Line: var unknownLine } unknown &&
               unknownLine == addLine && unknown.Message.Contains("unknown intrinsic 'frobnicate'", StringComparison.Ordinal),
             "an unknown intrinsic is a named compile error at its line",
             unknownReport.CompileError?.Locate() ?? "no compile error");
 
-        string syntaxStatements = ReplaceFirst(statements, "d0w += d1w;", "d0w += ;");
+        string syntaxStatements = ReplaceFirst(statements, "d0 += d1w;", "d0 += ;");
         RoundTripReport syntaxReport = RoundTrip.Verify(new ProjectDocument(manifest, declarations, syntaxStatements, null));
         Check(!syntaxReport.Equal && syntaxReport.CompileError is { Kind: "parse", Line: var syntaxLine } &&
               syntaxLine == addLine,
@@ -1034,10 +1039,10 @@ internal static class ReverseCChecks
             string.Join(" | ", missingLines));
         int freadLines = sugarProject.Statements.Split('\n').Count(line => line.Contains("gemdos_fread(", StringComparison.Ordinal));
         Check(freadLines == 1 &&
-              sugarProject.Statements.Contains("*(u16*)(--sp) = 0x3F;", StringComparison.Ordinal) &&
+              sugarProject.Statements.Contains("*(u16*)(--sp) = 0x003Fw;", StringComparison.Ordinal) &&
               sugarProject.Statements.Contains("trap(1);", StringComparison.Ordinal) &&
-              sugarProject.Statements.Contains("*(u8*)0x00FF8800 = 0x12;", StringComparison.Ordinal) &&
-              sugarProject.Statements.Contains("*(u8*)0x00FFFA09 = 0x42;", StringComparison.Ordinal),
+              sugarProject.Statements.Contains("*(u8*)0x00FF8800 = 0x12b;", StringComparison.Ordinal) &&
+              sugarProject.Statements.Contains("*(u8*)0x00FFFA09 = 0x42b;", StringComparison.Ordinal),
             "a site whose bytes are not a fixed lowering stays raw: the Fread selector with no arguments, register $12 and a two-bit IERB write",
             $"gemdos_fread lines {freadLines}");
         Check(sugarReport.Equal,
@@ -1187,9 +1192,9 @@ internal static class ReverseCChecks
             Mismatch(trap14Report));
         string trap14Statements = Decompiler.Decompile(trap14, Base).Statements;
         Check(trap14Statements.Contains("  trap(0x0E);", StringComparison.Ordinal) &&
-              trap14Statements.Contains("  unlk(a6);", StringComparison.Ordinal) &&
+              trap14Statements.Contains("  leave_frame(a6);", StringComparison.Ordinal) &&
               !trap14Statements.Contains("0x4E5E", StringComparison.Ordinal),
-            "the block-start trap #14 decodes as trap(0x0E) then unlk(a6), not trap(0x0E, 0x4E5E)",
+            "the block-start trap #14 decodes as trap(0x0E) then leave_frame(a6), not trap(0x0E, 0x4E5E)",
             trap14Statements.Split('\n').FirstOrDefault(line => line.Contains("trap(", StringComparison.Ordinal)) ?? string.Empty);
 
         byte[] packedPea = FixturePrg(WordsToBytes([0x4879, 0x0001, 0x0002, 0x4E4D]), [], []);
@@ -1237,9 +1242,9 @@ internal static class ReverseCChecks
             "a numeric-target bcc.w overlapping the next statement round-trips: the overlap is resolved to one statement per byte",
             Mismatch(overlapBccReport));
         string overlapBccStatements = Decompiler.Decompile(overlapBcc, Base).Statements;
-        Check(overlapBccStatements.Contains("  bcc_w(0x00017024);", StringComparison.Ordinal) &&
-              overlapBccStatements.Contains("  bne_w(0x00010022);", StringComparison.Ordinal),
-            "the kept statement is the numeric-target bcc_w(0x00017024), its extension word 0x7002 left as data",
+        Check(overlapBccStatements.Contains("  if (sr.cc) goto L_00017024;", StringComparison.Ordinal) &&
+              overlapBccStatements.Contains("  if (sr.ne) goto L_00010022;", StringComparison.Ordinal),
+            "the kept statement is the numeric-target if (sr.cc) goto L_00017024, its extension word 0x7002 left as data",
             overlapBccStatements.Split('\n').FirstOrDefault(line => line.Contains("bcc_w", StringComparison.Ordinal)) ?? string.Empty);
 
         // ---- A2c: a data seed's branch chain -----------------------------------------------------
@@ -1254,7 +1259,7 @@ internal static class ReverseCChecks
             Mismatch(chainReport));
         string chainStatements = Decompiler.Decompile(chain, Base).Statements;
         Check(!chainStatements.Contains("0x0001002A", StringComparison.Ordinal) &&
-              chainStatements.Contains("  *(u32*)(--sp) = 1;", StringComparison.Ordinal),
+              chainStatements.Contains("  *(u32*)(--sp) = 1l;", StringComparison.Ordinal),
             "nothing is placed at 0x1002A; the routine at 0x10028 keeps its move.l #1,-(sp)",
             chainStatements.Split('\n').FirstOrDefault(line => line.Contains("0x00010028", StringComparison.Ordinal)) ?? string.Empty);
 
@@ -1504,8 +1509,8 @@ internal static class ReverseCChecks
             "compile(decompile(ROM)) equals the image byte for byte (one image segment, 24 bytes)",
             Mismatch(report));
 
-        Check(decompiled.Statements.Contains("void _start(void) @ 0x00E00000", StringComparison.Ordinal) &&
-              decompiled.Statements.Contains("void _handler(void) @ 0x00E00010", StringComparison.Ordinal) &&
+        Check(decompiled.Statements.Contains("void _start() @ 0x00E00000", StringComparison.Ordinal) &&
+              decompiled.Statements.Contains("void _handler() @ 0x00E00010", StringComparison.Ordinal) &&
               decompiled.Declarations.Contains("u8 _table[6] @ 0x00E00012", StringComparison.Ordinal) &&
               !decompiled.Declarations.Contains("u8 _vec_slot", StringComparison.Ordinal) &&
               !decompiled.Declarations.Contains("u8 _v_bas_ad", StringComparison.Ordinal) &&
@@ -1625,7 +1630,7 @@ internal static class ReverseCChecks
             "CLI compile --verify payload: no absolute host path");
 
         string tamperedPath = Path.Combine(directory, "tampered.json");
-        string tampered = ReplaceFirst(first, "d0w += d1w;", "d0w += d2w;");
+        string tampered = ReplaceFirst(first, "d0 += d1w;", "d0 += d2w;");
         File.WriteAllText(tamperedPath, tampered + "\n");
         string tamperedOut = RunCli($"compile --verify {tamperedPath}", out int tamperedExit);
         using (JsonDocument document = JsonDocument.Parse(tamperedOut))
@@ -1771,6 +1776,777 @@ internal static class ReverseCChecks
         {
             // a leftover temp directory is harmless
         }
+    }
+
+    // =========================================================================================
+    // 12. the v2 declaration and function syntax (design §5.5, #552)
+    // =========================================================================================
+
+    static void ReverseCV2Section()
+    {
+        Console.WriteLine("12. the v2 syntax — typed declarations, placement, comparisons, branches, views, until, enums, structs");
+
+        const uint V2Base = 0x00020000;
+        uint execStart = V2Base + PrgFile.HeaderLength;
+        static string Hex8(uint value) => "0x" + value.ToString("X8", CultureInfo.InvariantCulture);
+
+        var entry = new List<ushort>
+        {
+            0x4E56, 0xFFFC,             // enter_frame(a6, -4)
+            0x2F0A,                     // push(a2)
+            0x2F02,                     // push(d2l)
+            0x302E, 0x0008,             // d0 = command
+            0x1D40, 0xFFFE,             // info[0] = d0b
+            0x422E, 0xFFFF,             // clr_b(info[1])
+            0x383C, 0x0005,             // frame = 5
+            0x3801,                     // frame = d1
+            0xD841,                     // frame += d1
+            0x5644,                     // frame += 3
+            0x0644, 0x0009,             // frame += 9
+            0x5244,                     // frame++
+            0x383C, 0x0080,             // frame = 0x80
+            0x3004,                     // d0 = frame
+            0x323C, 0x0080,             // d1 = 0x80w
+            0x123C, 0x0005,             // d1 = 5b
+            0x323C, 0x0005,             // d1 = 5w
+            0x223C, 0x0000, 0x0005,     // d1 = 5l
+            0x203C, 0x1234, 0x5678,     // d0 = 0x12345678
+            0x7005,                     // d0 = 5
+            0x3045,                     // entity = word_var (movea.w d5,a0)
+            0xD1C1,                     // entity += d1 (adda.l d1,a0)
+            0x5088,                     // entity += 8 (addq.l #8,a0)
+            0xD0C5,                     // entity += word_var (adda.w d5,a0)
+            0x3141, 0x0004,             // entity->x = d1 (move.w d1,4(a0))
+            0x3228, 0x0004,             // d1 = entity->x (move.w 4(a0),d1)
+            0x0C68, 0x0080, 0x0004,     // sr = entity->x >= 0x80w (cmpi.w #$0080,4(a0))
+            0x0C42, 0x00E8,             // sr = d2w >= 0xE8 (cmpi.w #$00E8,d2)
+            0xB845,                     // sr = frame > word_var (cmp.w d5,d4)
+            0xB1C9,                     // sr = entity >= a1 (cmpa.l a1,a0)
+            0x4A68, 0x0004,             // sr = test(entity->x) (tst.w 4(a0))
+            0x0C68, 0x0003, 0x0004,     // sr = entity->x > 3 (cmpi.w #3,4(a0))
+            0x1C3C, 0x00FF,             // done_flag = 0xFFb (move.b #$FF,d6)
+            0x4A06,                     // sr = test(done_flag) (tst.b d6)
+            0x55C6,                     // d6b = sr.cs (scs.b d6)
+            0x57C0,                     // d0b = sr.eq (seq.b d0)
+            0x003C, 0x0001,             // sr.c = 1 (ori.w #$0001,ccr)
+            0x023C, 0x00FB,             // sr.z = 0 (andi.w #$00FB,ccr)
+            0x003C, 0x0010              // sr.x = 1 (ori.w #$0010,ccr)
+        };
+        int modeAddressIndex = entry.Count + 2;
+        entry.AddRange([0x13FC, 0x0001, 0, 0]);   // sound_engine_mode = ENGINE_MUSIC (move.b #$01,abs.l)
+        int bookingAddressIndex = entry.Count + 1;
+        entry.AddRange([0x3239, 0, 0]);           // d1 = booking.param (move.w abs.l,d1)
+        entry.AddRange([
+            0x3E3C, 0x00FF,             // big = (u16)ENGINE_MUTED (move.w #$00FF,d7)
+            0x2F2E, 0x000C,             // push(buffer) (move.l 12(a6),-(sp))
+            0x3F00,                     // push(d0w) (move.w d0,-(sp))
+            0x3D5F, 0x000E,             // pop(popped) (move.w (sp)+,14(a6))
+            0x245F,                     // pop(a2) (movea.l (sp)+,a2)
+            0x301F,                     // pop(d0w) (move.w (sp)+,d0)
+            0x4E5E,                     // leave_frame(a6)
+            0x4E75                      // rts()
+        ]);
+
+        var branch = new List<ushort>
+        {
+            0x0C40, 0x0005,             // sr = d0w >= 5 (cmpi.w #5,d0)
+            0x6C04,                     // if (sr.ge) goto.s px_on (bge.s +4)
+            0x6000, 0x0012,             // goto skip (bra.w +18)
+            0x51C8, 0x0004,             // dbranch(d0w, sr.f, loop_top) (dbf d0,+4)
+            0x600C,                     // goto.s done (bra.s +12)
+            0x4A40,                     // sr = test(d0w) (tst.w d0)
+            0x6600, 0xFFFC,             // if (sr.ne) goto loop_top (bne.w -4)
+            0x6000, 0x0004,             // goto done (bra.w +4)
+            0x4E75,                     // rts() at skip
+            0x4E75                      // rts() at done
+        };
+        var target = new List<ushort> { 0x4E75 };
+        var global = new List<ushort> { 0x6000, 0xFFFC, 0x4E75 };
+        var tbd = new List<ushort> { 0x4E75 };
+        var flagFunction = new List<ushort> { 0x003C, 0x0001, 0x4E75 };
+
+        int entryBytes = entry.Count * 2;
+        int branchBytes = branch.Count * 2;
+        int targetOffset = entryBytes + branchBytes;
+        uint entryAddress = execStart;
+        uint branchAddress = execStart + (uint)entryBytes;
+        uint targetAddress = execStart + (uint)targetOffset;
+        uint globalAddress = targetAddress + 2;
+        uint tbdAddress = globalAddress + 6;
+        uint flagAddress = tbdAddress + 2;
+        int textSize = entryBytes + branchBytes + 2 + 6 + 2 + 6;
+        uint dataAddress = execStart + (uint)textSize;
+
+        entry[modeAddressIndex] = (ushort)((dataAddress + 50) >> 16);
+        entry[modeAddressIndex + 1] = (ushort)(dataAddress + 50);
+        entry[bookingAddressIndex] = (ushort)((dataAddress + 54) >> 16);
+        entry[bookingAddressIndex + 1] = (ushort)(dataAddress + 54);
+
+        var words = new List<ushort>();
+        words.AddRange(entry);
+        words.AddRange(branch);
+        words.AddRange(target);
+        words.AddRange(global);
+        words.AddRange(tbd);
+        words.AddRange(flagFunction);
+        var text = new byte[textSize];
+        for (int i = 0; i < words.Count; i++)
+        {
+            text[i * 2] = (byte)(words[i] >> 8);
+            text[i * 2 + 1] = (byte)(words[i] & 0xFF);
+        }
+
+        uint relativeTarget = (uint)targetOffset;
+        var data = new byte[64];
+        WriteU32(data, 0, relativeTarget);
+        WriteU32(data, 4, 0x00000010);
+        WriteU32(data, 8, 0xFFFFFFFF);
+        data[12] = 0x41;
+        data[13] = 0x42;
+        data[14] = 0xFF;
+        data[15] = 0x00; data[16] = 0x01; data[17] = 0x00; data[18] = 0x02;
+        data[19] = 0x00; data[20] = 0x03; data[21] = 0x00; data[22] = 0x04;
+        data[23] = 0x00; data[24] = 0xFF;
+        data[25] = 0xAA; data[26] = 0x55;
+        data[27] = 0x12; data[28] = 0x34;
+        data[29] = 0x00; data[30] = 0x01; data[31] = 0x00; data[32] = 0x02;
+        data[33] = 0x00; data[34] = 0x03; data[35] = 0x00; data[36] = 0x04;
+        data[37] = 0x00; data[38] = 0x00; data[39] = 0x07; data[40] = 0x77;
+        data[41] = 0x07; data[42] = 0x00; data[43] = 0x12; data[44] = 0x34;
+        data[45] = 0x77;
+        WriteU32(data, 46, relativeTarget);
+        data[50] = 0x00;
+        data[51] = 0x88;
+        data[52] = 0x00; data[53] = 0x00;
+        data[54] = 0x00; data[55] = 0x07;
+        WriteU32(data, 56, relativeTarget);
+        data[60] = 1; data[61] = 2; data[62] = 3; data[63] = 4;
+
+        int[] relocationOffsets = [textSize + 0, textSize + 46, textSize + 56];
+        byte[] stream = RelocationStream.Encode(relocationOffsets.Select(value => (uint)value), out string? streamError);
+        if (streamError is not null)
+        {
+            throw new InvalidOperationException(streamError);
+        }
+
+        var prg = new List<byte>();
+        prg.AddRange(Header(textSize, data.Length, 0, 0, 0, 0, 0));
+        prg.AddRange(text);
+        prg.AddRange(data);
+        prg.AddRange(stream);
+        Manifest manifest = Manifest.FromPrg(PrgFile.Parse(prg.ToArray()), V2Base);
+
+        string declarations =
+            "enum SoundCommand : u16 {\n  MUSIC = 0,\n  EFFECT = 1,\n  TIMER_EFFECT = 2,\n};\n" +
+            "enum SoundEngineMode : u8 {\n  ENGINE_STOPPED = 0,\n  ENGINE_MUSIC = 1,\n  ENGINE_TIMER_EFFECT = 2,\n  ENGINE_MUTED = 0xFF,\n};\n" +
+            "struct Entity {\n  u16 type;\n  u16 state;\n  u16 x;\n  u16 y;\n  u8 pad_08[8];\n  Entity* next;\n};\n" +
+            "struct Exit {\n  u16 side;\n  u16 x;\n};\n" +
+            "struct Pair {\n  u16 a;\n  u16 b;\n};\n" +
+            "struct SoundBooking {\n  SoundCommand command;\n  u16 param;\n  u8* stream;\n};\n" +
+            "const u16 MAGIC = 0x1234;\n" +
+            $"label dispatch_target @ {Hex8(targetAddress)};\n" +
+            $"u32 pointer_cell @ {Hex8(dataAddress + 0)};\n" +
+            $"u32 anim_frames[until 0xFFFFFFFFl] @ {Hex8(dataAddress + 4)};\n" +
+            $"u8 level_name[until 0xFFb] @ {Hex8(dataAddress + 12)};\n" +
+            $"struct Exit exits[until 0x00FFw] @ {Hex8(dataAddress + 15)};\n" +
+            $"u8 residue[2] @ {Hex8(dataAddress + 25)};\n" +
+            $"u16 magic_word @ {Hex8(dataAddress + 27)} = MAGIC;\n" +
+            $"struct Pair pairs[2] @ {Hex8(dataAddress + 29)} = {{ {{ 1w, 2 }}, {{ 3, 4 }} }};\n" +
+            $"u16 palette_default[4] @ {Hex8(dataAddress + 37)} = {{ 0x0000, 0x0777, 0x0700, 0x1234 }};\n" +
+            $"u8 pad_one @ {Hex8(dataAddress + 45)};\n" +
+            $"u32 ptr2 @ {Hex8(dataAddress + 46)} = v2_target;\n" +
+            $"SoundEngineMode sound_engine_mode @ {Hex8(dataAddress + 50)};\n" +
+            $"u8 pad_two @ {Hex8(dataAddress + 51)};\n" +
+            $"struct SoundBooking booking @ {Hex8(dataAddress + 52)} = {{ MUSIC, 7, v2_target }};\n" +
+            $"u8 tail_residue[4] @ {Hex8(dataAddress + 60)};\n";
+
+        string statements =
+            $"u16 v2_entry(u16 command @ a6 + 8, inout u32 buffer @ a6 + 12) uses(pointer_cell, magic_word, v2_target, sound_engine_mode) @ {Hex8(entryAddress)} {{\n" +
+            "  enter_frame(a6, -4);\n" +
+            "  push(a2);\n" +
+            "  push(d2l);\n" +
+            "  u8 info[2] @ a6 - 2;\n" +
+            "  s16 frame @ d4;\n" +
+            "  struct Entity* entity @ a0;\n" +
+            "  u16 word_var @ d5;\n" +
+            "  u8 done_flag @ d6b;\n" +
+            "  u16 big @ d7;\n" +
+            "  u16 popped @ a6 + 14;\n" +
+            "  d0 = command;\n" +
+            "  info[0] = d0b;\n" +
+            "  clr_b(info[1]);\n" +
+            "  frame = 5;\n" +
+            "  frame = d1;\n" +
+            "  frame += d1;\n" +
+            "  frame += 3;\n" +
+            "  frame += 9;\n" +
+            "  frame++;\n" +
+            "  frame = 0x80;\n" +
+            "  d0 = frame;\n" +
+            "  d1 = 0x80w;\n" +
+            "  d1 = 5b;\n" +
+            "  d1 = 5w;\n" +
+            "  d1 = 5l;\n" +
+            "  d0 = 0x12345678;\n" +
+            "  d0 = 5;\n" +
+            "  entity = word_var;\n" +
+            "  entity += d1;\n" +
+            "  entity += 8;\n" +
+            "  entity += word_var;\n" +
+            "  entity->x = d1;\n" +
+            "  d1 = entity->x;\n" +
+            "  sr = entity->x >= 0x80w;\n" +
+            "  sr = d2w >= 0xE8;\n" +
+            "  sr = frame > word_var;\n" +
+            "  sr = entity >= a1;\n" +
+            "  sr = test(entity->x);\n" +
+            "  sr = entity->x > 3;\n" +
+            "  done_flag = 0xFFb;\n" +
+            "  sr = test(done_flag);\n" +
+            "  d6b = sr.cs;\n" +
+            "  d0b = sr.eq;\n" +
+            "  sr.c = 1;\n" +
+            "  sr.z = 0;\n" +
+            "  sr.x = 1;\n" +
+            "  sound_engine_mode = ENGINE_MUSIC;\n" +
+            "  d1 = booking.param;\n" +
+            "  big = (u16)ENGINE_MUTED;\n" +
+            "  push(buffer);\n" +
+            "  push(d0w);\n" +
+            "  pop(popped);\n" +
+            "  pop(a2);\n" +
+            "  pop(d0w);\n" +
+            "  leave_frame(a6);\n" +
+            "  rts();\n" +
+            "}\n" +
+            $"\nvoid v2_branch() @ {Hex8(branchAddress)} {{\n" +
+            "  sr = d0w >= 5;\n" +
+            "  if (sr.ge) goto.s px_on;\n" +
+            "  goto skip;\n" +
+            "px_on:\n" +
+            "  dbranch(d0w, sr.f, loop_top);\n" +
+            "  goto.s done;\n" +
+            "loop_top:\n" +
+            "  sr = test(d0w);\n" +
+            "  if (sr.ne) goto loop_top;\n" +
+            "  goto done;\n" +
+            "skip:\n" +
+            "  rts();\n" +
+            "done:\n" +
+            "  rts();\n" +
+            "}\n" +
+            $"\nvoid v2_target() @ {Hex8(targetAddress)} {{\n  rts();\n}}\n" +
+            $"\nvoid v2_global() @ {Hex8(globalAddress)} {{\n  goto dispatch_target;\n  rts();\n}}\n" +
+            $"\nvoid v2_tbd(TBD) @ {Hex8(tbdAddress)} {{\n  rts();\n}}\n" +
+            $"\nvoid v2_flag(out bool inside @ c) @ {Hex8(flagAddress)} {{\n  sr.c = 1;\n  rts();\n}}\n";
+
+        RoundTripReport report = RoundTrip.Verify(new ProjectDocument(manifest, declarations, statements, null));
+        Check(report.Equal, "the v2 fixture compiles and round-trips byte for byte (typed literals, placement, movea/ada/addq inference, pointer fields, enums, conditions, branches, push/pop, frame)",
+            Mismatch(report));
+
+        CompileResult? compiled = report.Compiled;
+        Check(compiled is not null && compiled.Ok && compiled.Statements.Length == 65,
+            "the v2 fixture lowers 65 statements (49 entry + 10 branch + 1 target + 2 global + 1 TBD + 2 flag)",
+            compiled is null ? "no compiled result" : $"statements {compiled.Statements.Length}");
+        Check(compiled is not null && compiled.Fixups.SequenceEqual(new uint[] { (uint)(textSize + 0), (uint)(textSize + 46), (uint)(textSize + 56) }),
+            "the view's relocated slot and the two spelled pointer initializers report the three fixups",
+            compiled is null ? string.Empty : $"fixups {string.Join(",", compiled.Fixups)}");
+        var regions = compiled?.DataRegions ?? ImmutableArray<DataRegion>.Empty;
+        Check(regions.Length == 14 &&
+              regions.Any(region => region.Name == "anim_frames" && region.Length == 8) &&
+              regions.Any(region => region.Name == "level_name" && region.Length == 3) &&
+              regions.Any(region => region.Name == "exits" && region.Length == 10) &&
+              regions.Any(region => region.Name == "residue" && region.Length == 2) &&
+              regions.Any(region => region.Name == "pairs" && region.Length == 8) &&
+              regions.Any(region => region.Name == "booking" && region.Length == 8) &&
+              regions.Any(region => region.Name == "pointer_cell" && region.Length == 4),
+            "the data regions carry views and spelled pieces: [until] extents 8 and 10, the string view 3, the residue 2, the struct array 8, the booking 8",
+            string.Join(" ", regions.Select(region => $"{region.Name}:{region.Length}")));
+
+        // ---- a re-declared register alias replaces the previous alias for the following lines ----
+        byte[] aliasText = [0x30, 0x00, 0x30, 0x00, 0x4E, 0x75]; // move.w d0,d0 ; move.w d0,d0 ; rts
+        var aliasPrg = new List<byte>();
+        aliasPrg.AddRange(Header(6, 0, 0, 0, 0, 0, 0));
+        aliasPrg.AddRange(aliasText);
+        aliasPrg.AddRange([0, 0, 0, 0]);
+        Manifest aliasManifest = Manifest.FromPrg(PrgFile.Parse(aliasPrg.ToArray()), V2Base);
+        string aliasStatements =
+            $"void f(void) @ {Hex8(V2Base + 28)} {{\n" +
+            "  u16 a @ d0;\n" +
+            "  d0w = a;\n" +
+            "  u16 b @ d0;\n" +
+            "  d0w = b;\n" +
+            "  rts();\n" +
+            "}\n";
+        RoundTripReport aliasReport = RoundTrip.Verify(new ProjectDocument(aliasManifest, string.Empty, aliasStatements, null));
+        Check(aliasReport.Equal,
+            "a declared register alias replaces the previous alias for the following lines (a then b at d0; move.w d0,d0; rts)",
+            Mismatch(aliasReport));
+
+        // ---- small literal-image fixtures: typed literal spellings, struct-array indexing, a register
+        //      index on a byte pointer, a spelled [until] initializer, a signed memory shift ----
+        RoundTripReport Mini(ushort[] miniWords, byte[] miniData, int[] miniRelocs, string miniDecls,
+            string miniStatements, out Manifest miniManifest)
+        {
+            var miniText = new byte[miniWords.Length * 2];
+            for (int i = 0; i < miniWords.Length; i++)
+            {
+                miniText[i * 2] = (byte)(miniWords[i] >> 8);
+                miniText[i * 2 + 1] = (byte)(miniWords[i] & 0xFF);
+            }
+
+            byte[] miniStream = RelocationStream.Encode(miniRelocs.Select(value => (uint)value), out string? miniError);
+            if (miniError is not null)
+            {
+                throw new InvalidOperationException(miniError);
+            }
+
+            var miniPrg = new List<byte>();
+            miniPrg.AddRange(Header(miniText.Length, miniData.Length, 0, 0, 0, 0, 0));
+            miniPrg.AddRange(miniText);
+            miniPrg.AddRange(miniData);
+            miniPrg.AddRange(miniStream);
+            miniManifest = Manifest.FromPrg(PrgFile.Parse(miniPrg.ToArray()), V2Base);
+            return RoundTrip.Verify(new ProjectDocument(miniManifest, miniDecls, miniStatements, null));
+        }
+
+        string miniStart = Hex8(V2Base + 28);
+        RoundTripReport literalReport = Mini(
+            [0x103C, 0x0080, 0x303C, 0x1234, 0x303C, 0xFFFF, 0x4E75], [], [], string.Empty,
+            "void f(void) @ " + miniStart + " {\n  d0 = 0x80b;\n  d0w = $1234w;\n  d0w = -1w;\n  rts();\n}\n",
+            out _);
+        Check(literalReport.Equal,
+            "typed literals: 0x80b is move.b #$80, $1234w is move.w #$1234 and -1w is move.w #$FFFF (the suffix states the width, unary minus the sign)",
+            Mismatch(literalReport));
+
+        uint exitArrayAddress = V2Base + 28 + 8;
+        RoundTripReport structArrayReport = Mini(
+            [0x3039, (ushort)(exitArrayAddress >> 16), (ushort)exitArrayAddress, 0x4E75],
+            [0x00, 0x01, 0x00, 0x02], [],
+            "struct Exit {\n  u16 side;\n  u16 x;\n};\n" +
+            $"struct Exit exits[1] @ {Hex8(exitArrayAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n  d0w = exits[0].side;\n  rts();\n}\n",
+            out _);
+        Check(structArrayReport.Equal,
+            "a packed struct array indexed by a constant folds into the absolute address: exits[0].side is move.w abs.l,d0",
+            Mismatch(structArrayReport));
+
+        RoundTripReport indexRegisterReport = Mini(
+            [0x1030, 0x1000, 0x4E75], [], [], string.Empty,
+            "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0b = p[i];\n  rts();\n}\n",
+            out _);
+        Check(indexRegisterReport.Equal,
+            "a byte pointer indexed by a declared word register is the indexed mode (d8,An,Xn): p[i] is move.b (a0,d1.w),d0b",
+            Mismatch(indexRegisterReport));
+
+        uint untilDataAddress = V2Base + 28 + 2;
+        RoundTripReport spelledUntilReport = Mini(
+            [0x4E75], [0x00, 0x01, 0x00, 0x02, 0xFF, 0xFF], [],
+            $"u16 word_list[until 0xFFFFw] @ {Hex8(untilDataAddress)} = {{ 1, 2, 0xFFFF }};\n",
+            "void f(void) @ " + miniStart + " {\n  rts();\n}\n",
+            out _);
+        Check(spelledUntilReport.Equal && spelledUntilReport.Compiled is { } spelledCompiled &&
+              spelledCompiled.DataRegions.Any(region => region.Name == "word_list" && region.Length == 6),
+            "a spelled [until S] initializer ends after the matching terminator field (3 words = 6 bytes)",
+            Mismatch(spelledUntilReport));
+
+        uint shiftAddress = V2Base + 28 + 8;
+        RoundTripReport signedShiftReport = Mini(
+            [0xE0F9, (ushort)(shiftAddress >> 16), (ushort)shiftAddress, 0x4E75], [0x00, 0x01], [],
+            $"s16 player_x @ {Hex8(shiftAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n  player_x >>= 1;\n  rts();\n}\n",
+            out _);
+        Check(signedShiftReport.Equal,
+            "a declared s16 at memory shifted by 1 is the signed memory shift: player_x >>= 1 is asr.w abs.l",
+            Mismatch(signedShiftReport));
+
+        // ---- the named errors of design §5.5.12, at the statement's (or declaration's) line ----
+        string errorBase = Hex8(V2Base + 28);
+        var refusals = new (string Declarations, string Statements, string Fragment, string? Kind)[]
+        {
+            ("u16 player_x @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  d0l = player_x;\n  rts();\n}\n",
+             "width mismatch: 'player_x' is 2 bytes (u16), 'd0' is written long (d0l); write 'd0w = player_x' or cast the lvalue",
+             "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->foo = d0w;\n  rts();\n}\n",
+             "field 'foo' is not in 'struct Entity'", "compile"),
+            ("u16 index @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  sr = 3 < index;\n  rts();\n}\n",
+             "compare a constant on the right: write 'index > 3', not '3 < index'", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  if (sr.zz) goto done;\ndone:\n  rts();\n}\n",
+             "unknown condition 'sr.zz'", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  if (sr.x) goto done;\ndone:\n  rts();\n}\n",
+             "'sr.x' has no branch condition", "compile"),
+            (string.Empty,
+             "void f(u16 a @ d0, u16 b @ d0) @ " + errorBase + " {\n  rts();\n}\n",
+             "two bindings of one location", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  u16 a @ d0;\n  d0w = a;\n  u16 b @ d0;\n  d0w = a;\n  rts();\n}\n",
+             "'a' is not a register, a constant or a non-constant expression", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  u16 bad @ a0;\n  rts();\n}\n",
+             "an address register holds an address; declare a pointer or u32", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  enter_frame(a6, -4);\n  u16 big_local @ a6 - 6;\n  leave_frame(a6);\n  rts();\n}\n",
+             "is outside the frame", "compile"),
+            (string.Empty,
+             "void f(void) uses(nope) @ " + errorBase + " {\n  rts();\n}\n",
+             "uses names unknown symbol 'nope'", "compile"),
+            (string.Empty,
+             "void f(out bool inside @ q) @ " + errorBase + " {\n  rts();\n}\n",
+             "flag 'q' does not exist", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->x = d0l;\n  rts();\n}\n",
+             "width mismatch: field 'x' of 'struct Entity' is 2 bytes, the statement is long", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0w = *(u16*)(e + 0x50);\n  rts();\n}\n",
+             "offset +0x50 of 'struct Entity' is outside the struct (4 bytes)", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0 = 0x1FFb;\n  rts();\n}\n",
+             "0x1FFb does not fit 8 bits", "parse"),
+            (string.Empty,
+             "void f(u16* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0w = p[i];\n  rts();\n}\n",
+             "the 68000 has no scaled index; write *(u16*)(p + byte_index)", "compile"),
+            ("struct Exit {\n  u16 side;\n  u16 x;\n};\nstruct SubScreen {\n  Exit* exits;\n};\n",
+             "void f(struct SubScreen* e @ a0) @ " + errorBase + " {\n  d0w = e->exits[0].side;\n  rts();\n}\n",
+             "chained pointer access is two instructions", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0w = sr.eq;\n  rts();\n}\n",
+             "scc's target is a byte", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0 = d1;\n  rts();\n}\n",
+             "'d0' has no width: declare it or write d0w", "compile")
+        };
+        var refusalFailures = new List<string>();
+        var zeroText = new Manifest(V2Base, V2Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
+            Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
+        foreach ((string refusalDeclarations, string refusalStatements, string fragment, string? kind) in refusals)
+        {
+            CompileResult refusal = Compiler.Compile(new ProjectDocument(zeroText, refusalDeclarations, refusalStatements, null));
+            if (refusal.Ok || refusal.Error is not { } error ||
+                error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0 ||
+                (kind is not null && error.Kind != kind))
+            {
+                refusalFailures.Add(fragment + " -> " + (refusal.Error?.Locate() ?? "compiled ok"));
+            }
+        }
+
+        Check(refusalFailures.Count == 0,
+            "the v2 refusals are named errors at their line: width mismatch, unknown field, constant on the left, unknown condition, sr.x, two bindings, alias scope, address-register type, stack slot, uses, flag, field width, literal fit, scaled index, chained pointer, scc target, no width",
+            string.Join(" | ", refusalFailures));
+
+        // ---- overlap, gap and [until] not found over a literal image -----------------------------
+        byte[] imageText = new byte[32];
+        var imagePrg = new List<byte>();
+        imagePrg.AddRange(Header(8, 0, 0, 0, 0, 0, 0));
+        imagePrg.AddRange(imageText[..8]);
+        imagePrg.AddRange([0, 0, 0, 0]);
+        Manifest imageManifest = Manifest.FromPrg(PrgFile.Parse(imagePrg.ToArray()), V2Base);
+        string overlapDeclarations =
+            "u8 a_view[4] @ " + errorBase + ";\n" +
+            "u8 b_view[4] @ " + Hex8(V2Base + 28 + 2) + ";\n";
+        CompileResult overlap = Compiler.Compile(new ProjectDocument(imageManifest, overlapDeclarations,
+            "void f(void) @ " + Hex8(V2Base + 28 + 24) + " {\n  rts();\n}\n", null));
+        Check(!overlap.Ok && overlap.Error is { } overlapError &&
+              overlapError.Message.Contains("overlaps", StringComparison.Ordinal) &&
+              overlapError.Message.Contains("a_view", StringComparison.Ordinal) &&
+              overlapError.Message.Contains("b_view", StringComparison.Ordinal) &&
+              overlapError.Message.Contains(Hex8(V2Base + 28 + 2), StringComparison.Ordinal),
+            "two declarations over one address are an overlap error naming both owners and the address",
+            overlap.Error?.Locate() ?? "compiled ok");
+
+        CompileResult gap = Compiler.Compile(new ProjectDocument(imageManifest,
+            "u8 a_view[2] @ " + errorBase + ";\n",
+            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+        Check(!gap.Ok && gap.Error is { } gapError &&
+              gapError.Message.Contains("no statement or data declaration covers address " + Hex8(V2Base + 28 + 2), StringComparison.Ordinal),
+            "an uncovered byte is the existing gap error naming its address",
+            gap.Error?.Locate() ?? "compiled ok");
+
+        CompileResult untilMissing = Compiler.Compile(new ProjectDocument(imageManifest,
+            "u8 level_name[until 0xFFb] @ " + errorBase + ";\n",
+            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+        Check(!untilMissing.Ok && untilMissing.Error is { } untilError &&
+              untilError.Message.Contains("the terminator 0xFFb is not in the data at " + errorBase, StringComparison.Ordinal),
+            "a [until S] with no terminator before the image end names the address and the terminator",
+            untilMissing.Error?.Locate() ?? "compiled ok");
+        // ---- rename and retype: every kind, scope-aware, refused by name, store rows lint-clean ----
+        Console.WriteLine("12b. rename and retype — parameters, locals, fields, structs, enums, data, labels; store rows");
+        var renameDoc = new ProjectDocument(manifest, declarations, statements, null);
+
+        RenameOutcome paramRename = RenamePass.Rename(renameDoc, "command", "sound_command", "v2_entry");
+        Check(paramRename.Kind == "parameter" && paramRename.Location == "a6 + 8" && paramRename.Scope == "v2_entry" &&
+              paramRename.Project.Statements.Contains("u16 sound_command @ a6 + 8", StringComparison.Ordinal) &&
+              paramRename.Project.Statements.Contains("d0 = sound_command;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(paramRename.Project).Equal,
+            "rename parameter command -> sound_command (scope v2_entry): head, body and equal round trip; store row location a6 + 8",
+            paramRename.Location + " scope " + paramRename.Scope);
+
+        RenameOutcome localRename = RenamePass.Rename(paramRename.Project, "frame", "scan_line", "v2_entry");
+        Check(localRename.Kind == "variable" && localRename.Location == "d4" && localRename.Scope == "v2_entry" &&
+              localRename.Project.Statements.Contains("s16 scan_line @ d4;", StringComparison.Ordinal) &&
+              !localRename.Project.Statements.Contains("s16 frame @ d4;", StringComparison.Ordinal) &&
+              localRename.Project.Statements.Contains("scan_line += 9;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(localRename.Project).Equal,
+            "rename local frame -> scan_line (scope v2_entry): a register alias, d4, equal round trip");
+
+        RenameOutcome stackRename = RenamePass.Rename(localRename.Project, "info", "info_bytes", "v2_entry");
+        Check(stackRename.Kind == "variable" && stackRename.Location == "a6 - 2" &&
+              stackRename.Project.Statements.Contains("u8 info_bytes[2] @ a6 - 2;", StringComparison.Ordinal) &&
+              stackRename.Project.Statements.Contains("clr_b(info_bytes[1]);", StringComparison.Ordinal) &&
+              RoundTrip.Verify(stackRename.Project).Equal,
+            "rename local info -> info_bytes (scope v2_entry): a stack slot a6 - 2, equal round trip");
+
+        RenameOutcome labelRename = RenamePass.Rename(stackRename.Project, "loop_top", "scan_loop", "v2_branch");
+        Check(labelRename.Kind == "label" && labelRename.Scope == "v2_branch" &&
+              labelRename.Project.Statements.Contains("scan_loop:\n", StringComparison.Ordinal) &&
+              labelRename.Project.Statements.Contains("dbranch(d0w, sr.f, scan_loop);", StringComparison.Ordinal) &&
+              labelRename.Project.Statements.Contains("if (sr.ne) goto scan_loop;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(labelRename.Project).Equal,
+            "rename local label loop_top -> scan_loop (scope v2_branch): definition, dbranch and if goto rewritten, equal");
+
+        RenameOutcome fieldRename = RenamePass.Rename(labelRename.Project, "x", "pos_x", "Entity");
+        Check(fieldRename.Kind == "field" && fieldRename.Scope == "Entity" && fieldRename.Offset == "0x04" &&
+              fieldRename.Location == "field" &&
+              fieldRename.Project.Declarations.Contains("struct Entity {\n  u16 type;\n  u16 state;\n  u16 pos_x;", StringComparison.Ordinal) &&
+              fieldRename.Project.Declarations.Contains("struct Exit {\n  u16 side;\n  u16 x;", StringComparison.Ordinal) &&
+              fieldRename.Project.Statements.Contains("entity->pos_x = d1;", StringComparison.Ordinal) &&
+              fieldRename.Project.Statements.Contains("sr = test(entity->pos_x);", StringComparison.Ordinal) &&
+              RoundTrip.Verify(fieldRename.Project).Equal,
+            "rename field Entity.x -> pos_x (scope Entity, offset 0x04): struct body and every ->use rewritten, struct Exit.x untouched, equal");
+
+        RenameOutcome structRename = RenamePass.Rename(fieldRename.Project, "Entity", "Actor", null);
+        Check(structRename.Kind == "struct" &&
+              structRename.Project.Declarations.Contains("struct Actor {", StringComparison.Ordinal) &&
+              structRename.Project.Declarations.Contains("Actor* next;", StringComparison.Ordinal) &&
+              structRename.Project.Statements.Contains("struct Actor* entity @ a0;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(structRename.Project).Equal,
+            "rename struct Entity -> Actor (no scope): definition, pointer field type and the statement's local type rewritten, equal");
+
+        RenameOutcome dataRename = RenamePass.Rename(structRename.Project, "booking", "sound_request", null);
+        Check(dataRename.Kind == "struct" &&
+              dataRename.Project.Declarations.Contains("struct SoundBooking sound_request @", StringComparison.Ordinal) &&
+              dataRename.Project.Statements.Contains("d1 = sound_request.param;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(dataRename.Project).Equal,
+            "rename placed struct booking -> sound_request: declaration and member accesses rewritten, equal");
+
+        RenameOutcome constantRename = RenamePass.Rename(dataRename.Project, "ENGINE_MUTED", "ENGINE_SILENT", null);
+        Check(constantRename.Kind == "constant" &&
+              constantRename.Project.Statements.Contains("big = (u16)ENGINE_SILENT;", StringComparison.Ordinal) &&
+              constantRename.Project.Statements.Contains("sound_engine_mode = ENGINE_MUSIC;", StringComparison.Ordinal) &&
+              constantRename.Project.Declarations.Contains("ENGINE_SILENT = 0xFF,", StringComparison.Ordinal) &&
+              RoundTrip.Verify(constantRename.Project).Equal,
+            "rename enum constant ENGINE_MUTED -> ENGINE_SILENT: the cast use and the enum member rewritten, ENGINE_MUSIC untouched, equal");
+
+        RenameOutcome globalLabelRename = RenamePass.Rename(constantRename.Project, "dispatch_target", "dispatch_entry", null);
+        Check(globalLabelRename.Kind == "label" &&
+              globalLabelRename.Project.Declarations.Contains("label dispatch_entry @", StringComparison.Ordinal) &&
+              globalLabelRename.Project.Statements.Contains("goto dispatch_entry;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(globalLabelRename.Project).Equal,
+            "rename global label dispatch_target -> dispatch_entry: declaration and goto rewritten, equal");
+
+        var renameFailures = new List<string>();
+        foreach ((string old, string fresh, string? renameScope, string fragment) in new (string, string, string?, string)[]
+                 {
+                     ("no_such_name", "whatever", null, "no function, data declaration, struct"),
+                     ("x", "pos_z", null, "more than one struct"),
+                     ("command", "if", "v2_entry", "not a usable identifier"),
+                     ("command", "booking", "v2_entry", "already a global symbol"),
+                     ("command", "frame", "v2_entry", "already a local")
+                 })
+        {
+            try
+            {
+                RenamePass.Rename(renameDoc, old, fresh, renameScope);
+                renameFailures.Add($"{old}->{fresh}: accepted");
+            }
+            catch (ReverseCException error)
+            {
+                if (error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0)
+                {
+                    renameFailures.Add($"{old}->{fresh}: {error.Message}");
+                }
+            }
+        }
+
+        Check(renameFailures.Count == 0,
+            "rename refusals are named: unknown name, ambiguous field across structs, reserved new name, new name taken globally or locally",
+            string.Join(" | ", renameFailures));
+
+        // the store rows the outcomes produce pass the lint, and a second name at one place is flagged
+        var renameRows = new List<SessionName>
+        {
+            new(paramRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "sound_command", paramRename.Kind, "call site passes a command word", paramRename.Location, paramRename.Scope, paramRename.Offset),
+            new(localRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "scan_line", localRename.Kind, "the line accumulator", localRename.Location, localRename.Scope, localRename.Offset),
+            new(fieldRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "pos_x", fieldRename.Kind, "field at offset 0x04", fieldRename.Location, fieldRename.Scope, fieldRename.Offset),
+            new(structRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "Actor", structRename.Kind, "the struct definition", structRename.Location, structRename.Scope, structRename.Offset),
+            new(globalLabelRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "dispatch_entry", globalLabelRename.Kind, "the label declared here", globalLabelRename.Location, globalLabelRename.Scope, globalLabelRename.Offset)
+        };
+        var renameStore = SessionDocument.Empty(
+            SessionStore.IdOf(prg.ToArray()), SessionStore.Sha256Of(prg.ToArray()), "prg") with
+        {
+            Names = renameRows.ToImmutableArray()
+        };
+        SessionLint renameLint = SessionStore.Lint(renameStore);
+        Check(renameLint.Clean && renameRows.All(row => row.Kind is "parameter" or "variable" or "field" or "struct" or "label"),
+            "the store rows for variables and parameters at register/stack placements, struct fields (scope + hex offset), structs and labels lint clean",
+            string.Join(" | ", renameLint.Flagged.Select(flag => flag.Name + ": " + flag.Reason)));
+
+        var clashStore = renameStore with
+        {
+            Names = [.. renameStore.Names,
+                new SessionName(paramRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "other_command", "parameter", "another name for the same slot", "a6 + 8", "v2_entry")]
+        };
+        SessionLint clashLint = SessionStore.Lint(clashStore);
+        Check(!clashLint.Clean && clashLint.Flagged.Any(flag => flag.Reason.Contains("location 'a6 + 8' already named 'sound_command'", StringComparison.Ordinal)),
+            "a second parameter at the same stack placement is flagged against the first name",
+            string.Join(" | ", clashLint.Flagged.Select(flag => flag.Reason)));
+
+        var badLocationStore = renameStore with
+        {
+            Names = [.. renameStore.Names, new SessionName("00020000", "odd_name", "variable", "fact", "q9", "f")]
+        };
+        Check(!SessionStore.Lint(badLocationStore).Clean,
+            "a location that is neither register, stack slot nor field is flagged");
+
+        // ---- retype: scalar, split view, struct view, spelled-byte refusal, cast rewrites ----------------
+        Console.WriteLine("12c. retype — typed scalars and structs, view splitting, cast rewrites, equal round trip");
+
+        string residueAddress = Hex8(dataAddress + 25);
+        RetypeOutcome residueRetype = RenamePass.Retype(renameDoc, dataAddress + 25, "residue_word", ReverseCType.U16, null, 1, 0, 0);
+        Check(residueRetype.Kind == "variable" && residueRetype.Extent == 2 &&
+              residueRetype.Project.Declarations.Contains("u16 residue_word @ " + residueAddress + ";", StringComparison.Ordinal) &&
+              !residueRetype.Project.Declarations.Contains("u8 residue[2]", StringComparison.Ordinal) &&
+              RoundTrip.Verify(residueRetype.Project).Equal,
+            "retype a u8 view's bytes to a u16 scalar (residue -> residue_word): declaration replaced, equal round trip");
+
+        string titleAddress = Hex8(dataAddress + 13);
+        RetypeOutcome splitRetype = RenamePass.Retype(renameDoc, dataAddress + 13, "title_word", ReverseCType.U16, null, 1, 0, 0);
+        Check(splitRetype.Kind == "variable" && splitRetype.Extent == 2 &&
+              splitRetype.Project.Declarations.Contains("u8 level_name[1] @ " + Hex8(dataAddress + 12) + ";", StringComparison.Ordinal) &&
+              splitRetype.Project.Declarations.Contains("u16 title_word @ " + titleAddress + ";", StringComparison.Ordinal) &&
+              RoundTrip.Verify(splitRetype.Project).Equal,
+            "retype inside a [until S] view splits it: the leading byte stays u8 level_name[1], the word becomes title_word, equal");
+
+        RetypeOutcome structRetype = RenamePass.Retype(renameDoc, dataAddress + 15, "first_exit", null, "Exit", 1, 0, 0);
+        Check(structRetype.Kind == "struct" && structRetype.Extent == 4 &&
+              structRetype.Project.Declarations.Contains("struct Exit first_exit @ " + Hex8(dataAddress + 15) + ";", StringComparison.Ordinal) &&
+              structRetype.Project.Declarations.Contains("u8 d_" + (dataAddress + 19).ToString("X8", CultureInfo.InvariantCulture) + "[6] @ " + Hex8(dataAddress + 19) + ";", StringComparison.Ordinal) &&
+              RoundTrip.Verify(structRetype.Project).Equal,
+            "retype a struct array's first element to struct Exit first_exit: the view splits around it, equal");
+
+        var retypeFailures = new List<string>();
+        foreach ((uint retypeAddress, string retypeName, string fragment) in new (uint, string, string)[]
+                 {
+                     (dataAddress + 37, "palette_one", "spells its bytes"),
+                     (dataAddress + 63, "past_end_word", "outside the declaration"),
+                     (dataAddress + 300, "nowhere_word", "no placed data declaration"),
+                     (dataAddress + 25, "residue", "already exists")
+                 })
+        {
+            try
+            {
+                RenamePass.Retype(renameDoc, retypeAddress, retypeName, ReverseCType.U16, null, 1, 0, 0);
+                retypeFailures.Add($"{retypeName}: accepted");
+            }
+            catch (ReverseCException error)
+            {
+                if (error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0)
+                {
+                    retypeFailures.Add($"{retypeName}: {error.Message}");
+                }
+            }
+        }
+
+        Check(retypeFailures.Count == 0,
+            "retype refusals are named: spelled initializer, region larger than the covering view, address outside every declaration, existing name",
+            string.Join(" | ", retypeFailures));
+
+        // a struct retype rewrites the casts at its exact field offsets (player.x / player.y)
+        uint structDataAddress = V2Base + 28 + 14;
+        var structWords = new List<ushort>
+        {
+            0x3039, (ushort)(structDataAddress >> 16), (ushort)structDataAddress,
+            0x33C1, (ushort)(structDataAddress >> 16), (ushort)structDataAddress,
+            0x4E75
+        };
+        var structText = new byte[structWords.Count * 2];
+        for (int i = 0; i < structWords.Count; i++)
+        {
+            structText[i * 2] = (byte)(structWords[i] >> 8);
+            structText[i * 2 + 1] = (byte)(structWords[i] & 0xFF);
+        }
+
+        var structPrg = new List<byte>();
+        structPrg.AddRange(Header(structText.Length, 8, 0, 0, 0, 0, 0));
+        structPrg.AddRange(structText);
+        structPrg.AddRange(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+        structPrg.AddRange([0, 0, 0, 0]);
+        Manifest structManifest = Manifest.FromPrg(PrgFile.Parse(structPrg.ToArray()), V2Base);
+        string structDeclarations =
+            "struct Actor {\n  u16 x;\n  u16 y;\n};\n" +
+            "u8 actor_bytes[8] @ " + Hex8(structDataAddress) + ";\n";
+        string structStatements =
+            "void f(void) @ " + miniStart + " {\n" +
+            "  d0w = *(u16*)actor_bytes;\n" +
+            "  *(u16*)actor_bytes = d1w;\n" +
+            "  rts();\n}\n";
+        var structDoc = new ProjectDocument(structManifest, structDeclarations, structStatements, null);
+        Check(RoundTrip.Verify(structDoc).Equal, "the struct-retype fixture round-trips before the retype", Mismatch(RoundTrip.Verify(structDoc)));
+        RetypeOutcome actorRetype = RenamePass.Retype(structDoc, structDataAddress, "player", null, "Actor", 1, 0, 0);
+        Check(actorRetype.Kind == "struct" && actorRetype.Extent == 4 &&
+              actorRetype.Project.Statements.Contains("d0w = player.x;", StringComparison.Ordinal) &&
+              actorRetype.Project.Statements.Contains("player.x = d1w;", StringComparison.Ordinal) &&
+              RoundTrip.Verify(actorRetype.Project).Equal,
+            "retype bytes to struct Actor player rewrites the casts at its field offsets: *(u16*)actor_bytes -> player.x, equal",
+            actorRetype.Project.Statements);
+
+        // ---- the CLI verbs: rename, retype, compile --verify, store --lint ---------------------------
+        string projectDirectory = Path.Combine(Path.GetTempPath(), "reverse-c-rename-fixture");
+        if (Directory.Exists(projectDirectory))
+        {
+            Directory.Delete(projectDirectory, recursive: true);
+        }
+
+        Directory.CreateDirectory(Path.Combine(projectDirectory, "decl"));
+        Directory.CreateDirectory(Path.Combine(projectDirectory, "src"));
+        var manifestJson = new JsonOut();
+        manifestJson.BeginObject();
+        manifest.Write(manifestJson);
+        manifestJson.EndObject();
+        File.WriteAllText(Path.Combine(projectDirectory, "project.json"), manifestJson.ToString());
+        File.WriteAllText(Path.Combine(projectDirectory, "decl", "declarations.c"), declarations);
+        File.WriteAllText(Path.Combine(projectDirectory, "src", "statements.c"), statements);
+        string storePath = Path.Combine(Path.GetTempPath(), "reverse-c-store-fixture");
+        if (Directory.Exists(storePath))
+        {
+            Directory.Delete(storePath, recursive: true);
+        }
+
+        string renameOutput = RunCli($"rename {projectDirectory} v2_tbd v2_unknown", out int renameExit);
+        string retypeOutput = RunCli($"retype {projectDirectory} --address {Hex8(dataAddress + 25)} --name residue_word --type u16 --store {storePath} --evidence fixture", out int retypeExit);
+        string verifyOutput = RunCli($"compile --verify {projectDirectory}", out int verifyExit);
+        string lintOutput = RunCli($"session --store {storePath} --lint", out int lintExit);
+        Check(renameExit == 0 && renameOutput.Contains("\"verb\":\"rename\"", StringComparison.Ordinal) &&
+              renameOutput.Contains("\"equal\":true", StringComparison.Ordinal) &&
+              retypeExit == 0 && retypeOutput.Contains("\"verb\":\"retype\"", StringComparison.Ordinal) &&
+              retypeOutput.Contains("\"equal\":true", StringComparison.Ordinal) &&
+              verifyExit == 0 && verifyOutput.Contains("\"equal\":true", StringComparison.Ordinal) &&
+              lintExit == 0 && lintOutput.Contains("\"clean\":true", StringComparison.Ordinal) &&
+              File.ReadAllText(Path.Combine(projectDirectory, "src", "statements.c")).Contains("void v2_unknown(TBD)", StringComparison.Ordinal),
+            "CLI rename then retype in a project directory keep compile --verify equal true, and session --store --lint is clean (exit 0)",
+            $"rename {renameExit}: {renameOutput} | retype {retypeExit}: {retypeOutput} | verify {verifyExit}: {verifyOutput[..Math.Min(120, verifyOutput.Length)]} | lint {lintExit}: {lintOutput}");
+
+        string unknownRename = RunCli($"rename {projectDirectory} no_such_name whatever", out int unknownExit);
+        string ambiguousRename = RunCli($"rename {projectDirectory} x pos_z", out int ambiguousExit);
+        Check(unknownExit == 1 && unknownRename.Contains("\"ok\":false", StringComparison.Ordinal) &&
+              unknownRename.Contains("no function, data declaration", StringComparison.Ordinal) &&
+              ambiguousExit == 1 && ambiguousRename.Contains("more than one struct", StringComparison.Ordinal),
+            "CLI rename refuses an unknown name and an ambiguous field with ok:false and exit 1",
+            unknownRename + " | " + ambiguousRename);
     }
 
     static string RunCli(string arguments, out int exitCode)

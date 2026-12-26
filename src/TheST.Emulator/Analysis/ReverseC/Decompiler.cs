@@ -49,7 +49,7 @@ public sealed class NameTable
 /// sites so the typed longwords carry the references the compiler turns back into relocations.
 /// Nothing is dropped and nothing is a placeholder.
 /// </summary>
-public static class Decompiler
+public static partial class Decompiler
 {
     /// <summary>
     /// Decompile a PRG. <paramref name="emitSugars"/> is the sugar-emission switch: the default
@@ -57,7 +57,8 @@ public static class Decompiler
     /// (the owner's ruling, 2026-12-20), leaving every other site raw and annotated; false keeps
     /// every statement raw at tier 1/tier 2.
     /// </summary>
-    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = true)
+    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = true,
+        Notation notation = Notation.V2)
     {
         PrgFile prg = PrgFile.Parse(prgBytes);
         if (prg.Verdict != PrgVerdict.Prg || prg.Header is not { } header)
@@ -108,7 +109,7 @@ public static class Decompiler
             fixupAddresses.Add(unchecked(execStart + fixup));
         }
 
-        return BuildProject(manifest, cfg, image, execStart, instructions, fixupAddresses, null, emitSugars);
+        return BuildProject(manifest, cfg, image, execStart, instructions, fixupAddresses, null, emitSugars, notation);
     }
 
     /// <summary>
@@ -120,7 +121,8 @@ public static class Decompiler
     /// <c>move.l #handler,vector</c> installs. A symbol at a recovered function entry names the
     /// function; a <c>D</c> symbol names the data piece at its address.
     /// </summary>
-    public static DecompiledProject DecompileRom(byte[] image, uint loadBase, SymbolTable? symbols = null, bool emitSugars = true)
+    public static DecompiledProject DecompileRom(byte[] image, uint loadBase, SymbolTable? symbols = null, bool emitSugars = true,
+        Notation notation = Notation.V2)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (image.Length == 0 || (image.Length & 1) != 0)
@@ -158,7 +160,7 @@ public static class Decompiler
         Instruction[] instructions = Reachable(cfg, execStart, execEnd, codeSeeds, new HashSet<uint>(),
             new bool[image.Length]);
 
-        return BuildProject(manifest, cfg, image, execStart, instructions, new HashSet<uint>(), symbols, emitSugars);
+        return BuildProject(manifest, cfg, image, execStart, instructions, new HashSet<uint>(), symbols, emitSugars, notation);
     }
 
     static bool IsCandidateName(string name)
@@ -187,6 +189,14 @@ public static class Decompiler
     }
 
     static DecompiledProject BuildProject(Manifest manifest, Cfg cfg, byte[] image, uint execStart,
+        Instruction[] instructions, HashSet<uint> fixupAddresses, SymbolTable? symbols, bool emitSugars, Notation notation)
+    {
+        return notation == Notation.Old
+            ? BuildProjectOld(manifest, cfg, image, execStart, instructions, fixupAddresses, symbols, emitSugars)
+            : BuildProjectV2(manifest, cfg, image, execStart, instructions, fixupAddresses, symbols, emitSugars);
+    }
+
+    static DecompiledProject BuildProjectOld(Manifest manifest, Cfg cfg, byte[] image, uint execStart,
         Instruction[] instructions, HashSet<uint> fixupAddresses, SymbolTable? symbols, bool emitSugars)
     {
         int execLength = image.Length;
@@ -439,7 +449,7 @@ public static class Decompiler
                 }
                 else
                 {
-                    (text, tier) = RenderStatement(instruction, names);
+                    (text, tier) = RenderStatement(instruction, names, Notation.Old);
                 }
 
                 statementsText.Append("  ").Append(text).Append("  // 0x").Append(Hex8(instruction.Address))
@@ -1434,11 +1444,17 @@ public static class Decompiler
     }
 
     /// <summary>Render one instruction as its canonical statement and say which tier it is (1 operator, 2 intrinsic).</summary>
-    public static (string Text, int Tier) RenderStatement(Instruction instruction, NameTable? names = null)
+    public static (string Text, int Tier) RenderStatement(Instruction instruction, NameTable? names = null,
+        Notation notation = Notation.V2)
     {
         if (instruction.Family == M68000.Family.Illegal)
         {
             throw new ReverseCException("reversec", "decompile", 0, "illegal has no spelling: the encoding is not an instruction");
+        }
+
+        if (notation == Notation.V2)
+        {
+            return RenderStatementV2(instruction, names);
         }
 
         if (TryOperator(instruction, names, out RStmt operatorStatement))
@@ -2052,23 +2068,29 @@ public static class Renderer
         RIncDec inc => $"{(inc.Target is RIdent ? Expr(inc.Target) : "(" + Expr(inc.Target) + ")")}{(inc.Delta > 0 ? "++" : "--")};",
         RCallStmt call => $"{call.Name}({string.Join(", ", call.Args.Select(Expr))});",
         RLabel label => $"{label.Name}:",
-        RGoto go => $"goto {go.Label};",
+        RGoto go => go.Short ? $"goto.s {go.Label};" : $"goto {go.Label};",
         RIf ifs => $"if ({Expr(ifs.Condition)}) {Render(ifs.Then)}" + (ifs.Else is null ? string.Empty : $" else {Render(ifs.Else)}"),
         RWhile whiles => $"while ({Expr(whiles.Condition)}) {Render(whiles.Body)}",
         RDoWhile doWhile => $"do {Render(doWhile.Body)} while ({Expr(doWhile.Condition)});",
         RFor forLoop => $"for ({forLoop.Init}) ({Expr(forLoop.Condition)}) {forLoop.Step} {Render(forLoop.Body)}",
         RBlock block => "{ " + string.Join(" ", block.Statements.Select(Render)) + " }",
+        RLocalDecl local => $"{local.Declaration.Type.Render()} {local.Declaration.Name};",
         _ => "/* unknown statement */"
     };
 
     public static string Expr(RExpr expr) => expr switch
     {
-        RNumber number => Number(number.Value),
+        RNumber number => Number(number.Value, number.Width),
         RIdent ident => ident.Name,
         RUnary unary => unary.Op == '-' ? "-" + Expr(unary.Operand) : unary.Op + Expr(unary.Operand),
         RBinary binary => $"{Expr(binary.Left)} {Operator(binary.Op)} {Atom(binary.Right)}",
+        RRelation relation => $"{Expr(relation.Left)} {relation.Op} {Atom(relation.Right)}",
         RCall call => $"{call.Name}({string.Join(", ", call.Args.Select(Expr))})",
         RDeref deref => $"*({deref.Type.Render()}){Atom(deref.Address)}",
+        RCast cast => $"({cast.Type.Render()}){Atom(cast.Value)}",
+        RMember member => $"{Expr(member.Base)}.{member.Field}",
+        RArrow arrow => $"{Expr(arrow.Base)}->{arrow.Field}",
+        RIndex index => $"{Expr(index.Base)}[{Expr(index.Index)}]",
         RPostOp post => $"{Expr(post.Target)}{(post.Delta > 0 ? "++" : "--")}",
         RPreDec pre => "--" + Expr(pre.Target),
         _ => throw new InvalidOperationException("unknown expression")
@@ -2076,12 +2098,25 @@ public static class Renderer
 
     static string Atom(RExpr expr) => expr switch
     {
-        RBinary or RUnary or RPostOp or RPreDec => "(" + Expr(expr) + ")",
+        RBinary or RUnary or RPostOp or RPreDec or RRelation => "(" + Expr(expr) + ")",
         _ => Expr(expr)
     };
 
-    public static string Number(long value)
+    public static string Number(long value, int width = 0)
     {
+        string suffix = width switch { 1 => "b", 2 => "w", 4 => "l", _ => string.Empty };
+        if (width > 0)
+        {
+            uint masked = width == 1 ? (uint)(value & 0xFF) : width == 2 ? (uint)(value & 0xFFFF) : unchecked((uint)value);
+            if (masked < 10)
+            {
+                return masked.ToString(CultureInfo.InvariantCulture) + suffix;
+            }
+
+            string format = width == 1 ? "X2" : width == 2 ? "X4" : "X8";
+            return "0x" + masked.ToString(format, CultureInfo.InvariantCulture) + suffix;
+        }
+
         if (value >= 0 && value < 10)
         {
             return value.ToString(CultureInfo.InvariantCulture);

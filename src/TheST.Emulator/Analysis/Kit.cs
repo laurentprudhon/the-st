@@ -239,20 +239,81 @@ public static partial class Cli
         return (address, length);
     }
 
+    static JsonOut StoreLintVerb(string storeDirectory)
+    {
+        string analyses = Path.Combine(storeDirectory, "analyses");
+        string[] files = Directory.Exists(analyses)
+            ? Directory.GetFiles(analyses, "*.json").OrderBy(path => path, StringComparer.Ordinal).ToArray()
+            : [];
+        int total = 0;
+        int accepted = 0;
+        var flagged = new List<(string Document, SessionFlag Flag)>();
+        foreach (string file in files)
+        {
+            SessionDocument document = SessionStore.Parse(File.ReadAllText(file));
+            SessionLint verdict = SessionStore.Lint(document);
+            total += document.Names.Length;
+            accepted += document.Names.Length - verdict.Flagged.Length;
+            foreach (SessionFlag flag in verdict.Flagged)
+            {
+                flagged.Add((document.Id, flag));
+            }
+        }
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "session").Prop("action", "store-lint")
+            .Prop("documents", files.Length).Prop("names", total).Prop("accepted", accepted)
+            .Prop("clean", flagged.Count == 0);
+        json.BeginArray("flagged");
+        foreach ((string document, SessionFlag flag) in flagged)
+        {
+            json.BeginObject();
+            json.Prop("document", document).Prop("address", flag.Address).Prop("name", flag.Name).Prop("reason", flag.Reason);
+            json.EndObject();
+        }
+
+        json.EndArray();
+        json.EndObject();
+        return json;
+    }
+
     // =========================================================================================
     // session <image> [--store <dir>] [--lint] [--merge <file>]
     // =========================================================================================
 
     static JsonOut SessionVerb(List<string> arguments)
     {
+        bool lint = false;
         if (arguments.Count == 0 || arguments[0].StartsWith("--", StringComparison.Ordinal))
         {
-            throw new ArgumentException("session needs an image: session <image> [--store <dir>] [--lint] [--merge <file>]");
+            // Store-wide lint: session --store <dir> --lint (no image) checks every analysis in the store.
+            string? directory = null;
+            for (int index = 0; index < arguments.Count; index++)
+            {
+                switch (arguments[index])
+                {
+                    case "--store":
+                        directory = Next(arguments, ref index, "--store");
+                        break;
+                    case "--lint":
+                        lint = true;
+                        break;
+                    default:
+                        throw new ArgumentException($"unknown session option '{arguments[index]}'; session <image> [--store <dir>] [--lint] [--merge <file>] or session --store <dir> --lint");
+                }
+            }
+
+            if (!lint || directory is null)
+            {
+                throw new ArgumentException("session needs an image: session <image> [--store <dir>] [--lint] [--merge <file>], or session --store <dir> --lint for the whole store");
+            }
+
+            return StoreLintVerb(directory);
         }
 
         string imagePath = arguments[0];
         string storeDirectory = Path.Combine(AppContext.BaseDirectory, "store");
-        bool lint = false;
         string? mergePath = null;
         for (int index = 1; index < arguments.Count; index++)
         {
@@ -426,6 +487,7 @@ public static partial class Cli
         uint loadBase = 0;
         bool baseGiven = false;
         bool emitSugars = true;
+        ReverseC.Notation notation = ReverseC.Notation.V2;
         string skillSource = Path.Combine(".hermes", "skills", "the-st-disk-analysis");
         var disks = new List<string>();
         for (int index = 1; index < arguments.Count; index++)
@@ -450,6 +512,9 @@ public static partial class Cli
                     break;
                 case "--no-sugars":
                     emitSugars = false;
+                    break;
+                case "--notation":
+                    notation = ParseNotation(Next(arguments, ref index, "--notation"));
                     break;
                 case "--disks":
                     disks.Add(Next(arguments, ref index, "--disks"));
@@ -506,11 +571,11 @@ public static partial class Cli
             }
 
             SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
-            decompiled = Decompiler.DecompileRom(inputBytes, loadBase, symbols, emitSugars);
+            decompiled = Decompiler.DecompileRom(inputBytes, loadBase, symbols, emitSugars, notation);
         }
         else
         {
-            decompiled = Decompiler.Decompile(inputBytes, loadBase, emitSugars);
+            decompiled = Decompiler.Decompile(inputBytes, loadBase, emitSugars, notation);
         }
 
         string inputKind = isRom ? "rom" : "prg";

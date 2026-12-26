@@ -116,8 +116,8 @@ internal static class EmutosStepChecks
         EmutosStatement? named = emutos.At(0x00E00000);
         EmutosStatement? main = emutos.At(0x00E00030);
         Check(named is not null && named.Function == "__text" && main is not null && main.Function == "_main" &&
-              main.Text.Contains("bra_w(", StringComparison.Ordinal),
-            "a TOS function address answers its EmuTOS symbol name and its reversible-C statement (_main at 0x00E00030)",
+              main.Text.Contains("goto ", StringComparison.Ordinal),
+            "a TOS function address answers its EmuTOS symbol name and its reversible-C statement (_main at 0x00E00030: goto run_00E0004E)",
             main is null ? "none" : $"0x{main.Address:X8} {main.Function} line {main.Line}: {main.Text}");
 
         EmutosStatement? byLine = main is null ? null : emutos.AtLine(main.Line);
@@ -189,7 +189,7 @@ internal static class EmutosStepChecks
                   entry.GetProperty("function").GetString() == "_main" &&
                   entry.GetProperty("line").GetInt32() > 0 &&
                   entry.GetProperty("address").GetUInt32() == 0x00E00030 &&
-                  (entry.GetProperty("statement").GetString() ?? "").Contains("bra_w(", StringComparison.Ordinal);
+                  (entry.GetProperty("statement").GetString() ?? "").Contains("goto ", StringComparison.Ordinal);
         Check(ok,
             "at 0x00E00030 the projection answers function _main, its statement line and the statement",
             answer.Value ?? answer.Error ?? "(none)");

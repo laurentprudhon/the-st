@@ -69,11 +69,9 @@ public static class GuideCitations
 
     const string HexToken = @"0x([0-9A-Fa-f]+)";
 
-    static readonly Regex FunctionPattern = new(@"^\w+ (\w+)\([^)]*\)\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    static readonly Regex BlockHeadPattern = new(@"^\w+ (\w+)\([^)]*\)\s*@\s*0x([0-9A-Fa-f]+)\s*\{\s*$", RegexOptions.CultureInvariant);
+    static readonly Regex FunctionPattern = new(@"^[A-Za-z_]\w*\s*\*?\s+(\w+)\([^)]*\)\s*(?:uses\s*\([^)]*\)\s*)?@\s*0x([0-9A-Fa-f]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+    static readonly Regex BlockHeadPattern = new(@"^[A-Za-z_]\w*\s*\*?\s+(\w+)\([^)]*\)\s*(?:uses\s*\([^)]*\)\s*)?@\s*0x([0-9A-Fa-f]+)\s*\{\s*$", RegexOptions.CultureInvariant);
     static readonly Regex BlockClosePattern = new(@"^\}\s*$", RegexOptions.CultureInvariant);
-    static readonly Regex ArrayPattern = new(@"(\w+)\[(\d+)\]\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.CultureInvariant);
-    static readonly Regex StructPattern = new(@"struct\s+\w+\s+(\w+)\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.CultureInvariant);
     static readonly Regex HexValuePattern = new(HexToken, RegexOptions.CultureInvariant);
     static readonly Regex IdentifierPattern = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant);
 
@@ -168,34 +166,64 @@ public static class GuideCitations
             int arrays = 0;
             int arraysKept = 0;
             int arraysSkipped = 0;
-            foreach (Match match in ArrayPattern.Matches(document.Declarations))
+
+            // The declaration vocabulary is read through the compiler's own parser (v2: typed scalars,
+            // structs, enums, arrays and [until S] views — the same shapes the compiler compiles).
+            byte[] image = manifest.IsRom
+                ? manifest.OriginalText
+                : [.. manifest.OriginalText, .. manifest.OriginalData];
+            RTranslationUnit unit = Parser.ParseProject(document.Declarations, string.Empty);
+            var structSizes = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (RStruct structure in unit.Structs)
             {
-                if (!TryHex(match.Groups[3].Value, out uint address) ||
-                    !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int size))
+                int size = 0;
+                foreach (RField field in structure.Fields)
+                {
+                    size += DeclarationElementSize(field.Type, structSizes) * Math.Max(1, field.ArrayLength);
+                }
+
+                structSizes[structure.Name] = size;
+            }
+
+            foreach (RDataDecl declaration in unit.Data)
+            {
+                if (declaration.IsMachineObject || declaration.Place is not { Kind: RPlacementKind.Absolute } placement ||
+                    declaration.Address is not { } address)
                 {
                     continue;
                 }
 
-                vocabulary.AddName(match.Groups[1].Value, address);
+                vocabulary.AddName(declaration.Name, address);
                 declarations++;
+                bool isArray = declaration.ArrayLength > 0 || declaration.IsUntil;
+                if (!isArray)
+                {
+                    continue;
+                }
+
                 arrays++;
-                if (imageLength > 0 && (long)size * 100 > (long)imageLength * BlobSpanPercent)
+                int element = DeclarationElementSize(declaration.Type, structSizes);
+                int extent = -1;
+                if (element > 0)
+                {
+                    extent = declaration.IsUntil
+                        ? ScanUntil(image, manifest.ImageStart, address, element, declaration.UntilValue, declaration.UntilWidth)
+                        : element * Math.Max(1, declaration.ArrayLength);
+                }
+
+                if (extent <= 0 || (imageLength > 0 && (long)extent * 100 > (long)imageLength * BlobSpanPercent))
                 {
                     arraysSkipped++;
                     continue;
                 }
 
                 arraysKept++;
-                vocabulary.Ranges.Add((address, unchecked(address + (uint)size)));
+                vocabulary.Ranges.Add((address, unchecked(address + (uint)extent)));
             }
 
-            foreach (Match match in StructPattern.Matches(document.Declarations))
+            foreach (RGlobalLabel label in unit.Labels)
             {
-                if (TryHex(match.Groups[2].Value, out uint address))
-                {
-                    vocabulary.AddName(match.Groups[1].Value, address);
-                    declarations++;
-                }
+                vocabulary.AddName(label.Name, label.Address);
             }
 
             AddCText(vocabulary, document.Statements);
@@ -376,6 +404,61 @@ public static class GuideCitations
         string block = string.Join("\n", lines[start..(endLine + 1)]);
         string fenced = "```c\n" + block + "\n```";
         return new CitationExcerpt(function, blockAddress, endLine - start + 1, fenced);
+    }
+
+    static int DeclarationElementSize(ReverseCType type, Dictionary<string, int> structSizes) => type.Kind switch
+    {
+        ReverseCTypeKind.Struct => structSizes.TryGetValue(type.StructName!, out int size) ? size : 0,
+        ReverseCTypeKind.Pointer => 4,
+        ReverseCTypeKind.Enum => type.Underlying?.Size ?? 0,
+        _ => type.Size
+    };
+
+    /// <summary>The extent of a <c>[until S]</c> declaration: the byte scan the compiler performs, answered -1 when S is not found.</summary>
+    static int ScanUntil(byte[] image, uint execStart, uint address, int stride, long terminator, int width)
+    {
+        if (width <= 0 || stride <= 0 || address < execStart)
+        {
+            return -1;
+        }
+
+        var wanted = new byte[width];
+        uint masked = width switch
+        {
+            1 => (uint)(terminator & 0xFF),
+            2 => (uint)(terminator & 0xFFFF),
+            _ => unchecked((uint)terminator)
+        };
+        for (int i = 0; i < width; i++)
+        {
+            wanted[i] = (byte)(masked >> (8 * (width - 1 - i)));
+        }
+
+        long start = (long)address - execStart;
+        for (long slot = 0; ; slot++)
+        {
+            long at = start + slot * stride;
+            if (at < 0 || at + width > image.Length)
+            {
+                return -1;
+            }
+
+            bool match = true;
+            for (int i = 0; i < width; i++)
+            {
+                if (image[at + i] != wanted[i])
+                {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match)
+            {
+                long extent = slot * stride + width;
+                return extent > int.MaxValue ? -1 : (int)extent;
+            }
+        }
     }
 
     static void AddCText(Vocabulary vocabulary, string text)

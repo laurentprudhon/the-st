@@ -37,7 +37,9 @@ fi
 
 mkdir -p "$OUT"
 
-# The project document: the symbol-seeded ROM decompile (one statement per instruction, sugars on).
+# The project document: the symbol-seeded ROM decompile in the v2 notation (one statement per
+# instruction, sugars on) — the default emitter since #553; the shipped artifact is v2 since #554.
+# `--notation old` remains in the CLI for the projects still on the legacy emitter (#555).
 "$CLI" decompile "$ROM" --base 0x00e00000 --symbols "$SYM" --src "$SRC" --out "$OUT/project.json"
 
 # The embedded copy: a gzip with a fixed header (mtime 0, no file name) so a rebuild is byte-identical.
