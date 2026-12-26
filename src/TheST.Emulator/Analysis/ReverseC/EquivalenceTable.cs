@@ -331,7 +331,9 @@ public static class EquivalenceTable
         text = Regex.Replace(text, @"-(?=0x[0-9A-F]+\b|\d+\b)", string.Empty);
         text = Regex.Replace(text, @"\b0x[0-9A-F]+\b", "N");
         text = Regex.Replace(text, @"\b\d+\b", "N");
-        return Regex.Replace(text, @"(\+\sXn)\s\+\sN\b", "$1");
+        text = Regex.Replace(text, @"\bd([0-7])\b", "dN");
+        text = Regex.Replace(text, @"(?<![A-Za-z0-9_])(0x[0-9A-Fa-f]+|\d+)([bwl])\b", "N$2");
+        return Regex.Replace(text, @"(\+\sXn)\s+\+\sN\b", "$1");
     }
 
     /// <summary>The row key the document's rows are compared on.</summary>

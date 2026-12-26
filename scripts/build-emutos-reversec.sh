@@ -37,8 +37,9 @@ fi
 
 mkdir -p "$OUT"
 
-# The project document: the symbol-seeded ROM decompile (one statement per instruction, sugars on).
-"$CLI" decompile "$ROM" --base 0x00e00000 --symbols "$SYM" --src "$SRC" --out "$OUT/project.json"
+# The project document: the symbol-seeded ROM decompile in the legacy notation (one statement per
+# instruction, sugars on) — the shipped artifact stays old-notation until #554 regenerates it.
+"$CLI" decompile "$ROM" --base 0x00e00000 --symbols "$SYM" --src "$SRC" --notation old --out "$OUT/project.json"
 
 # The embedded copy: a gzip with a fixed header (mtime 0, no file name) so a rebuild is byte-identical.
 python3 - "$OUT/project.json" "$OUT/project.json.gz" <<'PY'

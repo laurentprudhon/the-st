@@ -50,7 +50,7 @@ total — and tier 3 the sugars: the branch sugars over `b<cc>_s/_w` and the cat
 `SugarRegistry` (fixed call patterns, not instructions of their own). This table is tier 1 and tier 2.
 
 **The counts** (on the sha above): 78 decoder families, 77 decodable (Illegal has no spelling: vector
-4); **1 799 rows — 690 operator and 1 109 intrinsic**; the 15 addressing modes are the decoder's own
+4); **1 839 rows — 726 operator and 1 113 intrinsic**; the 15 addressing modes are the decoder's own
 `OperandKind` members, all 15 used; the zero-extension sweep of the 65 536 first words lands
 45 815 instructions on a row (19 721 are Illegal and refused).
 
@@ -184,7 +184,7 @@ rows of the equivalence — the owner's ruling of §7 changes the surface of a t
 instruction any row names.
 
 <!-- BEGIN GENERATED TABLE — check-lowering-table --write -->
-rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused)
+rows 1,839 — operator 726, intrinsic 1,113; families 77 of 78 (Illegal refused)
 
 | operand kind (`OperandKind`) | mode |
 |---|---|
@@ -206,7 +206,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 
 | family | rows | operator | intrinsic | sizes | modes |
 |---|---:|---:|---:|---|---|
-| Move | 339 | 102 | 237 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
+| Move | 377 | 142 | 235 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Movea | 26 | 13 | 13 | w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Moveq | 1 | 1 | 0 | — | #imm, Dn |
 | Movem | 32 | 0 | 32 | w, l | (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An) |
@@ -222,15 +222,15 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | MoveToCcr | 12 | 0 | 12 | w | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), CCR, Dn |
 | MoveUsp | 2 | 0 | 2 | l | An, USP |
 | Andi | 29 | 27 | 2 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), CCR, Dn, SR |
-| Ori | 29 | 27 | 2 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), CCR, Dn, SR |
+| Ori | 31 | 29 | 2 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), CCR, Dn, SR |
 | Eori | 29 | 27 | 2 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), CCR, Dn, SR |
-| Add | 62 | 59 | 3 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
-| Adda | 26 | 12 | 14 | w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
+| Add | 62 | 57 | 5 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
+| Adda | 26 | 11 | 15 | w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Addi | 43 | 27 | 16 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), Dn |
 | Addq | 57 | 56 | 1 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Addx | 6 | 0 | 6 | b, w, l | -(An), Dn |
-| Sub | 62 | 59 | 3 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
-| Suba | 26 | 12 | 14 | w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
+| Sub | 62 | 57 | 5 | b, w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
+| Suba | 26 | 11 | 15 | w, l | #imm, (An), (An)+, (d16,An), (d16,PC), (d8,An,Xn), (d8,PC,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Subi | 43 | 27 | 16 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), Dn |
 | Subq | 57 | 56 | 1 | b, w, l | #imm, (An), (An)+, (d16,An), (d8,An,Xn), (xxx).l, (xxx).w, -(An), An, Dn |
 | Subx | 6 | 0 | 6 | b, w, l | -(An), Dn |
@@ -284,20 +284,19 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | Stop | 1 | 0 | 1 | — | #imm |
 | Reset | 1 | 0 | 1 | — | — |
 
-### Move — 339 rows
+### Move — 377 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| b | #imm, (An) | `*(u8*)a0 = 1;` | 1 | `move.b #$01,(a0)` | 10BC 0001 | `move_b(1, *(u8*)a0);` |
-| b | #imm, (An)+ | `*(u8*)(a0++) = 1;` | 1 | `move.b #$01,(a0)+` | 10FC 0001 | `move_b(1, *(u8*)(a0++));` |
-| b | #imm, (d16,An) | `*(u8*)(a0 + 1) = 1;` | 1 | `move.b #$01,1(a0)` | 117C 0001 0001 | `move_b(1, *(u8*)(a0 + 1));` |
-| b | #imm, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = 1;` | 1 | `move.b #$01,1(a0,d0.w)` | 11BC 0001 0001 | `move_b(1, *(u8*)(a0 + d0w + 1));` |
-| b | #imm, (xxx).l | `*(u8*)0x00010001 = 1;` | 1 | `move.b #$01,$00010001` | 13FC 0001 0001 0001 | `move_b(1, *(u8*)0x00010001);` |
-| b | #imm, (xxx).l | `*(u8*)abs_l(0) = 0;` | 1 | `move.b #$00,$00000000` | 13FC 0000 0000 0000 | `move_b(0, *(u8*)abs_l(0));` |
-| b | #imm, (xxx).w | `*(u8*)1 = 1;` | 1 | `move.b #$01,$00000001` | 11FC 0001 0001 | `move_b(1, *(u8*)1);` |
-| b | #imm, -(An) | `*(u8*)(--a0) = 1;` | 1 | `move.b #$01,-(a0)` | 113C 0001 | `move_b(1, *(u8*)(--a0));` |
-| b | #imm, Dn | `d0b = 0x80;` | 1 | `move.b #$80,d0` | 103C 0080 | `move_b(0x80, d0b);` |
-| b | #imm, Dn | `move_b(1, d0b);` | 2 | `move.b #$01,d0` | 103C 0001 | — |
+| b | #imm, (An) | `*(u8*)a0 = 1b;` | 1 | `move.b #$01,(a0)` | 10BC 0001 | `move_b(1, *(u8*)a0);` |
+| b | #imm, (An)+ | `*(u8*)(a0++) = 1b;` | 1 | `move.b #$01,(a0)+` | 10FC 0001 | `move_b(1, *(u8*)(a0++));` |
+| b | #imm, (d16,An) | `*(u8*)(a0 + 1) = 1b;` | 1 | `move.b #$01,1(a0)` | 117C 0001 0001 | `move_b(1, *(u8*)(a0 + 1));` |
+| b | #imm, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = 1b;` | 1 | `move.b #$01,1(a0,d0.w)` | 11BC 0001 0001 | `move_b(1, *(u8*)(a0 + d0w + 1));` |
+| b | #imm, (xxx).l | `*(u8*)0x00010001 = 1b;` | 1 | `move.b #$01,$00010001` | 13FC 0001 0001 0001 | `move_b(1, *(u8*)0x00010001);` |
+| b | #imm, (xxx).l | `*(u8*)abs_l(0) = 0b;` | 1 | `move.b #$00,$00000000` | 13FC 0000 0000 0000 | `move_b(0, *(u8*)abs_l(0));` |
+| b | #imm, (xxx).w | `*(u8*)1 = 1b;` | 1 | `move.b #$01,$00000001` | 11FC 0001 0001 | `move_b(1, *(u8*)1);` |
+| b | #imm, -(An) | `*(u8*)(--a0) = 1b;` | 1 | `move.b #$01,-(a0)` | 113C 0001 | `move_b(1, *(u8*)(--a0));` |
+| b | #imm, Dn | `d0 = 1b;` | 1 | `move.b #$01,d0` | 103C 0001 | `move_b(1, d0b);` |
 | b | (An)+, (An) | `move_b(*(u8*)(a0++), *(u8*)a0);` | 2 | `move.b (a0)+,(a0)` | 1098 | — |
 | b | (An)+, (An)+ | `move_b(*(u8*)(a0++), *(u8*)(a0++));` | 2 | `move.b (a0)+,(a0)+` | 10D8 | — |
 | b | (An)+, (d16,An) | `move_b(*(u8*)(a0++), *(u8*)(a0 + 1));` | 2 | `move.b (a0)+,1(a0)` | 1158 0001 | — |
@@ -306,7 +305,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (An)+, (xxx).l | `move_b(*(u8*)(a0++), *(u8*)abs_l(0xFFFF8800));` | 2 | `move.b (a0)+,$FFFF8800` | 13D8 FFFF 8800 | — |
 | b | (An)+, (xxx).w | `move_b(*(u8*)(a0++), *(u8*)1);` | 2 | `move.b (a0)+,$00000001` | 11D8 0001 | — |
 | b | (An)+, -(An) | `move_b(*(u8*)(a0++), *(u8*)(--a0));` | 2 | `move.b (a0)+,-(a0)` | 1118 | — |
-| b | (An)+, Dn | `d0b = *(u8*)(a0++);` | 1 | `move.b (a0)+,d0` | 1018 | `move_b(*(u8*)(a0++), d0b);` |
+| b | (An)+, Dn | `d0 = *(u8*)(a0++);` | 1 | `move.b (a0)+,d0` | 1018 | `move_b(*(u8*)(a0++), d0b);` |
 | b | (An), (An) | `move_b(*(u8*)a0, *(u8*)a0);` | 2 | `move.b (a0),(a0)` | 1090 | — |
 | b | (An), (An)+ | `move_b(*(u8*)a0, *(u8*)(a0++));` | 2 | `move.b (a0),(a0)+` | 10D0 | — |
 | b | (An), (d16,An) | `move_b(*(u8*)a0, *(u8*)(a0 + 1));` | 2 | `move.b (a0),1(a0)` | 1150 0001 | — |
@@ -315,7 +314,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (An), (xxx).l | `move_b(*(u8*)a0, *(u8*)abs_l(0xFFFF8800));` | 2 | `move.b (a0),$FFFF8800` | 13D0 FFFF 8800 | — |
 | b | (An), (xxx).w | `move_b(*(u8*)a0, *(u8*)1);` | 2 | `move.b (a0),$00000001` | 11D0 0001 | — |
 | b | (An), -(An) | `move_b(*(u8*)a0, *(u8*)(--a0));` | 2 | `move.b (a0),-(a0)` | 1110 | — |
-| b | (An), Dn | `d0b = *(u8*)a0;` | 1 | `move.b (a0),d0` | 1010 | `move_b(*(u8*)a0, d0b);` |
+| b | (An), Dn | `d0 = *(u8*)a0;` | 1 | `move.b (a0),d0` | 1010 | `move_b(*(u8*)a0, d0b);` |
 | b | (d16,An), (An) | `move_b(*(u8*)(a0 + 1), *(u8*)a0);` | 2 | `move.b 1(a0),(a0)` | 10A8 0001 | — |
 | b | (d16,An), (An)+ | `move_b(*(u8*)(a0 + 1), *(u8*)(a0++));` | 2 | `move.b 1(a0),(a0)+` | 10E8 0001 | — |
 | b | (d16,An), (d16,An) | `move_b(*(u8*)(a0 + 1), *(u8*)(a0 + 1));` | 2 | `move.b 1(a0),1(a0)` | 1168 0001 0001 | — |
@@ -324,7 +323,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (d16,An), (xxx).l | `move_b(*(u8*)(a0 + 0), *(u8*)abs_l(0));` | 2 | `move.b 0(a0),$00000000` | 13E8 0000 0000 0000 | — |
 | b | (d16,An), (xxx).w | `move_b(*(u8*)(a0 + 1), *(u8*)1);` | 2 | `move.b 1(a0),$00000001` | 11E8 0001 0001 | — |
 | b | (d16,An), -(An) | `move_b(*(u8*)(a0 + 1), *(u8*)(--a0));` | 2 | `move.b 1(a0),-(a0)` | 1128 0001 | — |
-| b | (d16,An), Dn | `d0b = *(u8*)(a0 + 1);` | 1 | `move.b 1(a0),d0` | 1028 0001 | `move_b(*(u8*)(a0 + 1), d0b);` |
+| b | (d16,An), Dn | `d0 = *(u8*)(a0 + 1);` | 1 | `move.b 1(a0),d0` | 1028 0001 | `move_b(*(u8*)(a0 + 1), d0b);` |
 | b | (d16,PC), (An) | `move_b(*(u8*)(pc + 0x00010003), *(u8*)a0);` | 2 | `move.b $00010003(pc),(a0)` | 10BA 0001 | — |
 | b | (d16,PC), (An)+ | `move_b(*(u8*)(pc + 0x00010003), *(u8*)(a0++));` | 2 | `move.b $00010003(pc),(a0)+` | 10FA 0001 | — |
 | b | (d16,PC), (d16,An) | `move_b(*(u8*)(pc + 0x00010003), *(u8*)(a0 + 1));` | 2 | `move.b $00010003(pc),1(a0)` | 117A 0001 0001 | — |
@@ -333,7 +332,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (d16,PC), (xxx).l | `move_b(*(u8*)(pc + 0x00010002), *(u8*)abs_l(0));` | 2 | `move.b $00010002(pc),$00000000` | 13FA 0000 0000 0000 | — |
 | b | (d16,PC), (xxx).w | `move_b(*(u8*)(pc + 0x00010003), *(u8*)1);` | 2 | `move.b $00010003(pc),$00000001` | 11FA 0001 0001 | — |
 | b | (d16,PC), -(An) | `move_b(*(u8*)(pc + 0x00010003), *(u8*)(--a0));` | 2 | `move.b $00010003(pc),-(a0)` | 113A 0001 | — |
-| b | (d16,PC), Dn | `d0b = *(u8*)(pc + 0x00010003);` | 1 | `move.b $00010003(pc),d0` | 103A 0001 | `move_b(*(u8*)(pc + 0x00010003), d0b);` |
+| b | (d16,PC), Dn | `d0 = *(u8*)(pc + 0x00010003);` | 1 | `move.b $00010003(pc),d0` | 103A 0001 | `move_b(*(u8*)(pc + 0x00010003), d0b);` |
 | b | (d8,An,Xn), (An) | `move_b(*(u8*)(a0 + d0w + 1), *(u8*)a0);` | 2 | `move.b 1(a0,d0.w),(a0)` | 10B0 0001 | — |
 | b | (d8,An,Xn), (An)+ | `move_b(*(u8*)(a0 + d0w + 1), *(u8*)(a0++));` | 2 | `move.b 1(a0,d0.w),(a0)+` | 10F0 0001 | — |
 | b | (d8,An,Xn), (d16,An) | `move_b(*(u8*)(a0 + d0w + 1), *(u8*)(a0 + 1));` | 2 | `move.b 1(a0,d0.w),1(a0)` | 1170 0001 0001 | — |
@@ -342,7 +341,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (d8,An,Xn), (xxx).l | `move_b(*(u8*)(a0 + d0w), *(u8*)abs_l(0));` | 2 | `move.b 0(a0,d0.w),$00000000` | 13F0 0000 0000 0000 | — |
 | b | (d8,An,Xn), (xxx).w | `move_b(*(u8*)(a0 + d0w + 1), *(u8*)1);` | 2 | `move.b 1(a0,d0.w),$00000001` | 11F0 0001 0001 | — |
 | b | (d8,An,Xn), -(An) | `move_b(*(u8*)(a0 + d0w + 1), *(u8*)(--a0));` | 2 | `move.b 1(a0,d0.w),-(a0)` | 1130 0001 | — |
-| b | (d8,An,Xn), Dn | `d0b = *(u8*)(a0 + d0w + 1);` | 1 | `move.b 1(a0,d0.w),d0` | 1030 0001 | `move_b(*(u8*)(a0 + d0w + 1), d0b);` |
+| b | (d8,An,Xn), Dn | `d0 = *(u8*)(a0 + d0w + 1);` | 1 | `move.b 1(a0,d0.w),d0` | 1030 0001 | `move_b(*(u8*)(a0 + d0w + 1), d0b);` |
 | b | (d8,PC,Xn), (An) | `move_b(*(u8*)(pc + d0w + 0x00010003), *(u8*)a0);` | 2 | `move.b $00010003(pc,d0.w),(a0)` | 10BB 0001 | — |
 | b | (d8,PC,Xn), (An)+ | `move_b(*(u8*)(pc + d0w + 0x00010003), *(u8*)(a0++));` | 2 | `move.b $00010003(pc,d0.w),(a0)+` | 10FB 0001 | — |
 | b | (d8,PC,Xn), (d16,An) | `move_b(*(u8*)(pc + d0w + 0x00010003), *(u8*)(a0 + 1));` | 2 | `move.b $00010003(pc,d0.w),1(a0)` | 117B 0001 0001 | — |
@@ -351,7 +350,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (d8,PC,Xn), (xxx).l | `move_b(*(u8*)(pc + d0w + 0x00010002), *(u8*)abs_l(0));` | 2 | `move.b $00010002(pc,d0.w),$00000000` | 13FB 0000 0000 0000 | — |
 | b | (d8,PC,Xn), (xxx).w | `move_b(*(u8*)(pc + d0w + 0x00010003), *(u8*)1);` | 2 | `move.b $00010003(pc,d0.w),$00000001` | 11FB 0001 0001 | — |
 | b | (d8,PC,Xn), -(An) | `move_b(*(u8*)(pc + d0w + 0x00010003), *(u8*)(--a0));` | 2 | `move.b $00010003(pc,d0.w),-(a0)` | 113B 0001 | — |
-| b | (d8,PC,Xn), Dn | `d0b = *(u8*)(pc + d0w + 0x00010003);` | 1 | `move.b $00010003(pc,d0.w),d0` | 103B 0001 | `move_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
+| b | (d8,PC,Xn), Dn | `d0 = *(u8*)(pc + d0w + 0x00010003);` | 1 | `move.b $00010003(pc,d0.w),d0` | 103B 0001 | `move_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
 | b | (xxx).l, (An) | `move_b(*(u8*)0x00010001, *(u8*)a0);` | 2 | `move.b $00010001,(a0)` | 10B9 0001 0001 | — |
 | b | (xxx).l, (An) | `move_b(*(u8*)abs_l(0xFFFF8800), *(u8*)a0);` | 2 | `move.b $FFFF8800,(a0)` | 10B9 FFFF 8800 | — |
 | b | (xxx).l, (An)+ | `move_b(*(u8*)0x00010001, *(u8*)(a0++));` | 2 | `move.b $00010001,(a0)+` | 10F9 0001 0001 | — |
@@ -366,8 +365,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (xxx).l, (xxx).w | `move_b(*(u8*)abs_l(0xFFFF8800), *(u8*)0xFFFFFFFF);` | 2 | `move.b $FFFF8800,$00FFFFFF` | 11F9 FFFF 8800 FFFF | — |
 | b | (xxx).l, -(An) | `move_b(*(u8*)0x00010001, *(u8*)(--a0));` | 2 | `move.b $00010001,-(a0)` | 1139 0001 0001 | — |
 | b | (xxx).l, -(An) | `move_b(*(u8*)abs_l(0xFFFF8800), *(u8*)(--a0));` | 2 | `move.b $FFFF8800,-(a0)` | 1139 FFFF 8800 | — |
-| b | (xxx).l, Dn | `d0b = *(u8*)0x00010001;` | 1 | `move.b $00010001,d0` | 1039 0001 0001 | `move_b(*(u8*)0x00010001, d0b);` |
-| b | (xxx).l, Dn | `d0b = *(u8*)abs_l(0xFFFF8800);` | 1 | `move.b $FFFF8800,d0` | 1039 FFFF 8800 | `move_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
+| b | (xxx).l, Dn | `d0 = *(u8*)0x00010001;` | 1 | `move.b $00010001,d0` | 1039 0001 0001 | `move_b(*(u8*)0x00010001, d0b);` |
+| b | (xxx).l, Dn | `d0 = *(u8*)abs_l(0xFFFF8800);` | 1 | `move.b $FFFF8800,d0` | 1039 FFFF 8800 | `move_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
 | b | (xxx).w, (An) | `move_b(*(u8*)1, *(u8*)a0);` | 2 | `move.b $00000001,(a0)` | 10B8 0001 | — |
 | b | (xxx).w, (An)+ | `move_b(*(u8*)1, *(u8*)(a0++));` | 2 | `move.b $00000001,(a0)+` | 10F8 0001 | — |
 | b | (xxx).w, (d16,An) | `move_b(*(u8*)1, *(u8*)(a0 + 1));` | 2 | `move.b $00000001,1(a0)` | 1178 0001 0001 | — |
@@ -376,7 +375,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | (xxx).w, (xxx).l | `move_b(*(u8*)0, *(u8*)abs_l(0));` | 2 | `move.b $00000000,$00000000` | 13F8 0000 0000 0000 | — |
 | b | (xxx).w, (xxx).w | `move_b(*(u8*)1, *(u8*)1);` | 2 | `move.b $00000001,$00000001` | 11F8 0001 0001 | — |
 | b | (xxx).w, -(An) | `move_b(*(u8*)1, *(u8*)(--a0));` | 2 | `move.b $00000001,-(a0)` | 1138 0001 | — |
-| b | (xxx).w, Dn | `d0b = *(u8*)1;` | 1 | `move.b $00000001,d0` | 1038 0001 | `move_b(*(u8*)1, d0b);` |
+| b | (xxx).w, Dn | `d0 = *(u8*)1;` | 1 | `move.b $00000001,d0` | 1038 0001 | `move_b(*(u8*)1, d0b);` |
 | b | -(An), (An) | `move_b(*(u8*)(--a0), *(u8*)a0);` | 2 | `move.b -(a0),(a0)` | 10A0 | — |
 | b | -(An), (An)+ | `move_b(*(u8*)(--a0), *(u8*)(a0++));` | 2 | `move.b -(a0),(a0)+` | 10E0 | — |
 | b | -(An), (d16,An) | `move_b(*(u8*)(--a0), *(u8*)(a0 + 1));` | 2 | `move.b -(a0),1(a0)` | 1160 0001 | — |
@@ -385,35 +384,44 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | b | -(An), (xxx).l | `move_b(*(u8*)(--a0), *(u8*)abs_l(0xFFFF8800));` | 2 | `move.b -(a0),$FFFF8800` | 13E0 FFFF 8800 | — |
 | b | -(An), (xxx).w | `move_b(*(u8*)(--a0), *(u8*)1);` | 2 | `move.b -(a0),$00000001` | 11E0 0001 | — |
 | b | -(An), -(An) | `move_b(*(u8*)(--a0), *(u8*)(--a0));` | 2 | `move.b -(a0),-(a0)` | 1120 | — |
-| b | -(An), Dn | `d0b = *(u8*)(--a0);` | 1 | `move.b -(a0),d0` | 1020 | `move_b(*(u8*)(--a0), d0b);` |
-| b | Dn, (An) | `*(u8*)a0 = d0b;` | 1 | `move.b d0,(a0)` | 1080 | `move_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) = d0b;` | 1 | `move.b d0,(a0)+` | 10C0 | `move_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) = d0b;` | 1 | `move.b d0,1(a0)` | 1140 0001 | `move_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = d0b;` | 1 | `move.b d0,1(a0,d0.w)` | 1180 0001 | `move_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 = d0b;` | 1 | `move.b d0,$00010001` | 13C0 0001 0001 | `move_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) = d0b;` | 1 | `move.b d0,$FFFF8800` | 13C0 FFFF 8800 | `move_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 = d0b;` | 1 | `move.b d0,$00000001` | 11C0 0001 | `move_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) = d0b;` | 1 | `move.b d0,-(a0)` | 1100 | `move_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b = d0b;` | 1 | `move.b d0,d0` | 1000 | `move_b(d0b, d0b);` |
-| w | #imm, (An) | `*(u16*)a0 = 1;` | 1 | `move.w #$0001,(a0)` | 30BC 0001 | `move_w(1, *(u16*)a0);` |
-| w | #imm, (An)+ | `*(u16*)(a0++) = 1;` | 1 | `move.w #$0001,(a0)+` | 30FC 0001 | `move_w(1, *(u16*)(a0++));` |
-| w | #imm, (d16,An) | `*(u16*)(a0 + 1) = 1;` | 1 | `move.w #$0001,1(a0)` | 317C 0001 0001 | `move_w(1, *(u16*)(a0 + 1));` |
-| w | #imm, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) = 1;` | 1 | `move.w #$0001,1(a0,d0.w)` | 31BC 0001 0001 | `move_w(1, *(u16*)(a0 + d0w + 1));` |
-| w | #imm, (xxx).l | `*(u16*)0x00010001 = 1;` | 1 | `move.w #$0001,$00010001` | 33FC 0001 0001 0001 | `move_w(1, *(u16*)0x00010001);` |
-| w | #imm, (xxx).l | `*(u16*)abs_l(0) = 0;` | 1 | `move.w #$0000,$00000000` | 33FC 0000 0000 0000 | `move_w(0, *(u16*)abs_l(0));` |
-| w | #imm, (xxx).w | `*(u16*)1 = 1;` | 1 | `move.w #$0001,$00000001` | 31FC 0001 0001 | `move_w(1, *(u16*)1);` |
-| w | #imm, -(An) | `*(u16*)(--a0) = 1;` | 1 | `move.w #$0001,-(a0)` | 313C 0001 | `move_w(1, *(u16*)(--a0));` |
-| w | #imm, Dn | `d0w = 0x80;` | 1 | `move.w #$0080,d0` | 303C 0080 | `move_w(0x80, d0w);` |
-| w | #imm, Dn | `move_w(1, d0w);` | 2 | `move.w #$0001,d0` | 303C 0001 | — |
+| b | -(An), Dn | `d0 = *(u8*)(--a0);` | 1 | `move.b -(a0),d0` | 1020 | `move_b(*(u8*)(--a0), d0b);` |
+| b | Dn, (An) | `*(u8*)a0 = d0;` | 1 | `move.b d0,(a0)` | 1080 | `move_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) = d0;` | 1 | `move.b d0,(a0)+` | 10C0 | `move_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) = d0;` | 1 | `move.b d0,1(a0)` | 1140 0001 | `move_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = d0;` | 1 | `move.b d0,1(a0,d0.w)` | 1180 0001 | `move_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 = d0;` | 1 | `move.b d0,$00010001` | 13C0 0001 0001 | `move_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) = d0;` | 1 | `move.b d0,$FFFF8800` | 13C0 FFFF 8800 | `move_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 = d0;` | 1 | `move.b d0,$00000001` | 11C0 0001 | `move_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) = d0;` | 1 | `move.b d0,-(a0)` | 1100 | `move_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 = d0b;` | 1 | `move.b d0,d0` | 1000 | `move_b(d0b, d0b);` |
+| w | #imm, (An) | `*(u16*)a0 = 1w;` | 1 | `move.w #$0001,(a0)` | 30BC 0001 | `move_w(1, *(u16*)a0);` |
+| w | #imm, (An)+ | `*(u16*)(a0++) = 1w;` | 1 | `move.w #$0001,(a0)+` | 30FC 0001 | `move_w(1, *(u16*)(a0++));` |
+| w | #imm, (d16,An) | `*(u16*)(a0 + 1) = 1w;` | 1 | `move.w #$0001,1(a0)` | 317C 0001 0001 | `move_w(1, *(u16*)(a0 + 1));` |
+| w | #imm, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) = 1w;` | 1 | `move.w #$0001,1(a0,d0.w)` | 31BC 0001 0001 | `move_w(1, *(u16*)(a0 + d0w + 1));` |
+| w | #imm, (xxx).l | `*(u16*)0x00010001 = 1w;` | 1 | `move.w #$0001,$00010001` | 33FC 0001 0001 0001 | `move_w(1, *(u16*)0x00010001);` |
+| w | #imm, (xxx).l | `*(u16*)abs_l(0) = 0w;` | 1 | `move.w #$0000,$00000000` | 33FC 0000 0000 0000 | `move_w(0, *(u16*)abs_l(0));` |
+| w | #imm, (xxx).w | `*(u16*)1 = 1w;` | 1 | `move.w #$0001,$00000001` | 31FC 0001 0001 | `move_w(1, *(u16*)1);` |
+| w | #imm, -(An) | `*(u16*)(--a0) = 1w;` | 1 | `move.w #$0001,-(a0)` | 313C 0001 | `move_w(1, *(u16*)(--a0));` |
+| w | #imm, Dn | `d0 = 1w;` | 1 | `move.w #$0001,d0` | 303C 0001 | `move_w(1, d0w);` |
 | w | (An)+, (An) | `move_w(*(u16*)(a0++), *(u16*)a0);` | 2 | `move.w (a0)+,(a0)` | 3098 | — |
+| w | (An)+, (An) | `pop(*(u16*)a0);` | 1 | `move.w (sp)+,(a0)` | 309F | `move_w(*(u16*)(sp++), *(u16*)a0);` |
 | w | (An)+, (An)+ | `move_w(*(u16*)(a0++), *(u16*)(a0++));` | 2 | `move.w (a0)+,(a0)+` | 30D8 | — |
+| w | (An)+, (An)+ | `pop(*(u16*)(a0++));` | 1 | `move.w (sp)+,(a0)+` | 30DF | `move_w(*(u16*)(sp++), *(u16*)(a0++));` |
 | w | (An)+, (d16,An) | `move_w(*(u16*)(a0++), *(u16*)(a0 + 1));` | 2 | `move.w (a0)+,1(a0)` | 3158 0001 | — |
+| w | (An)+, (d16,An) | `pop(*(u16*)(a0 + 1));` | 1 | `move.w (sp)+,1(a0)` | 315F 0001 | `move_w(*(u16*)(sp++), *(u16*)(a0 + 1));` |
 | w | (An)+, (d8,An,Xn) | `move_w(*(u16*)(a0++), *(u16*)(a0 + d0w + 1));` | 2 | `move.w (a0)+,1(a0,d0.w)` | 3198 0001 | — |
+| w | (An)+, (d8,An,Xn) | `pop(*(u16*)(a0 + d0w + 1));` | 1 | `move.w (sp)+,1(a0,d0.w)` | 319F 0001 | `move_w(*(u16*)(sp++), *(u16*)(a0 + d0w + 1));` |
 | w | (An)+, (xxx).l | `move_w(*(u16*)(a0++), *(u16*)0x00010001);` | 2 | `move.w (a0)+,$00010001` | 33D8 0001 0001 | — |
 | w | (An)+, (xxx).l | `move_w(*(u16*)(a0++), *(u16*)abs_l(0xFFFF8800));` | 2 | `move.w (a0)+,$FFFF8800` | 33D8 FFFF 8800 | — |
+| w | (An)+, (xxx).l | `pop(*(u16*)0x00010001);` | 1 | `move.w (sp)+,$00010001` | 33DF 0001 0001 | `move_w(*(u16*)(sp++), *(u16*)0x00010001);` |
+| w | (An)+, (xxx).l | `pop(*(u16*)abs_l(0xFFFF8800));` | 1 | `move.w (sp)+,$FFFF8800` | 33DF FFFF 8800 | `move_w(*(u16*)(sp++), *(u16*)abs_l(0xFFFF8800));` |
 | w | (An)+, (xxx).w | `move_w(*(u16*)(a0++), *(u16*)1);` | 2 | `move.w (a0)+,$00000001` | 31D8 0001 | — |
+| w | (An)+, (xxx).w | `pop(*(u16*)1);` | 1 | `move.w (sp)+,$00000001` | 31DF 0001 | `move_w(*(u16*)(sp++), *(u16*)1);` |
 | w | (An)+, -(An) | `move_w(*(u16*)(a0++), *(u16*)(--a0));` | 2 | `move.w (a0)+,-(a0)` | 3118 | — |
-| w | (An)+, Dn | `d0w = *(u16*)(a0++);` | 1 | `move.w (a0)+,d0` | 3018 | `move_w(*(u16*)(a0++), d0w);` |
+| w | (An)+, -(An) | `pop(*(u16*)(--a0));` | 1 | `move.w (sp)+,-(a0)` | 311F | `move_w(*(u16*)(sp++), *(u16*)(--a0));` |
+| w | (An)+, -(An) | `push(*(u16*)(a0++));` | 1 | `move.w (a0)+,-(sp)` | 3F18 | `move_w(*(u16*)(a0++), *(u16*)(--sp));` |
+| w | (An)+, Dn | `d0 = *(u16*)(a0++);` | 1 | `move.w (a0)+,d0` | 3018 | `move_w(*(u16*)(a0++), d0w);` |
+| w | (An)+, Dn | `pop(d0w);` | 1 | `move.w (sp)+,d0` | 301F | `move_w(*(u16*)(sp++), d0w);` |
 | w | (An), (An) | `move_w(*(u16*)a0, *(u16*)a0);` | 2 | `move.w (a0),(a0)` | 3090 | — |
 | w | (An), (An)+ | `move_w(*(u16*)a0, *(u16*)(a0++));` | 2 | `move.w (a0),(a0)+` | 30D0 | — |
 | w | (An), (d16,An) | `move_w(*(u16*)a0, *(u16*)(a0 + 1));` | 2 | `move.w (a0),1(a0)` | 3150 0001 | — |
@@ -422,7 +430,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (An), (xxx).l | `move_w(*(u16*)a0, *(u16*)abs_l(0xFFFF8800));` | 2 | `move.w (a0),$FFFF8800` | 33D0 FFFF 8800 | — |
 | w | (An), (xxx).w | `move_w(*(u16*)a0, *(u16*)1);` | 2 | `move.w (a0),$00000001` | 31D0 0001 | — |
 | w | (An), -(An) | `move_w(*(u16*)a0, *(u16*)(--a0));` | 2 | `move.w (a0),-(a0)` | 3110 | — |
-| w | (An), Dn | `d0w = *(u16*)a0;` | 1 | `move.w (a0),d0` | 3010 | `move_w(*(u16*)a0, d0w);` |
+| w | (An), -(An) | `push(*(u16*)a0);` | 1 | `move.w (a0),-(sp)` | 3F10 | `move_w(*(u16*)a0, *(u16*)(--sp));` |
+| w | (An), Dn | `d0 = *(u16*)a0;` | 1 | `move.w (a0),d0` | 3010 | `move_w(*(u16*)a0, d0w);` |
 | w | (d16,An), (An) | `move_w(*(u16*)(a0 + 1), *(u16*)a0);` | 2 | `move.w 1(a0),(a0)` | 30A8 0001 | — |
 | w | (d16,An), (An)+ | `move_w(*(u16*)(a0 + 1), *(u16*)(a0++));` | 2 | `move.w 1(a0),(a0)+` | 30E8 0001 | — |
 | w | (d16,An), (d16,An) | `move_w(*(u16*)(a0 + 1), *(u16*)(a0 + 1));` | 2 | `move.w 1(a0),1(a0)` | 3168 0001 0001 | — |
@@ -431,7 +440,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (d16,An), (xxx).l | `move_w(*(u16*)(a0 + 0), *(u16*)abs_l(0));` | 2 | `move.w 0(a0),$00000000` | 33E8 0000 0000 0000 | — |
 | w | (d16,An), (xxx).w | `move_w(*(u16*)(a0 + 1), *(u16*)1);` | 2 | `move.w 1(a0),$00000001` | 31E8 0001 0001 | — |
 | w | (d16,An), -(An) | `move_w(*(u16*)(a0 + 1), *(u16*)(--a0));` | 2 | `move.w 1(a0),-(a0)` | 3128 0001 | — |
-| w | (d16,An), Dn | `d0w = *(u16*)(a0 + 1);` | 1 | `move.w 1(a0),d0` | 3028 0001 | `move_w(*(u16*)(a0 + 1), d0w);` |
+| w | (d16,An), -(An) | `push(*(u16*)(a0 + 1));` | 1 | `move.w 1(a0),-(sp)` | 3F28 0001 | `move_w(*(u16*)(a0 + 1), *(u16*)(--sp));` |
+| w | (d16,An), Dn | `d0 = *(u16*)(a0 + 1);` | 1 | `move.w 1(a0),d0` | 3028 0001 | `move_w(*(u16*)(a0 + 1), d0w);` |
 | w | (d16,PC), (An) | `move_w(*(u16*)(pc + 0x00010003), *(u16*)a0);` | 2 | `move.w $00010003(pc),(a0)` | 30BA 0001 | — |
 | w | (d16,PC), (An)+ | `move_w(*(u16*)(pc + 0x00010003), *(u16*)(a0++));` | 2 | `move.w $00010003(pc),(a0)+` | 30FA 0001 | — |
 | w | (d16,PC), (d16,An) | `move_w(*(u16*)(pc + 0x00010003), *(u16*)(a0 + 1));` | 2 | `move.w $00010003(pc),1(a0)` | 317A 0001 0001 | — |
@@ -440,7 +450,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (d16,PC), (xxx).l | `move_w(*(u16*)(pc + 0x00010002), *(u16*)abs_l(0));` | 2 | `move.w $00010002(pc),$00000000` | 33FA 0000 0000 0000 | — |
 | w | (d16,PC), (xxx).w | `move_w(*(u16*)(pc + 0x00010003), *(u16*)1);` | 2 | `move.w $00010003(pc),$00000001` | 31FA 0001 0001 | — |
 | w | (d16,PC), -(An) | `move_w(*(u16*)(pc + 0x00010003), *(u16*)(--a0));` | 2 | `move.w $00010003(pc),-(a0)` | 313A 0001 | — |
-| w | (d16,PC), Dn | `d0w = *(u16*)(pc + 0x00010003);` | 1 | `move.w $00010003(pc),d0` | 303A 0001 | `move_w(*(u16*)(pc + 0x00010003), d0w);` |
+| w | (d16,PC), -(An) | `push(*(u16*)(pc + 0x00010003));` | 1 | `move.w $00010003(pc),-(sp)` | 3F3A 0001 | `move_w(*(u16*)(pc + 0x00010003), *(u16*)(--sp));` |
+| w | (d16,PC), Dn | `d0 = *(u16*)(pc + 0x00010003);` | 1 | `move.w $00010003(pc),d0` | 303A 0001 | `move_w(*(u16*)(pc + 0x00010003), d0w);` |
 | w | (d8,An,Xn), (An) | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)a0);` | 2 | `move.w 1(a0,d0.w),(a0)` | 30B0 0001 | — |
 | w | (d8,An,Xn), (An)+ | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)(a0++));` | 2 | `move.w 1(a0,d0.w),(a0)+` | 30F0 0001 | — |
 | w | (d8,An,Xn), (d16,An) | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)(a0 + 1));` | 2 | `move.w 1(a0,d0.w),1(a0)` | 3170 0001 0001 | — |
@@ -449,7 +460,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (d8,An,Xn), (xxx).l | `move_w(*(u16*)(a0 + d0w), *(u16*)abs_l(0));` | 2 | `move.w 0(a0,d0.w),$00000000` | 33F0 0000 0000 0000 | — |
 | w | (d8,An,Xn), (xxx).w | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)1);` | 2 | `move.w 1(a0,d0.w),$00000001` | 31F0 0001 0001 | — |
 | w | (d8,An,Xn), -(An) | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)(--a0));` | 2 | `move.w 1(a0,d0.w),-(a0)` | 3130 0001 | — |
-| w | (d8,An,Xn), Dn | `d0w = *(u16*)(a0 + d0w + 1);` | 1 | `move.w 1(a0,d0.w),d0` | 3030 0001 | `move_w(*(u16*)(a0 + d0w + 1), d0w);` |
+| w | (d8,An,Xn), -(An) | `push(*(u16*)(a0 + d0w + 1));` | 1 | `move.w 1(a0,d0.w),-(sp)` | 3F30 0001 | `move_w(*(u16*)(a0 + d0w + 1), *(u16*)(--sp));` |
+| w | (d8,An,Xn), Dn | `d0 = *(u16*)(a0 + d0w + 1);` | 1 | `move.w 1(a0,d0.w),d0` | 3030 0001 | `move_w(*(u16*)(a0 + d0w + 1), d0w);` |
 | w | (d8,PC,Xn), (An) | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)a0);` | 2 | `move.w $00010003(pc,d0.w),(a0)` | 30BB 0001 | — |
 | w | (d8,PC,Xn), (An)+ | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)(a0++));` | 2 | `move.w $00010003(pc,d0.w),(a0)+` | 30FB 0001 | — |
 | w | (d8,PC,Xn), (d16,An) | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)(a0 + 1));` | 2 | `move.w $00010003(pc,d0.w),1(a0)` | 317B 0001 0001 | — |
@@ -458,7 +470,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (d8,PC,Xn), (xxx).l | `move_w(*(u16*)(pc + d0w + 0x00010002), *(u16*)abs_l(0));` | 2 | `move.w $00010002(pc,d0.w),$00000000` | 33FB 0000 0000 0000 | — |
 | w | (d8,PC,Xn), (xxx).w | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)1);` | 2 | `move.w $00010003(pc,d0.w),$00000001` | 31FB 0001 0001 | — |
 | w | (d8,PC,Xn), -(An) | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)(--a0));` | 2 | `move.w $00010003(pc,d0.w),-(a0)` | 313B 0001 | — |
-| w | (d8,PC,Xn), Dn | `d0w = *(u16*)(pc + d0w + 0x00010003);` | 1 | `move.w $00010003(pc,d0.w),d0` | 303B 0001 | `move_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
+| w | (d8,PC,Xn), -(An) | `push(*(u16*)(pc + d0w + 0x00010003));` | 1 | `move.w $00010003(pc,d0.w),-(sp)` | 3F3B 0001 | `move_w(*(u16*)(pc + d0w + 0x00010003), *(u16*)(--sp));` |
+| w | (d8,PC,Xn), Dn | `d0 = *(u16*)(pc + d0w + 0x00010003);` | 1 | `move.w $00010003(pc,d0.w),d0` | 303B 0001 | `move_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
 | w | (xxx).l, (An) | `move_w(*(u16*)0x00010001, *(u16*)a0);` | 2 | `move.w $00010001,(a0)` | 30B9 0001 0001 | — |
 | w | (xxx).l, (An) | `move_w(*(u16*)abs_l(0xFFFF8800), *(u16*)a0);` | 2 | `move.w $FFFF8800,(a0)` | 30B9 FFFF 8800 | — |
 | w | (xxx).l, (An)+ | `move_w(*(u16*)0x00010001, *(u16*)(a0++));` | 2 | `move.w $00010001,(a0)+` | 30F9 0001 0001 | — |
@@ -473,8 +486,10 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (xxx).l, (xxx).w | `move_w(*(u16*)abs_l(0xFFFF8800), *(u16*)0xFFFFFFFF);` | 2 | `move.w $FFFF8800,$00FFFFFF` | 31F9 FFFF 8800 FFFF | — |
 | w | (xxx).l, -(An) | `move_w(*(u16*)0x00010001, *(u16*)(--a0));` | 2 | `move.w $00010001,-(a0)` | 3139 0001 0001 | — |
 | w | (xxx).l, -(An) | `move_w(*(u16*)abs_l(0xFFFF8800), *(u16*)(--a0));` | 2 | `move.w $FFFF8800,-(a0)` | 3139 FFFF 8800 | — |
-| w | (xxx).l, Dn | `d0w = *(u16*)0x00010001;` | 1 | `move.w $00010001,d0` | 3039 0001 0001 | `move_w(*(u16*)0x00010001, d0w);` |
-| w | (xxx).l, Dn | `d0w = *(u16*)abs_l(0xFFFF8800);` | 1 | `move.w $FFFF8800,d0` | 3039 FFFF 8800 | `move_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
+| w | (xxx).l, -(An) | `push(*(u16*)0x00010001);` | 1 | `move.w $00010001,-(sp)` | 3F39 0001 0001 | `move_w(*(u16*)0x00010001, *(u16*)(--sp));` |
+| w | (xxx).l, -(An) | `push(*(u16*)abs_l(0xFFFF8800));` | 1 | `move.w $FFFF8800,-(sp)` | 3F39 FFFF 8800 | `move_w(*(u16*)abs_l(0xFFFF8800), *(u16*)(--sp));` |
+| w | (xxx).l, Dn | `d0 = *(u16*)0x00010001;` | 1 | `move.w $00010001,d0` | 3039 0001 0001 | `move_w(*(u16*)0x00010001, d0w);` |
+| w | (xxx).l, Dn | `d0 = *(u16*)abs_l(0xFFFF8800);` | 1 | `move.w $FFFF8800,d0` | 3039 FFFF 8800 | `move_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
 | w | (xxx).w, (An) | `move_w(*(u16*)1, *(u16*)a0);` | 2 | `move.w $00000001,(a0)` | 30B8 0001 | — |
 | w | (xxx).w, (An)+ | `move_w(*(u16*)1, *(u16*)(a0++));` | 2 | `move.w $00000001,(a0)+` | 30F8 0001 | — |
 | w | (xxx).w, (d16,An) | `move_w(*(u16*)1, *(u16*)(a0 + 1));` | 2 | `move.w $00000001,1(a0)` | 3178 0001 0001 | — |
@@ -483,7 +498,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | (xxx).w, (xxx).l | `move_w(*(u16*)0, *(u16*)abs_l(0));` | 2 | `move.w $00000000,$00000000` | 33F8 0000 0000 0000 | — |
 | w | (xxx).w, (xxx).w | `move_w(*(u16*)1, *(u16*)1);` | 2 | `move.w $00000001,$00000001` | 31F8 0001 0001 | — |
 | w | (xxx).w, -(An) | `move_w(*(u16*)1, *(u16*)(--a0));` | 2 | `move.w $00000001,-(a0)` | 3138 0001 | — |
-| w | (xxx).w, Dn | `d0w = *(u16*)1;` | 1 | `move.w $00000001,d0` | 3038 0001 | `move_w(*(u16*)1, d0w);` |
+| w | (xxx).w, -(An) | `push(*(u16*)1);` | 1 | `move.w $00000001,-(sp)` | 3F38 0001 | `move_w(*(u16*)1, *(u16*)(--sp));` |
+| w | (xxx).w, Dn | `d0 = *(u16*)1;` | 1 | `move.w $00000001,d0` | 3038 0001 | `move_w(*(u16*)1, d0w);` |
 | w | -(An), (An) | `move_w(*(u16*)(--a0), *(u16*)a0);` | 2 | `move.w -(a0),(a0)` | 30A0 | — |
 | w | -(An), (An)+ | `move_w(*(u16*)(--a0), *(u16*)(a0++));` | 2 | `move.w -(a0),(a0)+` | 30E0 | — |
 | w | -(An), (d16,An) | `move_w(*(u16*)(--a0), *(u16*)(a0 + 1));` | 2 | `move.w -(a0),1(a0)` | 3160 0001 | — |
@@ -492,7 +508,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | -(An), (xxx).l | `move_w(*(u16*)(--a0), *(u16*)abs_l(0xFFFF8800));` | 2 | `move.w -(a0),$FFFF8800` | 33E0 FFFF 8800 | — |
 | w | -(An), (xxx).w | `move_w(*(u16*)(--a0), *(u16*)1);` | 2 | `move.w -(a0),$00000001` | 31E0 0001 | — |
 | w | -(An), -(An) | `move_w(*(u16*)(--a0), *(u16*)(--a0));` | 2 | `move.w -(a0),-(a0)` | 3120 | — |
-| w | -(An), Dn | `d0w = *(u16*)(--a0);` | 1 | `move.w -(a0),d0` | 3020 | `move_w(*(u16*)(--a0), d0w);` |
+| w | -(An), -(An) | `push(*(u16*)(--a0));` | 1 | `move.w -(a0),-(sp)` | 3F20 | `move_w(*(u16*)(--a0), *(u16*)(--sp));` |
+| w | -(An), Dn | `d0 = *(u16*)(--a0);` | 1 | `move.w -(a0),d0` | 3020 | `move_w(*(u16*)(--a0), d0w);` |
 | w | An, (An) | `*(u16*)a0 = a0;` | 1 | `move.w a0,(a0)` | 3088 | `move_w(a0, *(u16*)a0);` |
 | w | An, (An)+ | `*(u16*)(a0++) = a0;` | 1 | `move.w a0,(a0)+` | 30C8 | `move_w(a0, *(u16*)(a0++));` |
 | w | An, (d16,An) | `*(u16*)(a0 + 1) = a0;` | 1 | `move.w a0,1(a0)` | 3148 0001 | `move_w(a0, *(u16*)(a0 + 1));` |
@@ -501,35 +518,45 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | An, (xxx).l | `*(u16*)abs_l(0xFFFF8800) = a0;` | 1 | `move.w a0,$FFFF8800` | 33C8 FFFF 8800 | `move_w(a0, *(u16*)abs_l(0xFFFF8800));` |
 | w | An, (xxx).w | `*(u16*)1 = a0;` | 1 | `move.w a0,$00000001` | 31C8 0001 | `move_w(a0, *(u16*)1);` |
 | w | An, -(An) | `*(u16*)(--a0) = a0;` | 1 | `move.w a0,-(a0)` | 3108 | `move_w(a0, *(u16*)(--a0));` |
-| w | An, Dn | `d0w = a0;` | 1 | `move.w a0,d0` | 3008 | `move_w(a0, d0w);` |
-| w | Dn, (An) | `*(u16*)a0 = d0w;` | 1 | `move.w d0,(a0)` | 3080 | `move_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) = d0w;` | 1 | `move.w d0,(a0)+` | 30C0 | `move_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) = d0w;` | 1 | `move.w d0,1(a0)` | 3140 0001 | `move_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) = d0w;` | 1 | `move.w d0,1(a0,d0.w)` | 3180 0001 | `move_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 = d0w;` | 1 | `move.w d0,$00010001` | 33C0 0001 0001 | `move_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) = d0w;` | 1 | `move.w d0,$FFFF8800` | 33C0 FFFF 8800 | `move_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 = d0w;` | 1 | `move.w d0,$00000001` | 31C0 0001 | `move_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) = d0w;` | 1 | `move.w d0,-(a0)` | 3100 | `move_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w = d0w;` | 1 | `move.w d0,d0` | 3000 | `move_w(d0w, d0w);` |
-| l | #imm, (An) | `*(u32*)a0 = 0x00010001;` | 1 | `move.l #$00010001,(a0)` | 20BC 0001 0001 | `move_l(0x00010001, *(u32*)a0);` |
-| l | #imm, (An)+ | `*(u32*)(a0++) = 0x00010001;` | 1 | `move.l #$00010001,(a0)+` | 20FC 0001 0001 | `move_l(0x00010001, *(u32*)(a0++));` |
-| l | #imm, (d16,An) | `*(u32*)(a0 + 1) = 0x00010001;` | 1 | `move.l #$00010001,1(a0)` | 217C 0001 0001 0001 | `move_l(0x00010001, *(u32*)(a0 + 1));` |
-| l | #imm, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) = 0x00010001;` | 1 | `move.l #$00010001,1(a0,d0.w)` | 21BC 0001 0001 0001 | `move_l(0x00010001, *(u32*)(a0 + d0w + 1));` |
-| l | #imm, (xxx).l | `*(u32*)0x00010001 = 0x00010001;` | 1 | `move.l #$00010001,$00010001` | 23FC 0001 0001 0001 0001 | `move_l(0x00010001, *(u32*)0x00010001);` |
-| l | #imm, (xxx).l | `*(u32*)abs_l(0xFFFF8800) = 0xFFFF8800;` | 1 | `move.l #$FFFF8800,$FFFF8800` | 23FC FFFF 8800 FFFF 8800 | `move_l(0xFFFF8800, *(u32*)abs_l(0xFFFF8800));` |
-| l | #imm, (xxx).w | `*(u32*)1 = 0x00010001;` | 1 | `move.l #$00010001,$00000001` | 21FC 0001 0001 0001 | `move_l(0x00010001, *(u32*)1);` |
-| l | #imm, -(An) | `*(u32*)(--a0) = 0x00010001;` | 1 | `move.l #$00010001,-(a0)` | 213C 0001 0001 | `move_l(0x00010001, *(u32*)(--a0));` |
-| l | #imm, Dn | `d0l = 0x00010001;` | 1 | `move.l #$00010001,d0` | 203C 0001 0001 | `move_l(0x00010001, d0l);` |
-| l | #imm, Dn | `move_l(0, d0l);` | 2 | `move.l #$00000000,d0` | 203C 0000 0000 | — |
+| w | An, Dn | `move_w(a0, d0w);` | 2 | `move.w a0,d0` | 3008 | — |
+| w | Dn, (An) | `*(u16*)a0 = d0;` | 1 | `move.w d0,(a0)` | 3080 | `move_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) = d0;` | 1 | `move.w d0,(a0)+` | 30C0 | `move_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) = d0;` | 1 | `move.w d0,1(a0)` | 3140 0001 | `move_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) = d0;` | 1 | `move.w d0,1(a0,d0.w)` | 3180 0001 | `move_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 = d0;` | 1 | `move.w d0,$00010001` | 33C0 0001 0001 | `move_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) = d0;` | 1 | `move.w d0,$FFFF8800` | 33C0 FFFF 8800 | `move_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 = d0;` | 1 | `move.w d0,$00000001` | 31C0 0001 | `move_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) = d0;` | 1 | `move.w d0,-(a0)` | 3100 | `move_w(d0w, *(u16*)(--a0));` |
+| w | Dn, -(An) | `push(d0w);` | 1 | `move.w d0,-(sp)` | 3F00 | `move_w(d0w, *(u16*)(--sp));` |
+| w | Dn, Dn | `d0 = d0w;` | 1 | `move.w d0,d0` | 3000 | `move_w(d0w, d0w);` |
+| l | #imm, (An) | `*(u32*)a0 = 0x00010001l;` | 1 | `move.l #$00010001,(a0)` | 20BC 0001 0001 | `move_l(0x00010001, *(u32*)a0);` |
+| l | #imm, (An)+ | `*(u32*)(a0++) = 0x00010001l;` | 1 | `move.l #$00010001,(a0)+` | 20FC 0001 0001 | `move_l(0x00010001, *(u32*)(a0++));` |
+| l | #imm, (d16,An) | `*(u32*)(a0 + 1) = 0x00010001l;` | 1 | `move.l #$00010001,1(a0)` | 217C 0001 0001 0001 | `move_l(0x00010001, *(u32*)(a0 + 1));` |
+| l | #imm, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) = 0x00010001l;` | 1 | `move.l #$00010001,1(a0,d0.w)` | 21BC 0001 0001 0001 | `move_l(0x00010001, *(u32*)(a0 + d0w + 1));` |
+| l | #imm, (xxx).l | `*(u32*)0x00010001 = 0x00010001l;` | 1 | `move.l #$00010001,$00010001` | 23FC 0001 0001 0001 0001 | `move_l(0x00010001, *(u32*)0x00010001);` |
+| l | #imm, (xxx).l | `*(u32*)abs_l(0xFFFF8800) = 0xFFFF8800l;` | 1 | `move.l #$FFFF8800,$FFFF8800` | 23FC FFFF 8800 FFFF 8800 | `move_l(0xFFFF8800, *(u32*)abs_l(0xFFFF8800));` |
+| l | #imm, (xxx).w | `*(u32*)1 = 0x00010001l;` | 1 | `move.l #$00010001,$00000001` | 21FC 0001 0001 0001 | `move_l(0x00010001, *(u32*)1);` |
+| l | #imm, -(An) | `*(u32*)(--a0) = 0x00010001l;` | 1 | `move.l #$00010001,-(a0)` | 213C 0001 0001 | `move_l(0x00010001, *(u32*)(--a0));` |
+| l | #imm, Dn | `d0 = 0x00010001l;` | 1 | `move.l #$00010001,d0` | 203C 0001 0001 | `move_l(0x00010001, d0l);` |
 | l | (An)+, (An) | `move_l(*(u32*)(a0++), *(u32*)a0);` | 2 | `move.l (a0)+,(a0)` | 2098 | — |
+| l | (An)+, (An) | `pop(*(u32*)a0);` | 1 | `move.l (sp)+,(a0)` | 209F | `move_l(*(u32*)(sp++), *(u32*)a0);` |
 | l | (An)+, (An)+ | `move_l(*(u32*)(a0++), *(u32*)(a0++));` | 2 | `move.l (a0)+,(a0)+` | 20D8 | — |
+| l | (An)+, (An)+ | `pop(*(u32*)(a0++));` | 1 | `move.l (sp)+,(a0)+` | 20DF | `move_l(*(u32*)(sp++), *(u32*)(a0++));` |
 | l | (An)+, (d16,An) | `move_l(*(u32*)(a0++), *(u32*)(a0 + 1));` | 2 | `move.l (a0)+,1(a0)` | 2158 0001 | — |
+| l | (An)+, (d16,An) | `pop(*(u32*)(a0 + 1));` | 1 | `move.l (sp)+,1(a0)` | 215F 0001 | `move_l(*(u32*)(sp++), *(u32*)(a0 + 1));` |
 | l | (An)+, (d8,An,Xn) | `move_l(*(u32*)(a0++), *(u32*)(a0 + d0w + 1));` | 2 | `move.l (a0)+,1(a0,d0.w)` | 2198 0001 | — |
+| l | (An)+, (d8,An,Xn) | `pop(*(u32*)(a0 + d0w + 1));` | 1 | `move.l (sp)+,1(a0,d0.w)` | 219F 0001 | `move_l(*(u32*)(sp++), *(u32*)(a0 + d0w + 1));` |
 | l | (An)+, (xxx).l | `move_l(*(u32*)(a0++), *(u32*)0x00010001);` | 2 | `move.l (a0)+,$00010001` | 23D8 0001 0001 | — |
 | l | (An)+, (xxx).l | `move_l(*(u32*)(a0++), *(u32*)abs_l(0xFFFF8800));` | 2 | `move.l (a0)+,$FFFF8800` | 23D8 FFFF 8800 | — |
+| l | (An)+, (xxx).l | `pop(*(u32*)0x00010001);` | 1 | `move.l (sp)+,$00010001` | 23DF 0001 0001 | `move_l(*(u32*)(sp++), *(u32*)0x00010001);` |
+| l | (An)+, (xxx).l | `pop(*(u32*)abs_l(0xFFFF8800));` | 1 | `move.l (sp)+,$FFFF8800` | 23DF FFFF 8800 | `move_l(*(u32*)(sp++), *(u32*)abs_l(0xFFFF8800));` |
 | l | (An)+, (xxx).w | `move_l(*(u32*)(a0++), *(u32*)1);` | 2 | `move.l (a0)+,$00000001` | 21D8 0001 | — |
+| l | (An)+, (xxx).w | `pop(*(u32*)1);` | 1 | `move.l (sp)+,$00000001` | 21DF 0001 | `move_l(*(u32*)(sp++), *(u32*)1);` |
 | l | (An)+, -(An) | `move_l(*(u32*)(a0++), *(u32*)(--a0));` | 2 | `move.l (a0)+,-(a0)` | 2118 | — |
-| l | (An)+, Dn | `d0l = *(u32*)(a0++);` | 1 | `move.l (a0)+,d0` | 2018 | `move_l(*(u32*)(a0++), d0l);` |
+| l | (An)+, -(An) | `pop(*(u32*)(--a0));` | 1 | `move.l (sp)+,-(a0)` | 211F | `move_l(*(u32*)(sp++), *(u32*)(--a0));` |
+| l | (An)+, -(An) | `push(*(u32*)(a0++));` | 1 | `move.l (a0)+,-(sp)` | 2F18 | `move_l(*(u32*)(a0++), *(u32*)(--sp));` |
+| l | (An)+, Dn | `d0 = *(u32*)(a0++);` | 1 | `move.l (a0)+,d0` | 2018 | `move_l(*(u32*)(a0++), d0l);` |
+| l | (An)+, Dn | `pop(d0l);` | 1 | `move.l (sp)+,d0` | 201F | `move_l(*(u32*)(sp++), d0l);` |
 | l | (An), (An) | `move_l(*(u32*)a0, *(u32*)a0);` | 2 | `move.l (a0),(a0)` | 2090 | — |
 | l | (An), (An)+ | `move_l(*(u32*)a0, *(u32*)(a0++));` | 2 | `move.l (a0),(a0)+` | 20D0 | — |
 | l | (An), (d16,An) | `move_l(*(u32*)a0, *(u32*)(a0 + 1));` | 2 | `move.l (a0),1(a0)` | 2150 0001 | — |
@@ -538,7 +565,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (An), (xxx).l | `move_l(*(u32*)a0, *(u32*)abs_l(0xFFFF8800));` | 2 | `move.l (a0),$FFFF8800` | 23D0 FFFF 8800 | — |
 | l | (An), (xxx).w | `move_l(*(u32*)a0, *(u32*)1);` | 2 | `move.l (a0),$00000001` | 21D0 0001 | — |
 | l | (An), -(An) | `move_l(*(u32*)a0, *(u32*)(--a0));` | 2 | `move.l (a0),-(a0)` | 2110 | — |
-| l | (An), Dn | `d0l = *(u32*)a0;` | 1 | `move.l (a0),d0` | 2010 | `move_l(*(u32*)a0, d0l);` |
+| l | (An), -(An) | `push(*(u32*)a0);` | 1 | `move.l (a0),-(sp)` | 2F10 | `move_l(*(u32*)a0, *(u32*)(--sp));` |
+| l | (An), Dn | `d0 = *(u32*)a0;` | 1 | `move.l (a0),d0` | 2010 | `move_l(*(u32*)a0, d0l);` |
 | l | (d16,An), (An) | `move_l(*(u32*)(a0 + 1), *(u32*)a0);` | 2 | `move.l 1(a0),(a0)` | 20A8 0001 | — |
 | l | (d16,An), (An)+ | `move_l(*(u32*)(a0 + 1), *(u32*)(a0++));` | 2 | `move.l 1(a0),(a0)+` | 20E8 0001 | — |
 | l | (d16,An), (d16,An) | `move_l(*(u32*)(a0 + 1), *(u32*)(a0 + 1));` | 2 | `move.l 1(a0),1(a0)` | 2168 0001 0001 | — |
@@ -547,7 +575,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (d16,An), (xxx).l | `move_l(*(u32*)(a0 + 0), *(u32*)abs_l(0));` | 2 | `move.l 0(a0),$00000000` | 23E8 0000 0000 0000 | — |
 | l | (d16,An), (xxx).w | `move_l(*(u32*)(a0 + 1), *(u32*)1);` | 2 | `move.l 1(a0),$00000001` | 21E8 0001 0001 | — |
 | l | (d16,An), -(An) | `move_l(*(u32*)(a0 + 1), *(u32*)(--a0));` | 2 | `move.l 1(a0),-(a0)` | 2128 0001 | — |
-| l | (d16,An), Dn | `d0l = *(u32*)(a0 + 1);` | 1 | `move.l 1(a0),d0` | 2028 0001 | `move_l(*(u32*)(a0 + 1), d0l);` |
+| l | (d16,An), -(An) | `push(*(u32*)(a0 + 1));` | 1 | `move.l 1(a0),-(sp)` | 2F28 0001 | `move_l(*(u32*)(a0 + 1), *(u32*)(--sp));` |
+| l | (d16,An), Dn | `d0 = *(u32*)(a0 + 1);` | 1 | `move.l 1(a0),d0` | 2028 0001 | `move_l(*(u32*)(a0 + 1), d0l);` |
 | l | (d16,PC), (An) | `move_l(*(u32*)(pc + 0x00010003), *(u32*)a0);` | 2 | `move.l $00010003(pc),(a0)` | 20BA 0001 | — |
 | l | (d16,PC), (An)+ | `move_l(*(u32*)(pc + 0x00010003), *(u32*)(a0++));` | 2 | `move.l $00010003(pc),(a0)+` | 20FA 0001 | — |
 | l | (d16,PC), (d16,An) | `move_l(*(u32*)(pc + 0x00010003), *(u32*)(a0 + 1));` | 2 | `move.l $00010003(pc),1(a0)` | 217A 0001 0001 | — |
@@ -556,7 +585,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (d16,PC), (xxx).l | `move_l(*(u32*)(pc + 0x00010002), *(u32*)abs_l(0));` | 2 | `move.l $00010002(pc),$00000000` | 23FA 0000 0000 0000 | — |
 | l | (d16,PC), (xxx).w | `move_l(*(u32*)(pc + 0x00010003), *(u32*)1);` | 2 | `move.l $00010003(pc),$00000001` | 21FA 0001 0001 | — |
 | l | (d16,PC), -(An) | `move_l(*(u32*)(pc + 0x00010003), *(u32*)(--a0));` | 2 | `move.l $00010003(pc),-(a0)` | 213A 0001 | — |
-| l | (d16,PC), Dn | `d0l = *(u32*)(pc + 0x00010003);` | 1 | `move.l $00010003(pc),d0` | 203A 0001 | `move_l(*(u32*)(pc + 0x00010003), d0l);` |
+| l | (d16,PC), -(An) | `push(*(u32*)(pc + 0x00010003));` | 1 | `move.l $00010003(pc),-(sp)` | 2F3A 0001 | `move_l(*(u32*)(pc + 0x00010003), *(u32*)(--sp));` |
+| l | (d16,PC), Dn | `d0 = *(u32*)(pc + 0x00010003);` | 1 | `move.l $00010003(pc),d0` | 203A 0001 | `move_l(*(u32*)(pc + 0x00010003), d0l);` |
 | l | (d8,An,Xn), (An) | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)a0);` | 2 | `move.l 1(a0,d0.w),(a0)` | 20B0 0001 | — |
 | l | (d8,An,Xn), (An)+ | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)(a0++));` | 2 | `move.l 1(a0,d0.w),(a0)+` | 20F0 0001 | — |
 | l | (d8,An,Xn), (d16,An) | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)(a0 + 1));` | 2 | `move.l 1(a0,d0.w),1(a0)` | 2170 0001 0001 | — |
@@ -565,7 +595,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (d8,An,Xn), (xxx).l | `move_l(*(u32*)(a0 + d0w), *(u32*)abs_l(0));` | 2 | `move.l 0(a0,d0.w),$00000000` | 23F0 0000 0000 0000 | — |
 | l | (d8,An,Xn), (xxx).w | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)1);` | 2 | `move.l 1(a0,d0.w),$00000001` | 21F0 0001 0001 | — |
 | l | (d8,An,Xn), -(An) | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)(--a0));` | 2 | `move.l 1(a0,d0.w),-(a0)` | 2130 0001 | — |
-| l | (d8,An,Xn), Dn | `d0l = *(u32*)(a0 + d0w + 1);` | 1 | `move.l 1(a0,d0.w),d0` | 2030 0001 | `move_l(*(u32*)(a0 + d0w + 1), d0l);` |
+| l | (d8,An,Xn), -(An) | `push(*(u32*)(a0 + d0w + 1));` | 1 | `move.l 1(a0,d0.w),-(sp)` | 2F30 0001 | `move_l(*(u32*)(a0 + d0w + 1), *(u32*)(--sp));` |
+| l | (d8,An,Xn), Dn | `d0 = *(u32*)(a0 + d0w + 1);` | 1 | `move.l 1(a0,d0.w),d0` | 2030 0001 | `move_l(*(u32*)(a0 + d0w + 1), d0l);` |
 | l | (d8,PC,Xn), (An) | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)a0);` | 2 | `move.l $00010003(pc,d0.w),(a0)` | 20BB 0001 | — |
 | l | (d8,PC,Xn), (An)+ | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)(a0++));` | 2 | `move.l $00010003(pc,d0.w),(a0)+` | 20FB 0001 | — |
 | l | (d8,PC,Xn), (d16,An) | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)(a0 + 1));` | 2 | `move.l $00010003(pc,d0.w),1(a0)` | 217B 0001 0001 | — |
@@ -574,7 +605,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (d8,PC,Xn), (xxx).l | `move_l(*(u32*)(pc + d0w + 0x00010002), *(u32*)abs_l(0));` | 2 | `move.l $00010002(pc,d0.w),$00000000` | 23FB 0000 0000 0000 | — |
 | l | (d8,PC,Xn), (xxx).w | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)1);` | 2 | `move.l $00010003(pc,d0.w),$00000001` | 21FB 0001 0001 | — |
 | l | (d8,PC,Xn), -(An) | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)(--a0));` | 2 | `move.l $00010003(pc,d0.w),-(a0)` | 213B 0001 | — |
-| l | (d8,PC,Xn), Dn | `d0l = *(u32*)(pc + d0w + 0x00010003);` | 1 | `move.l $00010003(pc,d0.w),d0` | 203B 0001 | `move_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
+| l | (d8,PC,Xn), -(An) | `push(*(u32*)(pc + d0w + 0x00010003));` | 1 | `move.l $00010003(pc,d0.w),-(sp)` | 2F3B 0001 | `move_l(*(u32*)(pc + d0w + 0x00010003), *(u32*)(--sp));` |
+| l | (d8,PC,Xn), Dn | `d0 = *(u32*)(pc + d0w + 0x00010003);` | 1 | `move.l $00010003(pc,d0.w),d0` | 203B 0001 | `move_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
 | l | (xxx).l, (An) | `move_l(*(u32*)0x00010001, *(u32*)a0);` | 2 | `move.l $00010001,(a0)` | 20B9 0001 0001 | — |
 | l | (xxx).l, (An) | `move_l(*(u32*)abs_l(0xFFFF8800), *(u32*)a0);` | 2 | `move.l $FFFF8800,(a0)` | 20B9 FFFF 8800 | — |
 | l | (xxx).l, (An)+ | `move_l(*(u32*)0x00010001, *(u32*)(a0++));` | 2 | `move.l $00010001,(a0)+` | 20F9 0001 0001 | — |
@@ -589,8 +621,10 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (xxx).l, (xxx).w | `move_l(*(u32*)abs_l(0xFFFF8800), *(u32*)0xFFFFFFFF);` | 2 | `move.l $FFFF8800,$00FFFFFF` | 21F9 FFFF 8800 FFFF | — |
 | l | (xxx).l, -(An) | `move_l(*(u32*)0x00010001, *(u32*)(--a0));` | 2 | `move.l $00010001,-(a0)` | 2139 0001 0001 | — |
 | l | (xxx).l, -(An) | `move_l(*(u32*)abs_l(0xFFFF8800), *(u32*)(--a0));` | 2 | `move.l $FFFF8800,-(a0)` | 2139 FFFF 8800 | — |
-| l | (xxx).l, Dn | `d0l = *(u32*)0x00010001;` | 1 | `move.l $00010001,d0` | 2039 0001 0001 | `move_l(*(u32*)0x00010001, d0l);` |
-| l | (xxx).l, Dn | `d0l = *(u32*)abs_l(0xFFFF8800);` | 1 | `move.l $FFFF8800,d0` | 2039 FFFF 8800 | `move_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
+| l | (xxx).l, -(An) | `push(*(u32*)0x00010001);` | 1 | `move.l $00010001,-(sp)` | 2F39 0001 0001 | `move_l(*(u32*)0x00010001, *(u32*)(--sp));` |
+| l | (xxx).l, -(An) | `push(*(u32*)abs_l(0xFFFF8800));` | 1 | `move.l $FFFF8800,-(sp)` | 2F39 FFFF 8800 | `move_l(*(u32*)abs_l(0xFFFF8800), *(u32*)(--sp));` |
+| l | (xxx).l, Dn | `d0 = *(u32*)0x00010001;` | 1 | `move.l $00010001,d0` | 2039 0001 0001 | `move_l(*(u32*)0x00010001, d0l);` |
+| l | (xxx).l, Dn | `d0 = *(u32*)abs_l(0xFFFF8800);` | 1 | `move.l $FFFF8800,d0` | 2039 FFFF 8800 | `move_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
 | l | (xxx).w, (An) | `move_l(*(u32*)1, *(u32*)a0);` | 2 | `move.l $00000001,(a0)` | 20B8 0001 | — |
 | l | (xxx).w, (An)+ | `move_l(*(u32*)1, *(u32*)(a0++));` | 2 | `move.l $00000001,(a0)+` | 20F8 0001 | — |
 | l | (xxx).w, (d16,An) | `move_l(*(u32*)1, *(u32*)(a0 + 1));` | 2 | `move.l $00000001,1(a0)` | 2178 0001 0001 | — |
@@ -599,7 +633,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (xxx).w, (xxx).l | `move_l(*(u32*)0, *(u32*)abs_l(0));` | 2 | `move.l $00000000,$00000000` | 23F8 0000 0000 0000 | — |
 | l | (xxx).w, (xxx).w | `move_l(*(u32*)1, *(u32*)1);` | 2 | `move.l $00000001,$00000001` | 21F8 0001 0001 | — |
 | l | (xxx).w, -(An) | `move_l(*(u32*)1, *(u32*)(--a0));` | 2 | `move.l $00000001,-(a0)` | 2138 0001 | — |
-| l | (xxx).w, Dn | `d0l = *(u32*)1;` | 1 | `move.l $00000001,d0` | 2038 0001 | `move_l(*(u32*)1, d0l);` |
+| l | (xxx).w, -(An) | `push(*(u32*)1);` | 1 | `move.l $00000001,-(sp)` | 2F38 0001 | `move_l(*(u32*)1, *(u32*)(--sp));` |
+| l | (xxx).w, Dn | `d0 = *(u32*)1;` | 1 | `move.l $00000001,d0` | 2038 0001 | `move_l(*(u32*)1, d0l);` |
 | l | -(An), (An) | `move_l(*(u32*)(--a0), *(u32*)a0);` | 2 | `move.l -(a0),(a0)` | 20A0 | — |
 | l | -(An), (An)+ | `move_l(*(u32*)(--a0), *(u32*)(a0++));` | 2 | `move.l -(a0),(a0)+` | 20E0 | — |
 | l | -(An), (d16,An) | `move_l(*(u32*)(--a0), *(u32*)(a0 + 1));` | 2 | `move.l -(a0),1(a0)` | 2160 0001 | — |
@@ -608,7 +643,8 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | -(An), (xxx).l | `move_l(*(u32*)(--a0), *(u32*)abs_l(0xFFFF8800));` | 2 | `move.l -(a0),$FFFF8800` | 23E0 FFFF 8800 | — |
 | l | -(An), (xxx).w | `move_l(*(u32*)(--a0), *(u32*)1);` | 2 | `move.l -(a0),$00000001` | 21E0 0001 | — |
 | l | -(An), -(An) | `move_l(*(u32*)(--a0), *(u32*)(--a0));` | 2 | `move.l -(a0),-(a0)` | 2120 | — |
-| l | -(An), Dn | `d0l = *(u32*)(--a0);` | 1 | `move.l -(a0),d0` | 2020 | `move_l(*(u32*)(--a0), d0l);` |
+| l | -(An), -(An) | `push(*(u32*)(--a0));` | 1 | `move.l -(a0),-(sp)` | 2F20 | `move_l(*(u32*)(--a0), *(u32*)(--sp));` |
+| l | -(An), Dn | `d0 = *(u32*)(--a0);` | 1 | `move.l -(a0),d0` | 2020 | `move_l(*(u32*)(--a0), d0l);` |
 | l | An, (An) | `*(u32*)a0 = a0;` | 1 | `move.l a0,(a0)` | 2088 | `move_l(a0, *(u32*)a0);` |
 | l | An, (An)+ | `*(u32*)(a0++) = a0;` | 1 | `move.l a0,(a0)+` | 20C8 | `move_l(a0, *(u32*)(a0++));` |
 | l | An, (d16,An) | `*(u32*)(a0 + 1) = a0;` | 1 | `move.l a0,1(a0)` | 2148 0001 | `move_l(a0, *(u32*)(a0 + 1));` |
@@ -617,22 +653,24 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | An, (xxx).l | `*(u32*)abs_l(0xFFFF8800) = a0;` | 1 | `move.l a0,$FFFF8800` | 23C8 FFFF 8800 | `move_l(a0, *(u32*)abs_l(0xFFFF8800));` |
 | l | An, (xxx).w | `*(u32*)1 = a0;` | 1 | `move.l a0,$00000001` | 21C8 0001 | `move_l(a0, *(u32*)1);` |
 | l | An, -(An) | `*(u32*)(--a0) = a0;` | 1 | `move.l a0,-(a0)` | 2108 | `move_l(a0, *(u32*)(--a0));` |
-| l | An, Dn | `d0l = a0;` | 1 | `move.l a0,d0` | 2008 | `move_l(a0, d0l);` |
-| l | Dn, (An) | `*(u32*)a0 = d0l;` | 1 | `move.l d0,(a0)` | 2080 | `move_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) = d0l;` | 1 | `move.l d0,(a0)+` | 20C0 | `move_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) = d0l;` | 1 | `move.l d0,1(a0)` | 2140 0001 | `move_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) = d0l;` | 1 | `move.l d0,1(a0,d0.w)` | 2180 0001 | `move_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 = d0l;` | 1 | `move.l d0,$00010001` | 23C0 0001 0001 | `move_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) = d0l;` | 1 | `move.l d0,$FFFF8800` | 23C0 FFFF 8800 | `move_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 = d0l;` | 1 | `move.l d0,$00000001` | 21C0 0001 | `move_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) = d0l;` | 1 | `move.l d0,-(a0)` | 2100 | `move_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l = d0l;` | 1 | `move.l d0,d0` | 2000 | `move_l(d0l, d0l);` |
+| l | An, -(An) | `push(a0);` | 1 | `move.l a0,-(sp)` | 2F08 | `move_l(a0, *(u32*)(--sp));` |
+| l | An, Dn | `d0 = a0;` | 1 | `move.l a0,d0` | 2008 | `move_l(a0, d0l);` |
+| l | Dn, (An) | `*(u32*)a0 = d0;` | 1 | `move.l d0,(a0)` | 2080 | `move_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) = d0;` | 1 | `move.l d0,(a0)+` | 20C0 | `move_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) = d0;` | 1 | `move.l d0,1(a0)` | 2140 0001 | `move_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) = d0;` | 1 | `move.l d0,1(a0,d0.w)` | 2180 0001 | `move_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 = d0;` | 1 | `move.l d0,$00010001` | 23C0 0001 0001 | `move_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) = d0;` | 1 | `move.l d0,$FFFF8800` | 23C0 FFFF 8800 | `move_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 = d0;` | 1 | `move.l d0,$00000001` | 21C0 0001 | `move_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) = d0;` | 1 | `move.l d0,-(a0)` | 2100 | `move_l(d0l, *(u32*)(--a0));` |
+| l | Dn, -(An) | `push(d0l);` | 1 | `move.l d0,-(sp)` | 2F00 | `move_l(d0l, *(u32*)(--sp));` |
+| l | Dn, Dn | `d0 = d0l;` | 1 | `move.l d0,d0` | 2000 | `move_l(d0l, d0l);` |
 
 ### Movea — 26 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| w | #imm, An | `movea_w(1, a0);` | 2 | `movea.w #$0001,a0` | 307C 0001 | — |
+| w | #imm, An | `a0 = 1w;` | 1 | `movea.w #$0001,a0` | 307C 0001 | `movea_w(1, a0);` |
 | w | (An)+, An | `movea_w(*(u16*)(a0++), a0);` | 2 | `movea.w (a0)+,a0` | 3058 | — |
 | w | (An), An | `movea_w(*(u16*)a0, a0);` | 2 | `movea.w (a0),a0` | 3050 | — |
 | w | (d16,An), An | `movea_w(*(u16*)(a0 + 1), a0);` | 2 | `movea.w 1(a0),a0` | 3068 0001 | — |
@@ -656,14 +694,14 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (xxx).l, An | `a0 = *(u32*)abs_l(0xFFFF8800);` | 1 | `movea.l $FFFF8800,a0` | 2079 FFFF 8800 | `movea_l(*(u32*)abs_l(0xFFFF8800), a0);` |
 | l | (xxx).w, An | `a0 = *(u32*)1;` | 1 | `movea.l $00000001,a0` | 2078 0001 | `movea_l(*(u32*)1, a0);` |
 | l | -(An), An | `a0 = *(u32*)(--a0);` | 1 | `movea.l -(a0),a0` | 2060 | `movea_l(*(u32*)(--a0), a0);` |
-| l | An, An | `a0 = a0;` | 1 | `movea.l a0,a0` | 2048 | `movea_l(a0, a0);` |
+| l | An, An | `movea_l(a0, a0);` | 2 | `movea.l a0,a0` | 2048 | — |
 | l | Dn, An | `a0 = d0l;` | 1 | `movea.l d0,a0` | 2040 | `movea_l(d0l, a0);` |
 
 ### Moveq — 1 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| — | #imm, Dn | `d0l = 0;` | 1 | `moveq #$00,d0` | 7000 | `moveq(0, d0l);` |
+| — | #imm, Dn | `d0 = 0;` | 1 | `moveq #$00,d0` | 7000 | `moveq(0, d0l);` |
 
 ### Movem — 32 rows
 
@@ -755,13 +793,13 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| — | An | `link(a0, 1);` | 2 | `link a0,#1` | 4E50 0001 | — |
+| — | An | `enter_frame(a0, 1);` | 2 | `link a0,#1` | 4E50 0001 | — |
 
 ### Unlk — 1 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| — | An | `unlk(a0);` | 2 | `unlk a0` | 4E58 | — |
+| — | An | `leave_frame(a0);` | 2 | `unlk a0` | 4E58 | — |
 
 ### MoveFromSr — 9 rows
 
@@ -852,7 +890,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | #imm, -(An) | `*(u32*)(--a0) &= 0x00010001;` | 1 | `andi.l #$00010001,-(a0)` | 02A0 0001 0001 | `andi_l(0x00010001, *(u32*)(--a0));` |
 | l | #imm, Dn | `d0l &= 0x00010001;` | 1 | `andi.l #$00010001,d0` | 0280 0001 0001 | `andi_l(0x00010001, d0l);` |
 
-### Ori — 29 rows
+### Ori — 31 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
@@ -873,7 +911,9 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | w | #imm, (xxx).l | `*(u16*)abs_l(0) \|= 0;` | 1 | `ori.w #$0000,$00000000` | 0079 0000 0000 0000 | `ori_w(0, *(u16*)abs_l(0));` |
 | w | #imm, (xxx).w | `*(u16*)1 \|= 1;` | 1 | `ori.w #$0001,$00000001` | 0078 0001 0001 | `ori_w(1, *(u16*)1);` |
 | w | #imm, -(An) | `*(u16*)(--a0) \|= 1;` | 1 | `ori.w #$0001,-(a0)` | 0060 0001 | `ori_w(1, *(u16*)(--a0));` |
-| w | #imm, CCR | `ori_w(1, ccr);` | 2 | `ori.w #$0001,ccr` | 003C 0001 | — |
+| w | #imm, CCR | `ori_w(9, ccr);` | 2 | `ori.w #$0009,ccr` | 003C 0009 | — |
+| w | #imm, CCR | `sr.c = 1;` | 1 | `ori.w #$0001,ccr` | 003C 0001 | `ori_w(1, ccr);` |
+| w | #imm, CCR | `sr.n = 1;` | 1 | `ori.w #$0008,ccr` | 003C 0008 | `ori_w(8, ccr);` |
 | w | #imm, Dn | `d0w \|= 1;` | 1 | `ori.w #$0001,d0` | 0040 0001 | `ori_w(1, d0w);` |
 | w | #imm, SR | `ori_w(1, sr);` | 2 | `ori.w #$0001,sr` | 007C 0001 | — |
 | l | #imm, (An) | `*(u32*)a0 \|= 0x00010001;` | 1 | `ori.l #$00010001,(a0)` | 0090 0001 0001 | `ori_l(0x00010001, *(u32*)a0);` |
@@ -925,67 +965,67 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
 | b | #imm, Dn | `add_b(1, d0b);` | 2 | `add.b #$01,d0` | D03C 0001 | — |
-| b | (An)+, Dn | `d0b += *(u8*)(a0++);` | 1 | `add.b (a0)+,d0` | D018 | `add_b(*(u8*)(a0++), d0b);` |
-| b | (An), Dn | `d0b += *(u8*)a0;` | 1 | `add.b (a0),d0` | D010 | `add_b(*(u8*)a0, d0b);` |
-| b | (d16,An), Dn | `d0b += *(u8*)(a0 + 1);` | 1 | `add.b 1(a0),d0` | D028 0001 | `add_b(*(u8*)(a0 + 1), d0b);` |
-| b | (d16,PC), Dn | `d0b += *(u8*)(pc + 0x00010003);` | 1 | `add.b $00010003(pc),d0` | D03A 0001 | `add_b(*(u8*)(pc + 0x00010003), d0b);` |
-| b | (d8,An,Xn), Dn | `d0b += *(u8*)(a0 + d0w + 1);` | 1 | `add.b 1(a0,d0.w),d0` | D030 0001 | `add_b(*(u8*)(a0 + d0w + 1), d0b);` |
-| b | (d8,PC,Xn), Dn | `d0b += *(u8*)(pc + d0w + 0x00010003);` | 1 | `add.b $00010003(pc,d0.w),d0` | D03B 0001 | `add_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
-| b | (xxx).l, Dn | `d0b += *(u8*)0x00010001;` | 1 | `add.b $00010001,d0` | D039 0001 0001 | `add_b(*(u8*)0x00010001, d0b);` |
-| b | (xxx).l, Dn | `d0b += *(u8*)abs_l(0xFFFF8800);` | 1 | `add.b $FFFF8800,d0` | D039 FFFF 8800 | `add_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
-| b | (xxx).w, Dn | `d0b += *(u8*)1;` | 1 | `add.b $00000001,d0` | D038 0001 | `add_b(*(u8*)1, d0b);` |
-| b | -(An), Dn | `d0b += *(u8*)(--a0);` | 1 | `add.b -(a0),d0` | D020 | `add_b(*(u8*)(--a0), d0b);` |
-| b | Dn, (An) | `*(u8*)a0 += d0b;` | 1 | `add.b d0,(a0)` | D110 | `add_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) += d0b;` | 1 | `add.b d0,(a0)+` | D118 | `add_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) += d0b;` | 1 | `add.b d0,1(a0)` | D128 0001 | `add_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) += d0b;` | 1 | `add.b d0,1(a0,d0.w)` | D130 0001 | `add_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 += d0b;` | 1 | `add.b d0,$00010001` | D139 0001 0001 | `add_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) += d0b;` | 1 | `add.b d0,$FFFF8800` | D139 FFFF 8800 | `add_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 += d0b;` | 1 | `add.b d0,$00000001` | D138 0001 | `add_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) += d0b;` | 1 | `add.b d0,-(a0)` | D120 | `add_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b += d0b;` | 1 | `add.b d0,d0` | D000 | `add_b(d0b, d0b);` |
+| b | (An)+, Dn | `d0 += *(u8*)(a0++);` | 1 | `add.b (a0)+,d0` | D018 | `add_b(*(u8*)(a0++), d0b);` |
+| b | (An), Dn | `d0 += *(u8*)a0;` | 1 | `add.b (a0),d0` | D010 | `add_b(*(u8*)a0, d0b);` |
+| b | (d16,An), Dn | `d0 += *(u8*)(a0 + 1);` | 1 | `add.b 1(a0),d0` | D028 0001 | `add_b(*(u8*)(a0 + 1), d0b);` |
+| b | (d16,PC), Dn | `d0 += *(u8*)(pc + 0x00010003);` | 1 | `add.b $00010003(pc),d0` | D03A 0001 | `add_b(*(u8*)(pc + 0x00010003), d0b);` |
+| b | (d8,An,Xn), Dn | `d0 += *(u8*)(a0 + d0w + 1);` | 1 | `add.b 1(a0,d0.w),d0` | D030 0001 | `add_b(*(u8*)(a0 + d0w + 1), d0b);` |
+| b | (d8,PC,Xn), Dn | `d0 += *(u8*)(pc + d0w + 0x00010003);` | 1 | `add.b $00010003(pc,d0.w),d0` | D03B 0001 | `add_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
+| b | (xxx).l, Dn | `d0 += *(u8*)0x00010001;` | 1 | `add.b $00010001,d0` | D039 0001 0001 | `add_b(*(u8*)0x00010001, d0b);` |
+| b | (xxx).l, Dn | `d0 += *(u8*)abs_l(0xFFFF8800);` | 1 | `add.b $FFFF8800,d0` | D039 FFFF 8800 | `add_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
+| b | (xxx).w, Dn | `d0 += *(u8*)1;` | 1 | `add.b $00000001,d0` | D038 0001 | `add_b(*(u8*)1, d0b);` |
+| b | -(An), Dn | `d0 += *(u8*)(--a0);` | 1 | `add.b -(a0),d0` | D020 | `add_b(*(u8*)(--a0), d0b);` |
+| b | Dn, (An) | `*(u8*)a0 += d0;` | 1 | `add.b d0,(a0)` | D110 | `add_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) += d0;` | 1 | `add.b d0,(a0)+` | D118 | `add_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) += d0;` | 1 | `add.b d0,1(a0)` | D128 0001 | `add_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) += d0;` | 1 | `add.b d0,1(a0,d0.w)` | D130 0001 | `add_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 += d0;` | 1 | `add.b d0,$00010001` | D139 0001 0001 | `add_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) += d0;` | 1 | `add.b d0,$FFFF8800` | D139 FFFF 8800 | `add_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 += d0;` | 1 | `add.b d0,$00000001` | D138 0001 | `add_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) += d0;` | 1 | `add.b d0,-(a0)` | D120 | `add_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 += d0b;` | 1 | `add.b d0,d0` | D000 | `add_b(d0b, d0b);` |
 | w | #imm, Dn | `add_w(1, d0w);` | 2 | `add.w #$0001,d0` | D07C 0001 | — |
-| w | (An)+, Dn | `d0w += *(u16*)(a0++);` | 1 | `add.w (a0)+,d0` | D058 | `add_w(*(u16*)(a0++), d0w);` |
-| w | (An), Dn | `d0w += *(u16*)a0;` | 1 | `add.w (a0),d0` | D050 | `add_w(*(u16*)a0, d0w);` |
-| w | (d16,An), Dn | `d0w += *(u16*)(a0 + 1);` | 1 | `add.w 1(a0),d0` | D068 0001 | `add_w(*(u16*)(a0 + 1), d0w);` |
-| w | (d16,PC), Dn | `d0w += *(u16*)(pc + 0x00010003);` | 1 | `add.w $00010003(pc),d0` | D07A 0001 | `add_w(*(u16*)(pc + 0x00010003), d0w);` |
-| w | (d8,An,Xn), Dn | `d0w += *(u16*)(a0 + d0w + 1);` | 1 | `add.w 1(a0,d0.w),d0` | D070 0001 | `add_w(*(u16*)(a0 + d0w + 1), d0w);` |
-| w | (d8,PC,Xn), Dn | `d0w += *(u16*)(pc + d0w + 0x00010003);` | 1 | `add.w $00010003(pc,d0.w),d0` | D07B 0001 | `add_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
-| w | (xxx).l, Dn | `d0w += *(u16*)0x00010001;` | 1 | `add.w $00010001,d0` | D079 0001 0001 | `add_w(*(u16*)0x00010001, d0w);` |
-| w | (xxx).l, Dn | `d0w += *(u16*)abs_l(0xFFFF8800);` | 1 | `add.w $FFFF8800,d0` | D079 FFFF 8800 | `add_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
-| w | (xxx).w, Dn | `d0w += *(u16*)1;` | 1 | `add.w $00000001,d0` | D078 0001 | `add_w(*(u16*)1, d0w);` |
-| w | -(An), Dn | `d0w += *(u16*)(--a0);` | 1 | `add.w -(a0),d0` | D060 | `add_w(*(u16*)(--a0), d0w);` |
-| w | An, Dn | `d0w += a0;` | 1 | `add.w a0,d0` | D048 | `add_w(a0, d0w);` |
-| w | Dn, (An) | `*(u16*)a0 += d0w;` | 1 | `add.w d0,(a0)` | D150 | `add_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) += d0w;` | 1 | `add.w d0,(a0)+` | D158 | `add_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) += d0w;` | 1 | `add.w d0,1(a0)` | D168 0001 | `add_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) += d0w;` | 1 | `add.w d0,1(a0,d0.w)` | D170 0001 | `add_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 += d0w;` | 1 | `add.w d0,$00010001` | D179 0001 0001 | `add_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) += d0w;` | 1 | `add.w d0,$FFFF8800` | D179 FFFF 8800 | `add_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 += d0w;` | 1 | `add.w d0,$00000001` | D178 0001 | `add_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) += d0w;` | 1 | `add.w d0,-(a0)` | D160 | `add_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w += d0w;` | 1 | `add.w d0,d0` | D040 | `add_w(d0w, d0w);` |
+| w | (An)+, Dn | `d0 += *(u16*)(a0++);` | 1 | `add.w (a0)+,d0` | D058 | `add_w(*(u16*)(a0++), d0w);` |
+| w | (An), Dn | `d0 += *(u16*)a0;` | 1 | `add.w (a0),d0` | D050 | `add_w(*(u16*)a0, d0w);` |
+| w | (d16,An), Dn | `d0 += *(u16*)(a0 + 1);` | 1 | `add.w 1(a0),d0` | D068 0001 | `add_w(*(u16*)(a0 + 1), d0w);` |
+| w | (d16,PC), Dn | `d0 += *(u16*)(pc + 0x00010003);` | 1 | `add.w $00010003(pc),d0` | D07A 0001 | `add_w(*(u16*)(pc + 0x00010003), d0w);` |
+| w | (d8,An,Xn), Dn | `d0 += *(u16*)(a0 + d0w + 1);` | 1 | `add.w 1(a0,d0.w),d0` | D070 0001 | `add_w(*(u16*)(a0 + d0w + 1), d0w);` |
+| w | (d8,PC,Xn), Dn | `d0 += *(u16*)(pc + d0w + 0x00010003);` | 1 | `add.w $00010003(pc,d0.w),d0` | D07B 0001 | `add_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
+| w | (xxx).l, Dn | `d0 += *(u16*)0x00010001;` | 1 | `add.w $00010001,d0` | D079 0001 0001 | `add_w(*(u16*)0x00010001, d0w);` |
+| w | (xxx).l, Dn | `d0 += *(u16*)abs_l(0xFFFF8800);` | 1 | `add.w $FFFF8800,d0` | D079 FFFF 8800 | `add_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
+| w | (xxx).w, Dn | `d0 += *(u16*)1;` | 1 | `add.w $00000001,d0` | D078 0001 | `add_w(*(u16*)1, d0w);` |
+| w | -(An), Dn | `d0 += *(u16*)(--a0);` | 1 | `add.w -(a0),d0` | D060 | `add_w(*(u16*)(--a0), d0w);` |
+| w | An, Dn | `add_w(a0, d0w);` | 2 | `add.w a0,d0` | D048 | — |
+| w | Dn, (An) | `*(u16*)a0 += d0;` | 1 | `add.w d0,(a0)` | D150 | `add_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) += d0;` | 1 | `add.w d0,(a0)+` | D158 | `add_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) += d0;` | 1 | `add.w d0,1(a0)` | D168 0001 | `add_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) += d0;` | 1 | `add.w d0,1(a0,d0.w)` | D170 0001 | `add_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 += d0;` | 1 | `add.w d0,$00010001` | D179 0001 0001 | `add_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) += d0;` | 1 | `add.w d0,$FFFF8800` | D179 FFFF 8800 | `add_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 += d0;` | 1 | `add.w d0,$00000001` | D178 0001 | `add_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) += d0;` | 1 | `add.w d0,-(a0)` | D160 | `add_w(d0w, *(u16*)(--a0));` |
+| w | Dn, Dn | `d0 += d0w;` | 1 | `add.w d0,d0` | D040 | `add_w(d0w, d0w);` |
 | l | #imm, Dn | `add_l(0x00010001, d0l);` | 2 | `add.l #$00010001,d0` | D0BC 0001 0001 | — |
-| l | (An)+, Dn | `d0l += *(u32*)(a0++);` | 1 | `add.l (a0)+,d0` | D098 | `add_l(*(u32*)(a0++), d0l);` |
-| l | (An), Dn | `d0l += *(u32*)a0;` | 1 | `add.l (a0),d0` | D090 | `add_l(*(u32*)a0, d0l);` |
-| l | (d16,An), Dn | `d0l += *(u32*)(a0 + 1);` | 1 | `add.l 1(a0),d0` | D0A8 0001 | `add_l(*(u32*)(a0 + 1), d0l);` |
-| l | (d16,PC), Dn | `d0l += *(u32*)(pc + 0x00010003);` | 1 | `add.l $00010003(pc),d0` | D0BA 0001 | `add_l(*(u32*)(pc + 0x00010003), d0l);` |
-| l | (d8,An,Xn), Dn | `d0l += *(u32*)(a0 + d0w + 1);` | 1 | `add.l 1(a0,d0.w),d0` | D0B0 0001 | `add_l(*(u32*)(a0 + d0w + 1), d0l);` |
-| l | (d8,PC,Xn), Dn | `d0l += *(u32*)(pc + d0w + 0x00010003);` | 1 | `add.l $00010003(pc,d0.w),d0` | D0BB 0001 | `add_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
-| l | (xxx).l, Dn | `d0l += *(u32*)0x00010001;` | 1 | `add.l $00010001,d0` | D0B9 0001 0001 | `add_l(*(u32*)0x00010001, d0l);` |
-| l | (xxx).l, Dn | `d0l += *(u32*)abs_l(0xFFFF8800);` | 1 | `add.l $FFFF8800,d0` | D0B9 FFFF 8800 | `add_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
-| l | (xxx).w, Dn | `d0l += *(u32*)1;` | 1 | `add.l $00000001,d0` | D0B8 0001 | `add_l(*(u32*)1, d0l);` |
-| l | -(An), Dn | `d0l += *(u32*)(--a0);` | 1 | `add.l -(a0),d0` | D0A0 | `add_l(*(u32*)(--a0), d0l);` |
-| l | An, Dn | `d0l += a0;` | 1 | `add.l a0,d0` | D088 | `add_l(a0, d0l);` |
-| l | Dn, (An) | `*(u32*)a0 += d0l;` | 1 | `add.l d0,(a0)` | D190 | `add_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) += d0l;` | 1 | `add.l d0,(a0)+` | D198 | `add_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) += d0l;` | 1 | `add.l d0,1(a0)` | D1A8 0001 | `add_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) += d0l;` | 1 | `add.l d0,1(a0,d0.w)` | D1B0 0001 | `add_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 += d0l;` | 1 | `add.l d0,$00010001` | D1B9 0001 0001 | `add_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) += d0l;` | 1 | `add.l d0,$FFFF8800` | D1B9 FFFF 8800 | `add_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 += d0l;` | 1 | `add.l d0,$00000001` | D1B8 0001 | `add_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) += d0l;` | 1 | `add.l d0,-(a0)` | D1A0 | `add_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l += d0l;` | 1 | `add.l d0,d0` | D080 | `add_l(d0l, d0l);` |
+| l | (An)+, Dn | `d0 += *(u32*)(a0++);` | 1 | `add.l (a0)+,d0` | D098 | `add_l(*(u32*)(a0++), d0l);` |
+| l | (An), Dn | `d0 += *(u32*)a0;` | 1 | `add.l (a0),d0` | D090 | `add_l(*(u32*)a0, d0l);` |
+| l | (d16,An), Dn | `d0 += *(u32*)(a0 + 1);` | 1 | `add.l 1(a0),d0` | D0A8 0001 | `add_l(*(u32*)(a0 + 1), d0l);` |
+| l | (d16,PC), Dn | `d0 += *(u32*)(pc + 0x00010003);` | 1 | `add.l $00010003(pc),d0` | D0BA 0001 | `add_l(*(u32*)(pc + 0x00010003), d0l);` |
+| l | (d8,An,Xn), Dn | `d0 += *(u32*)(a0 + d0w + 1);` | 1 | `add.l 1(a0,d0.w),d0` | D0B0 0001 | `add_l(*(u32*)(a0 + d0w + 1), d0l);` |
+| l | (d8,PC,Xn), Dn | `d0 += *(u32*)(pc + d0w + 0x00010003);` | 1 | `add.l $00010003(pc,d0.w),d0` | D0BB 0001 | `add_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
+| l | (xxx).l, Dn | `d0 += *(u32*)0x00010001;` | 1 | `add.l $00010001,d0` | D0B9 0001 0001 | `add_l(*(u32*)0x00010001, d0l);` |
+| l | (xxx).l, Dn | `d0 += *(u32*)abs_l(0xFFFF8800);` | 1 | `add.l $FFFF8800,d0` | D0B9 FFFF 8800 | `add_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
+| l | (xxx).w, Dn | `d0 += *(u32*)1;` | 1 | `add.l $00000001,d0` | D0B8 0001 | `add_l(*(u32*)1, d0l);` |
+| l | -(An), Dn | `d0 += *(u32*)(--a0);` | 1 | `add.l -(a0),d0` | D0A0 | `add_l(*(u32*)(--a0), d0l);` |
+| l | An, Dn | `add_l(a0, d0l);` | 2 | `add.l a0,d0` | D088 | — |
+| l | Dn, (An) | `*(u32*)a0 += d0;` | 1 | `add.l d0,(a0)` | D190 | `add_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) += d0;` | 1 | `add.l d0,(a0)+` | D198 | `add_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) += d0;` | 1 | `add.l d0,1(a0)` | D1A8 0001 | `add_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) += d0;` | 1 | `add.l d0,1(a0,d0.w)` | D1B0 0001 | `add_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 += d0;` | 1 | `add.l d0,$00010001` | D1B9 0001 0001 | `add_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) += d0;` | 1 | `add.l d0,$FFFF8800` | D1B9 FFFF 8800 | `add_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 += d0;` | 1 | `add.l d0,$00000001` | D1B8 0001 | `add_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) += d0;` | 1 | `add.l d0,-(a0)` | D1A0 | `add_l(d0l, *(u32*)(--a0));` |
+| l | Dn, Dn | `d0 += d0l;` | 1 | `add.l d0,d0` | D080 | `add_l(d0l, d0l);` |
 
 ### Adda — 26 rows
 
@@ -1015,7 +1055,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (xxx).l, An | `a0 += *(u32*)abs_l(0xFFFF8800);` | 1 | `adda.l $FFFF8800,a0` | D1F9 FFFF 8800 | `adda_l(*(u32*)abs_l(0xFFFF8800), a0);` |
 | l | (xxx).w, An | `a0 += *(u32*)1;` | 1 | `adda.l $00000001,a0` | D1F8 0001 | `adda_l(*(u32*)1, a0);` |
 | l | -(An), An | `a0 += *(u32*)(--a0);` | 1 | `adda.l -(a0),a0` | D1E0 | `adda_l(*(u32*)(--a0), a0);` |
-| l | An, An | `a0 += a0;` | 1 | `adda.l a0,a0` | D1C8 | `adda_l(a0, a0);` |
+| l | An, An | `adda_l(a0, a0);` | 2 | `adda.l a0,a0` | D1C8 | — |
 | l | Dn, An | `a0 += d0l;` | 1 | `adda.l d0,a0` | D1C0 | `adda_l(d0l, a0);` |
 
 ### Addi — 43 rows
@@ -1144,67 +1184,67 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
 | b | #imm, Dn | `sub_b(1, d0b);` | 2 | `sub.b #$01,d0` | 903C 0001 | — |
-| b | (An)+, Dn | `d0b -= *(u8*)(a0++);` | 1 | `sub.b (a0)+,d0` | 9018 | `sub_b(*(u8*)(a0++), d0b);` |
-| b | (An), Dn | `d0b -= *(u8*)a0;` | 1 | `sub.b (a0),d0` | 9010 | `sub_b(*(u8*)a0, d0b);` |
-| b | (d16,An), Dn | `d0b -= *(u8*)(a0 + 1);` | 1 | `sub.b 1(a0),d0` | 9028 0001 | `sub_b(*(u8*)(a0 + 1), d0b);` |
-| b | (d16,PC), Dn | `d0b -= *(u8*)(pc + 0x00010003);` | 1 | `sub.b $00010003(pc),d0` | 903A 0001 | `sub_b(*(u8*)(pc + 0x00010003), d0b);` |
-| b | (d8,An,Xn), Dn | `d0b -= *(u8*)(a0 + d0w + 1);` | 1 | `sub.b 1(a0,d0.w),d0` | 9030 0001 | `sub_b(*(u8*)(a0 + d0w + 1), d0b);` |
-| b | (d8,PC,Xn), Dn | `d0b -= *(u8*)(pc + d0w + 0x00010003);` | 1 | `sub.b $00010003(pc,d0.w),d0` | 903B 0001 | `sub_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
-| b | (xxx).l, Dn | `d0b -= *(u8*)0x00010001;` | 1 | `sub.b $00010001,d0` | 9039 0001 0001 | `sub_b(*(u8*)0x00010001, d0b);` |
-| b | (xxx).l, Dn | `d0b -= *(u8*)abs_l(0xFFFF8800);` | 1 | `sub.b $FFFF8800,d0` | 9039 FFFF 8800 | `sub_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
-| b | (xxx).w, Dn | `d0b -= *(u8*)1;` | 1 | `sub.b $00000001,d0` | 9038 0001 | `sub_b(*(u8*)1, d0b);` |
-| b | -(An), Dn | `d0b -= *(u8*)(--a0);` | 1 | `sub.b -(a0),d0` | 9020 | `sub_b(*(u8*)(--a0), d0b);` |
-| b | Dn, (An) | `*(u8*)a0 -= d0b;` | 1 | `sub.b d0,(a0)` | 9110 | `sub_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) -= d0b;` | 1 | `sub.b d0,(a0)+` | 9118 | `sub_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) -= d0b;` | 1 | `sub.b d0,1(a0)` | 9128 0001 | `sub_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) -= d0b;` | 1 | `sub.b d0,1(a0,d0.w)` | 9130 0001 | `sub_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 -= d0b;` | 1 | `sub.b d0,$00010001` | 9139 0001 0001 | `sub_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) -= d0b;` | 1 | `sub.b d0,$FFFF8800` | 9139 FFFF 8800 | `sub_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 -= d0b;` | 1 | `sub.b d0,$00000001` | 9138 0001 | `sub_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) -= d0b;` | 1 | `sub.b d0,-(a0)` | 9120 | `sub_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b -= d0b;` | 1 | `sub.b d0,d0` | 9000 | `sub_b(d0b, d0b);` |
+| b | (An)+, Dn | `d0 -= *(u8*)(a0++);` | 1 | `sub.b (a0)+,d0` | 9018 | `sub_b(*(u8*)(a0++), d0b);` |
+| b | (An), Dn | `d0 -= *(u8*)a0;` | 1 | `sub.b (a0),d0` | 9010 | `sub_b(*(u8*)a0, d0b);` |
+| b | (d16,An), Dn | `d0 -= *(u8*)(a0 + 1);` | 1 | `sub.b 1(a0),d0` | 9028 0001 | `sub_b(*(u8*)(a0 + 1), d0b);` |
+| b | (d16,PC), Dn | `d0 -= *(u8*)(pc + 0x00010003);` | 1 | `sub.b $00010003(pc),d0` | 903A 0001 | `sub_b(*(u8*)(pc + 0x00010003), d0b);` |
+| b | (d8,An,Xn), Dn | `d0 -= *(u8*)(a0 + d0w + 1);` | 1 | `sub.b 1(a0,d0.w),d0` | 9030 0001 | `sub_b(*(u8*)(a0 + d0w + 1), d0b);` |
+| b | (d8,PC,Xn), Dn | `d0 -= *(u8*)(pc + d0w + 0x00010003);` | 1 | `sub.b $00010003(pc,d0.w),d0` | 903B 0001 | `sub_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
+| b | (xxx).l, Dn | `d0 -= *(u8*)0x00010001;` | 1 | `sub.b $00010001,d0` | 9039 0001 0001 | `sub_b(*(u8*)0x00010001, d0b);` |
+| b | (xxx).l, Dn | `d0 -= *(u8*)abs_l(0xFFFF8800);` | 1 | `sub.b $FFFF8800,d0` | 9039 FFFF 8800 | `sub_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
+| b | (xxx).w, Dn | `d0 -= *(u8*)1;` | 1 | `sub.b $00000001,d0` | 9038 0001 | `sub_b(*(u8*)1, d0b);` |
+| b | -(An), Dn | `d0 -= *(u8*)(--a0);` | 1 | `sub.b -(a0),d0` | 9020 | `sub_b(*(u8*)(--a0), d0b);` |
+| b | Dn, (An) | `*(u8*)a0 -= d0;` | 1 | `sub.b d0,(a0)` | 9110 | `sub_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) -= d0;` | 1 | `sub.b d0,(a0)+` | 9118 | `sub_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) -= d0;` | 1 | `sub.b d0,1(a0)` | 9128 0001 | `sub_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) -= d0;` | 1 | `sub.b d0,1(a0,d0.w)` | 9130 0001 | `sub_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 -= d0;` | 1 | `sub.b d0,$00010001` | 9139 0001 0001 | `sub_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) -= d0;` | 1 | `sub.b d0,$FFFF8800` | 9139 FFFF 8800 | `sub_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 -= d0;` | 1 | `sub.b d0,$00000001` | 9138 0001 | `sub_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) -= d0;` | 1 | `sub.b d0,-(a0)` | 9120 | `sub_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 -= d0b;` | 1 | `sub.b d0,d0` | 9000 | `sub_b(d0b, d0b);` |
 | w | #imm, Dn | `sub_w(1, d0w);` | 2 | `sub.w #$0001,d0` | 907C 0001 | — |
-| w | (An)+, Dn | `d0w -= *(u16*)(a0++);` | 1 | `sub.w (a0)+,d0` | 9058 | `sub_w(*(u16*)(a0++), d0w);` |
-| w | (An), Dn | `d0w -= *(u16*)a0;` | 1 | `sub.w (a0),d0` | 9050 | `sub_w(*(u16*)a0, d0w);` |
-| w | (d16,An), Dn | `d0w -= *(u16*)(a0 + 1);` | 1 | `sub.w 1(a0),d0` | 9068 0001 | `sub_w(*(u16*)(a0 + 1), d0w);` |
-| w | (d16,PC), Dn | `d0w -= *(u16*)(pc + 0x00010003);` | 1 | `sub.w $00010003(pc),d0` | 907A 0001 | `sub_w(*(u16*)(pc + 0x00010003), d0w);` |
-| w | (d8,An,Xn), Dn | `d0w -= *(u16*)(a0 + d0w + 1);` | 1 | `sub.w 1(a0,d0.w),d0` | 9070 0001 | `sub_w(*(u16*)(a0 + d0w + 1), d0w);` |
-| w | (d8,PC,Xn), Dn | `d0w -= *(u16*)(pc + d0w + 0x00010003);` | 1 | `sub.w $00010003(pc,d0.w),d0` | 907B 0001 | `sub_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
-| w | (xxx).l, Dn | `d0w -= *(u16*)0x00010001;` | 1 | `sub.w $00010001,d0` | 9079 0001 0001 | `sub_w(*(u16*)0x00010001, d0w);` |
-| w | (xxx).l, Dn | `d0w -= *(u16*)abs_l(0xFFFF8800);` | 1 | `sub.w $FFFF8800,d0` | 9079 FFFF 8800 | `sub_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
-| w | (xxx).w, Dn | `d0w -= *(u16*)1;` | 1 | `sub.w $00000001,d0` | 9078 0001 | `sub_w(*(u16*)1, d0w);` |
-| w | -(An), Dn | `d0w -= *(u16*)(--a0);` | 1 | `sub.w -(a0),d0` | 9060 | `sub_w(*(u16*)(--a0), d0w);` |
-| w | An, Dn | `d0w -= a0;` | 1 | `sub.w a0,d0` | 9048 | `sub_w(a0, d0w);` |
-| w | Dn, (An) | `*(u16*)a0 -= d0w;` | 1 | `sub.w d0,(a0)` | 9150 | `sub_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) -= d0w;` | 1 | `sub.w d0,(a0)+` | 9158 | `sub_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) -= d0w;` | 1 | `sub.w d0,1(a0)` | 9168 0001 | `sub_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) -= d0w;` | 1 | `sub.w d0,1(a0,d0.w)` | 9170 0001 | `sub_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 -= d0w;` | 1 | `sub.w d0,$00010001` | 9179 0001 0001 | `sub_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) -= d0w;` | 1 | `sub.w d0,$FFFF8800` | 9179 FFFF 8800 | `sub_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 -= d0w;` | 1 | `sub.w d0,$00000001` | 9178 0001 | `sub_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) -= d0w;` | 1 | `sub.w d0,-(a0)` | 9160 | `sub_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w -= d0w;` | 1 | `sub.w d0,d0` | 9040 | `sub_w(d0w, d0w);` |
+| w | (An)+, Dn | `d0 -= *(u16*)(a0++);` | 1 | `sub.w (a0)+,d0` | 9058 | `sub_w(*(u16*)(a0++), d0w);` |
+| w | (An), Dn | `d0 -= *(u16*)a0;` | 1 | `sub.w (a0),d0` | 9050 | `sub_w(*(u16*)a0, d0w);` |
+| w | (d16,An), Dn | `d0 -= *(u16*)(a0 + 1);` | 1 | `sub.w 1(a0),d0` | 9068 0001 | `sub_w(*(u16*)(a0 + 1), d0w);` |
+| w | (d16,PC), Dn | `d0 -= *(u16*)(pc + 0x00010003);` | 1 | `sub.w $00010003(pc),d0` | 907A 0001 | `sub_w(*(u16*)(pc + 0x00010003), d0w);` |
+| w | (d8,An,Xn), Dn | `d0 -= *(u16*)(a0 + d0w + 1);` | 1 | `sub.w 1(a0,d0.w),d0` | 9070 0001 | `sub_w(*(u16*)(a0 + d0w + 1), d0w);` |
+| w | (d8,PC,Xn), Dn | `d0 -= *(u16*)(pc + d0w + 0x00010003);` | 1 | `sub.w $00010003(pc,d0.w),d0` | 907B 0001 | `sub_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
+| w | (xxx).l, Dn | `d0 -= *(u16*)0x00010001;` | 1 | `sub.w $00010001,d0` | 9079 0001 0001 | `sub_w(*(u16*)0x00010001, d0w);` |
+| w | (xxx).l, Dn | `d0 -= *(u16*)abs_l(0xFFFF8800);` | 1 | `sub.w $FFFF8800,d0` | 9079 FFFF 8800 | `sub_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
+| w | (xxx).w, Dn | `d0 -= *(u16*)1;` | 1 | `sub.w $00000001,d0` | 9078 0001 | `sub_w(*(u16*)1, d0w);` |
+| w | -(An), Dn | `d0 -= *(u16*)(--a0);` | 1 | `sub.w -(a0),d0` | 9060 | `sub_w(*(u16*)(--a0), d0w);` |
+| w | An, Dn | `sub_w(a0, d0w);` | 2 | `sub.w a0,d0` | 9048 | — |
+| w | Dn, (An) | `*(u16*)a0 -= d0;` | 1 | `sub.w d0,(a0)` | 9150 | `sub_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) -= d0;` | 1 | `sub.w d0,(a0)+` | 9158 | `sub_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) -= d0;` | 1 | `sub.w d0,1(a0)` | 9168 0001 | `sub_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) -= d0;` | 1 | `sub.w d0,1(a0,d0.w)` | 9170 0001 | `sub_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 -= d0;` | 1 | `sub.w d0,$00010001` | 9179 0001 0001 | `sub_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) -= d0;` | 1 | `sub.w d0,$FFFF8800` | 9179 FFFF 8800 | `sub_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 -= d0;` | 1 | `sub.w d0,$00000001` | 9178 0001 | `sub_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) -= d0;` | 1 | `sub.w d0,-(a0)` | 9160 | `sub_w(d0w, *(u16*)(--a0));` |
+| w | Dn, Dn | `d0 -= d0w;` | 1 | `sub.w d0,d0` | 9040 | `sub_w(d0w, d0w);` |
 | l | #imm, Dn | `sub_l(0x00010001, d0l);` | 2 | `sub.l #$00010001,d0` | 90BC 0001 0001 | — |
-| l | (An)+, Dn | `d0l -= *(u32*)(a0++);` | 1 | `sub.l (a0)+,d0` | 9098 | `sub_l(*(u32*)(a0++), d0l);` |
-| l | (An), Dn | `d0l -= *(u32*)a0;` | 1 | `sub.l (a0),d0` | 9090 | `sub_l(*(u32*)a0, d0l);` |
-| l | (d16,An), Dn | `d0l -= *(u32*)(a0 + 1);` | 1 | `sub.l 1(a0),d0` | 90A8 0001 | `sub_l(*(u32*)(a0 + 1), d0l);` |
-| l | (d16,PC), Dn | `d0l -= *(u32*)(pc + 0x00010003);` | 1 | `sub.l $00010003(pc),d0` | 90BA 0001 | `sub_l(*(u32*)(pc + 0x00010003), d0l);` |
-| l | (d8,An,Xn), Dn | `d0l -= *(u32*)(a0 + d0w + 1);` | 1 | `sub.l 1(a0,d0.w),d0` | 90B0 0001 | `sub_l(*(u32*)(a0 + d0w + 1), d0l);` |
-| l | (d8,PC,Xn), Dn | `d0l -= *(u32*)(pc + d0w + 0x00010003);` | 1 | `sub.l $00010003(pc,d0.w),d0` | 90BB 0001 | `sub_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
-| l | (xxx).l, Dn | `d0l -= *(u32*)0x00010001;` | 1 | `sub.l $00010001,d0` | 90B9 0001 0001 | `sub_l(*(u32*)0x00010001, d0l);` |
-| l | (xxx).l, Dn | `d0l -= *(u32*)abs_l(0xFFFF8800);` | 1 | `sub.l $FFFF8800,d0` | 90B9 FFFF 8800 | `sub_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
-| l | (xxx).w, Dn | `d0l -= *(u32*)1;` | 1 | `sub.l $00000001,d0` | 90B8 0001 | `sub_l(*(u32*)1, d0l);` |
-| l | -(An), Dn | `d0l -= *(u32*)(--a0);` | 1 | `sub.l -(a0),d0` | 90A0 | `sub_l(*(u32*)(--a0), d0l);` |
-| l | An, Dn | `d0l -= a0;` | 1 | `sub.l a0,d0` | 9088 | `sub_l(a0, d0l);` |
-| l | Dn, (An) | `*(u32*)a0 -= d0l;` | 1 | `sub.l d0,(a0)` | 9190 | `sub_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) -= d0l;` | 1 | `sub.l d0,(a0)+` | 9198 | `sub_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) -= d0l;` | 1 | `sub.l d0,1(a0)` | 91A8 0001 | `sub_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) -= d0l;` | 1 | `sub.l d0,1(a0,d0.w)` | 91B0 0001 | `sub_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 -= d0l;` | 1 | `sub.l d0,$00010001` | 91B9 0001 0001 | `sub_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) -= d0l;` | 1 | `sub.l d0,$FFFF8800` | 91B9 FFFF 8800 | `sub_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 -= d0l;` | 1 | `sub.l d0,$00000001` | 91B8 0001 | `sub_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) -= d0l;` | 1 | `sub.l d0,-(a0)` | 91A0 | `sub_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l -= d0l;` | 1 | `sub.l d0,d0` | 9080 | `sub_l(d0l, d0l);` |
+| l | (An)+, Dn | `d0 -= *(u32*)(a0++);` | 1 | `sub.l (a0)+,d0` | 9098 | `sub_l(*(u32*)(a0++), d0l);` |
+| l | (An), Dn | `d0 -= *(u32*)a0;` | 1 | `sub.l (a0),d0` | 9090 | `sub_l(*(u32*)a0, d0l);` |
+| l | (d16,An), Dn | `d0 -= *(u32*)(a0 + 1);` | 1 | `sub.l 1(a0),d0` | 90A8 0001 | `sub_l(*(u32*)(a0 + 1), d0l);` |
+| l | (d16,PC), Dn | `d0 -= *(u32*)(pc + 0x00010003);` | 1 | `sub.l $00010003(pc),d0` | 90BA 0001 | `sub_l(*(u32*)(pc + 0x00010003), d0l);` |
+| l | (d8,An,Xn), Dn | `d0 -= *(u32*)(a0 + d0w + 1);` | 1 | `sub.l 1(a0,d0.w),d0` | 90B0 0001 | `sub_l(*(u32*)(a0 + d0w + 1), d0l);` |
+| l | (d8,PC,Xn), Dn | `d0 -= *(u32*)(pc + d0w + 0x00010003);` | 1 | `sub.l $00010003(pc,d0.w),d0` | 90BB 0001 | `sub_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
+| l | (xxx).l, Dn | `d0 -= *(u32*)0x00010001;` | 1 | `sub.l $00010001,d0` | 90B9 0001 0001 | `sub_l(*(u32*)0x00010001, d0l);` |
+| l | (xxx).l, Dn | `d0 -= *(u32*)abs_l(0xFFFF8800);` | 1 | `sub.l $FFFF8800,d0` | 90B9 FFFF 8800 | `sub_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
+| l | (xxx).w, Dn | `d0 -= *(u32*)1;` | 1 | `sub.l $00000001,d0` | 90B8 0001 | `sub_l(*(u32*)1, d0l);` |
+| l | -(An), Dn | `d0 -= *(u32*)(--a0);` | 1 | `sub.l -(a0),d0` | 90A0 | `sub_l(*(u32*)(--a0), d0l);` |
+| l | An, Dn | `sub_l(a0, d0l);` | 2 | `sub.l a0,d0` | 9088 | — |
+| l | Dn, (An) | `*(u32*)a0 -= d0;` | 1 | `sub.l d0,(a0)` | 9190 | `sub_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) -= d0;` | 1 | `sub.l d0,(a0)+` | 9198 | `sub_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) -= d0;` | 1 | `sub.l d0,1(a0)` | 91A8 0001 | `sub_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) -= d0;` | 1 | `sub.l d0,1(a0,d0.w)` | 91B0 0001 | `sub_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 -= d0;` | 1 | `sub.l d0,$00010001` | 91B9 0001 0001 | `sub_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) -= d0;` | 1 | `sub.l d0,$FFFF8800` | 91B9 FFFF 8800 | `sub_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 -= d0;` | 1 | `sub.l d0,$00000001` | 91B8 0001 | `sub_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) -= d0;` | 1 | `sub.l d0,-(a0)` | 91A0 | `sub_l(d0l, *(u32*)(--a0));` |
+| l | Dn, Dn | `d0 -= d0l;` | 1 | `sub.l d0,d0` | 9080 | `sub_l(d0l, d0l);` |
 
 ### Suba — 26 rows
 
@@ -1234,7 +1274,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | l | (xxx).l, An | `a0 -= *(u32*)abs_l(0xFFFF8800);` | 1 | `suba.l $FFFF8800,a0` | 91F9 FFFF 8800 | `suba_l(*(u32*)abs_l(0xFFFF8800), a0);` |
 | l | (xxx).w, An | `a0 -= *(u32*)1;` | 1 | `suba.l $00000001,a0` | 91F8 0001 | `suba_l(*(u32*)1, a0);` |
 | l | -(An), An | `a0 -= *(u32*)(--a0);` | 1 | `suba.l -(a0),a0` | 91E0 | `suba_l(*(u32*)(--a0), a0);` |
-| l | An, An | `a0 -= a0;` | 1 | `suba.l a0,a0` | 91C8 | `suba_l(a0, a0);` |
+| l | An, An | `suba_l(a0, a0);` | 2 | `suba.l a0,a0` | 91C8 | — |
 | l | Dn, An | `a0 -= d0l;` | 1 | `suba.l d0,a0` | 91C0 | `suba_l(d0l, a0);` |
 
 ### Subi — 43 rows
@@ -1363,106 +1403,106 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
 | b | #imm, Dn | `cmp_b(1, d0b);` | 2 | `cmp.b #$01,d0` | B03C 0001 | — |
-| b | (An)+, Dn | `cmp_b(*(u8*)(a0++), d0b);` | 2 | `cmp.b (a0)+,d0` | B018 | — |
-| b | (An), Dn | `cmp_b(*(u8*)a0, d0b);` | 2 | `cmp.b (a0),d0` | B010 | — |
-| b | (d16,An), Dn | `cmp_b(*(u8*)(a0 + 1), d0b);` | 2 | `cmp.b 1(a0),d0` | B028 0001 | — |
-| b | (d16,PC), Dn | `cmp_b(*(u8*)(pc + 0x00010003), d0b);` | 2 | `cmp.b $00010003(pc),d0` | B03A 0001 | — |
-| b | (d8,An,Xn), Dn | `cmp_b(*(u8*)(a0 + d0w + 1), d0b);` | 2 | `cmp.b 1(a0,d0.w),d0` | B030 0001 | — |
-| b | (d8,PC,Xn), Dn | `cmp_b(*(u8*)(pc + d0w + 0x00010003), d0b);` | 2 | `cmp.b $00010003(pc,d0.w),d0` | B03B 0001 | — |
-| b | (xxx).l, Dn | `cmp_b(*(u8*)0x00010001, d0b);` | 2 | `cmp.b $00010001,d0` | B039 0001 0001 | — |
-| b | (xxx).l, Dn | `cmp_b(*(u8*)abs_l(0xFFFF8800), d0b);` | 2 | `cmp.b $FFFF8800,d0` | B039 FFFF 8800 | — |
-| b | (xxx).w, Dn | `cmp_b(*(u8*)1, d0b);` | 2 | `cmp.b $00000001,d0` | B038 0001 | — |
-| b | -(An), Dn | `cmp_b(*(u8*)(--a0), d0b);` | 2 | `cmp.b -(a0),d0` | B020 | — |
-| b | Dn, Dn | `cmp_b(d0b, d0b);` | 2 | `cmp.b d0,d0` | B000 | — |
+| b | (An)+, Dn | `sr = d0b == *(u8*)(a0++);` | 2 | `cmp.b (a0)+,d0` | B018 | — |
+| b | (An), Dn | `sr = d0b == *(u8*)a0;` | 2 | `cmp.b (a0),d0` | B010 | — |
+| b | (d16,An), Dn | `sr = d0b == *(u8*)(a0 + 1);` | 2 | `cmp.b 1(a0),d0` | B028 0001 | — |
+| b | (d16,PC), Dn | `sr = d0b == *(u8*)(pc + 0x00010003);` | 2 | `cmp.b $00010003(pc),d0` | B03A 0001 | — |
+| b | (d8,An,Xn), Dn | `sr = d0b == *(u8*)(a0 + d0w + 1);` | 2 | `cmp.b 1(a0,d0.w),d0` | B030 0001 | — |
+| b | (d8,PC,Xn), Dn | `sr = d0b == *(u8*)(pc + d0w + 0x00010003);` | 2 | `cmp.b $00010003(pc,d0.w),d0` | B03B 0001 | — |
+| b | (xxx).l, Dn | `sr = d0b == *(u8*)0x00010001;` | 2 | `cmp.b $00010001,d0` | B039 0001 0001 | — |
+| b | (xxx).l, Dn | `sr = d0b == *(u8*)abs_l(0xFFFF8800);` | 2 | `cmp.b $FFFF8800,d0` | B039 FFFF 8800 | — |
+| b | (xxx).w, Dn | `sr = d0b == *(u8*)1;` | 2 | `cmp.b $00000001,d0` | B038 0001 | — |
+| b | -(An), Dn | `sr = d0b == *(u8*)(--a0);` | 2 | `cmp.b -(a0),d0` | B020 | — |
+| b | Dn, Dn | `sr = d0b == d0b;` | 2 | `cmp.b d0,d0` | B000 | — |
 | w | #imm, Dn | `cmp_w(1, d0w);` | 2 | `cmp.w #$0001,d0` | B07C 0001 | — |
-| w | (An)+, Dn | `cmp_w(*(u16*)(a0++), d0w);` | 2 | `cmp.w (a0)+,d0` | B058 | — |
-| w | (An), Dn | `cmp_w(*(u16*)a0, d0w);` | 2 | `cmp.w (a0),d0` | B050 | — |
-| w | (d16,An), Dn | `cmp_w(*(u16*)(a0 + 1), d0w);` | 2 | `cmp.w 1(a0),d0` | B068 0001 | — |
-| w | (d16,PC), Dn | `cmp_w(*(u16*)(pc + 0x00010003), d0w);` | 2 | `cmp.w $00010003(pc),d0` | B07A 0001 | — |
-| w | (d8,An,Xn), Dn | `cmp_w(*(u16*)(a0 + d0w + 1), d0w);` | 2 | `cmp.w 1(a0,d0.w),d0` | B070 0001 | — |
-| w | (d8,PC,Xn), Dn | `cmp_w(*(u16*)(pc + d0w + 0x00010003), d0w);` | 2 | `cmp.w $00010003(pc,d0.w),d0` | B07B 0001 | — |
-| w | (xxx).l, Dn | `cmp_w(*(u16*)0x00010001, d0w);` | 2 | `cmp.w $00010001,d0` | B079 0001 0001 | — |
-| w | (xxx).l, Dn | `cmp_w(*(u16*)abs_l(0xFFFF8800), d0w);` | 2 | `cmp.w $FFFF8800,d0` | B079 FFFF 8800 | — |
-| w | (xxx).w, Dn | `cmp_w(*(u16*)1, d0w);` | 2 | `cmp.w $00000001,d0` | B078 0001 | — |
-| w | -(An), Dn | `cmp_w(*(u16*)(--a0), d0w);` | 2 | `cmp.w -(a0),d0` | B060 | — |
+| w | (An)+, Dn | `sr = d0w == *(u16*)(a0++);` | 2 | `cmp.w (a0)+,d0` | B058 | — |
+| w | (An), Dn | `sr = d0w == *(u16*)a0;` | 2 | `cmp.w (a0),d0` | B050 | — |
+| w | (d16,An), Dn | `sr = d0w == *(u16*)(a0 + 1);` | 2 | `cmp.w 1(a0),d0` | B068 0001 | — |
+| w | (d16,PC), Dn | `sr = d0w == *(u16*)(pc + 0x00010003);` | 2 | `cmp.w $00010003(pc),d0` | B07A 0001 | — |
+| w | (d8,An,Xn), Dn | `sr = d0w == *(u16*)(a0 + d0w + 1);` | 2 | `cmp.w 1(a0,d0.w),d0` | B070 0001 | — |
+| w | (d8,PC,Xn), Dn | `sr = d0w == *(u16*)(pc + d0w + 0x00010003);` | 2 | `cmp.w $00010003(pc,d0.w),d0` | B07B 0001 | — |
+| w | (xxx).l, Dn | `sr = d0w == *(u16*)0x00010001;` | 2 | `cmp.w $00010001,d0` | B079 0001 0001 | — |
+| w | (xxx).l, Dn | `sr = d0w == *(u16*)abs_l(0xFFFF8800);` | 2 | `cmp.w $FFFF8800,d0` | B079 FFFF 8800 | — |
+| w | (xxx).w, Dn | `sr = d0w == *(u16*)1;` | 2 | `cmp.w $00000001,d0` | B078 0001 | — |
+| w | -(An), Dn | `sr = d0w == *(u16*)(--a0);` | 2 | `cmp.w -(a0),d0` | B060 | — |
 | w | An, Dn | `cmp_w(a0, d0w);` | 2 | `cmp.w a0,d0` | B048 | — |
-| w | Dn, Dn | `cmp_w(d0w, d0w);` | 2 | `cmp.w d0,d0` | B040 | — |
+| w | Dn, Dn | `sr = d0w == d0w;` | 2 | `cmp.w d0,d0` | B040 | — |
 | l | #imm, Dn | `cmp_l(0x00010001, d0l);` | 2 | `cmp.l #$00010001,d0` | B0BC 0001 0001 | — |
-| l | (An)+, Dn | `cmp_l(*(u32*)(a0++), d0l);` | 2 | `cmp.l (a0)+,d0` | B098 | — |
-| l | (An), Dn | `cmp_l(*(u32*)a0, d0l);` | 2 | `cmp.l (a0),d0` | B090 | — |
-| l | (d16,An), Dn | `cmp_l(*(u32*)(a0 + 1), d0l);` | 2 | `cmp.l 1(a0),d0` | B0A8 0001 | — |
-| l | (d16,PC), Dn | `cmp_l(*(u32*)(pc + 0x00010003), d0l);` | 2 | `cmp.l $00010003(pc),d0` | B0BA 0001 | — |
-| l | (d8,An,Xn), Dn | `cmp_l(*(u32*)(a0 + d0w + 1), d0l);` | 2 | `cmp.l 1(a0,d0.w),d0` | B0B0 0001 | — |
-| l | (d8,PC,Xn), Dn | `cmp_l(*(u32*)(pc + d0w + 0x00010003), d0l);` | 2 | `cmp.l $00010003(pc,d0.w),d0` | B0BB 0001 | — |
-| l | (xxx).l, Dn | `cmp_l(*(u32*)0x00010001, d0l);` | 2 | `cmp.l $00010001,d0` | B0B9 0001 0001 | — |
-| l | (xxx).l, Dn | `cmp_l(*(u32*)abs_l(0xFFFF8800), d0l);` | 2 | `cmp.l $FFFF8800,d0` | B0B9 FFFF 8800 | — |
-| l | (xxx).w, Dn | `cmp_l(*(u32*)1, d0l);` | 2 | `cmp.l $00000001,d0` | B0B8 0001 | — |
-| l | -(An), Dn | `cmp_l(*(u32*)(--a0), d0l);` | 2 | `cmp.l -(a0),d0` | B0A0 | — |
+| l | (An)+, Dn | `sr = d0l == *(u32*)(a0++);` | 2 | `cmp.l (a0)+,d0` | B098 | — |
+| l | (An), Dn | `sr = d0l == *(u32*)a0;` | 2 | `cmp.l (a0),d0` | B090 | — |
+| l | (d16,An), Dn | `sr = d0l == *(u32*)(a0 + 1);` | 2 | `cmp.l 1(a0),d0` | B0A8 0001 | — |
+| l | (d16,PC), Dn | `sr = d0l == *(u32*)(pc + 0x00010003);` | 2 | `cmp.l $00010003(pc),d0` | B0BA 0001 | — |
+| l | (d8,An,Xn), Dn | `sr = d0l == *(u32*)(a0 + d0w + 1);` | 2 | `cmp.l 1(a0,d0.w),d0` | B0B0 0001 | — |
+| l | (d8,PC,Xn), Dn | `sr = d0l == *(u32*)(pc + d0w + 0x00010003);` | 2 | `cmp.l $00010003(pc,d0.w),d0` | B0BB 0001 | — |
+| l | (xxx).l, Dn | `sr = d0l == *(u32*)0x00010001;` | 2 | `cmp.l $00010001,d0` | B0B9 0001 0001 | — |
+| l | (xxx).l, Dn | `sr = d0l == *(u32*)abs_l(0xFFFF8800);` | 2 | `cmp.l $FFFF8800,d0` | B0B9 FFFF 8800 | — |
+| l | (xxx).w, Dn | `sr = d0l == *(u32*)1;` | 2 | `cmp.l $00000001,d0` | B0B8 0001 | — |
+| l | -(An), Dn | `sr = d0l == *(u32*)(--a0);` | 2 | `cmp.l -(a0),d0` | B0A0 | — |
 | l | An, Dn | `cmp_l(a0, d0l);` | 2 | `cmp.l a0,d0` | B088 | — |
-| l | Dn, Dn | `cmp_l(d0l, d0l);` | 2 | `cmp.l d0,d0` | B080 | — |
+| l | Dn, Dn | `sr = d0l == d0l;` | 2 | `cmp.l d0,d0` | B080 | — |
 
 ### Cmpa — 26 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| w | #imm, An | `cmpa_w(1, a0);` | 2 | `cmpa.w #$0001,a0` | B0FC 0001 | — |
-| w | (An)+, An | `cmpa_w(*(u16*)(a0++), a0);` | 2 | `cmpa.w (a0)+,a0` | B0D8 | — |
-| w | (An), An | `cmpa_w(*(u16*)a0, a0);` | 2 | `cmpa.w (a0),a0` | B0D0 | — |
-| w | (d16,An), An | `cmpa_w(*(u16*)(a0 + 1), a0);` | 2 | `cmpa.w 1(a0),a0` | B0E8 0001 | — |
-| w | (d16,PC), An | `cmpa_w(*(u16*)(pc + 0x00010003), a0);` | 2 | `cmpa.w $00010003(pc),a0` | B0FA 0001 | — |
-| w | (d8,An,Xn), An | `cmpa_w(*(u16*)(a0 + d0w + 1), a0);` | 2 | `cmpa.w 1(a0,d0.w),a0` | B0F0 0001 | — |
-| w | (d8,PC,Xn), An | `cmpa_w(*(u16*)(pc + d0w + 0x00010003), a0);` | 2 | `cmpa.w $00010003(pc,d0.w),a0` | B0FB 0001 | — |
-| w | (xxx).l, An | `cmpa_w(*(u16*)0x00010001, a0);` | 2 | `cmpa.w $00010001,a0` | B0F9 0001 0001 | — |
-| w | (xxx).l, An | `cmpa_w(*(u16*)abs_l(0xFFFF8800), a0);` | 2 | `cmpa.w $FFFF8800,a0` | B0F9 FFFF 8800 | — |
-| w | (xxx).w, An | `cmpa_w(*(u16*)1, a0);` | 2 | `cmpa.w $00000001,a0` | B0F8 0001 | — |
-| w | -(An), An | `cmpa_w(*(u16*)(--a0), a0);` | 2 | `cmpa.w -(a0),a0` | B0E0 | — |
+| w | #imm, An | `sr = a0 == 1w;` | 2 | `cmpa.w #$0001,a0` | B0FC 0001 | — |
+| w | (An)+, An | `sr = a0 == *(u16*)(a0++);` | 2 | `cmpa.w (a0)+,a0` | B0D8 | — |
+| w | (An), An | `sr = a0 == *(u16*)a0;` | 2 | `cmpa.w (a0),a0` | B0D0 | — |
+| w | (d16,An), An | `sr = a0 == *(u16*)(a0 + 1);` | 2 | `cmpa.w 1(a0),a0` | B0E8 0001 | — |
+| w | (d16,PC), An | `sr = a0 == *(u16*)(pc + 0x00010003);` | 2 | `cmpa.w $00010003(pc),a0` | B0FA 0001 | — |
+| w | (d8,An,Xn), An | `sr = a0 == *(u16*)(a0 + d0w + 1);` | 2 | `cmpa.w 1(a0,d0.w),a0` | B0F0 0001 | — |
+| w | (d8,PC,Xn), An | `sr = a0 == *(u16*)(pc + d0w + 0x00010003);` | 2 | `cmpa.w $00010003(pc,d0.w),a0` | B0FB 0001 | — |
+| w | (xxx).l, An | `sr = a0 == *(u16*)0x00010001;` | 2 | `cmpa.w $00010001,a0` | B0F9 0001 0001 | — |
+| w | (xxx).l, An | `sr = a0 == *(u16*)abs_l(0xFFFF8800);` | 2 | `cmpa.w $FFFF8800,a0` | B0F9 FFFF 8800 | — |
+| w | (xxx).w, An | `sr = a0 == *(u16*)1;` | 2 | `cmpa.w $00000001,a0` | B0F8 0001 | — |
+| w | -(An), An | `sr = a0 == *(u16*)(--a0);` | 2 | `cmpa.w -(a0),a0` | B0E0 | — |
 | w | An, An | `cmpa_w(a0, a0);` | 2 | `cmpa.w a0,a0` | B0C8 | — |
-| w | Dn, An | `cmpa_w(d0w, a0);` | 2 | `cmpa.w d0,a0` | B0C0 | — |
-| l | #imm, An | `cmpa_l(0x00010001, a0);` | 2 | `cmpa.l #$00010001,a0` | B1FC 0001 0001 | — |
-| l | (An)+, An | `cmpa_l(*(u32*)(a0++), a0);` | 2 | `cmpa.l (a0)+,a0` | B1D8 | — |
-| l | (An), An | `cmpa_l(*(u32*)a0, a0);` | 2 | `cmpa.l (a0),a0` | B1D0 | — |
-| l | (d16,An), An | `cmpa_l(*(u32*)(a0 + 1), a0);` | 2 | `cmpa.l 1(a0),a0` | B1E8 0001 | — |
-| l | (d16,PC), An | `cmpa_l(*(u32*)(pc + 0x00010003), a0);` | 2 | `cmpa.l $00010003(pc),a0` | B1FA 0001 | — |
-| l | (d8,An,Xn), An | `cmpa_l(*(u32*)(a0 + d0w + 1), a0);` | 2 | `cmpa.l 1(a0,d0.w),a0` | B1F0 0001 | — |
-| l | (d8,PC,Xn), An | `cmpa_l(*(u32*)(pc + d0w + 0x00010003), a0);` | 2 | `cmpa.l $00010003(pc,d0.w),a0` | B1FB 0001 | — |
-| l | (xxx).l, An | `cmpa_l(*(u32*)0x00010001, a0);` | 2 | `cmpa.l $00010001,a0` | B1F9 0001 0001 | — |
-| l | (xxx).l, An | `cmpa_l(*(u32*)abs_l(0xFFFF8800), a0);` | 2 | `cmpa.l $FFFF8800,a0` | B1F9 FFFF 8800 | — |
-| l | (xxx).w, An | `cmpa_l(*(u32*)1, a0);` | 2 | `cmpa.l $00000001,a0` | B1F8 0001 | — |
-| l | -(An), An | `cmpa_l(*(u32*)(--a0), a0);` | 2 | `cmpa.l -(a0),a0` | B1E0 | — |
-| l | An, An | `cmpa_l(a0, a0);` | 2 | `cmpa.l a0,a0` | B1C8 | — |
-| l | Dn, An | `cmpa_l(d0l, a0);` | 2 | `cmpa.l d0,a0` | B1C0 | — |
+| w | Dn, An | `sr = a0 == d0w;` | 2 | `cmpa.w d0,a0` | B0C0 | — |
+| l | #imm, An | `sr = a0 == 0x00010001l;` | 2 | `cmpa.l #$00010001,a0` | B1FC 0001 0001 | — |
+| l | (An)+, An | `sr = a0 == *(u32*)(a0++);` | 2 | `cmpa.l (a0)+,a0` | B1D8 | — |
+| l | (An), An | `sr = a0 == *(u32*)a0;` | 2 | `cmpa.l (a0),a0` | B1D0 | — |
+| l | (d16,An), An | `sr = a0 == *(u32*)(a0 + 1);` | 2 | `cmpa.l 1(a0),a0` | B1E8 0001 | — |
+| l | (d16,PC), An | `sr = a0 == *(u32*)(pc + 0x00010003);` | 2 | `cmpa.l $00010003(pc),a0` | B1FA 0001 | — |
+| l | (d8,An,Xn), An | `sr = a0 == *(u32*)(a0 + d0w + 1);` | 2 | `cmpa.l 1(a0,d0.w),a0` | B1F0 0001 | — |
+| l | (d8,PC,Xn), An | `sr = a0 == *(u32*)(pc + d0w + 0x00010003);` | 2 | `cmpa.l $00010003(pc,d0.w),a0` | B1FB 0001 | — |
+| l | (xxx).l, An | `sr = a0 == *(u32*)0x00010001;` | 2 | `cmpa.l $00010001,a0` | B1F9 0001 0001 | — |
+| l | (xxx).l, An | `sr = a0 == *(u32*)abs_l(0xFFFF8800);` | 2 | `cmpa.l $FFFF8800,a0` | B1F9 FFFF 8800 | — |
+| l | (xxx).w, An | `sr = a0 == *(u32*)1;` | 2 | `cmpa.l $00000001,a0` | B1F8 0001 | — |
+| l | -(An), An | `sr = a0 == *(u32*)(--a0);` | 2 | `cmpa.l -(a0),a0` | B1E0 | — |
+| l | An, An | `sr = a0 == a0;` | 2 | `cmpa.l a0,a0` | B1C8 | — |
+| l | Dn, An | `sr = a0 == d0l;` | 2 | `cmpa.l d0,a0` | B1C0 | — |
 
 ### Cmpi — 27 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| b | #imm, (An) | `cmpi_b(1, *(u8*)a0);` | 2 | `cmpi.b #$01,(a0)` | 0C10 0001 | — |
-| b | #imm, (An)+ | `cmpi_b(1, *(u8*)(a0++));` | 2 | `cmpi.b #$01,(a0)+` | 0C18 0001 | — |
-| b | #imm, (d16,An) | `cmpi_b(1, *(u8*)(a0 + 1));` | 2 | `cmpi.b #$01,1(a0)` | 0C28 0001 0001 | — |
-| b | #imm, (d8,An,Xn) | `cmpi_b(1, *(u8*)(a0 + d0w + 1));` | 2 | `cmpi.b #$01,1(a0,d0.w)` | 0C30 0001 0001 | — |
-| b | #imm, (xxx).l | `cmpi_b(1, *(u8*)0x00010001);` | 2 | `cmpi.b #$01,$00010001` | 0C39 0001 0001 0001 | — |
-| b | #imm, (xxx).l | `cmpi_b(0, *(u8*)abs_l(0));` | 2 | `cmpi.b #$00,$00000000` | 0C39 0000 0000 0000 | — |
-| b | #imm, (xxx).w | `cmpi_b(1, *(u8*)1);` | 2 | `cmpi.b #$01,$00000001` | 0C38 0001 0001 | — |
-| b | #imm, -(An) | `cmpi_b(1, *(u8*)(--a0));` | 2 | `cmpi.b #$01,-(a0)` | 0C20 0001 | — |
-| b | #imm, Dn | `cmpi_b(1, d0b);` | 2 | `cmpi.b #$01,d0` | 0C00 0001 | — |
-| w | #imm, (An) | `cmpi_w(1, *(u16*)a0);` | 2 | `cmpi.w #$0001,(a0)` | 0C50 0001 | — |
-| w | #imm, (An)+ | `cmpi_w(1, *(u16*)(a0++));` | 2 | `cmpi.w #$0001,(a0)+` | 0C58 0001 | — |
-| w | #imm, (d16,An) | `cmpi_w(1, *(u16*)(a0 + 1));` | 2 | `cmpi.w #$0001,1(a0)` | 0C68 0001 0001 | — |
-| w | #imm, (d8,An,Xn) | `cmpi_w(1, *(u16*)(a0 + d0w + 1));` | 2 | `cmpi.w #$0001,1(a0,d0.w)` | 0C70 0001 0001 | — |
-| w | #imm, (xxx).l | `cmpi_w(1, *(u16*)0x00010001);` | 2 | `cmpi.w #$0001,$00010001` | 0C79 0001 0001 0001 | — |
-| w | #imm, (xxx).l | `cmpi_w(0, *(u16*)abs_l(0));` | 2 | `cmpi.w #$0000,$00000000` | 0C79 0000 0000 0000 | — |
-| w | #imm, (xxx).w | `cmpi_w(1, *(u16*)1);` | 2 | `cmpi.w #$0001,$00000001` | 0C78 0001 0001 | — |
-| w | #imm, -(An) | `cmpi_w(1, *(u16*)(--a0));` | 2 | `cmpi.w #$0001,-(a0)` | 0C60 0001 | — |
-| w | #imm, Dn | `cmpi_w(1, d0w);` | 2 | `cmpi.w #$0001,d0` | 0C40 0001 | — |
-| l | #imm, (An) | `cmpi_l(0x00010001, *(u32*)a0);` | 2 | `cmpi.l #$00010001,(a0)` | 0C90 0001 0001 | — |
-| l | #imm, (An)+ | `cmpi_l(0x00010001, *(u32*)(a0++));` | 2 | `cmpi.l #$00010001,(a0)+` | 0C98 0001 0001 | — |
-| l | #imm, (d16,An) | `cmpi_l(0x00010001, *(u32*)(a0 + 1));` | 2 | `cmpi.l #$00010001,1(a0)` | 0CA8 0001 0001 0001 | — |
-| l | #imm, (d8,An,Xn) | `cmpi_l(0x00010001, *(u32*)(a0 + d0w + 1));` | 2 | `cmpi.l #$00010001,1(a0,d0.w)` | 0CB0 0001 0001 0001 | — |
-| l | #imm, (xxx).l | `cmpi_l(0x00010001, *(u32*)0x00010001);` | 2 | `cmpi.l #$00010001,$00010001` | 0CB9 0001 0001 0001 0001 | — |
-| l | #imm, (xxx).l | `cmpi_l(0xFFFF8800, *(u32*)abs_l(0xFFFF8800));` | 2 | `cmpi.l #$FFFF8800,$FFFF8800` | 0CB9 FFFF 8800 FFFF 8800 | — |
-| l | #imm, (xxx).w | `cmpi_l(0x00010001, *(u32*)1);` | 2 | `cmpi.l #$00010001,$00000001` | 0CB8 0001 0001 0001 | — |
-| l | #imm, -(An) | `cmpi_l(0x00010001, *(u32*)(--a0));` | 2 | `cmpi.l #$00010001,-(a0)` | 0CA0 0001 0001 | — |
-| l | #imm, Dn | `cmpi_l(0x00010001, d0l);` | 2 | `cmpi.l #$00010001,d0` | 0C80 0001 0001 | — |
+| b | #imm, (An) | `sr = *(u8*)a0 == 1b;` | 2 | `cmpi.b #$01,(a0)` | 0C10 0001 | — |
+| b | #imm, (An)+ | `sr = *(u8*)(a0++) == 1b;` | 2 | `cmpi.b #$01,(a0)+` | 0C18 0001 | — |
+| b | #imm, (d16,An) | `sr = *(u8*)(a0 + 1) == 1b;` | 2 | `cmpi.b #$01,1(a0)` | 0C28 0001 0001 | — |
+| b | #imm, (d8,An,Xn) | `sr = *(u8*)(a0 + d0w + 1) == 1b;` | 2 | `cmpi.b #$01,1(a0,d0.w)` | 0C30 0001 0001 | — |
+| b | #imm, (xxx).l | `sr = *(u8*)0x00010001 == 1b;` | 2 | `cmpi.b #$01,$00010001` | 0C39 0001 0001 0001 | — |
+| b | #imm, (xxx).l | `sr = *(u8*)abs_l(0) == 0b;` | 2 | `cmpi.b #$00,$00000000` | 0C39 0000 0000 0000 | — |
+| b | #imm, (xxx).w | `sr = *(u8*)1 == 1b;` | 2 | `cmpi.b #$01,$00000001` | 0C38 0001 0001 | — |
+| b | #imm, -(An) | `sr = *(u8*)(--a0) == 1b;` | 2 | `cmpi.b #$01,-(a0)` | 0C20 0001 | — |
+| b | #imm, Dn | `sr = d0b == 1b;` | 2 | `cmpi.b #$01,d0` | 0C00 0001 | — |
+| w | #imm, (An) | `sr = *(u16*)a0 == 1w;` | 2 | `cmpi.w #$0001,(a0)` | 0C50 0001 | — |
+| w | #imm, (An)+ | `sr = *(u16*)(a0++) == 1w;` | 2 | `cmpi.w #$0001,(a0)+` | 0C58 0001 | — |
+| w | #imm, (d16,An) | `sr = *(u16*)(a0 + 1) == 1w;` | 2 | `cmpi.w #$0001,1(a0)` | 0C68 0001 0001 | — |
+| w | #imm, (d8,An,Xn) | `sr = *(u16*)(a0 + d0w + 1) == 1w;` | 2 | `cmpi.w #$0001,1(a0,d0.w)` | 0C70 0001 0001 | — |
+| w | #imm, (xxx).l | `sr = *(u16*)0x00010001 == 1w;` | 2 | `cmpi.w #$0001,$00010001` | 0C79 0001 0001 0001 | — |
+| w | #imm, (xxx).l | `sr = *(u16*)abs_l(0) == 0w;` | 2 | `cmpi.w #$0000,$00000000` | 0C79 0000 0000 0000 | — |
+| w | #imm, (xxx).w | `sr = *(u16*)1 == 1w;` | 2 | `cmpi.w #$0001,$00000001` | 0C78 0001 0001 | — |
+| w | #imm, -(An) | `sr = *(u16*)(--a0) == 1w;` | 2 | `cmpi.w #$0001,-(a0)` | 0C60 0001 | — |
+| w | #imm, Dn | `sr = d0w == 1w;` | 2 | `cmpi.w #$0001,d0` | 0C40 0001 | — |
+| l | #imm, (An) | `sr = *(u32*)a0 == 0x00010001l;` | 2 | `cmpi.l #$00010001,(a0)` | 0C90 0001 0001 | — |
+| l | #imm, (An)+ | `sr = *(u32*)(a0++) == 0x00010001l;` | 2 | `cmpi.l #$00010001,(a0)+` | 0C98 0001 0001 | — |
+| l | #imm, (d16,An) | `sr = *(u32*)(a0 + 1) == 0x00010001l;` | 2 | `cmpi.l #$00010001,1(a0)` | 0CA8 0001 0001 0001 | — |
+| l | #imm, (d8,An,Xn) | `sr = *(u32*)(a0 + d0w + 1) == 0x00010001l;` | 2 | `cmpi.l #$00010001,1(a0,d0.w)` | 0CB0 0001 0001 0001 | — |
+| l | #imm, (xxx).l | `sr = *(u32*)0x00010001 == 0x00010001l;` | 2 | `cmpi.l #$00010001,$00010001` | 0CB9 0001 0001 0001 0001 | — |
+| l | #imm, (xxx).l | `sr = *(u32*)abs_l(0xFFFF8800) == 0xFFFF8800l;` | 2 | `cmpi.l #$FFFF8800,$FFFF8800` | 0CB9 FFFF 8800 FFFF 8800 | — |
+| l | #imm, (xxx).w | `sr = *(u32*)1 == 0x00010001l;` | 2 | `cmpi.l #$00010001,$00000001` | 0CB8 0001 0001 0001 | — |
+| l | #imm, -(An) | `sr = *(u32*)(--a0) == 0x00010001l;` | 2 | `cmpi.l #$00010001,-(a0)` | 0CA0 0001 0001 | — |
+| l | #imm, Dn | `sr = d0l == 0x00010001l;` | 2 | `cmpi.l #$00010001,d0` | 0C80 0001 0001 | — |
 
 ### Cmpm — 3 rows
 
@@ -1676,162 +1716,162 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
 | b | #imm, Dn | `and_b(1, d0b);` | 2 | `and.b #$01,d0` | C03C 0001 | — |
-| b | (An)+, Dn | `d0b &= *(u8*)(a0++);` | 1 | `and.b (a0)+,d0` | C018 | `and_b(*(u8*)(a0++), d0b);` |
-| b | (An), Dn | `d0b &= *(u8*)a0;` | 1 | `and.b (a0),d0` | C010 | `and_b(*(u8*)a0, d0b);` |
-| b | (d16,An), Dn | `d0b &= *(u8*)(a0 + 1);` | 1 | `and.b 1(a0),d0` | C028 0001 | `and_b(*(u8*)(a0 + 1), d0b);` |
-| b | (d16,PC), Dn | `d0b &= *(u8*)(pc + 0x00010003);` | 1 | `and.b $00010003(pc),d0` | C03A 0001 | `and_b(*(u8*)(pc + 0x00010003), d0b);` |
-| b | (d8,An,Xn), Dn | `d0b &= *(u8*)(a0 + d0w + 1);` | 1 | `and.b 1(a0,d0.w),d0` | C030 0001 | `and_b(*(u8*)(a0 + d0w + 1), d0b);` |
-| b | (d8,PC,Xn), Dn | `d0b &= *(u8*)(pc + d0w + 0x00010003);` | 1 | `and.b $00010003(pc,d0.w),d0` | C03B 0001 | `and_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
-| b | (xxx).l, Dn | `d0b &= *(u8*)0x00010001;` | 1 | `and.b $00010001,d0` | C039 0001 0001 | `and_b(*(u8*)0x00010001, d0b);` |
-| b | (xxx).l, Dn | `d0b &= *(u8*)abs_l(0xFFFF8800);` | 1 | `and.b $FFFF8800,d0` | C039 FFFF 8800 | `and_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
-| b | (xxx).w, Dn | `d0b &= *(u8*)1;` | 1 | `and.b $00000001,d0` | C038 0001 | `and_b(*(u8*)1, d0b);` |
-| b | -(An), Dn | `d0b &= *(u8*)(--a0);` | 1 | `and.b -(a0),d0` | C020 | `and_b(*(u8*)(--a0), d0b);` |
-| b | Dn, (An) | `*(u8*)a0 &= d0b;` | 1 | `and.b d0,(a0)` | C110 | `and_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) &= d0b;` | 1 | `and.b d0,(a0)+` | C118 | `and_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) &= d0b;` | 1 | `and.b d0,1(a0)` | C128 0001 | `and_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) &= d0b;` | 1 | `and.b d0,1(a0,d0.w)` | C130 0001 | `and_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 &= d0b;` | 1 | `and.b d0,$00010001` | C139 0001 0001 | `and_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) &= d0b;` | 1 | `and.b d0,$FFFF8800` | C139 FFFF 8800 | `and_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 &= d0b;` | 1 | `and.b d0,$00000001` | C138 0001 | `and_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) &= d0b;` | 1 | `and.b d0,-(a0)` | C120 | `and_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b &= d0b;` | 1 | `and.b d0,d0` | C000 | `and_b(d0b, d0b);` |
+| b | (An)+, Dn | `d0 &= *(u8*)(a0++);` | 1 | `and.b (a0)+,d0` | C018 | `and_b(*(u8*)(a0++), d0b);` |
+| b | (An), Dn | `d0 &= *(u8*)a0;` | 1 | `and.b (a0),d0` | C010 | `and_b(*(u8*)a0, d0b);` |
+| b | (d16,An), Dn | `d0 &= *(u8*)(a0 + 1);` | 1 | `and.b 1(a0),d0` | C028 0001 | `and_b(*(u8*)(a0 + 1), d0b);` |
+| b | (d16,PC), Dn | `d0 &= *(u8*)(pc + 0x00010003);` | 1 | `and.b $00010003(pc),d0` | C03A 0001 | `and_b(*(u8*)(pc + 0x00010003), d0b);` |
+| b | (d8,An,Xn), Dn | `d0 &= *(u8*)(a0 + d0w + 1);` | 1 | `and.b 1(a0,d0.w),d0` | C030 0001 | `and_b(*(u8*)(a0 + d0w + 1), d0b);` |
+| b | (d8,PC,Xn), Dn | `d0 &= *(u8*)(pc + d0w + 0x00010003);` | 1 | `and.b $00010003(pc,d0.w),d0` | C03B 0001 | `and_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
+| b | (xxx).l, Dn | `d0 &= *(u8*)0x00010001;` | 1 | `and.b $00010001,d0` | C039 0001 0001 | `and_b(*(u8*)0x00010001, d0b);` |
+| b | (xxx).l, Dn | `d0 &= *(u8*)abs_l(0xFFFF8800);` | 1 | `and.b $FFFF8800,d0` | C039 FFFF 8800 | `and_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
+| b | (xxx).w, Dn | `d0 &= *(u8*)1;` | 1 | `and.b $00000001,d0` | C038 0001 | `and_b(*(u8*)1, d0b);` |
+| b | -(An), Dn | `d0 &= *(u8*)(--a0);` | 1 | `and.b -(a0),d0` | C020 | `and_b(*(u8*)(--a0), d0b);` |
+| b | Dn, (An) | `*(u8*)a0 &= d0;` | 1 | `and.b d0,(a0)` | C110 | `and_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) &= d0;` | 1 | `and.b d0,(a0)+` | C118 | `and_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) &= d0;` | 1 | `and.b d0,1(a0)` | C128 0001 | `and_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) &= d0;` | 1 | `and.b d0,1(a0,d0.w)` | C130 0001 | `and_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 &= d0;` | 1 | `and.b d0,$00010001` | C139 0001 0001 | `and_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) &= d0;` | 1 | `and.b d0,$FFFF8800` | C139 FFFF 8800 | `and_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 &= d0;` | 1 | `and.b d0,$00000001` | C138 0001 | `and_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) &= d0;` | 1 | `and.b d0,-(a0)` | C120 | `and_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 &= d0b;` | 1 | `and.b d0,d0` | C000 | `and_b(d0b, d0b);` |
 | w | #imm, Dn | `and_w(1, d0w);` | 2 | `and.w #$0001,d0` | C07C 0001 | — |
-| w | (An)+, Dn | `d0w &= *(u16*)(a0++);` | 1 | `and.w (a0)+,d0` | C058 | `and_w(*(u16*)(a0++), d0w);` |
-| w | (An), Dn | `d0w &= *(u16*)a0;` | 1 | `and.w (a0),d0` | C050 | `and_w(*(u16*)a0, d0w);` |
-| w | (d16,An), Dn | `d0w &= *(u16*)(a0 + 1);` | 1 | `and.w 1(a0),d0` | C068 0001 | `and_w(*(u16*)(a0 + 1), d0w);` |
-| w | (d16,PC), Dn | `d0w &= *(u16*)(pc + 0x00010003);` | 1 | `and.w $00010003(pc),d0` | C07A 0001 | `and_w(*(u16*)(pc + 0x00010003), d0w);` |
-| w | (d8,An,Xn), Dn | `d0w &= *(u16*)(a0 + d0w + 1);` | 1 | `and.w 1(a0,d0.w),d0` | C070 0001 | `and_w(*(u16*)(a0 + d0w + 1), d0w);` |
-| w | (d8,PC,Xn), Dn | `d0w &= *(u16*)(pc + d0w + 0x00010003);` | 1 | `and.w $00010003(pc,d0.w),d0` | C07B 0001 | `and_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
-| w | (xxx).l, Dn | `d0w &= *(u16*)0x00010001;` | 1 | `and.w $00010001,d0` | C079 0001 0001 | `and_w(*(u16*)0x00010001, d0w);` |
-| w | (xxx).l, Dn | `d0w &= *(u16*)abs_l(0xFFFF8800);` | 1 | `and.w $FFFF8800,d0` | C079 FFFF 8800 | `and_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
-| w | (xxx).w, Dn | `d0w &= *(u16*)1;` | 1 | `and.w $00000001,d0` | C078 0001 | `and_w(*(u16*)1, d0w);` |
-| w | -(An), Dn | `d0w &= *(u16*)(--a0);` | 1 | `and.w -(a0),d0` | C060 | `and_w(*(u16*)(--a0), d0w);` |
-| w | Dn, (An) | `*(u16*)a0 &= d0w;` | 1 | `and.w d0,(a0)` | C150 | `and_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) &= d0w;` | 1 | `and.w d0,(a0)+` | C158 | `and_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) &= d0w;` | 1 | `and.w d0,1(a0)` | C168 0001 | `and_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) &= d0w;` | 1 | `and.w d0,1(a0,d0.w)` | C170 0001 | `and_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 &= d0w;` | 1 | `and.w d0,$00010001` | C179 0001 0001 | `and_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) &= d0w;` | 1 | `and.w d0,$FFFF8800` | C179 FFFF 8800 | `and_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 &= d0w;` | 1 | `and.w d0,$00000001` | C178 0001 | `and_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) &= d0w;` | 1 | `and.w d0,-(a0)` | C160 | `and_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w &= d0w;` | 1 | `and.w d0,d0` | C040 | `and_w(d0w, d0w);` |
+| w | (An)+, Dn | `d0 &= *(u16*)(a0++);` | 1 | `and.w (a0)+,d0` | C058 | `and_w(*(u16*)(a0++), d0w);` |
+| w | (An), Dn | `d0 &= *(u16*)a0;` | 1 | `and.w (a0),d0` | C050 | `and_w(*(u16*)a0, d0w);` |
+| w | (d16,An), Dn | `d0 &= *(u16*)(a0 + 1);` | 1 | `and.w 1(a0),d0` | C068 0001 | `and_w(*(u16*)(a0 + 1), d0w);` |
+| w | (d16,PC), Dn | `d0 &= *(u16*)(pc + 0x00010003);` | 1 | `and.w $00010003(pc),d0` | C07A 0001 | `and_w(*(u16*)(pc + 0x00010003), d0w);` |
+| w | (d8,An,Xn), Dn | `d0 &= *(u16*)(a0 + d0w + 1);` | 1 | `and.w 1(a0,d0.w),d0` | C070 0001 | `and_w(*(u16*)(a0 + d0w + 1), d0w);` |
+| w | (d8,PC,Xn), Dn | `d0 &= *(u16*)(pc + d0w + 0x00010003);` | 1 | `and.w $00010003(pc,d0.w),d0` | C07B 0001 | `and_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
+| w | (xxx).l, Dn | `d0 &= *(u16*)0x00010001;` | 1 | `and.w $00010001,d0` | C079 0001 0001 | `and_w(*(u16*)0x00010001, d0w);` |
+| w | (xxx).l, Dn | `d0 &= *(u16*)abs_l(0xFFFF8800);` | 1 | `and.w $FFFF8800,d0` | C079 FFFF 8800 | `and_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
+| w | (xxx).w, Dn | `d0 &= *(u16*)1;` | 1 | `and.w $00000001,d0` | C078 0001 | `and_w(*(u16*)1, d0w);` |
+| w | -(An), Dn | `d0 &= *(u16*)(--a0);` | 1 | `and.w -(a0),d0` | C060 | `and_w(*(u16*)(--a0), d0w);` |
+| w | Dn, (An) | `*(u16*)a0 &= d0;` | 1 | `and.w d0,(a0)` | C150 | `and_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) &= d0;` | 1 | `and.w d0,(a0)+` | C158 | `and_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) &= d0;` | 1 | `and.w d0,1(a0)` | C168 0001 | `and_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) &= d0;` | 1 | `and.w d0,1(a0,d0.w)` | C170 0001 | `and_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 &= d0;` | 1 | `and.w d0,$00010001` | C179 0001 0001 | `and_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) &= d0;` | 1 | `and.w d0,$FFFF8800` | C179 FFFF 8800 | `and_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 &= d0;` | 1 | `and.w d0,$00000001` | C178 0001 | `and_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) &= d0;` | 1 | `and.w d0,-(a0)` | C160 | `and_w(d0w, *(u16*)(--a0));` |
+| w | Dn, Dn | `d0 &= d0w;` | 1 | `and.w d0,d0` | C040 | `and_w(d0w, d0w);` |
 | l | #imm, Dn | `and_l(0x00010001, d0l);` | 2 | `and.l #$00010001,d0` | C0BC 0001 0001 | — |
-| l | (An)+, Dn | `d0l &= *(u32*)(a0++);` | 1 | `and.l (a0)+,d0` | C098 | `and_l(*(u32*)(a0++), d0l);` |
-| l | (An), Dn | `d0l &= *(u32*)a0;` | 1 | `and.l (a0),d0` | C090 | `and_l(*(u32*)a0, d0l);` |
-| l | (d16,An), Dn | `d0l &= *(u32*)(a0 + 1);` | 1 | `and.l 1(a0),d0` | C0A8 0001 | `and_l(*(u32*)(a0 + 1), d0l);` |
-| l | (d16,PC), Dn | `d0l &= *(u32*)(pc + 0x00010003);` | 1 | `and.l $00010003(pc),d0` | C0BA 0001 | `and_l(*(u32*)(pc + 0x00010003), d0l);` |
-| l | (d8,An,Xn), Dn | `d0l &= *(u32*)(a0 + d0w + 1);` | 1 | `and.l 1(a0,d0.w),d0` | C0B0 0001 | `and_l(*(u32*)(a0 + d0w + 1), d0l);` |
-| l | (d8,PC,Xn), Dn | `d0l &= *(u32*)(pc + d0w + 0x00010003);` | 1 | `and.l $00010003(pc,d0.w),d0` | C0BB 0001 | `and_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
-| l | (xxx).l, Dn | `d0l &= *(u32*)0x00010001;` | 1 | `and.l $00010001,d0` | C0B9 0001 0001 | `and_l(*(u32*)0x00010001, d0l);` |
-| l | (xxx).l, Dn | `d0l &= *(u32*)abs_l(0xFFFF8800);` | 1 | `and.l $FFFF8800,d0` | C0B9 FFFF 8800 | `and_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
-| l | (xxx).w, Dn | `d0l &= *(u32*)1;` | 1 | `and.l $00000001,d0` | C0B8 0001 | `and_l(*(u32*)1, d0l);` |
-| l | -(An), Dn | `d0l &= *(u32*)(--a0);` | 1 | `and.l -(a0),d0` | C0A0 | `and_l(*(u32*)(--a0), d0l);` |
-| l | Dn, (An) | `*(u32*)a0 &= d0l;` | 1 | `and.l d0,(a0)` | C190 | `and_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) &= d0l;` | 1 | `and.l d0,(a0)+` | C198 | `and_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) &= d0l;` | 1 | `and.l d0,1(a0)` | C1A8 0001 | `and_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) &= d0l;` | 1 | `and.l d0,1(a0,d0.w)` | C1B0 0001 | `and_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 &= d0l;` | 1 | `and.l d0,$00010001` | C1B9 0001 0001 | `and_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) &= d0l;` | 1 | `and.l d0,$FFFF8800` | C1B9 FFFF 8800 | `and_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 &= d0l;` | 1 | `and.l d0,$00000001` | C1B8 0001 | `and_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) &= d0l;` | 1 | `and.l d0,-(a0)` | C1A0 | `and_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l &= d0l;` | 1 | `and.l d0,d0` | C080 | `and_l(d0l, d0l);` |
+| l | (An)+, Dn | `d0 &= *(u32*)(a0++);` | 1 | `and.l (a0)+,d0` | C098 | `and_l(*(u32*)(a0++), d0l);` |
+| l | (An), Dn | `d0 &= *(u32*)a0;` | 1 | `and.l (a0),d0` | C090 | `and_l(*(u32*)a0, d0l);` |
+| l | (d16,An), Dn | `d0 &= *(u32*)(a0 + 1);` | 1 | `and.l 1(a0),d0` | C0A8 0001 | `and_l(*(u32*)(a0 + 1), d0l);` |
+| l | (d16,PC), Dn | `d0 &= *(u32*)(pc + 0x00010003);` | 1 | `and.l $00010003(pc),d0` | C0BA 0001 | `and_l(*(u32*)(pc + 0x00010003), d0l);` |
+| l | (d8,An,Xn), Dn | `d0 &= *(u32*)(a0 + d0w + 1);` | 1 | `and.l 1(a0,d0.w),d0` | C0B0 0001 | `and_l(*(u32*)(a0 + d0w + 1), d0l);` |
+| l | (d8,PC,Xn), Dn | `d0 &= *(u32*)(pc + d0w + 0x00010003);` | 1 | `and.l $00010003(pc,d0.w),d0` | C0BB 0001 | `and_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
+| l | (xxx).l, Dn | `d0 &= *(u32*)0x00010001;` | 1 | `and.l $00010001,d0` | C0B9 0001 0001 | `and_l(*(u32*)0x00010001, d0l);` |
+| l | (xxx).l, Dn | `d0 &= *(u32*)abs_l(0xFFFF8800);` | 1 | `and.l $FFFF8800,d0` | C0B9 FFFF 8800 | `and_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
+| l | (xxx).w, Dn | `d0 &= *(u32*)1;` | 1 | `and.l $00000001,d0` | C0B8 0001 | `and_l(*(u32*)1, d0l);` |
+| l | -(An), Dn | `d0 &= *(u32*)(--a0);` | 1 | `and.l -(a0),d0` | C0A0 | `and_l(*(u32*)(--a0), d0l);` |
+| l | Dn, (An) | `*(u32*)a0 &= d0;` | 1 | `and.l d0,(a0)` | C190 | `and_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) &= d0;` | 1 | `and.l d0,(a0)+` | C198 | `and_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) &= d0;` | 1 | `and.l d0,1(a0)` | C1A8 0001 | `and_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) &= d0;` | 1 | `and.l d0,1(a0,d0.w)` | C1B0 0001 | `and_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 &= d0;` | 1 | `and.l d0,$00010001` | C1B9 0001 0001 | `and_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) &= d0;` | 1 | `and.l d0,$FFFF8800` | C1B9 FFFF 8800 | `and_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 &= d0;` | 1 | `and.l d0,$00000001` | C1B8 0001 | `and_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) &= d0;` | 1 | `and.l d0,-(a0)` | C1A0 | `and_l(d0l, *(u32*)(--a0));` |
+| l | Dn, Dn | `d0 &= d0l;` | 1 | `and.l d0,d0` | C080 | `and_l(d0l, d0l);` |
 
 ### Or — 60 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
 | b | #imm, Dn | `or_b(1, d0b);` | 2 | `or.b #$01,d0` | 803C 0001 | — |
-| b | (An)+, Dn | `d0b \|= *(u8*)(a0++);` | 1 | `or.b (a0)+,d0` | 8018 | `or_b(*(u8*)(a0++), d0b);` |
-| b | (An), Dn | `d0b \|= *(u8*)a0;` | 1 | `or.b (a0),d0` | 8010 | `or_b(*(u8*)a0, d0b);` |
-| b | (d16,An), Dn | `d0b \|= *(u8*)(a0 + 1);` | 1 | `or.b 1(a0),d0` | 8028 0001 | `or_b(*(u8*)(a0 + 1), d0b);` |
-| b | (d16,PC), Dn | `d0b \|= *(u8*)(pc + 0x00010003);` | 1 | `or.b $00010003(pc),d0` | 803A 0001 | `or_b(*(u8*)(pc + 0x00010003), d0b);` |
-| b | (d8,An,Xn), Dn | `d0b \|= *(u8*)(a0 + d0w + 1);` | 1 | `or.b 1(a0,d0.w),d0` | 8030 0001 | `or_b(*(u8*)(a0 + d0w + 1), d0b);` |
-| b | (d8,PC,Xn), Dn | `d0b \|= *(u8*)(pc + d0w + 0x00010003);` | 1 | `or.b $00010003(pc,d0.w),d0` | 803B 0001 | `or_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
-| b | (xxx).l, Dn | `d0b \|= *(u8*)0x00010001;` | 1 | `or.b $00010001,d0` | 8039 0001 0001 | `or_b(*(u8*)0x00010001, d0b);` |
-| b | (xxx).l, Dn | `d0b \|= *(u8*)abs_l(0xFFFF8800);` | 1 | `or.b $FFFF8800,d0` | 8039 FFFF 8800 | `or_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
-| b | (xxx).w, Dn | `d0b \|= *(u8*)1;` | 1 | `or.b $00000001,d0` | 8038 0001 | `or_b(*(u8*)1, d0b);` |
-| b | -(An), Dn | `d0b \|= *(u8*)(--a0);` | 1 | `or.b -(a0),d0` | 8020 | `or_b(*(u8*)(--a0), d0b);` |
-| b | Dn, (An) | `*(u8*)a0 \|= d0b;` | 1 | `or.b d0,(a0)` | 8110 | `or_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) \|= d0b;` | 1 | `or.b d0,(a0)+` | 8118 | `or_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) \|= d0b;` | 1 | `or.b d0,1(a0)` | 8128 0001 | `or_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) \|= d0b;` | 1 | `or.b d0,1(a0,d0.w)` | 8130 0001 | `or_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 \|= d0b;` | 1 | `or.b d0,$00010001` | 8139 0001 0001 | `or_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) \|= d0b;` | 1 | `or.b d0,$FFFF8800` | 8139 FFFF 8800 | `or_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 \|= d0b;` | 1 | `or.b d0,$00000001` | 8138 0001 | `or_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) \|= d0b;` | 1 | `or.b d0,-(a0)` | 8120 | `or_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b \|= d0b;` | 1 | `or.b d0,d0` | 8000 | `or_b(d0b, d0b);` |
+| b | (An)+, Dn | `d0 \|= *(u8*)(a0++);` | 1 | `or.b (a0)+,d0` | 8018 | `or_b(*(u8*)(a0++), d0b);` |
+| b | (An), Dn | `d0 \|= *(u8*)a0;` | 1 | `or.b (a0),d0` | 8010 | `or_b(*(u8*)a0, d0b);` |
+| b | (d16,An), Dn | `d0 \|= *(u8*)(a0 + 1);` | 1 | `or.b 1(a0),d0` | 8028 0001 | `or_b(*(u8*)(a0 + 1), d0b);` |
+| b | (d16,PC), Dn | `d0 \|= *(u8*)(pc + 0x00010003);` | 1 | `or.b $00010003(pc),d0` | 803A 0001 | `or_b(*(u8*)(pc + 0x00010003), d0b);` |
+| b | (d8,An,Xn), Dn | `d0 \|= *(u8*)(a0 + d0w + 1);` | 1 | `or.b 1(a0,d0.w),d0` | 8030 0001 | `or_b(*(u8*)(a0 + d0w + 1), d0b);` |
+| b | (d8,PC,Xn), Dn | `d0 \|= *(u8*)(pc + d0w + 0x00010003);` | 1 | `or.b $00010003(pc,d0.w),d0` | 803B 0001 | `or_b(*(u8*)(pc + d0w + 0x00010003), d0b);` |
+| b | (xxx).l, Dn | `d0 \|= *(u8*)0x00010001;` | 1 | `or.b $00010001,d0` | 8039 0001 0001 | `or_b(*(u8*)0x00010001, d0b);` |
+| b | (xxx).l, Dn | `d0 \|= *(u8*)abs_l(0xFFFF8800);` | 1 | `or.b $FFFF8800,d0` | 8039 FFFF 8800 | `or_b(*(u8*)abs_l(0xFFFF8800), d0b);` |
+| b | (xxx).w, Dn | `d0 \|= *(u8*)1;` | 1 | `or.b $00000001,d0` | 8038 0001 | `or_b(*(u8*)1, d0b);` |
+| b | -(An), Dn | `d0 \|= *(u8*)(--a0);` | 1 | `or.b -(a0),d0` | 8020 | `or_b(*(u8*)(--a0), d0b);` |
+| b | Dn, (An) | `*(u8*)a0 \|= d0;` | 1 | `or.b d0,(a0)` | 8110 | `or_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) \|= d0;` | 1 | `or.b d0,(a0)+` | 8118 | `or_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) \|= d0;` | 1 | `or.b d0,1(a0)` | 8128 0001 | `or_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) \|= d0;` | 1 | `or.b d0,1(a0,d0.w)` | 8130 0001 | `or_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 \|= d0;` | 1 | `or.b d0,$00010001` | 8139 0001 0001 | `or_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) \|= d0;` | 1 | `or.b d0,$FFFF8800` | 8139 FFFF 8800 | `or_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 \|= d0;` | 1 | `or.b d0,$00000001` | 8138 0001 | `or_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) \|= d0;` | 1 | `or.b d0,-(a0)` | 8120 | `or_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 \|= d0b;` | 1 | `or.b d0,d0` | 8000 | `or_b(d0b, d0b);` |
 | w | #imm, Dn | `or_w(1, d0w);` | 2 | `or.w #$0001,d0` | 807C 0001 | — |
-| w | (An)+, Dn | `d0w \|= *(u16*)(a0++);` | 1 | `or.w (a0)+,d0` | 8058 | `or_w(*(u16*)(a0++), d0w);` |
-| w | (An), Dn | `d0w \|= *(u16*)a0;` | 1 | `or.w (a0),d0` | 8050 | `or_w(*(u16*)a0, d0w);` |
-| w | (d16,An), Dn | `d0w \|= *(u16*)(a0 + 1);` | 1 | `or.w 1(a0),d0` | 8068 0001 | `or_w(*(u16*)(a0 + 1), d0w);` |
-| w | (d16,PC), Dn | `d0w \|= *(u16*)(pc + 0x00010003);` | 1 | `or.w $00010003(pc),d0` | 807A 0001 | `or_w(*(u16*)(pc + 0x00010003), d0w);` |
-| w | (d8,An,Xn), Dn | `d0w \|= *(u16*)(a0 + d0w + 1);` | 1 | `or.w 1(a0,d0.w),d0` | 8070 0001 | `or_w(*(u16*)(a0 + d0w + 1), d0w);` |
-| w | (d8,PC,Xn), Dn | `d0w \|= *(u16*)(pc + d0w + 0x00010003);` | 1 | `or.w $00010003(pc,d0.w),d0` | 807B 0001 | `or_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
-| w | (xxx).l, Dn | `d0w \|= *(u16*)0x00010001;` | 1 | `or.w $00010001,d0` | 8079 0001 0001 | `or_w(*(u16*)0x00010001, d0w);` |
-| w | (xxx).l, Dn | `d0w \|= *(u16*)abs_l(0xFFFF8800);` | 1 | `or.w $FFFF8800,d0` | 8079 FFFF 8800 | `or_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
-| w | (xxx).w, Dn | `d0w \|= *(u16*)1;` | 1 | `or.w $00000001,d0` | 8078 0001 | `or_w(*(u16*)1, d0w);` |
-| w | -(An), Dn | `d0w \|= *(u16*)(--a0);` | 1 | `or.w -(a0),d0` | 8060 | `or_w(*(u16*)(--a0), d0w);` |
-| w | Dn, (An) | `*(u16*)a0 \|= d0w;` | 1 | `or.w d0,(a0)` | 8150 | `or_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) \|= d0w;` | 1 | `or.w d0,(a0)+` | 8158 | `or_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) \|= d0w;` | 1 | `or.w d0,1(a0)` | 8168 0001 | `or_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) \|= d0w;` | 1 | `or.w d0,1(a0,d0.w)` | 8170 0001 | `or_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 \|= d0w;` | 1 | `or.w d0,$00010001` | 8179 0001 0001 | `or_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) \|= d0w;` | 1 | `or.w d0,$FFFF8800` | 8179 FFFF 8800 | `or_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 \|= d0w;` | 1 | `or.w d0,$00000001` | 8178 0001 | `or_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) \|= d0w;` | 1 | `or.w d0,-(a0)` | 8160 | `or_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w \|= d0w;` | 1 | `or.w d0,d0` | 8040 | `or_w(d0w, d0w);` |
+| w | (An)+, Dn | `d0 \|= *(u16*)(a0++);` | 1 | `or.w (a0)+,d0` | 8058 | `or_w(*(u16*)(a0++), d0w);` |
+| w | (An), Dn | `d0 \|= *(u16*)a0;` | 1 | `or.w (a0),d0` | 8050 | `or_w(*(u16*)a0, d0w);` |
+| w | (d16,An), Dn | `d0 \|= *(u16*)(a0 + 1);` | 1 | `or.w 1(a0),d0` | 8068 0001 | `or_w(*(u16*)(a0 + 1), d0w);` |
+| w | (d16,PC), Dn | `d0 \|= *(u16*)(pc + 0x00010003);` | 1 | `or.w $00010003(pc),d0` | 807A 0001 | `or_w(*(u16*)(pc + 0x00010003), d0w);` |
+| w | (d8,An,Xn), Dn | `d0 \|= *(u16*)(a0 + d0w + 1);` | 1 | `or.w 1(a0,d0.w),d0` | 8070 0001 | `or_w(*(u16*)(a0 + d0w + 1), d0w);` |
+| w | (d8,PC,Xn), Dn | `d0 \|= *(u16*)(pc + d0w + 0x00010003);` | 1 | `or.w $00010003(pc,d0.w),d0` | 807B 0001 | `or_w(*(u16*)(pc + d0w + 0x00010003), d0w);` |
+| w | (xxx).l, Dn | `d0 \|= *(u16*)0x00010001;` | 1 | `or.w $00010001,d0` | 8079 0001 0001 | `or_w(*(u16*)0x00010001, d0w);` |
+| w | (xxx).l, Dn | `d0 \|= *(u16*)abs_l(0xFFFF8800);` | 1 | `or.w $FFFF8800,d0` | 8079 FFFF 8800 | `or_w(*(u16*)abs_l(0xFFFF8800), d0w);` |
+| w | (xxx).w, Dn | `d0 \|= *(u16*)1;` | 1 | `or.w $00000001,d0` | 8078 0001 | `or_w(*(u16*)1, d0w);` |
+| w | -(An), Dn | `d0 \|= *(u16*)(--a0);` | 1 | `or.w -(a0),d0` | 8060 | `or_w(*(u16*)(--a0), d0w);` |
+| w | Dn, (An) | `*(u16*)a0 \|= d0;` | 1 | `or.w d0,(a0)` | 8150 | `or_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) \|= d0;` | 1 | `or.w d0,(a0)+` | 8158 | `or_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) \|= d0;` | 1 | `or.w d0,1(a0)` | 8168 0001 | `or_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) \|= d0;` | 1 | `or.w d0,1(a0,d0.w)` | 8170 0001 | `or_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 \|= d0;` | 1 | `or.w d0,$00010001` | 8179 0001 0001 | `or_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) \|= d0;` | 1 | `or.w d0,$FFFF8800` | 8179 FFFF 8800 | `or_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 \|= d0;` | 1 | `or.w d0,$00000001` | 8178 0001 | `or_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) \|= d0;` | 1 | `or.w d0,-(a0)` | 8160 | `or_w(d0w, *(u16*)(--a0));` |
+| w | Dn, Dn | `d0 \|= d0w;` | 1 | `or.w d0,d0` | 8040 | `or_w(d0w, d0w);` |
 | l | #imm, Dn | `or_l(0x00010001, d0l);` | 2 | `or.l #$00010001,d0` | 80BC 0001 0001 | — |
-| l | (An)+, Dn | `d0l \|= *(u32*)(a0++);` | 1 | `or.l (a0)+,d0` | 8098 | `or_l(*(u32*)(a0++), d0l);` |
-| l | (An), Dn | `d0l \|= *(u32*)a0;` | 1 | `or.l (a0),d0` | 8090 | `or_l(*(u32*)a0, d0l);` |
-| l | (d16,An), Dn | `d0l \|= *(u32*)(a0 + 1);` | 1 | `or.l 1(a0),d0` | 80A8 0001 | `or_l(*(u32*)(a0 + 1), d0l);` |
-| l | (d16,PC), Dn | `d0l \|= *(u32*)(pc + 0x00010003);` | 1 | `or.l $00010003(pc),d0` | 80BA 0001 | `or_l(*(u32*)(pc + 0x00010003), d0l);` |
-| l | (d8,An,Xn), Dn | `d0l \|= *(u32*)(a0 + d0w + 1);` | 1 | `or.l 1(a0,d0.w),d0` | 80B0 0001 | `or_l(*(u32*)(a0 + d0w + 1), d0l);` |
-| l | (d8,PC,Xn), Dn | `d0l \|= *(u32*)(pc + d0w + 0x00010003);` | 1 | `or.l $00010003(pc,d0.w),d0` | 80BB 0001 | `or_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
-| l | (xxx).l, Dn | `d0l \|= *(u32*)0x00010001;` | 1 | `or.l $00010001,d0` | 80B9 0001 0001 | `or_l(*(u32*)0x00010001, d0l);` |
-| l | (xxx).l, Dn | `d0l \|= *(u32*)abs_l(0xFFFF8800);` | 1 | `or.l $FFFF8800,d0` | 80B9 FFFF 8800 | `or_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
-| l | (xxx).w, Dn | `d0l \|= *(u32*)1;` | 1 | `or.l $00000001,d0` | 80B8 0001 | `or_l(*(u32*)1, d0l);` |
-| l | -(An), Dn | `d0l \|= *(u32*)(--a0);` | 1 | `or.l -(a0),d0` | 80A0 | `or_l(*(u32*)(--a0), d0l);` |
-| l | Dn, (An) | `*(u32*)a0 \|= d0l;` | 1 | `or.l d0,(a0)` | 8190 | `or_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) \|= d0l;` | 1 | `or.l d0,(a0)+` | 8198 | `or_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) \|= d0l;` | 1 | `or.l d0,1(a0)` | 81A8 0001 | `or_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) \|= d0l;` | 1 | `or.l d0,1(a0,d0.w)` | 81B0 0001 | `or_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 \|= d0l;` | 1 | `or.l d0,$00010001` | 81B9 0001 0001 | `or_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) \|= d0l;` | 1 | `or.l d0,$FFFF8800` | 81B9 FFFF 8800 | `or_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 \|= d0l;` | 1 | `or.l d0,$00000001` | 81B8 0001 | `or_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) \|= d0l;` | 1 | `or.l d0,-(a0)` | 81A0 | `or_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l \|= d0l;` | 1 | `or.l d0,d0` | 8080 | `or_l(d0l, d0l);` |
+| l | (An)+, Dn | `d0 \|= *(u32*)(a0++);` | 1 | `or.l (a0)+,d0` | 8098 | `or_l(*(u32*)(a0++), d0l);` |
+| l | (An), Dn | `d0 \|= *(u32*)a0;` | 1 | `or.l (a0),d0` | 8090 | `or_l(*(u32*)a0, d0l);` |
+| l | (d16,An), Dn | `d0 \|= *(u32*)(a0 + 1);` | 1 | `or.l 1(a0),d0` | 80A8 0001 | `or_l(*(u32*)(a0 + 1), d0l);` |
+| l | (d16,PC), Dn | `d0 \|= *(u32*)(pc + 0x00010003);` | 1 | `or.l $00010003(pc),d0` | 80BA 0001 | `or_l(*(u32*)(pc + 0x00010003), d0l);` |
+| l | (d8,An,Xn), Dn | `d0 \|= *(u32*)(a0 + d0w + 1);` | 1 | `or.l 1(a0,d0.w),d0` | 80B0 0001 | `or_l(*(u32*)(a0 + d0w + 1), d0l);` |
+| l | (d8,PC,Xn), Dn | `d0 \|= *(u32*)(pc + d0w + 0x00010003);` | 1 | `or.l $00010003(pc,d0.w),d0` | 80BB 0001 | `or_l(*(u32*)(pc + d0w + 0x00010003), d0l);` |
+| l | (xxx).l, Dn | `d0 \|= *(u32*)0x00010001;` | 1 | `or.l $00010001,d0` | 80B9 0001 0001 | `or_l(*(u32*)0x00010001, d0l);` |
+| l | (xxx).l, Dn | `d0 \|= *(u32*)abs_l(0xFFFF8800);` | 1 | `or.l $FFFF8800,d0` | 80B9 FFFF 8800 | `or_l(*(u32*)abs_l(0xFFFF8800), d0l);` |
+| l | (xxx).w, Dn | `d0 \|= *(u32*)1;` | 1 | `or.l $00000001,d0` | 80B8 0001 | `or_l(*(u32*)1, d0l);` |
+| l | -(An), Dn | `d0 \|= *(u32*)(--a0);` | 1 | `or.l -(a0),d0` | 80A0 | `or_l(*(u32*)(--a0), d0l);` |
+| l | Dn, (An) | `*(u32*)a0 \|= d0;` | 1 | `or.l d0,(a0)` | 8190 | `or_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) \|= d0;` | 1 | `or.l d0,(a0)+` | 8198 | `or_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) \|= d0;` | 1 | `or.l d0,1(a0)` | 81A8 0001 | `or_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) \|= d0;` | 1 | `or.l d0,1(a0,d0.w)` | 81B0 0001 | `or_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 \|= d0;` | 1 | `or.l d0,$00010001` | 81B9 0001 0001 | `or_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) \|= d0;` | 1 | `or.l d0,$FFFF8800` | 81B9 FFFF 8800 | `or_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 \|= d0;` | 1 | `or.l d0,$00000001` | 81B8 0001 | `or_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) \|= d0;` | 1 | `or.l d0,-(a0)` | 81A0 | `or_l(d0l, *(u32*)(--a0));` |
+| l | Dn, Dn | `d0 \|= d0l;` | 1 | `or.l d0,d0` | 8080 | `or_l(d0l, d0l);` |
 
 ### Eor — 27 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| b | Dn, (An) | `*(u8*)a0 ^= d0b;` | 1 | `eor.b d0,(a0)` | B110 | `eor_b(d0b, *(u8*)a0);` |
-| b | Dn, (An)+ | `*(u8*)(a0++) ^= d0b;` | 1 | `eor.b d0,(a0)+` | B118 | `eor_b(d0b, *(u8*)(a0++));` |
-| b | Dn, (d16,An) | `*(u8*)(a0 + 1) ^= d0b;` | 1 | `eor.b d0,1(a0)` | B128 0001 | `eor_b(d0b, *(u8*)(a0 + 1));` |
-| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) ^= d0b;` | 1 | `eor.b d0,1(a0,d0.w)` | B130 0001 | `eor_b(d0b, *(u8*)(a0 + d0w + 1));` |
-| b | Dn, (xxx).l | `*(u8*)0x00010001 ^= d0b;` | 1 | `eor.b d0,$00010001` | B139 0001 0001 | `eor_b(d0b, *(u8*)0x00010001);` |
-| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) ^= d0b;` | 1 | `eor.b d0,$FFFF8800` | B139 FFFF 8800 | `eor_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
-| b | Dn, (xxx).w | `*(u8*)1 ^= d0b;` | 1 | `eor.b d0,$00000001` | B138 0001 | `eor_b(d0b, *(u8*)1);` |
-| b | Dn, -(An) | `*(u8*)(--a0) ^= d0b;` | 1 | `eor.b d0,-(a0)` | B120 | `eor_b(d0b, *(u8*)(--a0));` |
-| b | Dn, Dn | `d0b ^= d0b;` | 1 | `eor.b d0,d0` | B100 | `eor_b(d0b, d0b);` |
-| w | Dn, (An) | `*(u16*)a0 ^= d0w;` | 1 | `eor.w d0,(a0)` | B150 | `eor_w(d0w, *(u16*)a0);` |
-| w | Dn, (An)+ | `*(u16*)(a0++) ^= d0w;` | 1 | `eor.w d0,(a0)+` | B158 | `eor_w(d0w, *(u16*)(a0++));` |
-| w | Dn, (d16,An) | `*(u16*)(a0 + 1) ^= d0w;` | 1 | `eor.w d0,1(a0)` | B168 0001 | `eor_w(d0w, *(u16*)(a0 + 1));` |
-| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) ^= d0w;` | 1 | `eor.w d0,1(a0,d0.w)` | B170 0001 | `eor_w(d0w, *(u16*)(a0 + d0w + 1));` |
-| w | Dn, (xxx).l | `*(u16*)0x00010001 ^= d0w;` | 1 | `eor.w d0,$00010001` | B179 0001 0001 | `eor_w(d0w, *(u16*)0x00010001);` |
-| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) ^= d0w;` | 1 | `eor.w d0,$FFFF8800` | B179 FFFF 8800 | `eor_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
-| w | Dn, (xxx).w | `*(u16*)1 ^= d0w;` | 1 | `eor.w d0,$00000001` | B178 0001 | `eor_w(d0w, *(u16*)1);` |
-| w | Dn, -(An) | `*(u16*)(--a0) ^= d0w;` | 1 | `eor.w d0,-(a0)` | B160 | `eor_w(d0w, *(u16*)(--a0));` |
-| w | Dn, Dn | `d0w ^= d0w;` | 1 | `eor.w d0,d0` | B140 | `eor_w(d0w, d0w);` |
-| l | Dn, (An) | `*(u32*)a0 ^= d0l;` | 1 | `eor.l d0,(a0)` | B190 | `eor_l(d0l, *(u32*)a0);` |
-| l | Dn, (An)+ | `*(u32*)(a0++) ^= d0l;` | 1 | `eor.l d0,(a0)+` | B198 | `eor_l(d0l, *(u32*)(a0++));` |
-| l | Dn, (d16,An) | `*(u32*)(a0 + 1) ^= d0l;` | 1 | `eor.l d0,1(a0)` | B1A8 0001 | `eor_l(d0l, *(u32*)(a0 + 1));` |
-| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) ^= d0l;` | 1 | `eor.l d0,1(a0,d0.w)` | B1B0 0001 | `eor_l(d0l, *(u32*)(a0 + d0w + 1));` |
-| l | Dn, (xxx).l | `*(u32*)0x00010001 ^= d0l;` | 1 | `eor.l d0,$00010001` | B1B9 0001 0001 | `eor_l(d0l, *(u32*)0x00010001);` |
-| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) ^= d0l;` | 1 | `eor.l d0,$FFFF8800` | B1B9 FFFF 8800 | `eor_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
-| l | Dn, (xxx).w | `*(u32*)1 ^= d0l;` | 1 | `eor.l d0,$00000001` | B1B8 0001 | `eor_l(d0l, *(u32*)1);` |
-| l | Dn, -(An) | `*(u32*)(--a0) ^= d0l;` | 1 | `eor.l d0,-(a0)` | B1A0 | `eor_l(d0l, *(u32*)(--a0));` |
-| l | Dn, Dn | `d0l ^= d0l;` | 1 | `eor.l d0,d0` | B180 | `eor_l(d0l, d0l);` |
+| b | Dn, (An) | `*(u8*)a0 ^= d0;` | 1 | `eor.b d0,(a0)` | B110 | `eor_b(d0b, *(u8*)a0);` |
+| b | Dn, (An)+ | `*(u8*)(a0++) ^= d0;` | 1 | `eor.b d0,(a0)+` | B118 | `eor_b(d0b, *(u8*)(a0++));` |
+| b | Dn, (d16,An) | `*(u8*)(a0 + 1) ^= d0;` | 1 | `eor.b d0,1(a0)` | B128 0001 | `eor_b(d0b, *(u8*)(a0 + 1));` |
+| b | Dn, (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) ^= d0;` | 1 | `eor.b d0,1(a0,d0.w)` | B130 0001 | `eor_b(d0b, *(u8*)(a0 + d0w + 1));` |
+| b | Dn, (xxx).l | `*(u8*)0x00010001 ^= d0;` | 1 | `eor.b d0,$00010001` | B139 0001 0001 | `eor_b(d0b, *(u8*)0x00010001);` |
+| b | Dn, (xxx).l | `*(u8*)abs_l(0xFFFF8800) ^= d0;` | 1 | `eor.b d0,$FFFF8800` | B139 FFFF 8800 | `eor_b(d0b, *(u8*)abs_l(0xFFFF8800));` |
+| b | Dn, (xxx).w | `*(u8*)1 ^= d0;` | 1 | `eor.b d0,$00000001` | B138 0001 | `eor_b(d0b, *(u8*)1);` |
+| b | Dn, -(An) | `*(u8*)(--a0) ^= d0;` | 1 | `eor.b d0,-(a0)` | B120 | `eor_b(d0b, *(u8*)(--a0));` |
+| b | Dn, Dn | `d0 ^= d0b;` | 1 | `eor.b d0,d0` | B100 | `eor_b(d0b, d0b);` |
+| w | Dn, (An) | `*(u16*)a0 ^= d0;` | 1 | `eor.w d0,(a0)` | B150 | `eor_w(d0w, *(u16*)a0);` |
+| w | Dn, (An)+ | `*(u16*)(a0++) ^= d0;` | 1 | `eor.w d0,(a0)+` | B158 | `eor_w(d0w, *(u16*)(a0++));` |
+| w | Dn, (d16,An) | `*(u16*)(a0 + 1) ^= d0;` | 1 | `eor.w d0,1(a0)` | B168 0001 | `eor_w(d0w, *(u16*)(a0 + 1));` |
+| w | Dn, (d8,An,Xn) | `*(u16*)(a0 + d0w + 1) ^= d0;` | 1 | `eor.w d0,1(a0,d0.w)` | B170 0001 | `eor_w(d0w, *(u16*)(a0 + d0w + 1));` |
+| w | Dn, (xxx).l | `*(u16*)0x00010001 ^= d0;` | 1 | `eor.w d0,$00010001` | B179 0001 0001 | `eor_w(d0w, *(u16*)0x00010001);` |
+| w | Dn, (xxx).l | `*(u16*)abs_l(0xFFFF8800) ^= d0;` | 1 | `eor.w d0,$FFFF8800` | B179 FFFF 8800 | `eor_w(d0w, *(u16*)abs_l(0xFFFF8800));` |
+| w | Dn, (xxx).w | `*(u16*)1 ^= d0;` | 1 | `eor.w d0,$00000001` | B178 0001 | `eor_w(d0w, *(u16*)1);` |
+| w | Dn, -(An) | `*(u16*)(--a0) ^= d0;` | 1 | `eor.w d0,-(a0)` | B160 | `eor_w(d0w, *(u16*)(--a0));` |
+| w | Dn, Dn | `d0 ^= d0w;` | 1 | `eor.w d0,d0` | B140 | `eor_w(d0w, d0w);` |
+| l | Dn, (An) | `*(u32*)a0 ^= d0;` | 1 | `eor.l d0,(a0)` | B190 | `eor_l(d0l, *(u32*)a0);` |
+| l | Dn, (An)+ | `*(u32*)(a0++) ^= d0;` | 1 | `eor.l d0,(a0)+` | B198 | `eor_l(d0l, *(u32*)(a0++));` |
+| l | Dn, (d16,An) | `*(u32*)(a0 + 1) ^= d0;` | 1 | `eor.l d0,1(a0)` | B1A8 0001 | `eor_l(d0l, *(u32*)(a0 + 1));` |
+| l | Dn, (d8,An,Xn) | `*(u32*)(a0 + d0w + 1) ^= d0;` | 1 | `eor.l d0,1(a0,d0.w)` | B1B0 0001 | `eor_l(d0l, *(u32*)(a0 + d0w + 1));` |
+| l | Dn, (xxx).l | `*(u32*)0x00010001 ^= d0;` | 1 | `eor.l d0,$00010001` | B1B9 0001 0001 | `eor_l(d0l, *(u32*)0x00010001);` |
+| l | Dn, (xxx).l | `*(u32*)abs_l(0xFFFF8800) ^= d0;` | 1 | `eor.l d0,$FFFF8800` | B1B9 FFFF 8800 | `eor_l(d0l, *(u32*)abs_l(0xFFFF8800));` |
+| l | Dn, (xxx).w | `*(u32*)1 ^= d0;` | 1 | `eor.l d0,$00000001` | B1B8 0001 | `eor_l(d0l, *(u32*)1);` |
+| l | Dn, -(An) | `*(u32*)(--a0) ^= d0;` | 1 | `eor.l d0,-(a0)` | B1A0 | `eor_l(d0l, *(u32*)(--a0));` |
+| l | Dn, Dn | `d0 ^= d0l;` | 1 | `eor.l d0,d0` | B180 | `eor_l(d0l, d0l);` |
 
 ### Not — 27 rows
 
@@ -1869,33 +1909,33 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| b | (An) | `tst_b(*(u8*)a0);` | 2 | `tst.b (a0)` | 4A10 | — |
-| b | (An)+ | `tst_b(*(u8*)(a0++));` | 2 | `tst.b (a0)+` | 4A18 | — |
-| b | (d16,An) | `tst_b(*(u8*)(a0 + 1));` | 2 | `tst.b 1(a0)` | 4A28 0001 | — |
-| b | (d8,An,Xn) | `tst_b(*(u8*)(a0 + d0w + 1));` | 2 | `tst.b 1(a0,d0.w)` | 4A30 0001 | — |
-| b | (xxx).l | `tst_b(*(u8*)0x00010001);` | 2 | `tst.b $00010001` | 4A39 0001 0001 | — |
-| b | (xxx).l | `tst_b(*(u8*)abs_l(0xFFFF8800));` | 2 | `tst.b $FFFF8800` | 4A39 FFFF 8800 | — |
-| b | (xxx).w | `tst_b(*(u8*)1);` | 2 | `tst.b $00000001` | 4A38 0001 | — |
-| b | -(An) | `tst_b(*(u8*)(--a0));` | 2 | `tst.b -(a0)` | 4A20 | — |
-| b | Dn | `tst_b(d0b);` | 2 | `tst.b d0` | 4A00 | — |
-| w | (An) | `tst_w(*(u16*)a0);` | 2 | `tst.w (a0)` | 4A50 | — |
-| w | (An)+ | `tst_w(*(u16*)(a0++));` | 2 | `tst.w (a0)+` | 4A58 | — |
-| w | (d16,An) | `tst_w(*(u16*)(a0 + 1));` | 2 | `tst.w 1(a0)` | 4A68 0001 | — |
-| w | (d8,An,Xn) | `tst_w(*(u16*)(a0 + d0w + 1));` | 2 | `tst.w 1(a0,d0.w)` | 4A70 0001 | — |
-| w | (xxx).l | `tst_w(*(u16*)0x00010001);` | 2 | `tst.w $00010001` | 4A79 0001 0001 | — |
-| w | (xxx).l | `tst_w(*(u16*)abs_l(0xFFFF8800));` | 2 | `tst.w $FFFF8800` | 4A79 FFFF 8800 | — |
-| w | (xxx).w | `tst_w(*(u16*)1);` | 2 | `tst.w $00000001` | 4A78 0001 | — |
-| w | -(An) | `tst_w(*(u16*)(--a0));` | 2 | `tst.w -(a0)` | 4A60 | — |
-| w | Dn | `tst_w(d0w);` | 2 | `tst.w d0` | 4A40 | — |
-| l | (An) | `tst_l(*(u32*)a0);` | 2 | `tst.l (a0)` | 4A90 | — |
-| l | (An)+ | `tst_l(*(u32*)(a0++));` | 2 | `tst.l (a0)+` | 4A98 | — |
-| l | (d16,An) | `tst_l(*(u32*)(a0 + 1));` | 2 | `tst.l 1(a0)` | 4AA8 0001 | — |
-| l | (d8,An,Xn) | `tst_l(*(u32*)(a0 + d0w + 1));` | 2 | `tst.l 1(a0,d0.w)` | 4AB0 0001 | — |
-| l | (xxx).l | `tst_l(*(u32*)0x00010001);` | 2 | `tst.l $00010001` | 4AB9 0001 0001 | — |
-| l | (xxx).l | `tst_l(*(u32*)abs_l(0xFFFF8800));` | 2 | `tst.l $FFFF8800` | 4AB9 FFFF 8800 | — |
-| l | (xxx).w | `tst_l(*(u32*)1);` | 2 | `tst.l $00000001` | 4AB8 0001 | — |
-| l | -(An) | `tst_l(*(u32*)(--a0));` | 2 | `tst.l -(a0)` | 4AA0 | — |
-| l | Dn | `tst_l(d0l);` | 2 | `tst.l d0` | 4A80 | — |
+| b | (An) | `sr = test(*(u8*)a0);` | 2 | `tst.b (a0)` | 4A10 | — |
+| b | (An)+ | `sr = test(*(u8*)(a0++));` | 2 | `tst.b (a0)+` | 4A18 | — |
+| b | (d16,An) | `sr = test(*(u8*)(a0 + 1));` | 2 | `tst.b 1(a0)` | 4A28 0001 | — |
+| b | (d8,An,Xn) | `sr = test(*(u8*)(a0 + d0w + 1));` | 2 | `tst.b 1(a0,d0.w)` | 4A30 0001 | — |
+| b | (xxx).l | `sr = test(*(u8*)0x00010001);` | 2 | `tst.b $00010001` | 4A39 0001 0001 | — |
+| b | (xxx).l | `sr = test(*(u8*)abs_l(0xFFFF8800));` | 2 | `tst.b $FFFF8800` | 4A39 FFFF 8800 | — |
+| b | (xxx).w | `sr = test(*(u8*)1);` | 2 | `tst.b $00000001` | 4A38 0001 | — |
+| b | -(An) | `sr = test(*(u8*)(--a0));` | 2 | `tst.b -(a0)` | 4A20 | — |
+| b | Dn | `sr = test(d0b);` | 2 | `tst.b d0` | 4A00 | — |
+| w | (An) | `sr = test(*(u16*)a0);` | 2 | `tst.w (a0)` | 4A50 | — |
+| w | (An)+ | `sr = test(*(u16*)(a0++));` | 2 | `tst.w (a0)+` | 4A58 | — |
+| w | (d16,An) | `sr = test(*(u16*)(a0 + 1));` | 2 | `tst.w 1(a0)` | 4A68 0001 | — |
+| w | (d8,An,Xn) | `sr = test(*(u16*)(a0 + d0w + 1));` | 2 | `tst.w 1(a0,d0.w)` | 4A70 0001 | — |
+| w | (xxx).l | `sr = test(*(u16*)0x00010001);` | 2 | `tst.w $00010001` | 4A79 0001 0001 | — |
+| w | (xxx).l | `sr = test(*(u16*)abs_l(0xFFFF8800));` | 2 | `tst.w $FFFF8800` | 4A79 FFFF 8800 | — |
+| w | (xxx).w | `sr = test(*(u16*)1);` | 2 | `tst.w $00000001` | 4A78 0001 | — |
+| w | -(An) | `sr = test(*(u16*)(--a0));` | 2 | `tst.w -(a0)` | 4A60 | — |
+| w | Dn | `sr = test(d0w);` | 2 | `tst.w d0` | 4A40 | — |
+| l | (An) | `sr = test(*(u32*)a0);` | 2 | `tst.l (a0)` | 4A90 | — |
+| l | (An)+ | `sr = test(*(u32*)(a0++));` | 2 | `tst.l (a0)+` | 4A98 | — |
+| l | (d16,An) | `sr = test(*(u32*)(a0 + 1));` | 2 | `tst.l 1(a0)` | 4AA8 0001 | — |
+| l | (d8,An,Xn) | `sr = test(*(u32*)(a0 + d0w + 1));` | 2 | `tst.l 1(a0,d0.w)` | 4AB0 0001 | — |
+| l | (xxx).l | `sr = test(*(u32*)0x00010001);` | 2 | `tst.l $00010001` | 4AB9 0001 0001 | — |
+| l | (xxx).l | `sr = test(*(u32*)abs_l(0xFFFF8800));` | 2 | `tst.l $FFFF8800` | 4AB9 FFFF 8800 | — |
+| l | (xxx).w | `sr = test(*(u32*)1);` | 2 | `tst.l $00000001` | 4AB8 0001 | — |
+| l | -(An) | `sr = test(*(u32*)(--a0));` | 2 | `tst.l -(a0)` | 4AA0 | — |
+| l | Dn | `sr = test(d0l);` | 2 | `tst.l d0` | 4A80 | — |
 
 ### Tas — 9 rows
 
@@ -2164,41 +2204,41 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| w | — | `bcc_w(L_00010003);` | 2 | `bcc.w $00010003` | 6400 0001 | — |
-| w | — | `bcs_w(L_00010003);` | 2 | `bcs.w $00010003` | 6500 0001 | — |
-| w | — | `beq_w(L_00010003);` | 2 | `beq.w $00010003` | 6700 0001 | — |
-| w | — | `bge_w(L_00010003);` | 2 | `bge.w $00010003` | 6C00 0001 | — |
-| w | — | `bgt_w(L_00010003);` | 2 | `bgt.w $00010003` | 6E00 0001 | — |
-| w | — | `bhi_w(L_00010003);` | 2 | `bhi.w $00010003` | 6200 0001 | — |
-| w | — | `ble_w(L_00010003);` | 2 | `ble.w $00010003` | 6F00 0001 | — |
-| w | — | `bls_w(L_00010003);` | 2 | `bls.w $00010003` | 6300 0001 | — |
-| w | — | `blt_w(L_00010003);` | 2 | `blt.w $00010003` | 6D00 0001 | — |
-| w | — | `bmi_w(L_00010003);` | 2 | `bmi.w $00010003` | 6B00 0001 | — |
-| w | — | `bne_w(L_00010003);` | 2 | `bne.w $00010003` | 6600 0001 | — |
-| w | — | `bpl_w(L_00010003);` | 2 | `bpl.w $00010003` | 6A00 0001 | — |
-| w | — | `bvc_w(L_00010003);` | 2 | `bvc.w $00010003` | 6800 0001 | — |
-| w | — | `bvs_w(L_00010003);` | 2 | `bvs.w $00010003` | 6900 0001 | — |
-| s | — | `bcc_s(L_00010003);` | 2 | `bcc.s $00010003` | 6401 | — |
-| s | — | `bcs_s(L_00010003);` | 2 | `bcs.s $00010003` | 6501 | — |
-| s | — | `beq_s(L_00010003);` | 2 | `beq.s $00010003` | 6701 | — |
-| s | — | `bge_s(L_00010003);` | 2 | `bge.s $00010003` | 6C01 | — |
-| s | — | `bgt_s(L_00010003);` | 2 | `bgt.s $00010003` | 6E01 | — |
-| s | — | `bhi_s(L_00010003);` | 2 | `bhi.s $00010003` | 6201 | — |
-| s | — | `ble_s(L_00010003);` | 2 | `ble.s $00010003` | 6F01 | — |
-| s | — | `bls_s(L_00010003);` | 2 | `bls.s $00010003` | 6301 | — |
-| s | — | `blt_s(L_00010003);` | 2 | `blt.s $00010003` | 6D01 | — |
-| s | — | `bmi_s(L_00010003);` | 2 | `bmi.s $00010003` | 6B01 | — |
-| s | — | `bne_s(L_00010003);` | 2 | `bne.s $00010003` | 6601 | — |
-| s | — | `bpl_s(L_00010003);` | 2 | `bpl.s $00010003` | 6A01 | — |
-| s | — | `bvc_s(L_00010003);` | 2 | `bvc.s $00010003` | 6801 | — |
-| s | — | `bvs_s(L_00010003);` | 2 | `bvs.s $00010003` | 6901 | — |
+| w | — | `if (sr.cc) goto L_00010003;` | 2 | `bcc.w $00010003` | 6400 0001 | — |
+| w | — | `if (sr.cs) goto L_00010003;` | 2 | `bcs.w $00010003` | 6500 0001 | — |
+| w | — | `if (sr.eq) goto L_00010003;` | 2 | `beq.w $00010003` | 6700 0001 | — |
+| w | — | `if (sr.ge) goto L_00010003;` | 2 | `bge.w $00010003` | 6C00 0001 | — |
+| w | — | `if (sr.gt) goto L_00010003;` | 2 | `bgt.w $00010003` | 6E00 0001 | — |
+| w | — | `if (sr.hi) goto L_00010003;` | 2 | `bhi.w $00010003` | 6200 0001 | — |
+| w | — | `if (sr.le) goto L_00010003;` | 2 | `ble.w $00010003` | 6F00 0001 | — |
+| w | — | `if (sr.ls) goto L_00010003;` | 2 | `bls.w $00010003` | 6300 0001 | — |
+| w | — | `if (sr.lt) goto L_00010003;` | 2 | `blt.w $00010003` | 6D00 0001 | — |
+| w | — | `if (sr.mi) goto L_00010003;` | 2 | `bmi.w $00010003` | 6B00 0001 | — |
+| w | — | `if (sr.ne) goto L_00010003;` | 2 | `bne.w $00010003` | 6600 0001 | — |
+| w | — | `if (sr.pl) goto L_00010003;` | 2 | `bpl.w $00010003` | 6A00 0001 | — |
+| w | — | `if (sr.vc) goto L_00010003;` | 2 | `bvc.w $00010003` | 6800 0001 | — |
+| w | — | `if (sr.vs) goto L_00010003;` | 2 | `bvs.w $00010003` | 6900 0001 | — |
+| s | — | `if (sr.cc) goto.s L_00010003;` | 2 | `bcc.s $00010003` | 6401 | — |
+| s | — | `if (sr.cs) goto.s L_00010003;` | 2 | `bcs.s $00010003` | 6501 | — |
+| s | — | `if (sr.eq) goto.s L_00010003;` | 2 | `beq.s $00010003` | 6701 | — |
+| s | — | `if (sr.ge) goto.s L_00010003;` | 2 | `bge.s $00010003` | 6C01 | — |
+| s | — | `if (sr.gt) goto.s L_00010003;` | 2 | `bgt.s $00010003` | 6E01 | — |
+| s | — | `if (sr.hi) goto.s L_00010003;` | 2 | `bhi.s $00010003` | 6201 | — |
+| s | — | `if (sr.le) goto.s L_00010003;` | 2 | `ble.s $00010003` | 6F01 | — |
+| s | — | `if (sr.ls) goto.s L_00010003;` | 2 | `bls.s $00010003` | 6301 | — |
+| s | — | `if (sr.lt) goto.s L_00010003;` | 2 | `blt.s $00010003` | 6D01 | — |
+| s | — | `if (sr.mi) goto.s L_00010003;` | 2 | `bmi.s $00010003` | 6B01 | — |
+| s | — | `if (sr.ne) goto.s L_00010003;` | 2 | `bne.s $00010003` | 6601 | — |
+| s | — | `if (sr.pl) goto.s L_00010003;` | 2 | `bpl.s $00010003` | 6A01 | — |
+| s | — | `if (sr.vc) goto.s L_00010003;` | 2 | `bvc.s $00010003` | 6801 | — |
+| s | — | `if (sr.vs) goto.s L_00010003;` | 2 | `bvs.s $00010003` | 6901 | — |
 
 ### Bra — 2 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| w | — | `bra_w(L_00010003);` | 2 | `bra.w $00010003` | 6000 0001 | — |
-| s | — | `bra_s(L_00010003);` | 2 | `bra.s $00010003` | 6001 | — |
+| w | — | `goto L_00010003;` | 2 | `bra.w $00010003` | 6000 0001 | — |
+| s | — | `goto.s L_00010003;` | 2 | `bra.s $00010003` | 6001 | — |
 
 ### Bsr — 2 rows
 
@@ -2211,171 +2251,171 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| — | Dn | `dbcc(d0w, L_00010003);` | 2 | `dbcc d0,$00010003` | 54C8 0001 | — |
-| — | Dn | `dbcs(d0w, L_00010003);` | 2 | `dbcs d0,$00010003` | 55C8 0001 | — |
-| — | Dn | `dbeq(d0w, L_00010003);` | 2 | `dbeq d0,$00010003` | 57C8 0001 | — |
-| — | Dn | `dbf(d0w, L_00010003);` | 2 | `dbf d0,$00010003` | 51C8 0001 | — |
-| — | Dn | `dbge(d0w, L_00010003);` | 2 | `dbge d0,$00010003` | 5CC8 0001 | — |
-| — | Dn | `dbgt(d0w, L_00010003);` | 2 | `dbgt d0,$00010003` | 5EC8 0001 | — |
-| — | Dn | `dbhi(d0w, L_00010003);` | 2 | `dbhi d0,$00010003` | 52C8 0001 | — |
-| — | Dn | `dble(d0w, L_00010003);` | 2 | `dble d0,$00010003` | 5FC8 0001 | — |
-| — | Dn | `dbls(d0w, L_00010003);` | 2 | `dbls d0,$00010003` | 53C8 0001 | — |
-| — | Dn | `dblt(d0w, L_00010003);` | 2 | `dblt d0,$00010003` | 5DC8 0001 | — |
-| — | Dn | `dbmi(d0w, L_00010003);` | 2 | `dbmi d0,$00010003` | 5BC8 0001 | — |
-| — | Dn | `dbne(d0w, L_00010003);` | 2 | `dbne d0,$00010003` | 56C8 0001 | — |
-| — | Dn | `dbpl(d0w, L_00010003);` | 2 | `dbpl d0,$00010003` | 5AC8 0001 | — |
-| — | Dn | `dbt(d0w, L_00010003);` | 2 | `dbt d0,$00010003` | 50C8 0001 | — |
-| — | Dn | `dbvc(d0w, L_00010003);` | 2 | `dbvc d0,$00010003` | 58C8 0001 | — |
-| — | Dn | `dbvs(d0w, L_00010003);` | 2 | `dbvs d0,$00010003` | 59C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.cc, L_00010003);` | 2 | `dbcc d0,$00010003` | 54C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.cs, L_00010003);` | 2 | `dbcs d0,$00010003` | 55C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.eq, L_00010003);` | 2 | `dbeq d0,$00010003` | 57C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.f, L_00010003);` | 2 | `dbf d0,$00010003` | 51C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.ge, L_00010003);` | 2 | `dbge d0,$00010003` | 5CC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.gt, L_00010003);` | 2 | `dbgt d0,$00010003` | 5EC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.hi, L_00010003);` | 2 | `dbhi d0,$00010003` | 52C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.le, L_00010003);` | 2 | `dble d0,$00010003` | 5FC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.ls, L_00010003);` | 2 | `dbls d0,$00010003` | 53C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.lt, L_00010003);` | 2 | `dblt d0,$00010003` | 5DC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.mi, L_00010003);` | 2 | `dbmi d0,$00010003` | 5BC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.ne, L_00010003);` | 2 | `dbne d0,$00010003` | 56C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.pl, L_00010003);` | 2 | `dbpl d0,$00010003` | 5AC8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.t, L_00010003);` | 2 | `dbt d0,$00010003` | 50C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.vc, L_00010003);` | 2 | `dbvc d0,$00010003` | 58C8 0001 | — |
+| — | Dn | `dbranch(d0w, sr.vs, L_00010003);` | 2 | `dbvs d0,$00010003` | 59C8 0001 | — |
 
 ### Scc — 144 rows
 
 | size | modes | C spelling | tier | lowered | bytes | intrinsic fallback |
 |---|---|---|---:|---|---|---|
-| b | (An) | `scc(*(u8*)a0);` | 2 | `scc.b (a0)` | 54D0 | — |
-| b | (An) | `scs(*(u8*)a0);` | 2 | `scs.b (a0)` | 55D0 | — |
-| b | (An) | `seq(*(u8*)a0);` | 2 | `seq.b (a0)` | 57D0 | — |
-| b | (An) | `sf(*(u8*)a0);` | 2 | `sf.b (a0)` | 51D0 | — |
-| b | (An) | `sge(*(u8*)a0);` | 2 | `sge.b (a0)` | 5CD0 | — |
-| b | (An) | `sgt(*(u8*)a0);` | 2 | `sgt.b (a0)` | 5ED0 | — |
-| b | (An) | `shi(*(u8*)a0);` | 2 | `shi.b (a0)` | 52D0 | — |
-| b | (An) | `sle(*(u8*)a0);` | 2 | `sle.b (a0)` | 5FD0 | — |
-| b | (An) | `sls(*(u8*)a0);` | 2 | `sls.b (a0)` | 53D0 | — |
-| b | (An) | `slt(*(u8*)a0);` | 2 | `slt.b (a0)` | 5DD0 | — |
-| b | (An) | `smi(*(u8*)a0);` | 2 | `smi.b (a0)` | 5BD0 | — |
-| b | (An) | `sne(*(u8*)a0);` | 2 | `sne.b (a0)` | 56D0 | — |
-| b | (An) | `spl(*(u8*)a0);` | 2 | `spl.b (a0)` | 5AD0 | — |
-| b | (An) | `st(*(u8*)a0);` | 2 | `st.b (a0)` | 50D0 | — |
-| b | (An) | `svc(*(u8*)a0);` | 2 | `svc.b (a0)` | 58D0 | — |
-| b | (An) | `svs(*(u8*)a0);` | 2 | `svs.b (a0)` | 59D0 | — |
-| b | (An)+ | `scc(*(u8*)(a0++));` | 2 | `scc.b (a0)+` | 54D8 | — |
-| b | (An)+ | `scs(*(u8*)(a0++));` | 2 | `scs.b (a0)+` | 55D8 | — |
-| b | (An)+ | `seq(*(u8*)(a0++));` | 2 | `seq.b (a0)+` | 57D8 | — |
-| b | (An)+ | `sf(*(u8*)(a0++));` | 2 | `sf.b (a0)+` | 51D8 | — |
-| b | (An)+ | `sge(*(u8*)(a0++));` | 2 | `sge.b (a0)+` | 5CD8 | — |
-| b | (An)+ | `sgt(*(u8*)(a0++));` | 2 | `sgt.b (a0)+` | 5ED8 | — |
-| b | (An)+ | `shi(*(u8*)(a0++));` | 2 | `shi.b (a0)+` | 52D8 | — |
-| b | (An)+ | `sle(*(u8*)(a0++));` | 2 | `sle.b (a0)+` | 5FD8 | — |
-| b | (An)+ | `sls(*(u8*)(a0++));` | 2 | `sls.b (a0)+` | 53D8 | — |
-| b | (An)+ | `slt(*(u8*)(a0++));` | 2 | `slt.b (a0)+` | 5DD8 | — |
-| b | (An)+ | `smi(*(u8*)(a0++));` | 2 | `smi.b (a0)+` | 5BD8 | — |
-| b | (An)+ | `sne(*(u8*)(a0++));` | 2 | `sne.b (a0)+` | 56D8 | — |
-| b | (An)+ | `spl(*(u8*)(a0++));` | 2 | `spl.b (a0)+` | 5AD8 | — |
-| b | (An)+ | `st(*(u8*)(a0++));` | 2 | `st.b (a0)+` | 50D8 | — |
-| b | (An)+ | `svc(*(u8*)(a0++));` | 2 | `svc.b (a0)+` | 58D8 | — |
-| b | (An)+ | `svs(*(u8*)(a0++));` | 2 | `svs.b (a0)+` | 59D8 | — |
-| b | (d16,An) | `scc(*(u8*)(a0 + 1));` | 2 | `scc.b 1(a0)` | 54E8 0001 | — |
-| b | (d16,An) | `scs(*(u8*)(a0 + 1));` | 2 | `scs.b 1(a0)` | 55E8 0001 | — |
-| b | (d16,An) | `seq(*(u8*)(a0 + 1));` | 2 | `seq.b 1(a0)` | 57E8 0001 | — |
-| b | (d16,An) | `sf(*(u8*)(a0 + 1));` | 2 | `sf.b 1(a0)` | 51E8 0001 | — |
-| b | (d16,An) | `sge(*(u8*)(a0 + 1));` | 2 | `sge.b 1(a0)` | 5CE8 0001 | — |
-| b | (d16,An) | `sgt(*(u8*)(a0 + 1));` | 2 | `sgt.b 1(a0)` | 5EE8 0001 | — |
-| b | (d16,An) | `shi(*(u8*)(a0 + 1));` | 2 | `shi.b 1(a0)` | 52E8 0001 | — |
-| b | (d16,An) | `sle(*(u8*)(a0 + 1));` | 2 | `sle.b 1(a0)` | 5FE8 0001 | — |
-| b | (d16,An) | `sls(*(u8*)(a0 + 1));` | 2 | `sls.b 1(a0)` | 53E8 0001 | — |
-| b | (d16,An) | `slt(*(u8*)(a0 + 1));` | 2 | `slt.b 1(a0)` | 5DE8 0001 | — |
-| b | (d16,An) | `smi(*(u8*)(a0 + 1));` | 2 | `smi.b 1(a0)` | 5BE8 0001 | — |
-| b | (d16,An) | `sne(*(u8*)(a0 + 1));` | 2 | `sne.b 1(a0)` | 56E8 0001 | — |
-| b | (d16,An) | `spl(*(u8*)(a0 + 1));` | 2 | `spl.b 1(a0)` | 5AE8 0001 | — |
-| b | (d16,An) | `st(*(u8*)(a0 + 1));` | 2 | `st.b 1(a0)` | 50E8 0001 | — |
-| b | (d16,An) | `svc(*(u8*)(a0 + 1));` | 2 | `svc.b 1(a0)` | 58E8 0001 | — |
-| b | (d16,An) | `svs(*(u8*)(a0 + 1));` | 2 | `svs.b 1(a0)` | 59E8 0001 | — |
-| b | (d8,An,Xn) | `scc(*(u8*)(a0 + d0w + 1));` | 2 | `scc.b 1(a0,d0.w)` | 54F0 0001 | — |
-| b | (d8,An,Xn) | `scs(*(u8*)(a0 + d0w + 1));` | 2 | `scs.b 1(a0,d0.w)` | 55F0 0001 | — |
-| b | (d8,An,Xn) | `seq(*(u8*)(a0 + d0w + 1));` | 2 | `seq.b 1(a0,d0.w)` | 57F0 0001 | — |
-| b | (d8,An,Xn) | `sf(*(u8*)(a0 + d0w + 1));` | 2 | `sf.b 1(a0,d0.w)` | 51F0 0001 | — |
-| b | (d8,An,Xn) | `sge(*(u8*)(a0 + d0w + 1));` | 2 | `sge.b 1(a0,d0.w)` | 5CF0 0001 | — |
-| b | (d8,An,Xn) | `sgt(*(u8*)(a0 + d0w + 1));` | 2 | `sgt.b 1(a0,d0.w)` | 5EF0 0001 | — |
-| b | (d8,An,Xn) | `shi(*(u8*)(a0 + d0w + 1));` | 2 | `shi.b 1(a0,d0.w)` | 52F0 0001 | — |
-| b | (d8,An,Xn) | `sle(*(u8*)(a0 + d0w + 1));` | 2 | `sle.b 1(a0,d0.w)` | 5FF0 0001 | — |
-| b | (d8,An,Xn) | `sls(*(u8*)(a0 + d0w + 1));` | 2 | `sls.b 1(a0,d0.w)` | 53F0 0001 | — |
-| b | (d8,An,Xn) | `slt(*(u8*)(a0 + d0w + 1));` | 2 | `slt.b 1(a0,d0.w)` | 5DF0 0001 | — |
-| b | (d8,An,Xn) | `smi(*(u8*)(a0 + d0w + 1));` | 2 | `smi.b 1(a0,d0.w)` | 5BF0 0001 | — |
-| b | (d8,An,Xn) | `sne(*(u8*)(a0 + d0w + 1));` | 2 | `sne.b 1(a0,d0.w)` | 56F0 0001 | — |
-| b | (d8,An,Xn) | `spl(*(u8*)(a0 + d0w + 1));` | 2 | `spl.b 1(a0,d0.w)` | 5AF0 0001 | — |
-| b | (d8,An,Xn) | `st(*(u8*)(a0 + d0w + 1));` | 2 | `st.b 1(a0,d0.w)` | 50F0 0001 | — |
-| b | (d8,An,Xn) | `svc(*(u8*)(a0 + d0w + 1));` | 2 | `svc.b 1(a0,d0.w)` | 58F0 0001 | — |
-| b | (d8,An,Xn) | `svs(*(u8*)(a0 + d0w + 1));` | 2 | `svs.b 1(a0,d0.w)` | 59F0 0001 | — |
-| b | (xxx).l | `scc(*(u8*)0x00010001);` | 2 | `scc.b $00010001` | 54F9 0001 0001 | — |
-| b | (xxx).l | `scc(*(u8*)abs_l(0xFFFF8800));` | 2 | `scc.b $FFFF8800` | 54F9 FFFF 8800 | — |
-| b | (xxx).l | `scs(*(u8*)0x00010001);` | 2 | `scs.b $00010001` | 55F9 0001 0001 | — |
-| b | (xxx).l | `scs(*(u8*)abs_l(0xFFFF8800));` | 2 | `scs.b $FFFF8800` | 55F9 FFFF 8800 | — |
-| b | (xxx).l | `seq(*(u8*)0x00010001);` | 2 | `seq.b $00010001` | 57F9 0001 0001 | — |
-| b | (xxx).l | `seq(*(u8*)abs_l(0xFFFF8800));` | 2 | `seq.b $FFFF8800` | 57F9 FFFF 8800 | — |
-| b | (xxx).l | `sf(*(u8*)0x00010001);` | 2 | `sf.b $00010001` | 51F9 0001 0001 | — |
-| b | (xxx).l | `sf(*(u8*)abs_l(0xFFFF8800));` | 2 | `sf.b $FFFF8800` | 51F9 FFFF 8800 | — |
-| b | (xxx).l | `sge(*(u8*)0x00010001);` | 2 | `sge.b $00010001` | 5CF9 0001 0001 | — |
-| b | (xxx).l | `sge(*(u8*)abs_l(0xFFFF8800));` | 2 | `sge.b $FFFF8800` | 5CF9 FFFF 8800 | — |
-| b | (xxx).l | `sgt(*(u8*)0x00010001);` | 2 | `sgt.b $00010001` | 5EF9 0001 0001 | — |
-| b | (xxx).l | `sgt(*(u8*)abs_l(0xFFFF8800));` | 2 | `sgt.b $FFFF8800` | 5EF9 FFFF 8800 | — |
-| b | (xxx).l | `shi(*(u8*)0x00010001);` | 2 | `shi.b $00010001` | 52F9 0001 0001 | — |
-| b | (xxx).l | `shi(*(u8*)abs_l(0xFFFF8800));` | 2 | `shi.b $FFFF8800` | 52F9 FFFF 8800 | — |
-| b | (xxx).l | `sle(*(u8*)0x00010001);` | 2 | `sle.b $00010001` | 5FF9 0001 0001 | — |
-| b | (xxx).l | `sle(*(u8*)abs_l(0xFFFF8800));` | 2 | `sle.b $FFFF8800` | 5FF9 FFFF 8800 | — |
-| b | (xxx).l | `sls(*(u8*)0x00010001);` | 2 | `sls.b $00010001` | 53F9 0001 0001 | — |
-| b | (xxx).l | `sls(*(u8*)abs_l(0xFFFF8800));` | 2 | `sls.b $FFFF8800` | 53F9 FFFF 8800 | — |
-| b | (xxx).l | `slt(*(u8*)0x00010001);` | 2 | `slt.b $00010001` | 5DF9 0001 0001 | — |
-| b | (xxx).l | `slt(*(u8*)abs_l(0xFFFF8800));` | 2 | `slt.b $FFFF8800` | 5DF9 FFFF 8800 | — |
-| b | (xxx).l | `smi(*(u8*)0x00010001);` | 2 | `smi.b $00010001` | 5BF9 0001 0001 | — |
-| b | (xxx).l | `smi(*(u8*)abs_l(0xFFFF8800));` | 2 | `smi.b $FFFF8800` | 5BF9 FFFF 8800 | — |
-| b | (xxx).l | `sne(*(u8*)0x00010001);` | 2 | `sne.b $00010001` | 56F9 0001 0001 | — |
-| b | (xxx).l | `sne(*(u8*)abs_l(0xFFFF8800));` | 2 | `sne.b $FFFF8800` | 56F9 FFFF 8800 | — |
-| b | (xxx).l | `spl(*(u8*)0x00010001);` | 2 | `spl.b $00010001` | 5AF9 0001 0001 | — |
-| b | (xxx).l | `spl(*(u8*)abs_l(0xFFFF8800));` | 2 | `spl.b $FFFF8800` | 5AF9 FFFF 8800 | — |
-| b | (xxx).l | `st(*(u8*)0x00010001);` | 2 | `st.b $00010001` | 50F9 0001 0001 | — |
-| b | (xxx).l | `st(*(u8*)abs_l(0xFFFF8800));` | 2 | `st.b $FFFF8800` | 50F9 FFFF 8800 | — |
-| b | (xxx).l | `svc(*(u8*)0x00010001);` | 2 | `svc.b $00010001` | 58F9 0001 0001 | — |
-| b | (xxx).l | `svc(*(u8*)abs_l(0xFFFF8800));` | 2 | `svc.b $FFFF8800` | 58F9 FFFF 8800 | — |
-| b | (xxx).l | `svs(*(u8*)0x00010001);` | 2 | `svs.b $00010001` | 59F9 0001 0001 | — |
-| b | (xxx).l | `svs(*(u8*)abs_l(0xFFFF8800));` | 2 | `svs.b $FFFF8800` | 59F9 FFFF 8800 | — |
-| b | (xxx).w | `scc(*(u8*)1);` | 2 | `scc.b $00000001` | 54F8 0001 | — |
-| b | (xxx).w | `scs(*(u8*)1);` | 2 | `scs.b $00000001` | 55F8 0001 | — |
-| b | (xxx).w | `seq(*(u8*)1);` | 2 | `seq.b $00000001` | 57F8 0001 | — |
-| b | (xxx).w | `sf(*(u8*)1);` | 2 | `sf.b $00000001` | 51F8 0001 | — |
-| b | (xxx).w | `sge(*(u8*)1);` | 2 | `sge.b $00000001` | 5CF8 0001 | — |
-| b | (xxx).w | `sgt(*(u8*)1);` | 2 | `sgt.b $00000001` | 5EF8 0001 | — |
-| b | (xxx).w | `shi(*(u8*)1);` | 2 | `shi.b $00000001` | 52F8 0001 | — |
-| b | (xxx).w | `sle(*(u8*)1);` | 2 | `sle.b $00000001` | 5FF8 0001 | — |
-| b | (xxx).w | `sls(*(u8*)1);` | 2 | `sls.b $00000001` | 53F8 0001 | — |
-| b | (xxx).w | `slt(*(u8*)1);` | 2 | `slt.b $00000001` | 5DF8 0001 | — |
-| b | (xxx).w | `smi(*(u8*)1);` | 2 | `smi.b $00000001` | 5BF8 0001 | — |
-| b | (xxx).w | `sne(*(u8*)1);` | 2 | `sne.b $00000001` | 56F8 0001 | — |
-| b | (xxx).w | `spl(*(u8*)1);` | 2 | `spl.b $00000001` | 5AF8 0001 | — |
-| b | (xxx).w | `st(*(u8*)1);` | 2 | `st.b $00000001` | 50F8 0001 | — |
-| b | (xxx).w | `svc(*(u8*)1);` | 2 | `svc.b $00000001` | 58F8 0001 | — |
-| b | (xxx).w | `svs(*(u8*)1);` | 2 | `svs.b $00000001` | 59F8 0001 | — |
-| b | -(An) | `scc(*(u8*)(--a0));` | 2 | `scc.b -(a0)` | 54E0 | — |
-| b | -(An) | `scs(*(u8*)(--a0));` | 2 | `scs.b -(a0)` | 55E0 | — |
-| b | -(An) | `seq(*(u8*)(--a0));` | 2 | `seq.b -(a0)` | 57E0 | — |
-| b | -(An) | `sf(*(u8*)(--a0));` | 2 | `sf.b -(a0)` | 51E0 | — |
-| b | -(An) | `sge(*(u8*)(--a0));` | 2 | `sge.b -(a0)` | 5CE0 | — |
-| b | -(An) | `sgt(*(u8*)(--a0));` | 2 | `sgt.b -(a0)` | 5EE0 | — |
-| b | -(An) | `shi(*(u8*)(--a0));` | 2 | `shi.b -(a0)` | 52E0 | — |
-| b | -(An) | `sle(*(u8*)(--a0));` | 2 | `sle.b -(a0)` | 5FE0 | — |
-| b | -(An) | `sls(*(u8*)(--a0));` | 2 | `sls.b -(a0)` | 53E0 | — |
-| b | -(An) | `slt(*(u8*)(--a0));` | 2 | `slt.b -(a0)` | 5DE0 | — |
-| b | -(An) | `smi(*(u8*)(--a0));` | 2 | `smi.b -(a0)` | 5BE0 | — |
-| b | -(An) | `sne(*(u8*)(--a0));` | 2 | `sne.b -(a0)` | 56E0 | — |
-| b | -(An) | `spl(*(u8*)(--a0));` | 2 | `spl.b -(a0)` | 5AE0 | — |
-| b | -(An) | `st(*(u8*)(--a0));` | 2 | `st.b -(a0)` | 50E0 | — |
-| b | -(An) | `svc(*(u8*)(--a0));` | 2 | `svc.b -(a0)` | 58E0 | — |
-| b | -(An) | `svs(*(u8*)(--a0));` | 2 | `svs.b -(a0)` | 59E0 | — |
-| b | Dn | `scc(d0b);` | 2 | `scc.b d0` | 54C0 | — |
-| b | Dn | `scs(d0b);` | 2 | `scs.b d0` | 55C0 | — |
-| b | Dn | `seq(d0b);` | 2 | `seq.b d0` | 57C0 | — |
-| b | Dn | `sf(d0b);` | 2 | `sf.b d0` | 51C0 | — |
-| b | Dn | `sge(d0b);` | 2 | `sge.b d0` | 5CC0 | — |
-| b | Dn | `sgt(d0b);` | 2 | `sgt.b d0` | 5EC0 | — |
-| b | Dn | `shi(d0b);` | 2 | `shi.b d0` | 52C0 | — |
-| b | Dn | `sle(d0b);` | 2 | `sle.b d0` | 5FC0 | — |
-| b | Dn | `sls(d0b);` | 2 | `sls.b d0` | 53C0 | — |
-| b | Dn | `slt(d0b);` | 2 | `slt.b d0` | 5DC0 | — |
-| b | Dn | `smi(d0b);` | 2 | `smi.b d0` | 5BC0 | — |
-| b | Dn | `sne(d0b);` | 2 | `sne.b d0` | 56C0 | — |
-| b | Dn | `spl(d0b);` | 2 | `spl.b d0` | 5AC0 | — |
-| b | Dn | `st(d0b);` | 2 | `st.b d0` | 50C0 | — |
-| b | Dn | `svc(d0b);` | 2 | `svc.b d0` | 58C0 | — |
-| b | Dn | `svs(d0b);` | 2 | `svs.b d0` | 59C0 | — |
+| b | (An) | `*(u8*)a0 = sr.cc;` | 2 | `scc.b (a0)` | 54D0 | — |
+| b | (An) | `*(u8*)a0 = sr.cs;` | 2 | `scs.b (a0)` | 55D0 | — |
+| b | (An) | `*(u8*)a0 = sr.eq;` | 2 | `seq.b (a0)` | 57D0 | — |
+| b | (An) | `*(u8*)a0 = sr.f;` | 2 | `sf.b (a0)` | 51D0 | — |
+| b | (An) | `*(u8*)a0 = sr.ge;` | 2 | `sge.b (a0)` | 5CD0 | — |
+| b | (An) | `*(u8*)a0 = sr.gt;` | 2 | `sgt.b (a0)` | 5ED0 | — |
+| b | (An) | `*(u8*)a0 = sr.hi;` | 2 | `shi.b (a0)` | 52D0 | — |
+| b | (An) | `*(u8*)a0 = sr.le;` | 2 | `sle.b (a0)` | 5FD0 | — |
+| b | (An) | `*(u8*)a0 = sr.ls;` | 2 | `sls.b (a0)` | 53D0 | — |
+| b | (An) | `*(u8*)a0 = sr.lt;` | 2 | `slt.b (a0)` | 5DD0 | — |
+| b | (An) | `*(u8*)a0 = sr.mi;` | 2 | `smi.b (a0)` | 5BD0 | — |
+| b | (An) | `*(u8*)a0 = sr.ne;` | 2 | `sne.b (a0)` | 56D0 | — |
+| b | (An) | `*(u8*)a0 = sr.pl;` | 2 | `spl.b (a0)` | 5AD0 | — |
+| b | (An) | `*(u8*)a0 = sr.t;` | 2 | `st.b (a0)` | 50D0 | — |
+| b | (An) | `*(u8*)a0 = sr.vc;` | 2 | `svc.b (a0)` | 58D0 | — |
+| b | (An) | `*(u8*)a0 = sr.vs;` | 2 | `svs.b (a0)` | 59D0 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.cc;` | 2 | `scc.b (a0)+` | 54D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.cs;` | 2 | `scs.b (a0)+` | 55D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.eq;` | 2 | `seq.b (a0)+` | 57D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.f;` | 2 | `sf.b (a0)+` | 51D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.ge;` | 2 | `sge.b (a0)+` | 5CD8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.gt;` | 2 | `sgt.b (a0)+` | 5ED8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.hi;` | 2 | `shi.b (a0)+` | 52D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.le;` | 2 | `sle.b (a0)+` | 5FD8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.ls;` | 2 | `sls.b (a0)+` | 53D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.lt;` | 2 | `slt.b (a0)+` | 5DD8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.mi;` | 2 | `smi.b (a0)+` | 5BD8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.ne;` | 2 | `sne.b (a0)+` | 56D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.pl;` | 2 | `spl.b (a0)+` | 5AD8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.t;` | 2 | `st.b (a0)+` | 50D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.vc;` | 2 | `svc.b (a0)+` | 58D8 | — |
+| b | (An)+ | `*(u8*)(a0++) = sr.vs;` | 2 | `svs.b (a0)+` | 59D8 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.cc;` | 2 | `scc.b 1(a0)` | 54E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.cs;` | 2 | `scs.b 1(a0)` | 55E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.eq;` | 2 | `seq.b 1(a0)` | 57E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.f;` | 2 | `sf.b 1(a0)` | 51E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.ge;` | 2 | `sge.b 1(a0)` | 5CE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.gt;` | 2 | `sgt.b 1(a0)` | 5EE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.hi;` | 2 | `shi.b 1(a0)` | 52E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.le;` | 2 | `sle.b 1(a0)` | 5FE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.ls;` | 2 | `sls.b 1(a0)` | 53E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.lt;` | 2 | `slt.b 1(a0)` | 5DE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.mi;` | 2 | `smi.b 1(a0)` | 5BE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.ne;` | 2 | `sne.b 1(a0)` | 56E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.pl;` | 2 | `spl.b 1(a0)` | 5AE8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.t;` | 2 | `st.b 1(a0)` | 50E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.vc;` | 2 | `svc.b 1(a0)` | 58E8 0001 | — |
+| b | (d16,An) | `*(u8*)(a0 + 1) = sr.vs;` | 2 | `svs.b 1(a0)` | 59E8 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.cc;` | 2 | `scc.b 1(a0,d0.w)` | 54F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.cs;` | 2 | `scs.b 1(a0,d0.w)` | 55F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.eq;` | 2 | `seq.b 1(a0,d0.w)` | 57F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.f;` | 2 | `sf.b 1(a0,d0.w)` | 51F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.ge;` | 2 | `sge.b 1(a0,d0.w)` | 5CF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.gt;` | 2 | `sgt.b 1(a0,d0.w)` | 5EF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.hi;` | 2 | `shi.b 1(a0,d0.w)` | 52F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.le;` | 2 | `sle.b 1(a0,d0.w)` | 5FF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.ls;` | 2 | `sls.b 1(a0,d0.w)` | 53F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.lt;` | 2 | `slt.b 1(a0,d0.w)` | 5DF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.mi;` | 2 | `smi.b 1(a0,d0.w)` | 5BF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.ne;` | 2 | `sne.b 1(a0,d0.w)` | 56F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.pl;` | 2 | `spl.b 1(a0,d0.w)` | 5AF0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.t;` | 2 | `st.b 1(a0,d0.w)` | 50F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.vc;` | 2 | `svc.b 1(a0,d0.w)` | 58F0 0001 | — |
+| b | (d8,An,Xn) | `*(u8*)(a0 + d0w + 1) = sr.vs;` | 2 | `svs.b 1(a0,d0.w)` | 59F0 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.cc;` | 2 | `scc.b $00010001` | 54F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.cs;` | 2 | `scs.b $00010001` | 55F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.eq;` | 2 | `seq.b $00010001` | 57F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.f;` | 2 | `sf.b $00010001` | 51F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.ge;` | 2 | `sge.b $00010001` | 5CF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.gt;` | 2 | `sgt.b $00010001` | 5EF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.hi;` | 2 | `shi.b $00010001` | 52F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.le;` | 2 | `sle.b $00010001` | 5FF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.ls;` | 2 | `sls.b $00010001` | 53F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.lt;` | 2 | `slt.b $00010001` | 5DF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.mi;` | 2 | `smi.b $00010001` | 5BF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.ne;` | 2 | `sne.b $00010001` | 56F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.pl;` | 2 | `spl.b $00010001` | 5AF9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.t;` | 2 | `st.b $00010001` | 50F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.vc;` | 2 | `svc.b $00010001` | 58F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)0x00010001 = sr.vs;` | 2 | `svs.b $00010001` | 59F9 0001 0001 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.cc;` | 2 | `scc.b $FFFF8800` | 54F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.cs;` | 2 | `scs.b $FFFF8800` | 55F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.eq;` | 2 | `seq.b $FFFF8800` | 57F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.f;` | 2 | `sf.b $FFFF8800` | 51F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.ge;` | 2 | `sge.b $FFFF8800` | 5CF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.gt;` | 2 | `sgt.b $FFFF8800` | 5EF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.hi;` | 2 | `shi.b $FFFF8800` | 52F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.le;` | 2 | `sle.b $FFFF8800` | 5FF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.ls;` | 2 | `sls.b $FFFF8800` | 53F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.lt;` | 2 | `slt.b $FFFF8800` | 5DF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.mi;` | 2 | `smi.b $FFFF8800` | 5BF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.ne;` | 2 | `sne.b $FFFF8800` | 56F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.pl;` | 2 | `spl.b $FFFF8800` | 5AF9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.t;` | 2 | `st.b $FFFF8800` | 50F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.vc;` | 2 | `svc.b $FFFF8800` | 58F9 FFFF 8800 | — |
+| b | (xxx).l | `*(u8*)abs_l(0xFFFF8800) = sr.vs;` | 2 | `svs.b $FFFF8800` | 59F9 FFFF 8800 | — |
+| b | (xxx).w | `*(u8*)1 = sr.cc;` | 2 | `scc.b $00000001` | 54F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.cs;` | 2 | `scs.b $00000001` | 55F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.eq;` | 2 | `seq.b $00000001` | 57F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.f;` | 2 | `sf.b $00000001` | 51F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.ge;` | 2 | `sge.b $00000001` | 5CF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.gt;` | 2 | `sgt.b $00000001` | 5EF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.hi;` | 2 | `shi.b $00000001` | 52F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.le;` | 2 | `sle.b $00000001` | 5FF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.ls;` | 2 | `sls.b $00000001` | 53F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.lt;` | 2 | `slt.b $00000001` | 5DF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.mi;` | 2 | `smi.b $00000001` | 5BF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.ne;` | 2 | `sne.b $00000001` | 56F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.pl;` | 2 | `spl.b $00000001` | 5AF8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.t;` | 2 | `st.b $00000001` | 50F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.vc;` | 2 | `svc.b $00000001` | 58F8 0001 | — |
+| b | (xxx).w | `*(u8*)1 = sr.vs;` | 2 | `svs.b $00000001` | 59F8 0001 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.cc;` | 2 | `scc.b -(a0)` | 54E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.cs;` | 2 | `scs.b -(a0)` | 55E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.eq;` | 2 | `seq.b -(a0)` | 57E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.f;` | 2 | `sf.b -(a0)` | 51E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.ge;` | 2 | `sge.b -(a0)` | 5CE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.gt;` | 2 | `sgt.b -(a0)` | 5EE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.hi;` | 2 | `shi.b -(a0)` | 52E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.le;` | 2 | `sle.b -(a0)` | 5FE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.ls;` | 2 | `sls.b -(a0)` | 53E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.lt;` | 2 | `slt.b -(a0)` | 5DE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.mi;` | 2 | `smi.b -(a0)` | 5BE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.ne;` | 2 | `sne.b -(a0)` | 56E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.pl;` | 2 | `spl.b -(a0)` | 5AE0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.t;` | 2 | `st.b -(a0)` | 50E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.vc;` | 2 | `svc.b -(a0)` | 58E0 | — |
+| b | -(An) | `*(u8*)(--a0) = sr.vs;` | 2 | `svs.b -(a0)` | 59E0 | — |
+| b | Dn | `d0b = sr.cc;` | 2 | `scc.b d0` | 54C0 | — |
+| b | Dn | `d0b = sr.cs;` | 2 | `scs.b d0` | 55C0 | — |
+| b | Dn | `d0b = sr.eq;` | 2 | `seq.b d0` | 57C0 | — |
+| b | Dn | `d0b = sr.f;` | 2 | `sf.b d0` | 51C0 | — |
+| b | Dn | `d0b = sr.ge;` | 2 | `sge.b d0` | 5CC0 | — |
+| b | Dn | `d0b = sr.gt;` | 2 | `sgt.b d0` | 5EC0 | — |
+| b | Dn | `d0b = sr.hi;` | 2 | `shi.b d0` | 52C0 | — |
+| b | Dn | `d0b = sr.le;` | 2 | `sle.b d0` | 5FC0 | — |
+| b | Dn | `d0b = sr.ls;` | 2 | `sls.b d0` | 53C0 | — |
+| b | Dn | `d0b = sr.lt;` | 2 | `slt.b d0` | 5DC0 | — |
+| b | Dn | `d0b = sr.mi;` | 2 | `smi.b d0` | 5BC0 | — |
+| b | Dn | `d0b = sr.ne;` | 2 | `sne.b d0` | 56C0 | — |
+| b | Dn | `d0b = sr.pl;` | 2 | `spl.b d0` | 5AC0 | — |
+| b | Dn | `d0b = sr.t;` | 2 | `st.b d0` | 50C0 | — |
+| b | Dn | `d0b = sr.vc;` | 2 | `svc.b d0` | 58C0 | — |
+| b | Dn | `d0b = sr.vs;` | 2 | `svs.b d0` | 59C0 | — |
 
 ### Jmp — 8 rows
 
@@ -2478,7 +2518,7 @@ rows 1,799 — operator 690, intrinsic 1,109; families 77 of 78 (Illegal refused
   of them put a probe value in a don't-care field (a byte immediate's ignored high byte, the index
   word's unused bits 10-8), so their bytes are data and not code by `InstructionReader.EncodesExactly`'s
   rule; the other 527 457 round-trip through reader → spelling → lower → encoder with 0 unresolved.
-  Rows are the distinct (family, size token, modes, spelling template) classes: 1 799.
+  Rows are the distinct (family, size token, modes, spelling template) classes: 1 839.
 - **the template** abstracts a spelling to its rule: register numbers and `sp` → `aN`/`dNs`, `dNl`/`dNw`/
   `dNb`, index tokens → `Xn`, numbers → `N`, a signed displacement's sign folded into its number
   (`aN + N`). Two spellings with the same template are the same rule; a different template is a

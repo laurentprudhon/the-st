@@ -6,8 +6,15 @@ using System.Text.Json;
 
 namespace TheST.Emulator.Analysis.Session;
 
-/// <summary>One proposed name and the body fact that supports it (<c>design/analysis-toolchain.md</c> §4.3, §5.6).</summary>
-public sealed record SessionName(string Address, string Name, string Kind, string Evidence);
+/// <summary>
+/// One proposed name and the body fact that supports it (<c>design/analysis-toolchain.md</c> §4.3, §5.6).
+/// <para>The address is the hex anchor (a function entry for a local or parameter, a data address or
+/// struct instance for a placed declaration). The optional <c>location</c>, <c>scope</c> and
+/// <c>offset</c> extend the row to the v2 declarations: a register or stack placement
+/// (<c>d0</c>, <c>a6 + 8</c>), the function or struct it belongs to, and a field's byte offset.</para>
+/// </summary>
+public sealed record SessionName(string Address, string Name, string Kind, string Evidence,
+                                 string Location = "", string Scope = "", string Offset = "");
 
 /// <summary>One comment or label anchored at an address.</summary>
 public sealed record SessionNote(string Address, string Text);
@@ -63,7 +70,21 @@ public static class SessionStore
 {
     /// <summary>The closed set of name kinds the lint accepts.</summary>
     public static readonly ImmutableArray<string> Kinds =
-        ["function", "label", "data", "variable", "struct", "constant", "trap"];
+        ["function", "label", "data", "variable", "struct", "constant", "trap",
+         "parameter", "field", "array", "table", "enum"];
+
+    static readonly System.Text.RegularExpressions.Regex LocationPattern = new(
+        @"^(?:d[0-7][bwl]?|a[0-6][wl]?|sp|(?:a[0-6]|sp)\s*[+-]\s*(?:0x[0-9A-Fa-f]+|\d+)|field(?:\s*[+-]?\s*(?:0x[0-9A-Fa-f]+|\d+))?)$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    static readonly System.Text.RegularExpressions.Regex OffsetPattern = new(
+        @"^(?:0x[0-9A-Fa-f]+|[0-9]+)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    static string LocationKey(SessionName name) =>
+        name.Location.Trim().ToLowerInvariant().Replace(" ", string.Empty, StringComparison.Ordinal);
+
+    static string PlaceKey(SessionName name) =>
+        name.Address.Trim().ToUpperInvariant() + "|" + LocationKey(name) + "|" + name.Scope.Trim();
 
     /// <summary>The image's content id: the first sixteen hex digits of its sha256 — the spool's handle.</summary>
     public static string IdOf(ReadOnlySpan<byte> bytes)
@@ -123,6 +144,21 @@ public static class SessionStore
             json.BeginObject();
             json.Prop("address", name.Address).Prop("name", name.Name)
                 .Prop("kind", name.Kind).Prop("evidence", name.Evidence);
+            if (name.Location.Length > 0)
+            {
+                json.Prop("location", name.Location);
+            }
+
+            if (name.Scope.Length > 0)
+            {
+                json.Prop("scope", name.Scope);
+            }
+
+            if (name.Offset.Length > 0)
+            {
+                json.Prop("offset", name.Offset);
+            }
+
             json.EndObject();
         }
 
@@ -190,7 +226,8 @@ public static class SessionStore
         foreach (JsonElement item in Array(root, "names"))
         {
             names.Add(new SessionName(
-                Text(item, "address"), Text(item, "name"), Text(item, "kind"), Text(item, "evidence")));
+                Text(item, "address"), Text(item, "name"), Text(item, "kind"), Text(item, "evidence"),
+                Text(item, "location"), Text(item, "scope"), Text(item, "offset")));
         }
 
         var comments = ImmutableArray.CreateBuilder<SessionNote>();
@@ -253,7 +290,7 @@ public static class SessionStore
     public static SessionLint Lint(SessionDocument document)
     {
         var flagged = ImmutableArray.CreateBuilder<SessionFlag>();
-        var byAddress = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var byPlace = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (SessionName name in document.Names)
         {
@@ -283,21 +320,53 @@ public static class SessionStore
                 continue;
             }
 
-            string key = address + ":" + name.Name;
+            string location = name.Location.Trim();
+            if (location.Length > 0 && !LocationPattern.IsMatch(location))
+            {
+                flagged.Add(new SessionFlag(name.Address, name.Name,
+                    $"location '{location}' is not a register (d0), a stack slot (a6 + 8) or a field (field +0x04)"));
+                continue;
+            }
+
+            if (name.Kind == "field")
+            {
+                if (name.Scope.Trim().Length == 0)
+                {
+                    flagged.Add(new SessionFlag(name.Address, name.Name, "a field name needs its struct in scope"));
+                    continue;
+                }
+
+                string offset = name.Offset.Trim();
+                if (offset.Length == 0 || !OffsetPattern.IsMatch(offset))
+                {
+                    flagged.Add(new SessionFlag(name.Address, name.Name, $"field '{name.Name}' needs a hex byte offset (offset 0x04)"));
+                    continue;
+                }
+            }
+            else if (name.Offset.Trim().Length > 0 && !OffsetPattern.IsMatch(name.Offset.Trim()))
+            {
+                flagged.Add(new SessionFlag(name.Address, name.Name, $"offset '{name.Offset}' is not a hex or decimal number"));
+                continue;
+            }
+
+            string key = address + ":" + name.Name + ":" + LocationKey(name) + ":" + name.Scope.Trim();
             if (!seen.Add(key))
             {
                 flagged.Add(new SessionFlag(name.Address, name.Name, "the same address and name twice"));
                 continue;
             }
 
-            string normalised = address.ToUpperInvariant();
-            if (byAddress.TryGetValue(normalised, out string? previous) && !string.Equals(previous, name.Name, StringComparison.Ordinal))
+            string place = PlaceKey(name);
+            if (byPlace.TryGetValue(place, out string? previous) && !string.Equals(previous, name.Name, StringComparison.Ordinal))
             {
-                flagged.Add(new SessionFlag(name.Address, name.Name, $"address already named '{previous}'"));
+                flagged.Add(new SessionFlag(name.Address, name.Name,
+                    location.Length > 0
+                        ? $"location '{location}' already named '{previous}'"
+                        : $"address already named '{previous}'"));
                 continue;
             }
 
-            byAddress[normalised] = name.Name;
+            byPlace[place] = name.Name;
         }
 
         return new SessionLint(flagged.ToImmutable());
@@ -324,22 +393,23 @@ public static class SessionStore
         var conflicts = ImmutableArray.CreateBuilder<(SessionName, SessionName)>();
 
         var names = into.Names.ToList();
-        var existingByName = new HashSet<string>(names.Select(name => name.Address + ":" + name.Name), StringComparer.OrdinalIgnoreCase);
-        var existingByAddress = new Dictionary<string, SessionName>(StringComparer.OrdinalIgnoreCase);
+        var existingByName = new HashSet<string>(
+            names.Select(name => PlaceKey(name) + ":" + name.Name), StringComparer.OrdinalIgnoreCase);
+        var existingByPlace = new Dictionary<string, SessionName>(StringComparer.OrdinalIgnoreCase);
         foreach (SessionName name in names)
         {
-            existingByAddress.TryAdd(name.Address.Trim(), name);
+            existingByPlace.TryAdd(PlaceKey(name), name);
         }
 
         foreach (SessionName proposal in other.Names)
         {
-            if (existingByName.Contains(proposal.Address + ":" + proposal.Name))
+            if (existingByName.Contains(PlaceKey(proposal) + ":" + proposal.Name))
             {
                 kept.Add(proposal);
                 continue;
             }
 
-            if (existingByAddress.TryGetValue(proposal.Address.Trim(), out SessionName? existing) &&
+            if (existingByPlace.TryGetValue(PlaceKey(proposal), out SessionName? existing) &&
                 !string.Equals(existing.Name, proposal.Name, StringComparison.Ordinal))
             {
                 conflicts.Add((existing, proposal));
@@ -347,8 +417,8 @@ public static class SessionStore
             }
 
             names.Add(proposal);
-            existingByName.Add(proposal.Address + ":" + proposal.Name);
-            existingByAddress.TryAdd(proposal.Address.Trim(), proposal);
+            existingByName.Add(PlaceKey(proposal) + ":" + proposal.Name);
+            existingByPlace.TryAdd(PlaceKey(proposal), proposal);
             added.Add(proposal);
         }
 

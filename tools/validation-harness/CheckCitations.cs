@@ -106,34 +106,48 @@ internal static class CitationChecks
 
     const string StatementsText = """
 // the reversible C of the fixture program at base 0x00010000.
-void f_fixture(u16 arg @ a6 + 8) uses(small_table) @ 0x00010000 {
-  d0w = 0x1234;  // 0x00010000  move.w #$1234,d0
-  move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010004  move.l (a0),(a1)+
-  rts();  // 0x00010006  rts
+u16 f_fixture(u16 arg_08 @ a6 + 8) uses(small_table, rec_fixture) @ 0x00010000 {
+  enter_frame(a6, -2);  // 0x00010000  link a6,#-2
+  u8 local_02 @ a6 - 2;
+  local_02 = d0b;  // 0x00010002  move.b d0,-2(a6)
+  d0 = 0x1234w;  // 0x00010004  move.w #$1234,d0
+  sr = rec_fixture.kind > 3;  // 0x00010008  cmpi.w #$0003,$00010098
+  if (sr.ne) goto.s L_00010014;  // 0x0001000E  bne.s $00010014
+  move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010010  move.l (a0),(a1)+
+L_00010014:
+  rts();  // 0x00010014  rts
 }
 
-void f_twin(void) @ 0x00010010 {
+void f_twin() @ 0x00010010 {
   rts();  // 0x00010010  rts
 }
 
-void f_twin(void) @ 0x00010080 {
+void f_twin() @ 0x00010080 {
   rts();  // 0x00010080  rts
 }
 """;
 
     const string DeclarationsText = """
 // the machine's own objects
-u8 d0w;
-u8 small_table[32] @ 0x00010020 = {
-  0x00, 0x01, 0x02, 0x03
-};
-u8 big_blob[240] @ 0x00010040 = {
-  0x00
+u32 d0l; u16 d0w; u8 d0b; u32 a0; u32 a1; u32 a6; u32 sp; u16 sr;
+// v2 declarations: an enum, a packed struct with fields, typed scalars and a [until S] view
+enum FixtureMode : u8 {
+  FIXTURE_IDLE = 0,
+  FIXTURE_RUN = 1,
 };
 struct Fixture {
-  u8 a;
+  u16 kind;
+  u8 live;
+  u8 pad;
 };
+const u16 FIXTURE_MAGIC = 0x1234;
+label fixture_entry @ 0x00010000;
+u8 small_table[32] @ 0x00010020;
+u8 big_blob[240] @ 0x00010040;
 struct Fixture rec_fixture @ 0x00010098;
+u16 fixture_word @ 0x000100A0;
+FixtureMode fixture_mode @ 0x000100A2;
+u8 terminator_list[until 0xFFb] @ 0x000100A4;
 """;
 
     const string CleanGuideText = """
@@ -141,9 +155,11 @@ struct Fixture rec_fixture @ 0x00010098;
 
 The entry is `f_fixture` 0x00010000 and the table is `small_table` 0x00010020.
 The record is `rec_fixture` 0x00010098 and its store name is `stored_name` 0x00010098.
+The typed scalar is `fixture_word` 0x000100A0 and the mode variable is `fixture_mode`.
 
 Inside the function 0x1234 is a constant, four hex digits and not an address.
 The address 0x0001002A lies inside `small_table`.
+The address 0x000100A6 lies inside `terminator_list`.
 The measured read PC is 0x000200A0, the project base is 0x00010000, and the symbols `f_fixture`, `small_table` and `move_l` resolve.
 """;
 
@@ -217,7 +233,9 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
         string project = Path.Combine(root, "proj");
         Directory.CreateDirectory(Path.Combine(project, "decl"));
         Directory.CreateDirectory(Path.Combine(project, "src"));
-        string image = Convert.ToHexString(new byte[256]).ToLowerInvariant();
+        byte[] imageBytes = new byte[256];
+        imageBytes[0xA7] = 0xFF; // the terminator of terminator_list at 0x000100A4 (+3 bytes)
+        string image = Convert.ToHexString(imageBytes).ToLowerInvariant();
         File.WriteAllText(
             Path.Combine(project, "project.json"),
             "{\"schema\":\"the-st/reversec/1\",\"manifest\":{\"schema\":\"the-st/reversec/1\",\"kind\":\"rom\","
@@ -279,30 +297,31 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
         JsonElement root = document.RootElement;
 
         // Counted by hand from the two guide files:
-        //   clean.md     : address tokens 0x00010000, 0x00010020, 0x00010098 (twice), 0x0001002A,
-        //                  0x000200A0, 0x00010000 = 7; pairs f_fixture/small_table/rec_fixture/stored_name = 4;
-        //                  mentions f_fixture, small_table, rec_fixture, stored_name, small_table,
-        //                  f_fixture, small_table, move_l = 8; 0x1234 has four digits and is not an address.
+        //   clean.md     : address tokens 0x00010000, 0x00010020, 0x00010098 (twice), 0x000100A0,
+        //                  0x0001002A, 0x000100A6, 0x000200A0, 0x00010000 = 9; pairs f_fixture/small_table/
+        //                  rec_fixture/stored_name/fixture_word = 5; mentions f_fixture, small_table,
+        //                  rec_fixture, stored_name, fixture_word, fixture_mode, small_table,
+        //                  terminator_list, f_fixture, small_table, move_l = 11; 0x1234 is four digits.
         //   measured.md  : three measured PCs = 3 address tokens.
         bool counts = exitCode == 0
                       && root.GetProperty("ok").GetBoolean()
                       && root.GetProperty("verb").GetString() == "check-citations"
                       && root.GetProperty("guideFiles").GetInt32() == 2
-                      && root.GetProperty("addressTokens").GetInt32() == 10
-                      && root.GetProperty("pairs").GetInt32() == 4
-                      && root.GetProperty("mentions").GetInt32() == 8
+                      && root.GetProperty("addressTokens").GetInt32() == 12
+                      && root.GetProperty("pairs").GetInt32() == 5
+                      && root.GetProperty("mentions").GetInt32() == 11
                       && root.GetProperty("unresolved").GetInt32() == 0
                       && root.GetProperty("clean").GetBoolean()
                       && root.GetProperty("gaps").GetArrayLength() == 0;
-        Check(counts, "clean guide: 2 files, 10 address tokens, 4 pairs, 8 mentions, 0 unresolved, exit 0",
+        Check(counts, "clean guide: 2 files, 12 address tokens, 5 pairs, 11 mentions, 0 unresolved, exit 0",
             $"exit {exitCode}: {payload}");
 
         JsonElement project = root.GetProperty("vocabulary").GetProperty("projects")[0];
         bool projectRow = project.GetProperty("project").GetString() == "proj"
                           && project.GetProperty("functions").GetInt32() == 3
-                          && project.GetProperty("declarations").GetInt32() == 3
-                          && project.GetProperty("arrays").GetInt32() == 2
-                          && project.GetProperty("arraysKept").GetInt32() == 1
+                          && project.GetProperty("declarations").GetInt32() == 6
+                          && project.GetProperty("arrays").GetInt32() == 3
+                          && project.GetProperty("arraysKept").GetInt32() == 2
                           && project.GetProperty("arraysSkipped").GetInt32() == 1
                           && project.GetProperty("loadBase").GetString() == "00010000"
                           && project.GetProperty("imageLength").GetInt32() == 256;
@@ -310,7 +329,7 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
                            && root.GetProperty("vocabulary").GetProperty("ledgers").GetInt32() == 1
                            && root.GetProperty("vocabulary").GetProperty("measuredPcs").GetInt32() == 4;
         Check(projectRow && vocabCounts,
-            "the vocabulary: 3 functions, 3 declarations (two arrays, one struct), the 32-byte array kept and the 240/256 blob skipped, 1 store name, 4 measured PCs");
+            "the vocabulary: 3 functions, 6 declarations (typed scalars, a struct, three arrays), the 32-byte and [until] arrays kept and the 240/256 blob skipped, 1 store name, 4 measured PCs");
     }
 
     // =========================================================================================
@@ -414,17 +433,17 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
         {
             JsonElement root = document.RootElement;
             string[] source = fixture.StatementsText.Split('\n');
-            string block = string.Join("\n", source[1..6]);
+            string block = string.Join("\n", source[1..12]);
             string expected = "```c\n" + block + "\n```";
             bool fenced = root.GetProperty("ok").GetBoolean()
                           && root.GetProperty("verb").GetString() == "excerpt"
                           && root.GetProperty("name").GetString() == "f_fixture"
                           && root.GetProperty("address").GetString() == "0x00010000"
-                          && root.GetProperty("lines").GetInt32() == 5
+                          && root.GetProperty("lines").GetInt32() == 11
                           && root.GetProperty("fenced").GetString() == expected
-                          && expected.Contains("  move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010004  move.l (a0),(a1)+", StringComparison.Ordinal);
+                          && expected.Contains("  move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010010  move.l (a0),(a1)+", StringComparison.Ordinal);
             Check(exitCode == 0 && fenced,
-                "excerpt f_fixture: the five lines from `name(...) @ 0xADDR {` to the closing brace at column 0, verbatim, fenced",
+                "excerpt f_fixture: the eleven lines from the v2 head (parameter, uses) to the closing brace at column 0, verbatim, fenced",
                 $"exit {exitCode}, {root.GetProperty("lines").GetInt32()} lines");
         }
 
