@@ -532,7 +532,11 @@ u8  n, z, v, c, x;                                        /* the condition codes
 
 **Placement** (the one extension): a top-level declaration may carry `@ expression` —
 `extern struct Player player @ 0x00123456;`, `void ReadByte @ 0x00012345;` — which the compiler binds
-to that address. Offsets, sizes and addresses are the truth the round trip checks.
+to that address. Offsets, sizes and addresses are the truth the round trip checks. The **v2
+declaration and function syntax** proposed in #551 — typed literals, memory/register/stack placement,
+parameters and outputs, locals, structs, arrays, the blob split and the comment convention — is
+**§5.5**; until #552 implements it and #554/#555 migrate the two projects, today's spellings and
+§5.5's are both accepted.
 
 **The three tiers of statement lowering.** Every tier compiles to one instruction or one fixed pattern:
 
@@ -650,6 +654,662 @@ gate proves the machine code did not change; a misunderstood shape is caught at 
 the statement or the type is wrong. The "round-trip equality" bar of #411's §5.5 (a real assembler, a
 per-title step) is superseded by a bar that runs on every edit, on our own machine — the compiler is
 ours because the bar is ours. And the decompiled project's `verify` is one command (§7.3).
+
+### 5.5 The v2 declaration and function syntax (proposed 2026-12-26, #551)
+
+`proposed` The owner's rulings of 2026-12-26 (#550 §7, #551) ask for a declaration and function
+syntax in which every name has a declared type, storage location and — where relevant — initial
+value, and the compiler infers the instruction from the declarations. This subsection is that
+syntax. It is **additive**: every form below lowers to the same instructions as today's notation,
+and today's spellings stay accepted until #554/#555 have converted both shipped projects (expand,
+then contract). The instruction equivalence table is `design/reverse-c-notation.md` (1 799 rows —
+690 operator, 1 109 intrinsic; 77 decodable families; 15 addressing modes = `OperandKind`): the rows
+named below are that table's rows, and **no row's instruction or bytes move** — what changes is the
+spelling of an assignment and the declarations around it. #552 implements the compiler side, #553
+the emitter/rename/excerpt pass, #554 migrates EmuTOS first, #555/#556 the game.
+
+The tree the examples are written against (2026-12-26): the Rick Dangerous body project — 132
+functions, **4 563 statements** (5 391 file lines: 4 563 statements, 428 labels, 132 heads, 132
+closing braces, 132 blank lines and 4 header comments — the #551 brief's "5 391 statement lines"
+counted file lines), 2 393 `*(T*)` casts, 28 placed data declarations in
+17 452 declaration lines, the main blob `d_0000CC0A[170960]` holding 14 249 of them; the EmuTOS
+project — 1 287 functions, 54 178 statements, 399 placed data declarations (all `u8`), 84 198 data
+bytes in 8 018 declaration lines; the session store `05a43357dff2f9ab.json` — 181 names (94
+function, 53 data, 29 variable, 3 trap, 1 struct, 1 label), `session --lint` clean.
+
+**One rule above the rest.** A declaration never lowers to an instruction. A statement still lowers
+to exactly one instruction (or one fixed tier-3 sugar pattern); declarations only supply the widths,
+the addressing modes and the names that pick the row. The round trip still compares TEXT, DATA, the
+relocation stream and the header words byte for byte.
+
+#### 5.5.1 Types, typed literals, and the width rule
+
+Types are today's: `u8 u16 u32 s8 s16 s32 bool void`, `T*`, `struct Name`, `const`/`#define`; packed
+structs stay packed (alignment 1, offsets in declaration order, no padding inserted).
+
+**Typed literal.** `<number><b|w|l>` with the suffix attached: decimal `5w`, `-1l`; hex `0x80b`,
+`$1234w`; suffix lowercase — `b` 8 bits, `w` 16, `l` 32. The suffix states the **width, not the
+signedness**: the literal is a bit pattern of that width, a negative value is unary minus (`-1w` =
+`0xFFFF`), and a value that does not fit the stated width is a compile error (`0x1FFb does not fit
+8 bits`). Signedness stays where it already is — on a declared type (`s16` picks `asr.w` over
+`lsr.w`) or on a cast (`*(s16*)…`). A literal with no suffix is **untyped** and adopts the width of
+the other side.
+
+**The width rule** — one rule for every assignment, op-assignment and comparison:
+
+1. An operand carries a width if it is a declared variable or field (`sizeof` its type), a register
+   alias (`d0b`/`d0w`/`d0l`; `aN`, `sp`, a pointer are 4), a typed literal (its suffix), a
+   dereference (`sizeof(T)`) or an array element (`sizeof(element)`). An untyped constant carries
+   none; a bare register (`d0`, `a0`) carries none by itself.
+2. **The width both sides carry is the operation's size.** If both sides carry widths they must be
+   equal; a mismatch is a compile error at the statement naming both (`width mismatch: 'player_x'
+   is 2 bytes (u16), 'd0' is written long (d0l); write 'd0w = player_x' or cast the lvalue`).
+3. **If exactly one side carries a width, that width is the operation's size**: `d0 = drive;` with
+   `u16 drive` is a word move; `*(u16*)a0 = 5;` is the lvalue's word; `d0 = 5w` is the literal's
+   word.
+4. **If neither side carries a width, an untyped constant on a bare data register is long**: fits a
+   signed byte (-128..127) → `moveq` (today's rule: `d1 = 1;` → `moveq #1,d1`); otherwise `move.l
+   #c,d0`. Two bare registers and no width (`d0 = d1;`) is a compile error — one side must carry
+   the width (`d0w = d1w`, a declared variable, or the intrinsic `move_w(d1w, d0w)`).
+5. **A typed literal is always the sized immediate move**: `d0 = 5w;` → `move.w #$0005,d0` (`Move |
+   w | #imm, Dn`), `d0 = 5b;` → `move.b #$05,d0`, `d0 = 5l;` → `move.l #$00000005,d0` (`Move | l |
+   #imm, Dn`). `moveq` is the untyped small constant (rule 4) or the intrinsic `moveq(5, d0)`. A
+   width-1 or width-2 variable with an untyped constant lowers to the sized move too (`u16 frame
+   @ d4; frame = 5;` → `move.w #$0005,d4`), because `moveq` writes all 32 bits of the register; only
+   a width-4 target (or a bare register) reaches `moveq`.
+6. **`x = 0` is not `clr`** (owner's ruling): `0` on a long target is `moveq #0`, on a byte/word
+   target the sized move; `clr_b/clr_w/clr_l(ea)` stays the intrinsic.
+
+**Which declaration yields which instruction** — the inference table. Every row is a row of
+`design/reverse-c-notation.md` §5 (the table is the authority; the spelling column is v2):
+
+| v2 spelling | declarations | instruction (equivalence-table row) |
+|---|---|---|
+| `d0 = 5w;` | `d0` bare, literal `w` | `move.w #$0005,d0` (`Move \| w \| #imm, Dn`) |
+| `d0 = 5;` | `d0` bare, untyped | `moveq #$05,d0` (`Moveq`) |
+| `id = 5b;` | `u8 id @ d0` | `move.b #$05,d0` (`Move \| b \| #imm, Dn`) |
+| `score = d1;` | `u16 score @ d4` | `move.w d1,d4` (`Move \| w \| Dn, Dn`) |
+| `player_x = d1;` | `u16 player_x @ 0x3C33E` | `move.w d1,$0003C33E` (`Move \| w \| Dn, (xxx).l`) |
+| `d1 = player_y;` | `u16 player_y @ 0x3C340` | `move.w $0003C340,d1` (`Move \| w \| (xxx).l, Dn`) |
+| `game_over_flag = 0xFFb;` | `u8 @ 0x3DB04` | `move.b #$FF,$0003DB04` (`Move \| b \| #imm, (xxx).l`) |
+| `score += d1;` | `u16 @ d4` | `add.w d1,d4` (`Add \| w \| Dn, Dn`) |
+| `score += 3;` | `u16`, c in 1..8 | `addq.w #3,d4` (`Addq \| w \| #imm, Dn`) |
+| `score += 9;` | `u16`, c outside 1..8 | `addi.w #9,d4` (`Addi \| w \| #imm, Dn`) |
+| `score++;` | `u16` | `addq.w #1,d4` (`Addq \| w \| #imm, Dn`) |
+| `entity = d0;` | `u32 entity @ a0` | `movea.l d0,a0` (`Movea \| l \| Dn, An`) |
+| `entity = word_var;` | `u16 word_var`, `a0` target | `movea.w src,a0` (`Movea \| w \| src, An`) |
+| `entity += d1;` | `u32 @ a0` | `adda.l d1,a0` (`Adda \| l \| Dn, An`) |
+| `entity += 8;` | `u32 @ a0`, c in 1..8 | `addq.l #8,a0` (`Addq \| l \| #imm, An`) |
+| `entity += word_var;` | `u16` source | `adda.w src,a0` (`Adda \| w \| src, An`) |
+| `entity->x = d1;` | `struct Entity* entity @ a0`, `x` at +4 | `move.w d1,4(a0)` (`Move \| w \| Dn, (d16,An)`) |
+| `player_x >>= 1;` | `s16` at memory | `asr.w (ea)` (`Asr \| w \| (ea)`) — `u16` picks `lsr.w` |
+| `clr_w(bonus_timer_active);` | `u16 @ 0x3DA04` | `clr.w $0003DA04` (`Clr \| w \| (xxx).l`, intrinsic) |
+
+Every instruction in that table is a row's lowered text in `design/reverse-c-notation.md` §5 (the
+row is named in the right-hand column); the generator's sweep over the 65 536 first words (45 815
+non-illegal instructions) already proves each row's spelling lowers to its words, and #552 puts the
+v2 spellings through the same sweep. The owner's ruling promotes the word forms of `Addq`, `Adda`
+and `Movea` from tier-2 intrinsics to inferences from a declared width (`Movea | w | src, An`,
+`Adda | w | src, An`, `Addq | w | #imm, Dn`, `Addq | w | #imm, An` — instructions and bytes
+unchanged; the intrinsic fallback stays). Rows with no operator form keep the intrinsic: a
+memory-to-memory `move.l` stays `move_l(player_anim_idle[0], entities[1].frame);` (`Move | l |
+(xxx).l, (xxx).l`, tier 2), and `cmp`/`cmpi`/`clr`/`neg`/`bset`/`movem` stay intrinsics.
+
+The op-assignment constants keep today's value rules (§3 of the notation doc): 1..8 is `addq`/`subq`
+(1 is `++`/`--`), anything else `addi`/`subi`; `cmpi`/`cmp` have no assignment form and stay the
+intrinsics `cmpi_w(c, ea)` / `cmp_w(src, dst)`; a shift count and a bit number stay plain numbers or
+a register. Today's spellings remain accepted as written (`d0w = 0x80`, `d0w = 5` → `moveq`), so
+nothing in the shipped projects changes.
+
+#### 5.5.2 Placement: memory, registers, the stack; scope
+
+The placement `@ location` now takes four shapes (the same for variables, parameters, locals and
+outputs):
+
+| form | example | meaning |
+|---|---|---|
+| absolute memory | `u16 player_x @ 0x0003C33E;` | a 2-byte variable at that address (`= value` / `= { … }` is static image data, below) |
+| data register | `s16 frame @ d4;` | a 16-bit variable in the low word of `d4`; operations through `frame` are word-sized |
+| address register | `u32 screen @ a0;` / `struct Entity* self @ a0;` | a 32-bit address variable; operations are long, a word-typed source gives `movea.w`/`adda.w` |
+| stack slot | `u16 drive @ a6 + 8;` / `u8 info[2] @ a6 - 2;` / `u16 tmp @ sp + 4;` | an offset from a fixed address register (frame) or from `sp`; the access is the `(d16,An)` mode |
+
+Rules that make the placement one rule rather than four:
+
+- **An initialiser on a placed memory declaration is static image data, never an instruction.**
+  `u16 palette_default[16] @ 0x3FACE = { … };` spells the image bytes; `u8 lives_left @ 0x3CF1A;`
+  (no initialiser; the image byte is 0) leaves the byte to the image, and the original's runtime
+  write is a statement in `score_init` (`lives_left = 6b;` → `move.b #$06,$0003CF1A`). A runtime
+  store is always a statement; a declaration's `= value` never becomes a `move`.
+- **A placed declaration's extent is its type's size × count**: `u16 x` = 2 bytes, `u8 a[16]` = 16,
+  `struct S s` = sizeof(S), `struct S a[3]` = 3 × sizeof(S); it must lie inside TEXT+DATA and cover
+  bytes no other statement or declaration owns (the coverage check, §5.5.7).
+- **Register variables are scoped lexically.** One declared in a function's parameter list or
+  top-level body is visible to the end of the function; one declared in a `{ … }` block is visible
+  to that block's closing brace. **At a statement a register has at most one visible declared alias;
+  declaring a second alias for the same register while the first is visible is a compile error**
+  (`'d4' already has the alias 'frame' in scope; close its block`). A register changes meaning
+  mid-function by ending the block and opening another — one meaning per block, as the owner asked.
+  Today's raw aliases (`d0w`, `a0`, …) stay legal everywhere and are not declarations; an alias
+  declaration and its register's raw aliases may coexist in a statement (the raw alias is the
+  escape hatch, the declared name is the readable one).
+- **An address register's type is 4 bytes** (`u32`, `s32`, a pointer); a 1/2-byte type at `aN` is a
+  compile error (`an address register holds an address; declare a pointer or u32`).
+- **Stack slots are `@ aN ± k` or `@ sp ± k`.** With a frame (`link(a6, #-n)`), the frame pointer is
+  fixed for the function: EmuTOS's C frames have the first argument at `a6 + 8` and the next at
+  `a6 + 10` (word) or `a6 + 12` (long), locals below it (`a6 - 2`, `a6 - 4`, …). The location is
+  the variable's lowest address; the access uses `(d16,An)` at that displacement, and the zero
+  displacement is written `a6 + 0` (never bare `a6`, which is `(An)`). `@ sp ± k` is accepted for
+  a sequence that addresses off `sp`, but its offset is the compiler's assumption about `sp` at the
+  point of use and is not checked — prefer the frame.
+- **The width of a register variable is its declared type**, not an alias: `u16 frame @ d4;` gives
+  word encodings on `d4`, `u32 screen @ a0;` long encodings; the word forms of Addq/Adda/Movea are
+  ordinary inferences from the declared width.
+- The machine objects (`d0l … d7l`, `d0w … d7w`, `d0b … d7b`, `a0 … a6`, `sp`, `sr`, `ccr`,
+  `n z v c x`) remain declared by the notation and never stored.
+
+#### 5.5.3 Function declarations: inputs, outputs, uses, TBD
+
+```
+void sound_play(in u8 id @ d0, in u8 replay @ d1) uses(sound_channel_table, sound_booking, sound_replay_flag, sound_engine_mode, sound_engine_state, sound_effects) @ 0x000368BA {
+```
+
+A head is `result-type name(parameters [uses(names)]) @ 0xADDR {`, on one line (the excerpt's head
+pattern is one line, §5.5.8). Rules:
+
+- **Parameter** = `[in|out] Type name @ location`; `location` is any placement form above — a
+  register (`d0`, `d4`, `a0`), a stack slot (`a6 + 8`), a memory address (`0x0003C33E`) — and the
+  type's size must agree with it (an explicit alias `@ d0b` is accepted when it agrees with the
+  type; a register parameter is normally written bare: `u8 id @ d0`). `in` is the default and may
+  be omitted; `out` marks a value the function leaves in that location (register, memory, stack
+  slot, or a flag `@ c`, `@ z`, `@ v`, `@ n`, `@ x` with type `bool`).
+- **Result**: a non-`void` result type `T` is exactly the output named `result` in `d0` at width
+  `|T|` (the 68000 C ABI: word in `d0`, long in `d0`); any other output — another register, memory,
+  a flag, a second register — is an `out` parameter and the header is `void`. `void name(...)` with
+  no `out` has no result. Inside the body, an `in`/`out` register parameter is its register's alias
+  (`id` is the byte of `d0`, `drive` is the word at `a6 + 8`); a flag output is declared for the
+  signature and set by the body's own instructions (`ori.w #1,ccr` sets the carry), never assigned
+  like a variable.
+- **`uses(...)`** names what the function reads or writes beyond the declared parameters: global
+  variables, tables, constants, and the registers it clobbers or preserves (callees are in its body
+  as `jsr`/`bsr` statements). The compiler resolves every name (an unknown name is a compile error)
+  and ignores the clause for lowering. Optional; absent means "not listed yet".
+- **`TBD`** is the placeholder for parameters not yet discovered: `void sub_0003DC32(TBD) @ 0x…`
+  compiles the body exactly as today (raw registers, nothing checked against a signature), and
+  `TBD` may end a partial list (`in u8 id @ d0, TBD`). `void f(void)` and `void f()` mean *no
+  parameters*; `TBD` means *unknown*. `TBD` is reserved.
+- **A signature never changes a lowered word.** Calls stay `jsr(name)` / `bsr_w(name)` statements
+  and argument setup stays separate statements; the setup uses the width rule (`d0 = 0x13w;` for a
+  word parameter, `d1 = 1b;` for a byte). The compiler checks the signature itself (one location per
+  parameter, sizes agree, stack slots inside the frame, flags exist) and does not dataflow-check the
+  caller's setup statements.
+- Signatures from the two projects:
+  - `u16 valid_drive(in u16 drive @ a6 + 8) @ 0x00E35624` — EmuTOS `_valid_drive`: one word argument
+    at `a6 + 8`, result word in `d0`.
+  - `void sound_play(in u8 id @ d0, in u8 replay @ d1) uses(…) @ 0x000368BA` — the booking id in
+    `d0b`, the replay flag in `d1b`, no result; the `uses` names are the SoundTracker cells of
+    `Assets/SoundTracker.cs` (`EngineMode` 0x36BEE, `ReplayFlag` 0x36BF0, `Booking` 0x36BF1, …) and
+    the two tables it reads.
+  - `void rect_contains_point(in struct Entity* entity @ a0, in s16 x @ d0, in s16 y @ d1, out bool inside @ c) @ 0x0003F572` — result is the carry flag (the body's `ori.w #1,ccr` / `andi.w #$FE,ccr` before `rts`).
+  - `void player_update_handler(TBD) @ 0x0003DC32` — the type-1 dispatch handler: the dispatcher
+    passes the entity in `a0` and preserves it across the call, but the body reads only globals
+    (no register input, no result); `TBD` until the naming pass writes its `uses(...)`.
+
+#### 5.5.4 Function-local declarations in the statement stream
+
+A declaration may sit among a function's statements, one line before its first use (statements
+elided below; comments above the statements, §5.5.8):
+
+```c
+u16 valid_drive(in u16 drive @ a6 + 8) @ 0x00E35624 {
+  link(a6, -4);
+  *(u32*)(--sp) = a2;
+  *(u32*)(--sp) = d2l;
+  u8 info[2] @ a6 - 2;          // the local buffer at a6-2..a6-1
+  // 0x00E3562C  move.w 8(a6),d0
+  d0 = drive;                   // was: d0w = *(u16*)(a6 + 8);
+  // 0x00E35630  move.b d0,d2
+  d2b = d0b;
+  ...
+  // 0x00E35638  move.b d0,-2(a6)
+  info[0] = d0b;                // was: *(u8*)(a6 - 2) = d0b;
+  // 0x00E3563C  clr.b -1(a6)
+  clr_b(info[1]);               // was: clr_b(*(u8*)(a6 - 1));
+  ...
+}
+```
+
+- The declaration is a binding, not a statement: **no bytes, no `StatementLayout` row, no
+  `DataRegion`**; the layout pass skips it. It may sit anywhere a statement may; its scope runs to
+  the end of the enclosing function/block.
+- **Line numbering**: a statement's `Line` is the line of its own statement in `statements.c`;
+  declaration lines shift source lines like any added line, so layout line numbers are not
+  consecutive. The round-trip report's `line` names the statement's own line, never a declaration's;
+  `fileOffset` stays the byte offset in the rebuilt PRG. `EmutosProject`'s address ↔ line index
+  stays a bijection over statements only.
+- **Census**: `Census.Statements` / `Census.Instructions` count statements and instructions;
+  declarations add neither. `CheckReverseC` counts statement lines by an emitted-line marker
+  (`"  // 0x"` today); with the comment convention of §5.5.8 that marker moves to the comment line
+  above, and the two counters (`CheckReverseC.cs:436`, `:1028`) move in #553 with the emitter.
+- **Excerpt**: `GuideCitations.Excerpt` copies the function block verbatim from the head to the
+  closing brace at column 0 — local declarations and the comment lines above statements are
+  therefore visible in the book exactly as in the file; the quoter needs only the head-pattern
+  update (§5.5.8), never a re-render.
+
+#### 5.5.5 Structs: packed types, typed pointers, placement
+
+Today's `struct Name { T field; T field[n]; … };` stays: packed, alignment 1, offsets in declaration
+order, size = sum of field sizes (arrays multiply), no padding inserted. New in v2:
+
+- **A packed struct may be placed and may be an element of a placed data array** (`struct Entity
+  entities[...] @ 0x0003C2EE;`): extent = count × sizeof(struct); a spelled initialiser nests
+  `{ … }` per element; a view covers the bytes otherwise (§5.5.7).
+- **Typed pointer access**: `p->f` (with `p` a `struct Name*` in a register, on the stack, or a
+  placed pointer variable) lowers to `*(F*)(p + offset(f))` with the field's type; `s.f` on a placed
+  struct lowers to the field's absolute address. Offset 0 is `(An)`; a nonzero offset in signed
+  16 bits is `(d16,An)`; an offset out of range is a compile error. The access width must equal the
+  field's type (the §5.5.1 width error); a field no field covers is a compile error at the
+  statement (`field 'foo' is not in 'struct Entity'`). A wrong layout is therefore caught at its
+  first access, and a wrong extent by the coverage check.
+- `s.f` uses the absolute mode of its address: `(xxx).w` when the address sign-extends from 16
+  bits, `(xxx).l` otherwise; `abs_l(v)` forces the long form.
+- **A struct over part of a blob** is one named piece owning its extent; the leftover stays with the
+  residue declaration (§5.5.7). The 0x4C-byte entity record at `0x3C2EE` is the worked case; the
+  fields named are the ones the excerpts read, the `pad_*` fields are the offsets not yet named
+  (#556 names them):
+
+```c
+struct Entity {
+  u16 type;          // +0x00  0 free, 1.. entity_dispatch_draw handler index
+  u16 state;         // +0x02  0xFF at init
+  u16 x;             // +0x04  screen x (dispatch_draw bounds 0xFFF8..0xF0)
+  u16 y;             // +0x06  screen y (0..0x142)
+  u16 field_08;      // +0x08  0x0100 at init
+  u8  pad_0a;        // +0x0A
+  u8  pad_0b;        // +0x0B
+  u16 field_0c;      // +0x0C  copied from the spawn position
+  u16 field_0e;      // +0x0E  copied from the spawn position; scroll delta added in dispatch_draw
+  u16 width;         // +0x10  copied from the type record (+2)
+  u16 height;        // +0x12  copied from the type record (+4)
+  u16 field_14;      // +0x14  dispatch_draw defaults 0 to 0x15
+  u16 page0_flags;   // +0x16  dispatch_draw / entity_deactivate bits
+  u8  pad_18[4];     // +0x18..0x1B
+  u16 page1_flags;   // +0x1C
+  u8  pad_1e[4];     // +0x1E..0x21
+  u32 frame;         // +0x22  current animation frame pointer
+  u32 spawn;         // +0x26  the spawn record that created it
+  u16 field_2a;      // +0x2A
+  u16 field_2c;      // +0x2C
+  u16 field_2e;      // +0x2E
+  u16 field_30;      // +0x30
+  u32 anim_list;     // +0x32  pointer to the sentinel-terminated list
+  u32 handler_arg;   // +0x36  copied from the type record (+0x0A)
+  u16 field_3a;      // +0x3A
+  u16 rect_x1;       // +0x3C  rect_contains_point / player_hit_test box
+  u16 rect_y1;       // +0x3E
+  u16 rect_x2;       // +0x40
+  u16 rect_y2;       // +0x42
+  u16 type_word;     // +0x44  copied from the type record (+0)
+  u8  flags;         // +0x46  copied from the spawn record (+3); bit 0 = mark_object_hit
+  u8  pad_47;        // +0x47
+  u8  pad_48;        // +0x48
+  u8  pad_49;        // +0x49
+  u8  field_4a;      // +0x4A  copied from the spawn record (+5)
+  u8  pad_4b;        // +0x4B
+};                   // 0x4C = 76 bytes
+struct Entity entities[sentinel 0xFFFFw] @ 0x0003C2EE;  // 13 × 76 + 2 = 990 bytes → 0x3C6CC
+```
+
+The record tables #556 needs next, packed with unaligned fields (offsets 2, 6, 0x0A and 0x0E are not
+4-byte aligned — the compiler must not pad):
+
+```c
+struct SubScreen {
+  u16 tileset;    // +0x00  0 = tiles_level_a, 1 = tiles_level_b (level_setup)
+  u32 map;        // +0x02  absolute pointer into level_maps (e.g. 0x00012C0A)
+  u32 exits;      // +0x06  pointer to the sentinel-terminated exit table
+  u32 objects;    // +0x0A  pointer to the sentinel-terminated spawn list
+};                // 14 bytes
+struct SubScreen level_sub_screens[47] @ 0x0003920C;   // 47 × 14 = 658 bytes → 0x3949E
+
+struct Exit {
+  u16 side;       // +0x00  0/1 edge the player leaves by; 0x00FF terminates
+  u16 x;          // +0x02  trigger x in map coordinates
+  u32 next;       // +0x04  next SubScreen record, or 0xFFFFFFFF = level complete
+  u16 entry_x;    // +0x08  scroll on entry = x - entry_x (check_level_exit)
+};                // 10 bytes
+struct Exit exits_0[sentinel 0x00FFw] @ 0x0003949E;    // 2 × 10 + 2 = 22 bytes → 0x394B4
+
+struct LevelDef {
+  u32 mission_text;   // +0x00  pointer into mission_text (level_briefing's a0)
+  u16 player_x;       // +0x04
+  u16 player_y;       // +0x06
+  u16 scroll_x;       // +0x08
+  u32 sub_screen;     // +0x0A  first SubScreen record
+  u16 banner_first;   // +0x0E  first of six glyph indices drawn on the briefing (d0 -> d2)
+  u32 script;         // +0x10  level script block (level_briefing's a4)
+};                    // 20 bytes
+struct LevelDef level_defs[5] @ 0x0003D10E;            // 5 × 20 = 100 bytes → 0x3D172
+u16 current_level @ 0x0003D172;                        // then 0x3D174
+```
+
+Statements over the struct (the field offsets pick the mode; each lowers to the row named):
+
+| v2 | today | lowered |
+|---|---|---|
+| `cmp_w(entity->rect_x1, x);` (in `rect_contains_point`, `x @ d0`) | `cmp_w(*(u16*)(a0 + 0x3C), d0w);` | `cmp.w 60(a0),d0` (`Cmp \| w \| (d16,An), Dn`) |
+| `d1w = entity->width;` | `d1w = *(u16*)(a0 + 0x10);` | `move.w 16(a0),d1` (`Move \| w \| (d16,An), Dn`) |
+| `d2w = entity->height;` | `d2w = *(u16*)(a0 + 0x12);` | `move.w 18(a0),d2` (`Move \| w \| (d16,An), Dn`) |
+| `entities[1].state = 3w;` | `*(u16*)0x0003C33C = 3;` | `move.w #$0003,$0003C33C` (`Move \| w \| #imm, (xxx).l`) |
+| `move_l(player_anim_idle[0], entities[1].frame);` | `move_l(*(u32*)0x00038782, *(u32*)0x0003C35C);` | `move.l $00038782,$0003C35C` (`Move \| l \| (xxx).l, (xxx).l`, intrinsic) |
+
+#### 5.5.6 Arrays: an explicit length and a sentinel
+
+Two forms; both declare the byte extent the coverage check owns.
+
+1. **Explicit length `T name[count]`** — today's form, unchanged: `count` is the number of
+   **elements**, extent `count × sizeof(T)`; a spelled initialiser has exactly `count` elements.
+   `u8 d_0000CC0A[170960]` is 170 960 bytes; a word array counts words; a struct array multiplies
+   `sizeof(struct)` (v2 lifts today's refusal of struct elements in a placed data array — `DataBytes`
+   today requires a scalar or pointer element). No multi-dimensional arrays are added: a row-shaped
+   table is a struct with an array field or a flat array with computed offsets.
+2. **Sentinel-terminated `T name[sentinel S]`**, where `S` is a **typed literal** (`0xFFb`,
+   `0x00FFw`, `0xFFFFw`, `0xFFFFFFFFl`) whose suffix states the terminator's width. The compiler
+   scans from the declaration's address (a view) or from the first initialiser item at **element
+   stride** (`sizeof(T)`), compares the element's first `|S|` bytes with `S`, and **the extent ends
+   immediately after the matching `|S|`-byte field**. No match before the end of the image (or of
+   the initialiser) is a compile error naming the address and the sentinel. The sentinel is never
+   written by the compiler: it must be in the image or the spelled initialiser (the visible
+   terminator). A sentinel narrower than its element is the record case: the terminator is the
+   first field of the next record slot and the piece that follows starts right after it.
+
+Worked cases, measured on the game's image:
+
+| declaration | element / stride | terminator in the image | extent |
+|---|---|---|---|
+| `u32 player_anim_idle[sentinel 0xFFFFFFFFl] @ 0x00038782;` | u32, 4 | `0xFFFFFFFF` at 0x38786 | 8 bytes → 0x3878A (next list) |
+| `struct Exit exits_0[sentinel 0x00FFw] @ 0x0003949E;` | Exit 10 | word `0x00FF` at 0x394B2 | 2×10 + 2 = 22 → 0x394B4 (next table) |
+| `struct Entity entities[sentinel 0xFFFFw] @ 0x0003C2EE;` | Entity 0x4C | word `0xFFFF` at 0x3C6CA | 13×0x4C + 2 = 990 → 0x3C6CC (handler table) |
+| `u8 name_entry_prompt[sentinel 0xFFb] @ 0x0003AB38;` | u8, 1 | `0xFF` at 0x3AB4E | 23 bytes → 0x3AB4F |
+| `u8 level_name_0[sentinel 0xFFb] @ 0x0003B444;` | u8, 1 | `0xFF` at 0x3B45D | 26 bytes (the first of four 26-byte strings) |
+
+And the form to choose when the terminator is padded to the element stride: the game's 47 spawn
+lists are 6-byte records terminated by a full record (`00 FF 00 00 00 00` — the word the scan tests
+plus four zero bytes). `[sentinel 0x00FFw]` would end after the 2-byte word and leave 4 bytes to a
+residue declaration, so the explicit count is the right form there: `struct SpawnRecord spawns_0[5] @
+0x00039DD0;` = 30 bytes (4 records + the terminator record), covering 0x39DD0..0x39DEE. The 47 exit
+tables are the opposite case: each ends on its 2-byte `0x00FF` word and the next table starts 2
+bytes later, so the sentinel form names them exactly (106 records + 47 terminators = 1 154 bytes,
+contiguous 0x3949E..0x39920).
+
+```c
+struct SpawnRecord {   // 6 bytes, packed
+  u16 world_x;   // +0  world-x bucket (spawn_object masks 0xFFF8 before comparing d1w)
+  u8  type;      // +2  object type; bit 7 = already spawned; < 0x10 selects pool A, else pool B
+  u8  flags;     // +3  bit 1 = the player slot, bit 2 = ...
+  u8  pos_x;     // +4  position byte, low three bits added to the bucket (init_object_from_type)
+  u8  pos_y;     // +5  position byte
+};
+```
+
+#### 5.5.7 Splitting a blob: named pieces, extent, residue
+
+The constraint is the compiler's own coverage check in `CompileCore`: after the statements and the
+data pieces are placed, **every byte of TEXT and DATA must be covered exactly once** — `Place`
+throws `data '…' overlaps … at address 0x…` (naming both owners and the first byte) or `no
+statement or data declaration covers address 0x…`. V2 keeps the rule and makes the declarations the
+partition:
+
+- every placed declaration — scalar, struct, array, view — owns `[address, address+length)`;
+- **overlap** (two declarations, or a declaration under a statement) is a compile error naming both
+  owners, the address and the length; **gap** is the existing compile error naming the address;
+- **residue**: `u8 <name>[N] @ 0xADDR;` keeps bytes no named piece claims; one residue declaration
+  per gap, named after its address (`data_residue_38C7E[1422] @ 0x00038C7E;`);
+- **view vs spelled initialiser**: a placed declaration **without** `= …` is a **view** — the bytes
+  at its extent are the image's bytes, copied from the manifest's original (TEXT+DATA for a PRG,
+  the whole image for a ROM; the same bytes the round trip compares against), and the coverage
+  check counts the extent. A declaration with `= value` / `= { … }` **spells** the bytes; the
+  compiler writes them and `compile --verify` reports the first difference if they disagree with
+  the image. So a view is the concise named piece, an initialiser the documented value; use
+  initialisers for values that are the point (palettes, small tables), views for graphics blobs.
+  Cost for #552: the compiler's data path gains the view branch (extent from type/count/sentinel,
+  bytes from the manifest original) and `DataRegions` carries views as well as spelled pieces so a
+  mismatch still names a region and its line; the round-trip gate itself does not change.
+
+**Worked split 1 — the main blob.** `d_0000CC0A[170960] @ 0x0000CC0A` is 14 249 of the game's
+17 452 declaration lines. Its end is `0x0000CC0A + 170960 = 0x000367DA` (where
+`blit_strip_to_both_pages` starts), **not** the "0x00036AF4" the #551 brief names — 0x36AF4 is
+`sound_channel_table` after the code run 0x367DA..0x36AF4 and is not this blob. Its ten pieces of
+the store tile it byte for byte, with **no residue and no unnamed array**:
+
+| declaration (view) | extent | bytes |
+|---|---|---:|
+| `u8 font_8x8[8192] @ 0x0000CC0A;` | 0xCC0A..0xEC0A | 8 192 (256 glyphs × 32) |
+| `u8 tiles_level_a[8192] @ 0x0000EC0A;` | 0xEC0A..0x10C0A | 8 192 |
+| `u8 tiles_level_b[8192] @ 0x00010C0A;` | 0x10C0A..0x12C0A | 8 192 |
+| `u8 level_maps[8144] @ 0x00012C0A;` | 0x12C0A..0x14BDA | 8 144 (47 sub-screen maps) |
+| `u8 macro_tile_table[4096] @ 0x00014BDA;` | 0x14BDA..0x15BDA | 4 096 (256 × 16) |
+| `u8 title_logo_gfx[32768] @ 0x00015BDA;` | 0x15BDA..0x1DBDA | 32 768 (320×200 screen + 768 zero bytes) |
+| `u8 entity_sprite_frames[86016] @ 0x0001DBDA;` | 0x1DBDA..0x32BDA | 86 016 (256 × 336) |
+| `u8 name_entry_bg_gfx[5120] @ 0x00032BDA;` | 0x32BDA..0x33FDA | 5 120 |
+| `u8 attract_bg_gfx[5120] @ 0x00033FDA;` | 0x33FDA..0x353DA | 5 120 |
+| `u8 level_intro_bg_gfx[5120] @ 0x000353DA;` | 0x353DA..0x367DA | 5 120 |
+| | | **170 960** |
+
+**Worked split 2 — the SoundTracker table and the next blob, with a real residue.** The 254-byte
+`sound_channel_table[254] @ 0x00036AF4` above hides the engine's cells; `TrackerLayout`'s offsets
+(and the store's names) split it exactly: 232 + 12 + 4 + 6 = 254 bytes, ending at 0x36BF2.
+
+```c
+struct SoundBooking {    // 8 bytes, packed — the 29 × 8 channel table entry
+  u16 command;           // +0  0 music, 1 effect, 2 timer effect
+  u16 param;             // +2  song number / effect index / timer lane
+  u32 stream;            // +4  stream pointer (command 2 only)
+};
+struct SoundBooking sound_channel_table[29] @ 0x00036AF4;   // 232 bytes → 0x36BDC
+u16 sound_timer_table[6] @ 0x00036BDC;                      // 12 → 0x36BE8: 6 × (TACR, TADR)
+u32 sound_timer_stream_ptr @ 0x00036BE8;                    // 4 → 0x36BEC
+u8 sound_tacr @ 0x00036BEC;       u8 sound_tadr @ 0x00036BED;
+u8 sound_engine_mode @ 0x00036BEE;  // 0 stopped, 1 music, 2 timer effect, 0xFF muted
+u8 sound_toggle @ 0x00036BEF;     u8 sound_replay_flag @ 0x00036BF0;
+u8 sound_booking @ 0x00036BF1;                              // ends 0x36BF2
+```
+
+`d_0003730C[14326] @ 0x0003730C` (0x3730C..0x3AB02) is the next blob: the level tables and the
+level/sprite records. Its partition leaves exactly one residue:
+
+| declaration | extent | bytes |
+|---|---|---:|
+| `u16 sound_note_periods[84] @ 0x0003730C;` | 0x3730C..0x373B4 | 168 |
+| `u32 sound_timer_psg_cell @ 0x000373B4;` | 0x373B4..0x373B8 | 4 (the timer ISR's stream-pointer cell) |
+| `u8 sound_timer_psg_table[3072] @ 0x000373B8;` | 0x373B8..0x37FB8 | 3 072 (3 lanes × 1024) |
+| `u8 sound_instruments[90] @ 0x00037FB8;` | 0x37FB8..0x38012 | 90 (9 × 10) |
+| `u8 sound_effects[260] @ 0x00038012;` | 0x38012..0x38116 | 260 (20 × 13) |
+| `u8 sound_note_streams[1032] @ 0x00038116;` | 0x38116..0x3851E | 1 032 |
+| `u16 sound_song_table[27] @ 0x0003851E;` | 0x3851E..0x38554 | 54 (9 × 3 words) |
+| `u8 sound_song_streams[408] @ 0x00038554;` | 0x38554..0x386EC | 408 |
+| `u16 sound_note_offsets[51] @ 0x000386EC;` | 0x386EC..0x38752 | 102 |
+| `u8 sound_volume_envelopes[48] @ 0x00038752;` | 0x38752..0x38782 | 48 (6 × 8) |
+| the sentinel `u32` animation lists (`entity_anim_lists`) | 0x38782..0x38C7E | 1 276 |
+| `u8 data_residue_38C7E[1422] @ 0x00038C7E;` | 0x38C7E..0x3920C | 1 422 (**the only residue**) |
+| `struct SubScreen level_sub_screens[47] @ 0x0003920C;` | 0x3920C..0x3949E | 658 (47 × 14) |
+| 47 `struct Exit exits_N[sentinel 0x00FFw]` tables | 0x3949E..0x39920 | 1 154 (106 × 10 + 47 × 2) |
+| `u8 object_type_defs[1200] @ 0x00039920;` | 0x39920..0x39DD0 | 1 200 (75 × 16) |
+| 47 spawn lists `struct SpawnRecord spawns_N[count] @ …` | 0x39DD0..0x3AA12 | 3 138 |
+| `u8 highscore_table[240] @ 0x0003AA12;` | 0x3AA12..0x3AB02 | 240 (8 × 30) |
+| | | **14 326** |
+
+**Worked split 3 — EmuTOS.** 399 placed declarations, every one a `u8` blob, 84 198 bytes over
+8 018 declaration lines; the largest `d_00E3766E[13754]`. #554 converts it first: the named pieces
+(strings, tables, structures it can ground) become typed declarations/views and the one residue
+declaration keeps the rest; the same coverage check proves the partition, and `verify` /
+`check-emutos-reversible` prove the bytes.
+
+**Emission.** The decompiler keeps emitting one declaration per piece (a view with `@ addr` and an
+explicit count or structured type where the store/analysis knows one; a residue for the rest; an
+initialiser only where the value is the point). The sum of the pieces equals the old blob's extent,
+the coverage check reports an overlap or gap by address and length, and no single declaration spans
+the image any more (so `check-citations`'s 90% `BlobSpanPercent` exemption has nothing left to
+exempt).
+
+#### 5.5.8 Comments: above the statement, no end-of-line noise
+
+- One comment line immediately **above** the statement it annotates:
+  `// 0xAAAAAAA  <listing text>` — eight hex digits, two spaces, the original listing text exactly
+  as today's end-of-line comment carries it, the #442 annotations after `;` when present.
+- **No comment at the end of a statement line.** A comment that only repeats the named statement
+  goes once the name carries the meaning; the address/listing line stays (the round-trip report and
+  the book cite it), and the semantic annotations stay attached to the address line.
+- A label stays `L_0003E42A:` on its own line; the next statement's comment sits above that
+  statement. A function head keeps its `@ 0xADDR`; the decompiler emits no comment above the head.
+- The block beside today's form — today, end-of-line comments (the first nine statements of
+  `player_die`, elided):
+
+```c
+void player_die(void) @ 0x0003E3D0 {
+  *(u8*)0x0003DB04 = 0xFF;  // 0x0003E3D0  move.b #$FF,$0003DB04
+  subi_b(1, *(u8*)0x0003CF1A);  // 0x0003E3D8  subi.b #$01,$0003CF1A
+  *(u8*)0x0003CF42 = 0xFF;  // 0x0003E3E0  move.b #$FF,$0003CF42
+  clr_w(*(u16*)0x0003DA04);  // 0x0003E3E8  clr.w $0003DA04
+  move_w(0x13, d0w);  // 0x0003E3F2  move.w #$0013,d0
+  d1l = 1;  // 0x0003E3F6  moveq #$01,d1
+  jsr(sound_play);  // 0x0003E3F8  jsr $000368BA
+  *(u16*)0x0003C33C = 3;  // 0x0003E416  move.w #$0003,$0003C33C
+  cmpi_w(0x80, *(u16*)0x0003C33E);  // 0x0003E41E  cmpi.w #$0080,$0003C33E
+  ...
+```
+
+v2, comment above:
+
+```c
+void player_die() uses(game_over_flag, lives_left, highscore_name2_dirty, bonus_timer_active) @ 0x0003E3D0 {
+  // 0x0003E3D0  move.b #$FF,$0003DB04
+  game_over_flag = 0xFFb;
+  // 0x0003E3D8  subi.b #$01,$0003CF1A
+  subi_b(1, lives_left);
+  // 0x0003E3E0  move.b #$FF,$0003CF42
+  highscore_name2_dirty = 0xFFb;
+  // 0x0003E3E8  clr.w $0003DA04
+  clr_w(bonus_timer_active);
+  // 0x0003E3F2  move.w #$0013,d0
+  d0 = 0x13w;
+  // 0x0003E3F6  moveq #$01,d1
+  d1 = 1;
+  // 0x0003E3F8  jsr $000368BA
+  jsr(sound_play);
+  // 0x0003E416  move.w #$0003,$0003C33C
+  entities[1].state = 3w;
+  // 0x0003E41E  cmpi.w #$0080,$0003C33E
+  cmpi_w(0x80, entities[1].x);
+  ...
+}
+```
+
+(`subi_b(1, lives_left)` stays the intrinsic: `lives_left -= 1b;` would lower to `subq.b` — a
+different instruction, so by one-spelling-one-lowering the intrinsic is the spelling; `clr_w` stays
+the intrinsic for the same reason.)
+
+- Readers of the old format to change in #553 (not here):
+  - `Decompiler.cs:445` writes the end-of-line `  // 0x…`; it writes the comment line above instead.
+  - `CheckReverseC.cs:436` and `:1028` count statement lines by `line.Contains("  // 0x")`; in v2
+    they count the comment lines above (or the statement lines), and the expected counts stay
+    counts of statements (the 56-instruction fixture, the 41 sugar lines).
+  - `GuideCitations.cs:73` `BlockHeadPattern` is `^\w+ (\w+)\([^)]*\)\s*@\s*0x…\{\s*$`; a v2 head
+    with `uses(...)` or a bare `TBD` must still match — widen it to allow an optional
+    `uses\s*\([^)]*\)` between `)` and `@` (and keep the head on one line), and update the
+    `CheckCitations` excerpt fixture. The excerpt itself still copies the block verbatim.
+  - `check-citations` keeps resolving: address tokens sit in `statements.c` (comment lines above),
+    names in the declarations; the vocabulary reader scans the whole text.
+
+#### 5.5.9 Inference at use sites; where a cast survives; the error
+
+- **Declared both sides**: `d1w = *(u16*)0x3C340` becomes `d1 = player_y;` (or `d1w = player_y;`
+  when the alias is kept) — `u16 player_y @ 0x3C340` and the word register pick the row `Move | w |
+  (xxx).l, Dn` → `move.w $0003C340,d1`. No cast.
+- **Declared address**: `a0 = *(u32*)0x0003B1C4` becomes `a0 = level_data_ptr;` with `u32
+  level_data_ptr @ 0x0003B1C4;` — `movea.l $0003B1C4,a0` (`Movea | l | (xxx).l, An`).
+- **Pointer and struct access**: `e->x` (with `struct Entity* e @ a0;`) → `move.w … ,4(a0)`;
+  `e` at offset 0 → `(An)`. Chained access (`p->next->x`) is two instructions and stays two
+  statements.
+- **Indexing**: `a[i]` with a constant `i` folds `i × sizeof(element)` into the displacement
+  (`entities[1].x` → `0x3C33E`, absolute). With a register index the 68000 has no scaled index:
+  `p[i]` is accepted for `sizeof(element) == 1` (a byte table → `(d8,An,Xn)`, `i` the index
+  register), and for wider elements the statement keeps the code's own scaling (`*(u16*)(p + i)`,
+  `i` already a byte offset); `u16ptr[i]` with a register `i` is a compile error (`the 68000 has no
+  scaled index; write *(u16*)(p + byte_index)`).
+- **When a cast survives**: (a) at an address with no declaration of that extent (a byte/word view
+  inside a named larger piece, an unknown pointer's pointee); (b) a width the declaration does not
+  have (`*(u16*)(a5 + 2)` for a `u8*`/unknown `a5`); (c) the signed memory shift with no `s16`
+  declaration (`*(s16*)a0 >>= 1;` → `asr.w (a0)`); (d) a register alias at a size its declaration
+  does not carry; (e) a bare address constant used as a value. The one line: **a cast is legal
+  where no declaration stands; where a declaration stands, its type is the width and a cast that
+  disagrees is an error.**
+- **The error** keeps today's shape — `ReverseCException("compile", file, line, message)`, reported
+  by `compile --verify` as `compileError {file, line, error}` with `ok:false` and exit 1 — and names
+  both widths and the statement: `width mismatch: 'player_x' is 2 bytes (u16), 'd0' is written long
+  (d0l); write 'd0w = player_x' or cast the lvalue`; `width mismatch: field 'x' of 'struct Entity'
+  is 2 bytes, the statement is long`; `offset +0x50 of 'struct Entity' is outside the struct (76
+  bytes)`; `the sentinel 0x00FFw is not in the data at 0x0003949E before the end of the image`;
+  `declaration 'x' at 0x… overlaps 'y' at 0x…`; `no statement or data declaration covers address
+  0x…` (the last two exist today).
+
+#### 5.5.10 Compatibility and the order
+
+- **Expand, then contract.** Every v2 form is additive; today's notation stays accepted:
+  `void name(void) @ addr`, the `d0w`/`d0b`/`d0l`/`a0`… aliases, `*(u16*)…` casts, `u8 name[n] @
+  addr = { … };`, `struct`, `const`/`#define`, `extern` (a name bound to an address whose bytes
+  another piece owns — kept parseable; v2 migration replaces an overlay with a piece that owns the
+  extent). During the expansion window old and v2 spellings coexist: each v2 spelling lowers to its
+  row and each old spelling keeps its current lowering (`d0w = 5` is `moveq`; `d0 = 5w` is `move.w
+  #5,d0`; `d0w = 0x80` and `d0 = 0x80w` are both `move.w #$0080,d0`).
+  `design/reverse-c-notation.md`'s "one spelling, one lowering" is the post-contraction invariant:
+  the v2 spelling is the canonical one #553 emits, the old one is accepted until #554/#555 have
+  converted both projects and then contracts. Nothing an existing
+  project compiles moves a byte: `check-reversec` 102,
+  `check-emutos-reversible` 18 and the Rick Dangerous body `compile --verify` equal (226 120 image
+  bytes) stay the bar, and EmuTOS's shipped `project.json` keeps compiling until #554 regenerates
+  it (`scripts/build-emutos-reversec.sh` proves `REBUILD-IDENTICAL`).
+- **Order**: #552 compiler v2 (the syntax above, old spellings side by side) → #553 the emitter,
+  rename/excerpt pass on v2 → #554 EmuTOS migrated first → #555 the Rick Dangerous projects → #556
+  the shared structures and tables (Entity, SubScreen, Exit, LevelDef, anim lists, spawn records).
+  The generated table in `design/reverse-c-notation.md` is the authority for spellings: where a new
+  spelling and a row disagree, the row wins and the generator is fixed in the same commit.
+- **Not in this ticket**: no parser, lowerer, compiler or decompiler edit; a docs-only landing
+  proved by the sources' content hash, `src/TheST.Machine` untouched.
+
+#### 5.5.11 The questions put to the owner
+
+The memo posted on #551 together with this section asks these one-line questions, each with its
+recommendation and cost; the recommendation is the default until the owner rules:
+
+1. **Register scope** — lexical per function/block, one visible declared alias per register per
+   scope, a new block to change meaning, raw aliases always legal. *Rec:* yes. *Cost:* a scope stack
+   in the parser and one shadowing error.
+2. **Register side spelling** — bare `d0` when a declaration or the other side carries the width,
+   today's aliases accepted as synonyms. *Rec:* bare. *Cost:* one rule in the width inference; all
+   old spellings stay parseable.
+3. **Typed literals** — suffix `b`/`w`/`l` (width only; signedness on declarations/casts; decimal
+   and hex); typed literal is the sized immediate move; untyped small constant is `moveq` on a
+   4-byte target and the sized move on 1/2-byte targets; `x = 0` stays a move, never `clr`. *Rec:*
+   as stated. *Cost:* suffix lexing and the width rule above.
+4. **Stack-slot syntax** — `@ aN ± k` (frame) and `@ sp ± k` (raw, unchecked), extent from the
+   type, `+ 0` for the zero displacement. *Rec:* frame-relative on `a6`. *Cost:* the placement
+   parser; `sp`-relative stays unchecked by nature.
+5. **Parameter form** — `[in|out] T name @ location` in the signature, non-`void` result = `result`
+   in `d0`, optional `uses(...)`, `TBD` for unknown lists, one-line head. *Rec:* as stated. *Cost:*
+   the excerpt head pattern widens (`GuideCitations.cs:73`) and the compiler validates signatures.
+6. **Array forms** — `[count]` elements (today's rule) and `[sentinel S]` with a typed literal `S`
+   giving the terminator's width, scanned at element stride, extent ending after the matching
+   field, terminator never written by the compiler. *Rec:* as stated. *Cost:* a scanner in the
+   compiler over the image or the initialiser; padded terminators (spawn lists) use the explicit
+   count.
+7. **Blob split and residue** — every placed declaration owns its extent, union covers the image
+   once, residue is `u8 name[N] @ addr`, a view takes the image's bytes from the manifest and a
+   spelled initialiser writes and is verified. *Rec:* views + optional initialiser. *Cost:* #552
+   copies view bytes from the manifest and counts extents in coverage; the alternative is spelling
+   every byte (17 452 lines stay, excerpts carry hex).
+8. **Comment convention** — `// 0xAAAAAAA  <listing>` on the line above, no end-of-line comment, no
+   comment that repeats the name, annotations kept, excerpt verbatim. *Rec:* as stated. *Cost:* #553
+   moves two counters in `CheckReverseC` and the excerpt regex; statement line numbers shift.
 
 ---
 
