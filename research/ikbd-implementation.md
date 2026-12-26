@@ -281,7 +281,11 @@ becomes an input through the 74LS244 select.[64][72]
 
 `documented` Interrogation answers with `$FD` and a byte per joystick, and monitoring answers with a two-byte
 pair `%000000xy` (the two fire buttons) and `%nnnnmmmm` (joystick 1 in the high nibble, joystick 0 in the
-low).[63] `derived` The pair has no header at all: in monitoring mode the *mode itself* is the framing, which
+low).[63] `corrected` The firmware's own monitor reads the pair the other way round from that guide sentence:
+`$F778`–`$F799` sets `$02` for joystick 0's fire and `$01` for joystick 1's (x in the first byte is bit 1,
+joystick 0), and shifts port 0's `$A4` levels into the high nibble and port 1's `$A5` into the low one
+(Hatari's `IKBD_SendAutoJoysticksMonitoring` agrees: joy 0's fire `>> 6` = bit 1, joy 1's `>> 7` = bit 0;
+joy 0 in the high nibble). The model and `check-controllers` follow the ROM (#585). `derived` The pair has no header at all: in monitoring mode the *mode itself* is the framing, which
 is why the guide warns that the host must not ask for a rate "higher than the serial communications channel
 will allow the 2 bytes packets to be transmitted" — at 1.28 ms a byte, 2 bytes is 2.56 ms, so the rate's
 ceiling is about 390 pairs a second, i.e. one per 2.56 ms[63].

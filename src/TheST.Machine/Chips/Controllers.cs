@@ -1396,14 +1396,17 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
     }
 
     /// <summary>
-    /// <c>$17</c>'s two bytes: <c>%000000xy</c> is the two triggers (x is joystick 0's, y joystick 1's),
-    /// then <c>%nnnnmmmm</c> — port 0's levels in the high nibble, port 1's in the low one (research §5.3).
+    /// <c>$17</c>'s two bytes: <c>%000000xy</c> is the two triggers — <b>x, bit 1, is joystick 0's</b>
+    /// and <b>y, bit 0, is joystick 1's</b> (<c>$F783</c>–<c>$F793</c>: port 0's <c>$A4</c> bit 7 sets
+    /// <c>#02</c>, port 1's <c>$A5</c> bit 7 sets <c>#01</c>; Hatari's
+    /// <c>IKBD_SendAutoJoysticksMonitoring</c> shifts joy 0's fire by 6 and joy 1's by 7) — then
+    /// <c>%nnnnmmmm</c>: port 0's levels in the high nibble, port 1's in the low one (research §5.3).
     /// </summary>
     void SendMonitoredPair()
     {
         var pair = new byte[]
         {
-            (byte)((_trigger0 ? 0x01 : 0x00) | (_trigger ? 0x02 : 0x00)),
+            (byte)((_trigger0 ? 0x02 : 0x00) | (_trigger ? 0x01 : 0x00)),
             (byte)(((_stick0 & 0x0F) << 4) | (_stick & 0x0F))
         };
         if (QueueReport(pair))
