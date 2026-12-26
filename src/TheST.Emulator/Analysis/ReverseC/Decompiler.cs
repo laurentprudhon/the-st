@@ -1456,6 +1456,28 @@ public static class Decompiler
         return (Renderer.Render(intrinsic), 2);
     }
 
+    /// <summary>
+    /// Render one instruction as its tier-2 mnemonic intrinsic, whether or not a tier-1 operator form also
+    /// matches — the equivalence table's fallback column and the notation's guarantee that every family
+    /// the decoder produces has a named intrinsic.
+    /// </summary>
+    public static string RenderIntrinsic(Instruction instruction, NameTable? names = null)
+    {
+        if (instruction.Family == M68000.Family.Illegal)
+        {
+            throw new ReverseCException("reversec", "decompile", 0, "illegal has no spelling: the encoding is not an instruction");
+        }
+
+        RStmt intrinsic = BuildIntrinsic(instruction, names);
+        if (!Matches(intrinsic, instruction, names))
+        {
+            throw new ReverseCException("reversec", "decompile", 0,
+                $"the intrinsic spelling of family {instruction.Family} does not reproduce the bytes at 0x{Hex8(instruction.Address)}: '{Renderer.Render(intrinsic)}'");
+        }
+
+        return Renderer.Render(intrinsic);
+    }
+
     /// <summary>The address a rendered <c>L_xxxxxxxx</c> label name stands for (the sweep's convention).</summary>
     public static uint? AddressFromLabelName(string name)
     {

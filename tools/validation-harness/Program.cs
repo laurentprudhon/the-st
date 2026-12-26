@@ -123,6 +123,9 @@ internal static class Program
             case "check-reversec":
                 return ReverseCChecks.Run();
 
+            case "check-lowering-table":
+                return LoweringTableChecks.Run(args[1..]);
+
             case "check-emutos-step":
                 return EmutosStepChecks.Run(args[1..]);
 
@@ -698,6 +701,11 @@ internal static class Program
               check-depack                       #479: the Medway packer decoder (six tokens, the refill
                                                  sentinel, the dead second seed) and analysis-cli
                                                  depack over a literal packed PRG and named refusals
+              check-lowering-table [--write] [DOC]
+                                                 #550: the reverse C instruction equivalence table —
+                                                 every family, size and addressing mode, derived from
+                                                 the decoder; --write rewrites the generated block of
+                                                 DOC (default design/reverse-c-notation.md)
               check-spool                        #234: the spool's identity (a content hash), the
                                                  upload across the seam in 48 KiB base64 chunks and
                                                  its three refusals, `store` / `disk-insert` /
