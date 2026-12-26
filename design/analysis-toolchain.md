@@ -1580,6 +1580,30 @@ declarations through the compiler's parser (typed scalars, structs, enums, `[unt
 `excerpt` copies a v2 head verbatim. The derived table's templates now include the v2 typed literals,
 bare registers and `sr` conditions (1 839 rows: 726 operator, 1 113 intrinsic); the generator is
 `scripts/derive-reverse-c-notation.sh` and `check-lowering-table` regenerates the block with `--write`.
+
+**Landed (#556).** The four Rick Dangerous projects' body declares its shared records as packed
+`struct` types placed over the measured extents (19 types: `Exit`, `SubScreen`, `LevelDef`,
+`LevelScriptEntry`, `SpawnRecord`, `ObjectTypeDef`, `HighScoreEntry`, `Entity`, `SoundChannel`,
+`SoundTimer`, `SoundInstrument`, `SoundEffect`, `PsgChannel`, `SoundSong`, `VolumeEnvelope`, `Tile`,
+`MacroTile`, `SpriteRow`, `SpriteFrame`) and three `enum`s for the closed value sets (`ExitSide`,
+`Tileset`, `SoundCommand`); 284 placed declarations, 486 lines, four projects `./verify` equal. The
+v2 spellings the declarations rest on, all now graded by `check-reversec`:
+
+- **A placed struct array's element is a field base**: `entity_array[1].x` folds the constant index
+  into the absolute address (`move.w $0003C33E,d0`) whatever `sizeof(struct)` is — before #556 the
+  index path demanded a 1/2/4-byte element and refused `Entity` (76 bytes) (`ResolveIndexedOperand`).
+- **A member or element is an address expression**: `*(u8*)p->page0_flags` (the byte view of a word
+  field) and `lea(entity_array[1].type, a0)` resolve to the field's operand — `ResolveAddress` now
+  takes `RMember`/`RArrow`/`RIndex`.
+- **The d16-zero form survives**: offset 0 of a pointer field is `(An)` (`p->type`), so an original
+  `tst.w 0(a0)` instruction is spelled `*(u16*)(p + 0)` — the cast keeps the displacement the v2
+  offset-0 rule folds away; emitting `p->type` there lowers to the 2-byte `(An)` and does not
+  round-trip.
+- **Struct fields of enum type** (`ExitSide side;`, `SoundCommand command;`) take enumerators on
+  both sides (`booking->command == EFFECT` lowers to `cmpi.w #$0001,(a0)`).
+- Nested struct fields (`a.b.c`) are still refused by the width check on the inner field: the body's
+  page draw state is six flat words (`page0_flags/rows/offset`), not a `PageSpan` sub-record; a
+  function whose register points at such a block declares `u16* page @ a1;` and indexes `page[0..2]`.
 ---
 
 ## 6. Assets and inputs (summarised; the build is S5)

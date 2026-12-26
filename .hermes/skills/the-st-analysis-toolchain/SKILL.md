@@ -80,7 +80,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   reads/writes `<store>/analyses/<id>.json` (schema `the-st/analysis/1`, `id` = sha256[0..16] of the
   image file's bytes — the spool's handle; `format` comes from `Volume.Open`, so the subject must be
   a loadable image, not a PRG). `session --store <dir> --lint` without an image lints the whole store
-  (exit 1 while flagged). The v2 name-row fields `location`/`scope`/`offset` and kinds `parameter`,
+  (exit 1 while flagged); it reads every file under `<dir>/analyses/` and refuses the directory on the
+  first whose schema is not `the-st/analysis/1` (a `session show` payload saved there beside the
+  analysis document is the tell), so lint a scratch copy holding only the analysis documents. The v2 name-row fields `location`/`scope`/`offset` and kinds `parameter`,
   `field`, `array`, `table`, `enum` are additive: the place key is `(address, location, scope)`; old
   documents parse and lint clean; `rename`/`retype` record their row with `--store --evidence`.
   `init <dir> --prg <file> --base <addr>` writes the decompiled
@@ -514,7 +516,36 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   memory map with `rename`/`retype` — 94 function names and the store's 82 data/variable names on
   the typed declarations (a covering view is renamed to its first region and the later regions are
   split out of the residual with `retype --count`; a block name that spans several typed pieces is
-  not forced, see #555's record). `./verify` is `equal: true` on all four; the store is untouched.
+  not forced — it is dropped from the C and listed as residue with its owner, and a store name two
+  objects share (a function and a word — the C has one namespace) keeps the function's and the word
+  stays `d_`, `rename` refusing `'<name>' is already a symbol`; `retype --struct <Name>
+  --until <literal>` / `--count N` retypes a region of a named view into a placed struct array and
+  splits the residual to a `d_` piece — measured on this tree: `struct Exit exits_0[until 0x00FFw]`,
+  extent 22, `equal: true`). `./verify` is `equal: true` on all four; the store is untouched.
+- **The body's shared records are typed and placed since #556** (19 structs, 3 enums: `Entity`
+  `entity_array[until 0xFFFFw]`, 47 `exits_N`, `LevelDef`, `SubScreen`, `LevelScriptEntry`,
+  `SpawnRecord`, `ObjectTypeDef`, `HighScoreEntry`, `SoundChannel`/`SoundTimer`/`SoundInstrument`/
+  `SoundEffect`/`PsgChannel`/`SoundSong`/`VolumeEnvelope`, `Tile`, `MacroTile`, `SpriteRow`/
+  `SpriteFrame`; store 381 names). The spellings that rest on them, all graded by `check-reversec`:
+  - **a placed struct array's element is a field base** — `entity_array[1].x` folds the constant
+    index into the absolute address whatever `sizeof(struct)` is (`ResolveIndexedOperand`); before
+    #556 the index path demanded a 1/2/4-byte element and refused `Entity` (76 bytes);
+  - **a member or element is an address expression** — `*(u8*)p->page0_flags` (byte view of a word
+    field), `lea(entity_array[1].type, a0)` (`ResolveAddress` takes `RMember`/`RArrow`/`RIndex`);
+  - **offset 0 has two encodings** — `p->field` lowers to the 2-byte `(An)`, so an original
+    `tst.w 0(a0)` is `*(u16*)(p + 0)` (the cast keeps the d16 displacement; the emitter writes
+    `+ 0` only where the instruction is `0(An)`). Rewriting `+ 0` to the field name shortens the
+    statement by 2 bytes and surfaces as a coverage gap at the END of the function, not at the
+    statement;
+  - **nested struct fields are refused** (`a.b.c` fails the inner field's width check): declare flat
+    fields, or `u16* p @ aN;` indexed `p[0..2]` when a register points at a sub-block;
+  - **enum-typed fields** (`ExitSide side;`, `SoundCommand command;`) take enumerators on both sides
+    (`booking->command == EFFECT` -> `cmpi.w #$0001,(a0)`); an enum row in the store anchored at the
+    field's address collides with the field row (`Tileset`/`tileset` collide case-insensitively), so
+    the enumerators go in the field row's evidence;
+  - **one name per object** — the store's 181-name row at 0x3C2EE is `entity_array`; the C uses it
+    (the design's `entities` is the same array). A placed declaration without a store row, or a row
+    whose name the C does not carry, is the drift the next pass pays for.
 - **The v2 typed-literal suffix collides with old-notation lowercase hex.** §5.5.1's typed literal is
   `<number><b|w|l>` with a lower-case suffix, so an old project's spelled data byte `0x6b` parses as
   value 0x6 with the `b` suffix and rebuilds as `0x06` (`0x4b` → `0x04`); upper-case `0x6B` is not a
