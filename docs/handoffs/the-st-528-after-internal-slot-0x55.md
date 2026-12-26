@@ -1,8 +1,10 @@
 # #528 after — `Sound.MicrowireLog` gets its own slot 0x55; 0x44 is `Channels.BlitterCommand`
 
 **Session 2026-12-26** on `445e52e8` (#527's docs follow-up), branch `528-internal-slot-0x55`,
-code commit `179b1910`, trace re-bless `a8a655ad`; PR open on the owner's bless (`EXPECT_DIGEST`,
-`EXPECT_STREAM`, `EXPECT_MONO_DIGEST`, `EXPECT_MONO_STREAM` all moved).
+code commit `179b1910`, trace re-bless `a8a655ad`, docs `9ee6205e`, merge of `origin/main`
+`b64dc952` as `e1da054b` (#549/#550 landed while the branch was graded — no machine file
+changed, the pair read identical on the merged tree); PR open on the owner's bless
+(`EXPECT_DIGEST`, `EXPECT_STREAM`, `EXPECT_MONO_DIGEST`, `EXPECT_MONO_STREAM` all moved).
 
 The owner said "handle #528 here" in the turn he blessed #527. The clarify that asked which of
 the two `0x44` channels moves timed out; the session took the documented alternative ("give
@@ -70,17 +72,32 @@ records; now each log wakes only its own subscriber.
 - `validate.sh` on `a8a655ad` → `runs/20261226T093845Z`: **3 861 ok, 1 FAIL** (G8 **11.82 ms**
   of 20.03, budget 11.50, desktop 10.88, 68 251.5 pops a frame). Everything else PASS,
   including `check-scu-trace` and `check-mfp-trace` with the re-blessed golden.
+- `validate.sh` on the merged tree `e1da054b` → `runs/20261226T104840Z`: **3 879 ok, 1 FAIL**
+  (G8 **11.53 ms** of 20.03, budget 11.50, desktop 11.07, 68 251.5 pops; the box carried a
+  sibling's `TheST.Host` serve shell from `/opt/data/the-st-wt/serve-main` at 82–100 % of a
+  core). Everything else PASS, #550's lowering-table step included; trace checks PASS.
 - G8 is the host's ambient reading, not this branch: the Release boot alone on the branch reads
   **11.98 ms** (desktop 11.01) at loadavg 0.77, and the unchanged parent `445e52e8` alone reads
   **12.19 ms** (desktop 11.06) at loadavg 0.87 — both over the 11.50 budget; same session at
   08:32 the child read 11.13 ms. Pops and folds are the branch's own; work counts unmoved.
-- `scripts/cpu-shape-check.sh 445e52e8` → `runs/20261226T102510Z/shape`: child `a8a655ad`
-  (clean), parent `445e52e8`. Corpus **317 500 / 317 500** PASS; interface PASS; **folds FAIL**
-  (`82335cea…` / `8c4f675e…`, desktop 1121) and **mono fold FAIL** (`12c25539…` / `7ab87ff8…`,
-  desktop 1191) — the bless ask; G8 **FAIL on the absolute** — parent 12.59 / 12.41 / 12.42 vs
-  child 12.47 / 12.32 / 12.58 ms, deltas −0.13 / +0.08 / −0.05, median −0.05 ms on the desktop
-  (11.39 / 11.43 / 11.45 vs 11.26 / 11.51 / 11.40, 278 frames a side), pops 68 251.7 vs 68 251.5
-  — over the 11.50 budget on both sides (host ambient ~12.4 ms today; delta inside +0.6).
+- `scripts/cpu-shape-check.sh 445e52e8` on `a8a655ad` → `runs/20261226T102510Z/shape`: corpus
+  **317 500 / 317 500** PASS; interface PASS; **folds FAIL** (`82335cea…` / `8c4f675e…`,
+  desktop 1121) and **mono fold FAIL** (`12c25539…` / `7ab87ff8…`, desktop 1191) — the bless
+  ask; G8 **FAIL on the absolute** — parent 12.59 / 12.41 / 12.42 vs child 12.47 / 12.32 /
+  12.58 ms, deltas −0.13 / +0.08 / −0.05, median −0.05 ms on the desktop (11.39 / 11.43 /
+  11.45 vs 11.26 / 11.51 / 11.40, 278 frames a side), pops 68 251.7 vs 68 251.5.
+- `scripts/cpu-shape-check.sh b64dc952` on the merged tree `e1da054b` →
+  `runs/20261226T113114Z/shape`: child `e1da054b` (clean), parent `b64dc952`. Corpus 317 500 /
+  317 500 PASS; interface PASS; folds FAIL (`82335cea…` / `8c4f675e…`) and mono fold FAIL
+  (`12c25539…` / `7ab87ff8…`) — the same ask; G8 **FAIL on the absolute** — parent 12.46 /
+  12.42 / 12.23 vs child 11.81 / 12.41 / 12.37 ms, deltas −0.23 / +0.33 / +0.27, median
+  +0.27 ms on the desktop (11.07 / 11.22 / 11.41 vs 10.84 / 11.55 / 11.68, 278 frames a side),
+  pops 68 251.7 vs 68 251.5 — the sibling `TheST.Host` serve shell ran through this stamp too.
+- Merged-tree fresh boots (`e1da054b`, `boot --frames 1400` Debug, each tube): colour
+  `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops, 17 103 054 instructions, 40 487 532
+  bus cycles, 58 633 305 batches; mono `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops,
+  17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches — identical to the
+  pre-merge `179b1910` boot (the inbound range touches no machine file).
 
 ## 4. Traps that turned out real
 
@@ -98,4 +115,5 @@ records; now each log wakes only its own subscriber.
 The owner's bless of the four constants (`EXPECT_DIGEST`, `EXPECT_STREAM`, `EXPECT_MONO_DIGEST`,
 `EXPECT_MONO_STREAM` — `EXPECT_DESKTOP` and `EXPECT_MONO_DESKTOP` do not move) → merge → the
 `bless(#528)` commit on `main` proved by fresh `boot --frames 1400` on each tube → close #528.
-Then **#531** (the `Cpu.PC` study) and #546 (`scripts/hatari-shots.py`).
+The successor's brief is filed: `docs/handoffs/the-st-531-cpu-pc-at-frame-boundary.md` (#531, the
+`Cpu.PC` study). #546 (`scripts/hatari-shots.py`) is unrelated.

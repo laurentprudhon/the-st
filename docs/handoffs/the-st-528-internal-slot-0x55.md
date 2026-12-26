@@ -24,10 +24,12 @@ identical 7 134 840).
   driver's records), `check-assets` 111 → **113** ok. Red proof: Sound.cs stashed → 111 ok
   2 FAIL (id 0x44/0x44, shared log True; 1 blitter / 5 foreign and 5 Sound / 1 foreign).
 - Gate: `validate.sh` on `a8a655ad` → `runs/20261226T093845Z`: 3 861 ok, 1 FAIL (G8 11.82 ms
-  absolute — host ambient: parent-alone Release boot 12.19 ms, branch-alone 11.98 ms);
-  `cpu-shape-check.sh 445e52e8` → `runs/20261226T102510Z/shape`: corpus 317 500 / 317 500 PASS,
-  interface PASS, G8 FAIL only on the absolute (delta −0.05 ms, pops 68 251.7 vs 68 251.5),
-  folds / mono fold FAIL on the four constants above — the ask.
+  absolute — host ambient: parent-alone Release boot 12.19 ms, branch-alone 11.98 ms); on the
+  merged tree `e1da054b` (with #549/#550) → `runs/20261226T104840Z`: 3 879 ok, 1 FAIL (G8
+  11.53 ms, a sibling's `TheST.Host` serve shell on the box). `cpu-shape-check.sh b64dc952` on
+  `e1da054b` → `runs/20261226T113114Z/shape`: corpus 317 500 / 317 500 PASS, interface PASS,
+  G8 FAIL only on the absolute (delta +0.27 ms, pops 68 251.7 vs 68 251.5), folds / mono fold
+  FAIL on the four constants above — the ask.
 - `tests/golden/boot-scu-wakes.txt` — `47433e34…` → `db10fffa…`, 7 134 840 wakes, first moves
   at frame 12; `check-mfp-trace` unmoved.
 
@@ -39,4 +41,5 @@ identical 7 134 840).
 
 ## Next ticket
 
-**#531** (the study) — the owner schedules.
+**#531** — its brief is `docs/handoffs/the-st-531-cpu-pc-at-frame-boundary.md` (the `Cpu.PC` at
+a frame boundary study; filed this sitting). #546 (`scripts/hatari-shots.py`) is unrelated.
