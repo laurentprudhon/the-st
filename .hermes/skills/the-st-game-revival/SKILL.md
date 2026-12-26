@@ -63,7 +63,7 @@ and brief, and writes down what it measured.
   installed profile copy sessions actually load: reconcile them both ways first (`diff -rq`; a hunk
   written only in the profile copy is a correction the repo never received), edit the repo copy,
   then copy it over the profile copy and confirm `diff -rq` clean — a sitting that edits one copy
-  leaves the next session loading the other.
+  leaves the next session loading the other. **The profile copy is shared by every sitting on the host:** concurrent sibling sessions copy their own worktree's skills over it between your sync and your close, so at the end the installed copy can be older than `main` or carry a sibling's in-flight notes a branch has not landed — compare against the merged repo copies at closing (`diff -rq .hermes/skills/<name> /opt/data/skills/<name>`), sync only when the repo copy is strictly ahead, and when the profile copy holds notes `main` lacks, report the drift instead of overwriting a sibling's work in progress; the repo (and `main`) copy is the authority.
 - **Tooling tickets and the register are title-agnostic.** A missing-tool ticket asks for a
   general instrument — a verb over any boot, any frames, any project, any guide — never a
   Rick Dangerous shaped ask: no frame numbers, no one game's state bytes or record layouts, no
@@ -120,8 +120,14 @@ and brief, and writes down what it measured.
   address (`decl/declarations.c`), a data-vocabulary name + address (the store), or a bare
   address — body addresses at base `0x00CB04`, loader addresses at `0x0157D4` named as such, never
   mixed — and each paragraph says **(static)** (the C and tables) or **(measured)** (the run
-  named). Check it with a scratch citation checker outside the-st (`work/guide-citations.py`):
-  it must print **0 unresolved** over its own counts, and it must separate the three address
+  named). Check it with `analysis-cli check-citations <guide-dir> --project <project> --store
+  <store>/analyses/<id>.json --ledger <analysis>/keys.json` (and `analysis-cli excerpt <project>
+  <function>` for a fenced block) — the scratch `work/guide-citations.py` was the first version of
+  the same check. **Pass both `--store` and `--ledger`: without them every symbol and address reads
+  unresolved (storeNames 0, ledgers 0, 72 gaps on the Rick Dangerous guide, against 2 with them)**, and
+  take the verdict from this tool, not from the scratch checker's old 0 — a value written `0x…`
+  outside the image (the top-of-RAM limit) is a gap here and is fixed by writing it `$…`. It must print
+  **0 unresolved** over its own counts, and it must separate the three address
   classes — a small constant (`0x80`, `0xFF`) is not an address, S4/S6 ledger PCs
   (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0`) resolve in the ledger JSONs not in
   `statements.c`, and a blob's exclusive end or an out-of-image header value is a value, written
@@ -138,6 +144,19 @@ and brief, and writes down what it measured.
   start and during play, how to make progress without spoiling — `references/guide-writing.md`
   "The one-page manual". The rewritten guide is 17 markdown files, 2 387 lines, `img/` + `audio/`
   + the rebuilt HTML edition.
+- **The book is a standalone artefact, written for a reader who owns only the file** (the
+  owner's rules on the second pass, `references/guide-writing.md` → "The second pass"): it never
+  mentions the project, the analysis, tickets, sittings, the owner or the writing of the book
+  itself; every chapter carries its own figures — decoded images, attributed box/manual/disk
+  crops, and drawn schemas, state diagrams and timing graphs as the visual form of the
+  explanation; the whole sound table is playable at each mention, not a sampler; level maps are
+  stitched per level from the exit-row / entry-scroll alignment, scaled in the text and
+  clickable to a 1:1 scrollable view, with enemy/item and collision-mask overlay layers and a
+  GIF for every animation the text names; and code excerpts are quoted in the typed, named
+  notation with the provenance comment above each line. **The builders (HTML edition, walkthrough,
+  map stitcher, audio renderer, figure generators) are tooling in the tree — `analysis-cli
+  guide …` verbs or the book's committed tools — never scratch scripts**: the next title must
+  not rebuild them.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -251,6 +270,8 @@ and brief, and writes down what it measured.
 | building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
 | a sub-list under a numbered item collapses | Python-Markdown (`sane_lists`) needs **4 spaces** for the sub-list of a `2.` item; 3 spaces turns every bullet into one paragraph (`- while … - once …`), which reads as broken prose in the HTML — fix the markdown, not the CSS | `guide-writing.md` |
 | audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser's `<audio>` element does not load at all (`readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same bytes works — verify a clip by `ffprobe` + the browser's decoder, never by a headless `<audio>` probe | `guide-writing.md` |
+| `assets sndh decode` takes the driver slice, not the SNDH | the SNDH wrapper adds a header and is refused (`channel-table entry 0 carries command 34816`); pass the raw 8 070-byte extract (`sound_engine.bin`). The decode's channel table is the truth: 29 bookings = 9 music + 17 effect bookings + 3 timer lanes over a 20-record effect table, and song→booking is not in order | `guide-writing.md` |
+| the tracker engine port stops at `sound_tick` | `TrackerEngine.Play` + `Tick` render the songs; an effect booking writes its initial channel and the continuation is the Timer A ISR `sound_timer_isr` (not ported) — rendering effects faithfully needs that ISR ported, never an invented envelope | `guide-writing.md` |
 | an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
 
 ## References

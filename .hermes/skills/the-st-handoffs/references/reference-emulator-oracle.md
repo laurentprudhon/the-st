@@ -88,3 +88,31 @@ a GUI. Recipe proven on the braindamage 3D part:
   is ~6× slower (Release ~95 s to frame 9 400 against Debug ~9.5 min), so use Release for full replays.
 - `LineGeometryAt(clock)` line/cycle can disagree by ±4 between runs for the same clock; quote it as a
   region, not an exact line.
+
+## The second reference emulator — Steem SSE 4.2.0 R10
+
+Vendored beside the repo at `/opt/data/the-st/steemsse-V4.2.0_R10/steem` (the source is the oracle; no
+build needed). Read it when the owner asks what another emulator does, or when a frame-timing rule
+needs a second opinion beside Hatari — quote file, function and constant.
+
+- **Where the frame timing lives**: `glue.cpp` — `TGlue::GetNextVideoEvent` (the event roster: which
+event is next and at what instant), `TGLue::Vbl`, `VBLInterrupt` (the level-4 trap: stacks SR/PC,
+autovectors `$70`, clears `vbl_pending`), `update_ipl` (MFP 6 > VBL 4 > HBL 2); `run.cpp` —
+`event_start_vbl`, `event_trigger_vbi`, `event_vbl_interrupt`; `cpu.cpp` calls `VBLInterrupt()` when
+`Glue.vbl_pending`; constants in `headers/parameters.h` (`GLU_PAL_SCANLINES` 313,
+`GLU_NTSC_SCANLINES` 263, `GLU_MONO_SCANLINES` 501, `GLU_RELOADVC_50` 70, `GLU_RELOADVC_70` 0,
+`GLU_ENABLEVBI_50` 64, `GLU_HBL_SHIFT` 0; `TICKS8` 4 on a 64-bit build, 1 on the 8 MHz build;
+`HblShift = GLU_HBL_SHIFT * TICKS8`).
+- **Its frame model (what to quote)**: the counter copies `vbase` (`Mmu.VideoCounter =
+shifter_draw_pointer = vbase`, "we copy at start and stop") at `VCount == nLines−3` in colour
+(`event_start_vbl`, cycle `GLU_RELOADVC_50` = 70; 60 Hz `RELOAD_VC_50 − 4` = 66, i.e. line 260/66) and at
+`VCount == nLines−1` in mono (line 500, cycle 0); the VBL is pending at `VCount == 0` at
+`ScanlineTiming[ENABLE_VBI]` = 64 cycles (+4 on STE = 68) in colour and 0 in mono; `VBLANK` is on "a
+couple of scanlines" earlier. The reload precedes the request on every tube.
+- **Its comments cite real-hardware ordering** ("Video counter is reloaded 3 lines before the end of the
+frame (colour); VBLANK is already on since a couple of scanlines") — citable for an ordering, never
+above Hatari or the silicon study.
+- **Compare three facts, not two**: reload instant, request instant, ordering. Where Steem and Hatari
+differ from each other on an instant (Steem's request 68 cycles into line 0, Hatari HBL 0; reload at
+line 310 cycle 70 vs HBL 310 cycle 48) and the model lands between them, the ordering is what a witness
+grades and the instants are named as residues.

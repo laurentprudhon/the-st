@@ -96,8 +96,66 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
   `<div class="sw-grid" id="pal-default">` placeholders; builds a sidebar TOC from the `h2`s and a
   filter box; a Download button that rebuilds the page from `document.documentElement.outerHTML`.
 
+## The second pass: a standalone, illustrated book
+
+The owner's rules for the second reading of the book (a book must stand on its own and teach with
+pictures). They govern this guide and should be built into the next title's from the start.
+
+1. **Standalone voice — no trace of the project or the sessions.** The book never mentions
+   `the-st`, the analysis workspace, tickets or PR numbers, sittings, campaigns, "the owner", a
+   scratch script, or the writing of the book itself; the reader gets the fact, not how it was
+   found or what is planned. Sweep the guide for those tokens before shipping (`the-st`,
+   `the owner`, `sitting`, `campaign`, `ticket`, `#<digits>`, `analysis workspace`, `scratch`, a
+   dated "rendered/rewritten" line) — git history keeps the archaeology. A web source is named
+   as a source in the credits, its URL printed as text so the self-contained file makes no
+   external request.
+2. **Every chapter carries its own pictures.** Beside the images decoded from the game's data:
+   crops of the box, manual and disk label and period screenshots (attributed, source URL and
+   date in a credits section), and — the part that pays most — drawn schemas that are the visual
+   form of the explanation: block diagrams, layout maps, state diagrams, timing and logic graphs.
+   A chapter that explains a mechanism gets one figure per claim that needs drawing; the
+   generator lives in the tooling, not in a hand-drawn SVG per release.
+3. **All the sound, playable where the text mentions it.** Not a sampler: every tune and effect
+   the tables hold is rendered and has a player/button at each mention (each row of the sound
+   table, each sound id named in the cast/player chapters), with a catalog (id → kind, name,
+   loop flag, duration, call sites). Render from the tracker engine over the whole booking table
+   rather than recording each clip by hand. The channel table's own decode is the catalogue's
+   authority (on the first title: 29 bookings = 9 music + 17 effect bookings + 3 timer lanes over a
+   20-record effect table, and song→booking is not in order), and the current engine port covers
+   `sound_play`/`sound_tick` only: an effect booking writes its initial channel and the
+   continuation is the Timer A ISR `sound_timer_isr`, so port it (or record from a machine run)
+   before claiming an effect clip.
+4. **Level maps are assembled, not listed.** Stitch the sub-screen maps per level from the exit
+   data. The alignment rule: an exit on side S at row r goes to the destination screen; the
+   destination's entry-scroll field (the exit record's `+8`) is the map position where the
+   player arrives, so place the destination at `xB = xA ± 256`, `yB = yA + (r − entryScroll)*8`.
+   Check the whole level by BFS: a chain level places with 0 conflicts; a maze level's back and
+   self exits conflict — place by spanning tree and draw each conflicting edge as a labelled
+   connector ("leads back to screen N"), never silently move a screen. Draw the sub-screen
+   boundaries, discreet labels (level, sub-screen), and the entry and exit markers. In the text
+   show it scaled to one screen width, clickable to a 1:1 scrollable view; later in the text the
+   same map gains layers — enemies and items at their initial positions from the spawn records,
+   and the collision masks/traps as colour overlays with one checkbox per type — and every
+   animation the text mentions becomes a GIF generated from its frame list at the game's timing.
+5. **Code excerpts in the typed, named notation.** Quote the reversible C only after its naming
+   pass (see `the-st-disk-analysis` → `references/reversible-c.md`): every variable, struct and
+   table named; each variable declared with its type and its storage location (a memory address
+   or a register), initial value where relevant; operator/assignment forms where the declared
+   type infers the instruction; the provenance comment (`// 0x0003B60C  movem.l d0/d1,…`) on
+   the line above the statement; trailing explanation removed once the names carry it.
+6. **The builders are tooling in the tree.** The HTML edition builder, the walkthrough
+   generator, the map stitcher, the audio renderer and the figure generators were scratch
+   scripts on the first book; for the next one they are `analysis-cli guide …` verbs (or the
+   book's committed tools), with the per-title extractor beside the guide. A scratch builder
+   that stays scratch is a cost paid again on the next title.
+
 ## Pitfalls measured on the rewrite
 
+- **A self-contained edition's links point at itself.** After building, read every `href` in the
+  HTML: anything not starting with `#` or `data:` escapes the file — the usual survivor is the
+  chapter TOC's `<n>.md` links copied from the README, which markdown converts as-is. Resolve
+  every anchor against the page's `id`s (0 missing was the passing state) and check `src` is
+  all data URIs; keep it as a check in the build so it cannot regress.
 - **A sub-list under a numbered item needs 4 spaces** in Python-Markdown (`sane_lists`): 3 spaces
   collapses the bullets into the paragraph, and the page shows `- while … - once …` as one run.
   Fix the markdown, not the CSS.
@@ -123,7 +181,16 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
   After the rewrite the checker prints its own counts (201 address tokens, 0 name+address pairs,
-  289 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run.
+  289 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run. **Re-take a
+  "0 unresolved" with the tree's own `analysis-cli check-citations`** (with `--store` and `--ledger`):
+  the scratch checker's exceptions are not the tool's, and a value outside the image written `0x…`
+  (the top-of-RAM limit) reads as a gap there — write it `$…`.
+- **`assets sndh decode` takes the raw driver slice, not the SNDH wrapper**: the wrapper adds a
+  header and the decoder refuses it (`channel-table entry 0 carries command 34816`) — pass the
+  driver extract (`sound_engine.bin`, 8 070 B here).
+- **An animation GIF is generated from the animation lists**: `entity_anim_lists` gives the frame
+  pointers (longwords into `entity_sprite_frames`, terminated `0xFFFFFFFF`), and the frame rate
+  is the game's own per-frame step — not an invented delay.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
 
@@ -134,6 +201,11 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
 - [ ] the markdown renders: no collapsed nested list, no `#<digits>` line, every image resolves;
 - [ ] the HTML is rebuilt from the markdown **after the last text edit** and carries the audio
       players and the palette swatches (its size/sha quoted once, after that final rebuild);
+- [ ] the guide contains none of the project/session vocabulary (standalone sweep clean) and
+      every credits URL is printed as text;
+- [ ] every chapter has its figures (decoded images, attributed external art, drawn schemas)
+      and every sound/animation the text names is playable/moving at its mention;
+- [ ] every link in the built HTML is an in-file anchor or a data URI — no external request;
 - [ ] the guide's `README.md`, the `revivals/` READMEs and the catalogue root README agree on the
       file and line counts;
 - [ ] the two skill copies (`the-st/.hermes/skills/the-st-game-revival/` and the profile's) are

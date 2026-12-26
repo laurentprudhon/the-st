@@ -175,11 +175,10 @@ public sealed class SteDmaCapture
 /// <c>AccessSoundChannel</c>'s (a word at an even address stores its low byte into the odd register
 /// beside the hole; the count triple is read only).</para>
 ///
-/// <para><b>A slot collision to expect:</b> <c>Sound.MicrowireLog</c> and
-/// <c>Channels.BlitterCommand</c> are both <c>Internal 0x44</c> and <c>Engine.Log</c> keys internal
-/// logs by id, so the two share one ring. The recorder reads <see cref="MachineSound.MicrowireLog"/>
-/// (never a bare slot number) and keeps only records whose driver is the Sound chip — a blitter
-/// control record is not a Microwire command. The re-assignment of one slot is a machine change.</para>
+/// <para><b>The slot collision is gone (#528):</b> <c>Sound.MicrowireLog</c> has its own slot
+/// <c>0x55</c> and <c>Channels.BlitterCommand</c> keeps <c>0x44</c>, so the two no longer share one
+/// <c>Engine.Log</c> ring. The recorder still reads by <see cref="MachineSound.MicrowireLog"/>
+/// (never a bare slot number) and keeps only records whose driver is the Sound chip.</para>
 /// </summary>
 public sealed class SteDmaRecorder
 {
@@ -380,8 +379,8 @@ public sealed class SteDmaRecorder
             Record record = log[index];
             _microwireSeq = record.Seq;
 
-            // Internal 0x44 is claimed by both Sound.MicrowireLog and Channels.BlitterCommand and
-            // Engine.Log keys by id: only the Sound chip's own records are Microwire commands.
+            // MicrowireLog is its own slot 0x55 since #528 (0x44 is Channels.BlitterCommand); the
+            // driver test stays as the defensive filter: only the Sound chip's records are commands.
             if (record.Driver != _sound.Id)
             {
                 continue;

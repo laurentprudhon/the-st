@@ -99,45 +99,10 @@ red for a reason nobody has named. The same sections, with three changes.
 - **§3 closes with the landing order and the held ticket's conditions**, listed as things that must be
   true before it lands. A study's output is a decision the next session can take without you; "investigate the desktop" is not a brief.
 
-### The defect brief — a ticket whose cause is unknown
-
-A defect ticket that names a symptom and not the cause ("the desktop's text never reaches the screen") is
-briefed as a search, not a spec:
-
-- **§2 is the measurement, not the description**: the artefact (a screen dump, a trace count) and the
-  numbers the next session should reproduce — and what is *ruled out*, with the row that proves it. A
-  search brief that leaves an earlier conclusion implicit reopens it.
-- **§2 also dates the instrument's window**: name the state the dump is supposed to show, the frame that
-  state exists at, and the frame the run actually ends at (`frames_run` against `paint_frame`). A settle
-  window anchored on a start-up milestone ends before the paint — the desktop draws a few hundred frames
-  after the AES hands the screen over, because TOS spends three floppy probes at its own timeout first —
-  and a suspect list built on that dump chases a machine that is right. "The VDI's text draws nothing" was
-  one such brief: the routine was simply never reached inside the window.
-- **§3 is the suspects in the order to test them**, each with the observation that would confirm it and the
-  one that would kill it (a null workstation handle kills the text path before any clip test is worth
-  reading). Cheapest first: one peek beats one trace.
-- **§4 is the instruments**, and it says which one does not exist yet. For a guest call mid-boot, the cheap
-  door is the ROM's own **VBL queue**: `_nvbls` slots with `_vblqueue` holding eight code addresses, null =
-  empty — poking a stub's address into a null slot gets it `jsr`'d every VBL in supervisor mode, no
-  filesystem needed. `make-disk` writes a formatted disk whose payload is a formula, **not** a FAT12
-  filesystem, so an AUTO-folder PRG is a separate instrument rather than a command away.
-- **When the symptom is what the *guest* does, the vendored OS source is the oracle.** Extract
-  `roms/emutos-1.4/emutos-src-1.4.tar.gz` and read the routine the guest's state machine actually runs: the
-  floppy path sampling a hardware status bit every eighth VBL into a *latched* flag, and the media-change
-  call answering from that latch, turns "the insert does not reach the OS" into a named chain and three
-  testable questions. Take the addresses from the image's own `.sym` so `--watch`/`--peek` can read the
-  guest's bytes; a C static in BSS has **no** symbol, so find it from the routine's own `lea` before
-  claiming it cannot be read.
-- **§5 is the row that would have caught it**, with today's reading quoted beside it (a count of zero is the
-  best kind): a defect whose class had no row is half the reason the ticket exists. **And name the check
-  that grades the *subject*, not the check whose name is closest:** a store-named check can be the RAM while
-  the spool you are bending is graded by its own file, and a row placed in the first one goes green for the
-  wrong reason. Grep the check for the subject's own identifier, and say in the brief which file the row
-  goes in.
-- **§6 is what the fix costs in pair terms, before the first line of code**: a guest-path fix makes the
-  guest work harder, so it moves `run.digest`/`run.stream` and needs the owner's bless; a fix that only
-  changes state (the paint, a counter) leaves the pair byte-identical. Name which one this ticket's fix will
-  be, or the session measures the wrong baseline.
+**Defect brief** (a ticket naming a symptom, not the cause): `references/defect-brief.md` — §2 the
+measurement with its window dated, §3 suspects with kill tests, §4 the instruments (the ROM's VBL queue,
+make-disk's formula payload, EmuTOS as the oracle), §5 the missing row and the check that grades the
+subject, §6 what the fix costs in pair terms.
 
 **Workbench brief:** `references/workbench-brief.md`.
 
@@ -207,6 +172,10 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   body in one patch: a heading-only edit that adds "LANDED" above leaves the falsified paragraph sitting
   under it, which is exactly the addendum the rule forbids — and the duplicated text reads as a second,
   contradicting instruction.
+- **A brief rewritten with `write_file` must first be read in full with `read_file`.** The write guard
+  refuses a file this session only saw as terminal output or through a paginated read (`offset`/`limit`)
+  (`stale_write_blocked`), so a closing-state rewrite costs two round trips unless you load the whole file
+  with `read_file` first; for a targeted change use `patch` instead.
 - **Re-taking a brief is a verification pass, not a re-numbering.** Grep every `file:line`, constant,
   **member name** and table the file cites against the tree — a family of constants cited to a header that
   does not carry them, a number that moved one file, a row count quoted from an older check, a member the
@@ -218,7 +187,11 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   the ticket body's own scope list. A brief written by a previous session can inherit a
   "measured cost" paragraph that assigns work ("the rows this ticket replaces") the ticket never claimed;
   correct it in the same edit, and say in the header what was re-taken and what was corrected, so the
-  next session knows the file was read rather than copied.
+  next session knows the file was read rather than copied. **Every path and section pointer it quotes is
+  checked with `ls` or a heading grep:** the abbreviated `name.json(.frames.csv)` names a file that does
+  not exist (`name.json.frames.csv` does, and a reader who looks for the abbreviation concludes the
+  witness was never saved), and `§1.4` against a file whose headings have no §1.4 is a pointer to
+  nothing — `grep -n '^## \|^### ' <file>` before quoting a section number.
 - **A new brief is grepped against the tree too, and a design doc's promise is the likeliest stale line in
   it.** Re-taking a brief is the case above; *writing* one out of `design/` is the other, and the design
   docs drift harder because nothing grades them: a route entry reads "`X` is the constants ROM's atom,
@@ -260,7 +233,8 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   writes the successor's own brief** (`the-st-<next>-<slug>.md`), with its own `bullet | the tree today`
   table: the closing brief only *names* the next ticket, so leaving the file unwritten hands the loop to a
   session that must re-derive what this one already knew — **unless a sibling has already filed it while you
-  worked.** A long ticket takes hours in which `origin/main` moves, and the newest handoff can be the
+  worked.** **A campaign's own last sitting files no successor:** it closes the campaign ticket with the
+  graded table and recites the follow-on tickets that own the residue instead of writing a next brief. A long ticket takes hours in which `origin/main` moves, and the newest handoff can be the
   successor's brief, written minutes after yours and naming a sha you have not fetched: run
   `ls -lt docs/handoffs/*.md | head` and `git log --oneline origin/main -3` before writing one, and name the
   file you found instead. **And look again immediately before you push, not only before you write:** a
@@ -273,7 +247,15 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   whose brief is already on `main` is taken work — read the directory, not the tracker. **So make the claim
   part of filing one:** `gh issue edit <n> --add-assignee @me` in the same turn the brief lands. The
   assignee proves nothing about a ticket you did not file (a sibling builds unclaimed), but it is the one
-  cheap signal that stops two sessions writing the same successor's brief.
+  cheap signal that stops two sessions writing the same successor's brief. **And file the ticket before
+  you write its number:** the next free issue number is not `last+1` when siblings file in parallel —
+  `gh api --method POST repos/<owner>/<repo>/issues --input <payload>` returns the number in the same
+  call, so write the brief (and every doc citing it) with the number it returned and name the file
+  `the-st-<returned>-<slug>.md`; a brief drafted with a guessed number survives only as a rename sweep
+  over every file that cites it. **Then PATCH the ticket's own `body` so the brief filename it names
+  is the real file** — a body carrying a `<n>` placeholder or a drafting leftover (a sibling's
+  number, a pre-filing slug) sends the next session to a path that does not exist; the brief on
+  `main` is the authority for the filename, and the record notes the mismatch when one was found.
   A second slug for the same ticket is two authorities — the same defect as leaving
   a stale program behind, arriving from the other side. Pick the successor as "Answering what is left?"
   says: the gate on `origin/main` outranks the map's next row, and a comments-only ticket is the parallel
@@ -305,7 +287,9 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   `--frames 800` boot instead: same tree, both must be unmoved, but quoting one against the other reads
   as a moved fold — say which command produced each. Leave the tree untouched while the check runs too —
   the stamp is taken at the run's *start*, so a doc edit made during it (or a brief/record written in the
-  same turn the gate was launched) reads as a dirty tree as well. **And leave the box to it as well:** the
+  same turn the gate was launched) reads as a dirty tree as well: draft the record and brief in scratch
+  (`/opt/data/cache/scratch-<ticket>/`) while the gate runs and copy them into the worktree only after
+  it exits. **And leave the box to it as well:** the
   session's own parent-worktree build and its Debug boots are what reds G8 — 7.43 ms against 6.83 ms for
   the same sources and the same `pops_per_frame`, which is what says the workload did not move and the host
   did. Run the gate when nothing of yours is running; when you could not, keep both series in the record
@@ -490,8 +474,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
 
 - **Two traps void a graded run: editing the script while it runs, and trusting a clean merge.** Bash reads
   a script incrementally (a mid-run write kills it at a line you never touched), and a sibling's device
-  landing can arrive textually clean while moving the machine *and* breaking another OS's boot. Both, with
-  the repair and the other Release-row trap: `references/gate-merge-traps.md`.
+  landing can arrive textually clean while moving the machine *and* breaking another OS's boot. Both, with the repair, the other Release-row traps and the never-quiet box's G8 series: `references/gate-merge-traps.md`.
 
 - **Build Release before running the gate.** `scripts/validate.sh` runs the Release apphost and never
   builds it: without `dotnet build TheST.sln -c Release` in the worktree two rows read *"the release
@@ -645,7 +628,12 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   with `&&` takes the local `git commit` and `git push` behind it down as well: put the local steps in their
   own call, and re-issue them after the refusal instead of reading the empty output as "nothing to commit". Keep the payload in scratch (`{title, head, base, body}.json`) for the same reason.
   Issue comments take the same route — `gh issue comment <n> -F <file>`: a body composed as a shell heredoc
-  is the one the command guard refuses mid-turn, and the one you cannot re-read afterwards.
+  is the one the command guard refuses mid-turn, and the one you cannot re-read afterwards. `gh issue
+  comment` takes no `--jq` flag — the flag is refused and the comment is never posted; read it back with
+  `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[-1]'`. **A PR body carrying `Closes #<n>` closes
+  the ticket the instant the merge returns**, so the issue is already closed before the close call: that is
+  the keyword working, not an error — post the close comment after the merge (a closed issue still takes
+  comments) and verify it landed.
 - **When the owner says merge, the landing is three acts in one session: the merge, the branch pushed at the
   same sha, the ticket closed with the graded table.** `git push <merge-sha>:main` is a fast-forward (the
   merge's first parent is the old tip) — but only if nothing landed since the gate ran. **When an inbound
@@ -668,6 +656,12 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   *is* the merge, so do not merge it a second time through the PR; `gh pr close` takes `--comment <text>`,
   not `--comment-file`, and closing a merged PR is a no-op. Read the state back
   (`gh pr view <n> --json state`) instead of assuming the close worked.
+- **An inbound docs-only commit merges into the branch; it never rebases the branch.** When `origin/main`
+  moves after the gate with `docs/`-only commits (a sibling's briefs), `git merge --no-ff origin/main -F
+  <msgfile>` keeps the graded commit in history, so the gate stamp still names a commit that exists and
+  its tree is still the graded one; a `git rebase origin/main` rewrites every sha above it and retires the
+  stamp. Quote the inbound's paths and the sentence "sources unchanged above <base>", and take the
+  docs-only proof hash on the merge's tree.
 - **A merge into `main` can bring a re-cut gate, so re-take the successor's numbers on the merge commit.**
   A sibling's landed ruling can red the blessed corpus column (a correction's residue, a gate re-cut by
   rule) while every fold and pair stays unmoved — the boot is not the witness for a state-only ruling. The
@@ -713,7 +707,8 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   script's exit code only says "G8":** a delta inside `parent + 0.3 ms` with a red absolute (both trees
   over the budget) is a FAIL whose text must name which sub-row red, quote the *parent's* own absolute and
   a sibling session's harness if `ps -eo pcpu,args | head` caught one (its command line carries the other
-  worktree's `runs/<stamp>` path, which is how you name the sibling), and then not be read as a licence
+  worktree's `runs/<stamp>` path or its own `--out /opt/data/cache/scratch-<ticket>/…` scratch path,
+  which is how you name the sibling), and then not be read as a licence
   to merge either. **The cheapest proof that such a red is the host's is the parent *alone*, not the
   child:** one Release worktree at the branch's base, one `boot --frames <G8_FRAMES>` on a quiet box —
   when the unchanged parent reads over the budget with no child in the comparison, no re-run of the gate
@@ -765,7 +760,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
 - **`scripts/validate.sh` is not the fold gate, and a brief that names it as "the gate" leaves the folds unmeasured.** The rows, G1/G2, G5/G6/G9 and G8 live in `validate.sh`; the folds (`EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP`), the corpus and the interface row live in `scripts/cpu-shape-check.sh`, which a ticket's brief often does not name. A *machine* ticket's blast radius is visible in neither alone: a corrected device answer moves `check-<bus>-trace`'s chain in `validate.sh` (the chain records what the machine answers, not only which chip woke — wake counts can be identical to the digit while the hash moves) and the folds in the shape check, while `pops_per_frame`, `batches` and `disk_commands` stay put. So run both, quote each in its own line, and treat "same work-counts, moved pair and moved chain" as one finding — a corrected reading awaiting the owner's bless — not as two.
 - **A brief's forecast that a fix "may move nothing" is a hypothesis, and `flopvbl` is the counter-example.** A model field reads as unobservable ("no guest takes that read") until the ROM's own VBL hook is read: an FDC status bit sampled every eighth VBL is enough to move the folds and a trace chain while the guest's instruction count does not move at all.
 
-- **Run a gate alone on a clean tree; check `ps -eo pid,etime,pcpu,args | grep -E 'validation-harness|validate\.sh|cpu-shape'` (not `loadavg`) and run `dotnet build-server shutdown`; a parallel build locks `obj/bin` and inflates G8 by ~0.5–0.8 ms; a sibling's gate/shape reds G8 too — wait for it to finish, a read beside it is void.** Before grading, delete bulk runs: `find runs -type f \( -name run.digest -o -name run.stream -o -name run.batches -o -name run.tail \) -delete` — each boot writes ~100 MB; disk full aborts G9/G2/G8 (exit 134, `Failed to create ... run.digest ... disk was full`) while builds stay green; void and re-run.
+- **Run a gate alone on a clean tree:** check `ps -eo pid,etime,pcpu,args | grep -E 'validation-harness|validate\.sh|cpu-shape'`, run `dotnet build-server shutdown` (a parallel build inflates G8 by ~0.5–0.8 ms), wait a sibling's gate out — a read beside it is void (`references/gate-merge-traps.md` §9). Before grading, delete bulk runs: `find runs -type f \( -name run.digest -o -name run.stream -o -name run.batches -o -name run.tail \) -delete` — each boot writes ~100 MB; disk full aborts G9/G2/G8 (exit 134, `Failed to create ... run.digest ... disk was full`) while builds stay green; void and re-run.
 - **`git push` after every merge of `origin/main`.** A PR whose remote branch lacks the merge commit reads `CONFLICTING`/`DIRTY` and the merge call refuses; the local HEAD looking right proves nothing — compare `git rev-parse HEAD` with `git ls-remote origin refs/heads/<branch>` before calling GitHub wrong.
 - **A check that reads a device byte must say *when* it may read it.** An FDC status read is only the answer the guest latches when the controller is idle and the guest has selected that drive; mid-command it is the command's own status (`$81`), and a row that samples without those two conditions can pass while measuring nothing.
 - **A record's verdict is re-taken, not appended, when the owner asks for a re-measure.** A row taken on a
@@ -828,9 +823,9 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   written — the corrections that follow it are commits too — so a "nine commits" or a "ten of the fourteen
   files" goes stale within the hour; recount at the end and fix it in the same docs commit, and prefer
   naming the commits to counting them. **A count that includes the record's own commit cannot be written
-  inside it:** "fourteen commits off the base, this record is the fifteenth" is the phrasing that is wrong
-  by one the moment an amend lands or a slice merges, so name the last *code* commit and its sha, or write
-  "N commits before this one" — a self-referential tally is the one number the rule cannot verify for you;
+  inside it:** name the last *code* commit and its sha, or write "N commits before this one" — no
+  placeholder (`<DOCS_SHA>`) in its place, and the merge sha goes in a post-merge docs follow-up
+  (`references/landing-the-branch.md` §6);
 - **for a ticket whose `Done` is not met in one session**, the record is still written and says so in its
   first paragraph: the slices landed with their witnesses, the slice that was not, what already exists for
   it (the vocabulary, the tables, the sites converted), why half of it is worse than none — two models of
@@ -878,7 +873,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   not found), and in a `-F` file a line starting with `#` is stripped as a comment — write "the ticket", not
   a leading number sign. Long, backticked, multi-paragraph messages are the norm here, so this bites on the
   first commit of every session: `write_file` the message, then `git commit -F <file>`.
-- **Quote a count from the gate's own log.** `grep -c` with the check's own pattern (`'   ok '`, or two-space `'^  ok  '`) or its summary — never arithmetic on rows. A copied `validate.sh` row with the wrong pattern prints "0 assertions" beside a green PASS. Rows per assertion or a neighbouring ticket's row make arithmetic wrong while the log stays right; an invented delta is worse than none. **`grep -c` exits 1 when it counts zero**, so never chain a build and a gate with
+- **Quote a count from the gate's own log.** Count with `^ *ok ` or the check's own summary — never arithmetic on rows: the indent differs (`check-sound` three spaces, the others two), so a brief's `^  ok ` counts 0 and `grep -c` exits 1 for `check-sound`. A `validate.sh` row with the wrong pattern prints "0 assertions" beside a green PASS. Rows per assertion or a neighbouring ticket's row make arithmetic wrong while the log stays right; an invented delta is worse than none. **`grep -c` exits 1 when it counts zero**, so never chain a build and a gate with
   `&&` through it (`dotnet build … | grep -cE "error CS" && bash scripts/validate.sh` skips the gate on a
   clean build and reports a failure that never ran, costing a full re-run): separate them with `;`. **And a
   check's `ok` count is a property of the check's source, not of the last run:** rewriting a check's rows

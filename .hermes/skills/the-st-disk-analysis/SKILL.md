@@ -78,6 +78,10 @@ words. Read it as a compiler error. Never edit the machine-code bytes to make it
 - **Read the disk's own files before naming.** An image often carries the program's source or symbol
   files (`.S`, `.MAP`, `.SYM`) beside the binaries, and they are the strongest anchor: extract all
   files, read them, and cite their label names as the evidence.
+- **`./verify` needs `ANALYSIS_CLI` set.** The generated script execs `${ANALYSIS_CLI:-analysis-cli}`;
+  the worktree's Release binary is not on `PATH`, so a bare `./verify` exits 127 (`exec: analysis-cli:
+  not found`). Run `ANALYSIS_CLI=<worktree>/tools/analysis-cli/bin/Release/net11.0/analysis-cli ./verify`
+  (or put that binary on `PATH`).
 - **Never commit the owner's images.** `disks/` belongs to the decompiled project and never to the
   `the-st` repository; name an image by its hash or file name. Fixtures in checks are literals.
 - **Report a protection scheme as a finding, never circumvent it.**

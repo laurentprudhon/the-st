@@ -305,7 +305,7 @@ and so on."* So there is no separate view object and no `Sample(now)` record str
 | Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **arithmetic by ADR 0013 §4 — a named exception like `TimerD`**: the counters are formulas over the register file and there is no per-edge record (`Sound`), so `Channels.PsgEnvelope` (0x4C) is registered and owes no anchor (#451) |
 | Sound `Playing`, `SoundRequest` | wires `SREQ` (`Wires.SoundRequest`) and `SLOAD` (`Wires.SoundLoad`) |
 | Sound `FifoOccupancy`, `NextSample`, `LeftLatch`/`RightLatch`, `WordsLatched`, `SamplesDrained` | **no history — channel added**: `Channels.AudioFifo` (0x4D) |
-| Sound `Underruns`, `MicrowireShift`, `MicrowireWord`/`Mask` | counters; command bytes on channel `Microwire` (slot 0x44), request wires `SREQ`/`SLOAD`; shift derived from it |
+| Sound `Underruns`, `MicrowireShift`, `MicrowireWord`/`Mask` | counters; command bytes on channel `Microwire` (slot 0x55 — its own since #528; 0x44 is `Channels.BlitterCommand`), request wires `SREQ`/`SLOAD`; shift derived from it |
 | **Disk** `Mode`, `SectorCount`, `LastWindow`, `BytesInSector`, `DmaError` | channel: Disk slot 0 `register` (`$FF8600` selected) + wire `bus` (writes `$FF8604`–`$FF860D`); counters derived — **no dedicated log — channel added**: `Channels.DiskDma` (0x51) |
 | Disk `DmaAddress`, `DmaWrite` | wire `bus` (`$FF8609`/B/D, `$FF8606` bit 8) + channel added `Channels.DiskDma` (0x51) (burst progress) |
 | Disk `SelectedDrive` | wire `bus` (PSG port A `R14` writes) |
