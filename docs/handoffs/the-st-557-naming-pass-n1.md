@@ -1,8 +1,8 @@
 # #557 — naming pass N1: boot, screens, input, sound
 
-> **Brief written 2026-12-26 on the #556 docs tip (base `2158e5d8` once #556 lands; host
-> `7aecd6e9d21c`)**, after **#556** closed (the body's shared structures declared: 19 struct types,
-> 3 enums, `the-st-software` `b38a32e`). Ticket **#557** (map #549), open, unassigned. Design:
+> **Brief written 2026-12-26 on the #556 merge (base `8ded6d2e`; host `7aecd6e9d21c`)**, after
+> **#556** closed (the body's shared structures declared: 19 struct types, 3 enums,
+> `the-st-software` `b38a32e`). Ticket **#557** (map #549), open, unassigned. Design:
 > `design/analysis-toolchain.md` §5.5.8–§5.5.12 and the **Landed (#556)** note in §5.5.14.
 
 ## Next ticket

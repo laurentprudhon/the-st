@@ -12,6 +12,9 @@ gates are green (`check-reversec` 138 ok — one new row for the compiler slice 
 
 Host `7aecd6e9d21c`, 2026-12-26. Base `c8d74a19` (#555's closing docs tip); worktree
 `/opt/data/the-st-wt/556-shared-structs-and-tables`, branch `556-shared-structs-and-tables`.
+**Landed as `8ded6d2e`** (PR #601): the merge of `origin/main` `2158e5d8` (docs-only: #600's
+brief) into the docs tip `d4a2ca57`; the merged tree is `bd944be2`'s, every gate row above
+re-taken on it.
 
 ## What landed
 

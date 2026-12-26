@@ -2,7 +2,8 @@
 
 > **Closed 2026-12-26 on host `7aecd6e9d21c`**: the body's records are typed and placed in
 > `the-st-software` (`b38a32e`); the compiler slice and its check landed in `the-st` as
-> `bd858ccb`. Base `c8d74a19`. The record is
+> `bd858ccb`, merged as **`8ded6d2e`** (PR #601, the merge of `origin/main` `2158e5d8` into the
+> docs tip `d4a2ca57`). Base `c8d74a19`. The record is
 > `docs/handoffs/the-st-556-after-shared-structs-and-tables.md`; the next pass's brief is
 > `docs/handoffs/the-st-557-naming-pass-n1.md`. Numbers below were re-taken on `b38a32e`.
 
