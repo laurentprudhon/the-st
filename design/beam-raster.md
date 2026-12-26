@@ -308,7 +308,11 @@ public sealed class BeamField
 
 - `Signal.Length == DurationTicks`; the lines tile the arena with no gap or overlap; each line's cells are
   the colours on the pins at its ticks: a low-res pixel is **4 equal cells**, medium **2**, mono **1**;
-  border cells are palette colour 0's then-current value (0 in mono); blanking cells are 0.
+  border cells are palette colour 0's then-current value (0 in mono); blanking cells are 0. A colour-0
+  store inside a line adds a border edge **beside** the line's carried colour (the tick-0 edge):
+  the cells before the store's tick keep the colour the line opened in, the cells after it take the
+  new one — the tick-0 edge is never overwritten (#583). A store at the line's own tick rewrites
+  that tick-0 edge.
 - **No per-line mode value:** a line can carry several plane modes (a `$FF8260`/`$FF8261` store at its
   cycle, a mode-3 stop, a stabiliser switch, a mid-line resolution change). `Modes` is the coalesced list
   of `(StartTick, Ticks, Mode)` spans that tiles `[0, Ticks)`, so "the mode at tick k" is the span
