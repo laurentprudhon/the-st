@@ -4,6 +4,16 @@ Written 2026-12-25 on branch `492-ask-c` off `origin/main` `3241669c` (docs only
 change). Sixth sitting of #492. Brief: `docs/handoffs/the-st-492-braindamage-after-3d.md`;
 previous record: `docs/handoffs/the-st-492-after-the-vbl-request.md`.
 
+> **Correction — 2026-12-25 (#540).** The dot-sphere render is measured equal on both machines:
+> the-st 154 724 clocks, Hatari 154 748 (+24, 0.016 %) — 302.20 vs 302.24 lines of 313, both
+> VBL-locked at two fields an iteration (`docs/handoffs/the-st-540-after-contention-render.md` §3).
+> **Hatari's render does not cross the boundary either**, so the offset this record attributed to
+> the dot-sphere is not made there: at frame 10 000 the section's own loop counter `$922` reads
+> 230 (the-st) against 252 (Hatari) on entry — 22 fields made **before** the section. The `$1FFE`
+> pair the §3 grid read at those frames is a stale terrain word (the dot-sphere's hook `$828`
+> writes only `$864`). **#544** carries the drift. The §2 byte-level agreement (matched on the
+> demo's counters) stands.
+
 **Verdict: ask C is not a rendering defect.** The terrain (frames 11 100–11 700) and the cloth
 (12 400–13 200) show the same pictures in both machines once the comparison is anchored on the
 demo's **own counters** rather than on `frame = hit + 6 216`; at the same counter value the RAM
@@ -12,7 +22,8 @@ by **31 fields** (terrain) and **44 fields** (cloth) because the demo's own time
 fields per section: its per-field loops wait on a VBL *flag* (`bsr $818`, hook `$828` sets
 `$864 = −1`) — a render that overruns a field silently loses one — and the-st's render in the
 section before the terrain (the dot sphere, ~9 800–10 238) measures **302.2 lines of 313**, so
-it stays VBL-locked while Hatari's overruns and free-runs. (Corrected 2026-12-25 with
+it stays VBL-locked — and Hatari's measures 154 748 clocks = 302.24 lines and stays VBL-locked too
+(#540). (Corrected 2026-12-25 with
 `analysis-cli trace-spans`, #541: the render is 618 896 ticks = 302.20 lines; the scratch parse
 that first quoted 617 456 / 301.49 paired spin iterations one short.)
 
@@ -48,24 +59,29 @@ number of fields for the same amount of work.
 - The residual colour difference in the sheets is the known 3-bit-cube conversion of
   `picture-F.ppm` against Hatari's BMP palette, not a palette defect.
 
-## 3. Where the offset enters — the dot-sphere section
+## 3. Where the offset enters — not the dot-sphere render: the offset precedes the section
 
-A grid of RAM pairs (the-st frame `F` against Hatari hit `F − 6 215`, `hatari-shots.py` dumps):
+A grid of RAM pairs (the-st frame `F` against Hatari hit `F − 6 215`, `hatari-shots.py` dumps).
+Before the terrain `$1FFE` is a stale word (the terrain's hook is installed later), so the
+dot-sphere's own state is its loop counter `$922` (`subq.w #2,$922`) and the installed vector
+`$74`; `$1FFE` measures the terrain from 10 500 on:
 
-| the-st frame | Hatari hit | the-st `$1FFE` | Hatari `$1FFE` | gap |
-|---|---|---|---|---|
-| 10 000 | 3 785 | `$0046` | `$0046` | 0 |
-| 10 500 | 4 285 | `$0106` (262) | `$00EF` (239) | **+23** |
-| 10 516 | 4 301 | `$0116` | `$00FF` | +23 |
-| 10 716 | 4 501 | `$01DE` | `$01C7` | +23 |
-| 10 900 | 4 685 | `$0264` | `$024D` | +23 |
-| terrain start | | reset at 10 936 | reset at 10 967 | **+31** |
-| 12 356 / 12 400 | 6 184 | `$604F = $92` | `$604F = $92` at 12 400 | **+44** |
+| the-st frame | Hatari hit | the-st | Hatari | `$74` both | gap |
+|---|---|---|---|---|---|
+| 8 500 | 2 285 | `$922 = $01F2` | `$922 = $01F2` | `$00FA` | 0 |
+| 9 000 | 2 785 | `$922 = $01F2` | `$922 = $01F2` | `$D9CC` | 0 |
+| 9 500 | 3 285 | `$922 = $01F2` | `$922 = $01F2` | `$D9CC` | 0 |
+| 10 000 | 3 785 | **`$922 = $00E6` (230)** | **`$922 = $00FC` (252)** | `$828` | **+22** |
+| 10 500 | 4 285 | `$1FFE = $0106` (262) | `$1FFE = $00EF` (239) | `$810A` | **+23** |
+| 10 900 | 4 685 | `$1FFE = $0264` | `$1FFE = $024D` | `$810A` | +23 |
+| terrain start | | reset at 10 936 | reset at 10 967 | | +31 |
+| 12 356 / 12 400 | 6 184 | `$604F = $92` | `$604F = $92` at 12 400 | | **+44** |
 
-Up to frame 10 000 the two machines' state agrees (only the screen banks being drawn differ);
-the first gap appears at 10 500 and is 23 fields — so the offset is made in the section between
-(≈9 800–10 238, the dot sphere), and grows further in the sections between it and the terrain
-(+8) and between the terrain and the cloth (+13).
+Up to frame 9 500 the two machines' state agrees (only the screen banks being drawn differ); at
+10 000, in the dot sphere, the-st is 22 fields (11 iterations) ahead with the same vector `$828`.
+The dot-sphere render's duration is the same on both machines (#540), so the offset is made
+**before** the section, between frame 9 500 and the loop's entry; the terrain's +23 and the
+cloth's +44 are that offset carried forward. **#544** carries the search.
 
 **The mechanism, in the demo's own code** (disassembled from the RAM dumps):
 
@@ -80,8 +96,8 @@ the first gap appears at 10 500 and is 23 fields — so the offset is made in th
   the wait's spin at `$818` is 210 passes, **23 552 ticks** (104 a pass); the render `$7B0` →
   `$7DC` is **618 896 ticks = 154 724 CPU clocks = 302.20 lines of 313 = 0.9655 field**, 10.8
   lines to the boundary. So here the render fits with ~10.8 lines to spare and the demo stays
-  VBL-locked; Hatari's slightly longer render crosses the boundary and free-runs — the same demo,
-  23 fields later by the time the section ends.
+  VBL-locked; Hatari's render measures 154 748 clocks = 302.24 lines and stays VBL-locked too
+  (#540) — the offset is not this render's.
 
 ## 4. What it is and what it is not
 
@@ -96,11 +112,13 @@ the first gap appears at 10 500 and is 23 fields — so the offset is made in th
 
 ## 5. Residue
 
-Whether the-st's **302.2-line** render is what silicon does is not settled here — the number
-is our own cycle model's (instruction timing is MAME-exact; the bus/video contention during the
-effect is the model's). Hatari needs ~4 % more for its render to cross the 313-line boundary.
-No machine change is asked for from this sitting; the measurement is recorded so a later
-contention question can start from it.
+Settled by #540 (`docs/handoffs/the-st-540-after-contention-render.md`): the-st's **302.2-line**
+render is the documented contention model's output — 146 080 instruction-entry clocks + 8 644
+clocks of one HOG blit (2 160 words × 4 + 4 grant) + 0 video/sound contention — and Hatari's
+render, measured directly, is 154 748 clocks (+24): it does not cross the boundary either. The
+demo's 22-field offset at frame 10 000 is made before the dot-sphere (its loop counter `$922`
+differs on entry); **#544** carries the search. No machine change was asked for from either
+sitting.
 
 ## 6. Files and how it was measured (scratch, `/opt/data/cache/scratch-askc/`)
 
