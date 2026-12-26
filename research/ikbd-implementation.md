@@ -254,7 +254,13 @@ disassembly prints it in column order with the keys' names beside it.[72]
 `documented` The relative record is "a three byte record of the form (regardless of keyboard mode)":
 `%111110xy` — where **`y` is the right button and `x` is the left** — then ΔX, then ΔY as two's complement
 integers.[63] `derived` In bit terms the header is `$F8 | (right << 0) | (left << 1)`, which is what Hatari
-builds and what EmuTOS's `RIGHT_BUTTON_DOWN 0x01` / `LEFT_BUTTON_DOWN 0x02` decode.[64][65]
+builds and what EmuTOS's `RIGHT_BUTTON_DOWN 0x01` / `LEFT_BUTTON_DOWN 0x02` decode.[64][65] `corrected`
+Those two bits are **DR2's line state, not two mouse-only flags**: the Read Mouse routine at `$FB8E` reads
+`DR2 & $06` at `$FB9E` into `$C0` (0 = closed, stored inverted), its comment naming the wiring — bit 1 the
+left button *or port 0's trigger*, bit 2 the right button *or port 1's trigger* — so a joystick's fire closes
+the same line and `$F568`/`$F581` (`ldaa $C0; lsra; oraa #$F8`) put it in the header (`$F9` port 1, `$FA`
+port 0). A pad's fire therefore reports as a mouse button record as well as the stick's `$FF`/`$FE` bit 7, and
+the model's `ButtonState` is that `$C0` byte (#586).
 
 `documented` Three consequences the guide states in one paragraph:[63]
 - **resolution is never traded for the threshold** — "regardless of the threshold, all bits of resolution are
