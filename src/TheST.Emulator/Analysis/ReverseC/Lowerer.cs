@@ -24,10 +24,28 @@ public sealed class LowerEnv
     public string File { get; set; } = Parser.StatementsFile;
     public int Line { get; set; }
     public Dictionary<string, long> Consts { get; set; } = new();
+
+    /// <summary>The declared width (bytes) of each constant: an enumerator's underlying width or a typed const.</summary>
+    public Dictionary<string, int> ConstWidths { get; set; } = new();
+
     public Dictionary<string, int> StructSizes { get; set; } = new();
+    public Dictionary<string, RStruct> Structs { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The function's current bindings (parameters and the local declarations seen so far).</summary>
+    public Dictionary<string, Binding> Bindings { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The unit's typed global variables (placed data declarations); each function's scope starts from these.</summary>
+    public Dictionary<string, Binding> GlobalBindings { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The frame an <c>enter_frame(An, d)</c> established, for the stack-slot check (-1: no frame).</summary>
+    public int FrameRegister { get; set; } = -1;
+    public int FrameDisplacement { get; set; }
 
     /// <summary>Labels, functions and placed data names to addresses; a null answer is an unknown name.</summary>
     public Func<string, uint?> Symbols { get; set; } = _ => null;
+
+    /// <summary>Whether a name is a declared symbol (data, function, global label) — strict even in pass 1.</summary>
+    public Func<string, bool>? IsKnownName { get; set; }
 
     public LowerEnv Clone() => new()
     {
@@ -38,8 +56,15 @@ public sealed class LowerEnv
         File = File,
         Line = Line,
         Symbols = Symbols,
+        IsKnownName = IsKnownName,
         Consts = new Dictionary<string, long>(Consts),
-        StructSizes = new Dictionary<string, int>(StructSizes)
+        ConstWidths = new Dictionary<string, int>(ConstWidths),
+        StructSizes = new Dictionary<string, int>(StructSizes),
+        Structs = new Dictionary<string, RStruct>(Structs, StringComparer.Ordinal),
+        Bindings = new Dictionary<string, Binding>(Bindings, StringComparer.Ordinal),
+        GlobalBindings = new Dictionary<string, Binding>(GlobalBindings, StringComparer.Ordinal),
+        FrameRegister = FrameRegister,
+        FrameDisplacement = FrameDisplacement
     };
 }
 
@@ -95,6 +120,511 @@ public static class Lowerer
     }
 
     // =========================================================================================
+    // v2 function scope: parameters, locals and the frame check (design §5.5.3–§5.5.6)
+    // =========================================================================================
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    static void FailAt(LowerEnv env, int line, string message)
+    {
+        throw new ReverseCException("compile", env.File, line, message);
+    }
+
+    static string RegisterNameOf(int register) => register == 7 ? "sp" : "a" + register.ToString(CultureInfo.InvariantCulture);
+
+    static string LocationText(RPlacement place) => place.Kind switch
+    {
+        RPlacementKind.Absolute => "0x" + place.Address.ToString("X8", CultureInfo.InvariantCulture),
+        RPlacementKind.DataRegister => "d" + place.Register.ToString(CultureInfo.InvariantCulture),
+        RPlacementKind.AddressRegister => RegisterNameOf(place.Register),
+        RPlacementKind.StackSlot => RegisterNameOf(place.Register) + (place.Offset >= 0 ? " + " : " - ") +
+                                    Math.Abs(place.Offset).ToString(CultureInfo.InvariantCulture),
+        RPlacementKind.Flag => place.Flag ?? "flag",
+        _ => "?"
+    };
+
+    static bool SameLocation(RPlacement a, RPlacement b)
+    {
+        if (a.Kind != b.Kind)
+        {
+            return false;
+        }
+
+        return a.Kind switch
+        {
+            RPlacementKind.Absolute => a.Address == b.Address,
+            RPlacementKind.DataRegister => a.Register == b.Register,
+            RPlacementKind.AddressRegister => a.Register == b.Register,
+            RPlacementKind.StackSlot => a.Register == b.Register && a.Offset == b.Offset,
+            RPlacementKind.Flag => a.Flag == b.Flag,
+            _ => false
+        };
+    }
+
+    static Binding MakeBinding(string name, ReverseCType type, RPlacement place, int arrayLength, bool isUntil,
+        int line, bool isParameter, string mode, LowerEnv env, bool isGlobal = false)
+    {
+        int elementBytes = TypeBytes(type, env);
+        if (type.Kind == ReverseCTypeKind.Void)
+        {
+            FailAt(env, line, $"'{name}' cannot be void");
+        }
+
+        if (elementBytes is not (1 or 2 or 4))
+        {
+            if (place.Kind is RPlacementKind.DataRegister or RPlacementKind.AddressRegister)
+            {
+                FailAt(env, line, $"'{name}' is '{type.Render()}' ({elementBytes} bytes); a register holds 1, 2 or 4 bytes");
+            }
+
+            if (elementBytes <= 0)
+            {
+                FailAt(env, line, $"'{name}' has no size ('{type.Render()}')");
+            }
+        }
+
+        bool isArray = arrayLength > 0 || isUntil;
+        int total = isArray ? elementBytes * Math.Max(1, arrayLength) : elementBytes;
+
+        switch (place.Kind)
+        {
+            case RPlacementKind.DataRegister:
+                if (isArray)
+                {
+                    FailAt(env, line, $"a register placement cannot be an array ('{name}')");
+                }
+
+                if (type.Kind == ReverseCTypeKind.Struct || type.Kind == ReverseCTypeKind.Enum)
+                {
+                    if (type.Kind == ReverseCTypeKind.Struct)
+                    {
+                        FailAt(env, line, $"a struct cannot live in a data register ('{name}')");
+                    }
+                }
+
+                if (elementBytes is not (1 or 2 or 4))
+                {
+                    FailAt(env, line, $"'{name}' is {elementBytes} bytes; a data register holds 1, 2 or 4 bytes");
+                }
+
+                if (place.RegisterAliasSize > 0 && place.RegisterAliasSize != elementBytes)
+                {
+                    FailAt(env, line,
+                        $"the placement alias is {place.RegisterAliasSize} byte(s), '{name}' is {elementBytes} byte(s) ({type.Render()})");
+                }
+
+                break;
+
+            case RPlacementKind.AddressRegister:
+                if (isArray)
+                {
+                    FailAt(env, line, $"a register placement cannot be an array ('{name}')");
+                }
+
+                if (elementBytes != 4)
+                {
+                    FailAt(env, line, "an address register holds an address; declare a pointer or u32");
+                }
+
+                break;
+
+            case RPlacementKind.StackSlot:
+            {
+                long low = place.Offset;
+                long high = low + total;
+                if (place.Offset < 0)
+                {
+                    if (env.FrameRegister != place.Register)
+                    {
+                        FailAt(env, line,
+                            $"stack slot {LocationText(place)} of '{name}' is below the frame pointer but the function has no enter_frame({RegisterNameOf(place.Register)}, …) frame");
+                    }
+
+                    if (low < env.FrameDisplacement || high > 0)
+                    {
+                        FailAt(env, line,
+                            $"stack slot {LocationText(place)} of '{name}' ({total} byte(s)) is outside the frame " +
+                            $"{RegisterNameOf(env.FrameRegister)} {env.FrameDisplacement}..0");
+                    }
+                }
+
+                break;
+            }
+
+            case RPlacementKind.Flag:
+                if (!isParameter)
+                {
+                    FailAt(env, line, $"flag '{name}' is only a function parameter (out bool {name} @ flag)");
+                }
+
+                if (type.Kind != ReverseCTypeKind.Bool)
+                {
+                    FailAt(env, line, $"a flag output is bool, '{name}' is '{type.Render()}'");
+                }
+
+                if (place.Flag is not ("c" or "v" or "z" or "n" or "x"))
+                {
+                    FailAt(env, line, $"flag '{place.Flag}' does not exist: the flags are c, v, z, n, x");
+                }
+
+                if (isArray)
+                {
+                    FailAt(env, line, $"a flag output cannot be an array ('{name}')");
+                }
+
+                elementBytes = 1;
+                break;
+        }
+
+        return new Binding
+        {
+            Name = name,
+            Type = type,
+            Place = place,
+            IsArray = isArray,
+            ArrayCount = arrayLength,
+            ElementBytes = elementBytes,
+            Signed = type.Signed,
+            IsParameter = isParameter,
+            IsGlobal = isGlobal,
+            Mode = mode,
+            Line = line
+        };
+    }
+
+    /// <summary>Register a top-level placed declaration as a typed global variable (parameters and locals shadow it).</summary>
+    public static void DeclareGlobal(RDataDecl declaration, LowerEnv env)
+    {
+        if (declaration.Place is null || declaration.Place.Kind != RPlacementKind.Absolute)
+        {
+            return;
+        }
+
+        Binding binding = MakeBinding(declaration.Name, declaration.Type, declaration.Place, declaration.ArrayLength,
+            declaration.IsUntil, declaration.Line, isParameter: false, mode: "global", env, isGlobal: true);
+        env.GlobalBindings[binding.Name] = binding;
+    }
+
+    /// <summary>A function-local declaration in the statement stream: validates and binds it, emits nothing.</summary>
+    public static void DeclareLocal(RDataDecl declaration, LowerEnv env)
+    {
+        if (declaration.Place is null)
+        {
+            FailAt(env, declaration.Line, $"local declaration '{declaration.Name}' needs a placement");
+        }
+
+        if (declaration.IsUntil)
+        {
+            FailAt(env, declaration.Line, "a local array needs an explicit count ([until …] reads the image)");
+        }
+
+        int line = declaration.Line;
+        Binding binding = MakeBinding(declaration.Name, declaration.Type, declaration.Place!, declaration.ArrayLength,
+            declaration.IsUntil, line, isParameter: false, mode: "local", env);
+        if (binding.Place.Kind == RPlacementKind.Flag)
+        {
+            FailAt(env, line, $"flag '{binding.Name}' is only a function parameter (out bool {binding.Name} @ flag)");
+        }
+
+        if (env.Bindings.TryGetValue(binding.Name, out Binding? sameName))
+        {
+            if (sameName.IsParameter)
+            {
+                FailAt(env, line, $"'{binding.Name}' is already a parameter");
+            }
+
+            env.Bindings.Remove(binding.Name);
+        }
+
+        foreach (Binding existing in env.Bindings.Values.ToList())
+        {
+            if (!SameLocation(existing.Place, binding.Place) || existing.IsGlobal)
+            {
+                continue;
+            }
+
+            if (existing.IsParameter)
+            {
+                FailAt(env, line,
+                    $"two bindings of one location: parameter '{existing.Name}' and local '{binding.Name}' both use {LocationText(binding.Place)}");
+            }
+
+            bool registerAlias = binding.Place.Kind is RPlacementKind.DataRegister or RPlacementKind.AddressRegister;
+            if (!registerAlias)
+            {
+                FailAt(env, line,
+                    $"two bindings of one location: '{existing.Name}' and '{binding.Name}' both use {LocationText(binding.Place)}");
+            }
+
+            // A register alias declared again replaces the previous alias for all following lines.
+            env.Bindings.Remove(existing.Name);
+        }
+
+        env.Bindings[binding.Name] = binding;
+    }
+
+    static IEnumerable<RStmt> FlattenStatements(ImmutableArray<RStmt> statements)
+    {
+        if (statements.IsDefaultOrEmpty)
+        {
+            yield break;
+        }
+
+        foreach (RStmt statement in statements)
+        {
+            if (statement is RBlock block)
+            {
+                foreach (RStmt inner in FlattenStatements(block.Statements))
+                {
+                    yield return inner;
+                }
+            }
+            else
+            {
+                yield return statement;
+            }
+        }
+    }
+
+    static bool NameResolvable(string name, LowerEnv env)
+    {
+        if (env.IsKnownName is not null)
+        {
+            if (env.IsKnownName(name))
+            {
+                return true;
+            }
+        }
+        else if (env.Symbols(name) is not null)
+        {
+            return true;
+        }
+
+        return env.Consts.ContainsKey(name) || env.StructSizes.ContainsKey(name) ||
+               MachineObjects.TryParseRegister(name, out _, out _, out _, out _) || MachineObjects.IsFlag(name);
+    }
+
+    /// <summary>Reset the function's binding scope: parameters bound, frame pre-scanned, uses and result checked.</summary>
+    public static void BindFunctionScope(RFunction function, LowerEnv env)
+    {
+        env.Bindings.Clear();
+        foreach (KeyValuePair<string, Binding> global in env.GlobalBindings)
+        {
+            env.Bindings[global.Key] = global.Value;
+        }
+
+        env.FrameRegister = -1;
+        env.FrameDisplacement = 0;
+
+        foreach (RStmt statement in FlattenStatements(function.Body))
+        {
+            if (statement is RCallStmt { Name: "enter_frame" } call && call.Args.Length == 2 &&
+                call.Args[0] is RIdent frameIdent)
+            {
+                int reg = -1;
+                if (AnRegister(frameIdent.Name, out int rawRegister))
+                {
+                    reg = rawRegister;
+                }
+
+                if (reg >= 0 && TryEvalValue(call.Args[1], env, false, out long displacement))
+                {
+                    env.FrameRegister = reg;
+                    env.FrameDisplacement = (int)displacement;
+                    break;
+                }
+            }
+        }
+
+        foreach (RParam parameter in function.Params.IsDefault ? ImmutableArray<RParam>.Empty : function.Params)
+        {
+            Binding binding = MakeBinding(parameter.Name, parameter.Type, parameter.Place, 0, false, parameter.Line,
+                isParameter: true, parameter.Mode, env);
+            if (parameter.Type.Kind == ReverseCTypeKind.Void)
+            {
+                FailAt(env, parameter.Line, $"parameter '{parameter.Name}' cannot be void");
+            }
+
+            foreach (Binding existing in env.Bindings.Values)
+            {
+                if (existing.IsGlobal)
+                {
+                    continue;
+                }
+
+                if (existing.Name == binding.Name)
+                {
+                    FailAt(env, parameter.Line, $"parameter '{parameter.Name}' is declared twice");
+                }
+
+                if (SameLocation(existing.Place, binding.Place))
+                {
+                    FailAt(env, parameter.Line,
+                        $"two bindings of one location: '{existing.Name}' and '{parameter.Name}' both use {LocationText(binding.Place)}");
+                }
+            }
+
+            env.Bindings[binding.Name] = binding;
+        }
+
+        if (function.Tbd)
+        {
+            return;
+        }
+
+        if (function.ResultType is not null && function.ResultType.Kind != ReverseCTypeKind.Void)
+        {
+            int resultBytes = TypeBytes(function.ResultType, env);
+            if (resultBytes is not (1 or 2 or 4))
+            {
+                FailAt(env, function.Line,
+                    $"the result type '{function.ResultType.Render()}' is {resultBytes} bytes; the result is in d0 (1, 2 or 4 bytes)");
+            }
+        }
+
+        foreach (string name in function.Uses.IsDefault ? ImmutableArray<string>.Empty : function.Uses)
+        {
+            if (!NameResolvable(name, env))
+            {
+                FailAt(env, function.Line, $"uses names unknown symbol '{name}'");
+            }
+        }
+    }
+
+    // =========================================================================================
+    // v2 statement spellings: enter_frame, leave_frame, push, pop, dbranch (design §5.5.4–§5.5.5)
+    // =========================================================================================
+
+    static int ResolveAddressRegister(RExpr expr, LowerEnv env, string name)
+    {
+        if (expr is RIdent ident)
+        {
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding) &&
+                binding.Place.Kind == RPlacementKind.AddressRegister)
+            {
+                return binding.Place.Register;
+            }
+
+            if (AnRegister(ident.Name, out int register))
+            {
+                return register;
+            }
+        }
+
+        Fail(env, $"{name} needs an address register (a0..a6 or sp)");
+        return 0;
+    }
+
+    static void LowerV2Call(string name, ImmutableArray<RExpr> args, LowerEnv env, LowerOutcome outcome)
+    {
+        uint address = env.Address;
+        switch (name)
+        {
+            case "enter_frame":
+            {
+                Need(args, 2, name, env);
+                int an = ResolveAddressRegister(args[0], env, name);
+                int displacement = ConstArgument(args[1], env, name);
+                if (displacement < short.MinValue || displacement > short.MaxValue)
+                {
+                    Fail(env, $"link displacement {displacement} is outside -32768..32767");
+                }
+
+                Emit(outcome, Instr(M68000.Family.Link, 2, address,
+                    new Operand(OperandKind.AddressRegister, Register: an, Displacement: (short)displacement)), env);
+                return;
+            }
+
+            case "leave_frame":
+            {
+                Need(args, 1, name, env);
+                int an = ResolveAddressRegister(args[0], env, name);
+                Emit(outcome, Instr(M68000.Family.Unlk, 2, address, new Operand(OperandKind.AddressRegister, Register: an)), env);
+                return;
+            }
+
+            case "push":
+            {
+                Need(args, 1, name, env);
+                int width = WidthOf(args[0], env);
+                if (width == 0)
+                {
+                    Fail(env, "push's operand has no width: declare it or write d0w");
+                }
+
+                if (width is not (1 or 2 or 4))
+                {
+                    Fail(env, $"push's operand is {width} bytes — not a byte, word or long");
+                }
+
+                int s = SizeCodeOfBytes(width);
+                Resolved source = ResolveOperand(args[0], s, s, env, 1);
+                if (source.Operand.Kind == OperandKind.AddressRegister && s == 0)
+                {
+                    Fail(env, "move.b cannot read an address register");
+                }
+
+                if (!source.Register && !source.Memory && source.Operand.Kind != OperandKind.Immediate)
+                {
+                    Fail(env, "push's operand is a register, a memory lvalue or a constant");
+                }
+
+                Emit(outcome, Instr(M68000.Family.Move, s, address, source.Operand,
+                    new Operand(OperandKind.PreDecrement, Register: 7)), env);
+                return;
+            }
+
+            case "pop":
+            {
+                Need(args, 1, name, env);
+                Target target = ClassifyTarget(args[0], env, 1);
+                if (target.IsAddrReg)
+                {
+                    Emit(outcome, Instr(M68000.Family.Movea, 2, address,
+                        new Operand(OperandKind.PostIncrement, Register: 7), target.Operand), env);
+                    return;
+                }
+
+                if (target.Bytes <= 0)
+                {
+                    Fail(env, "pop's target has no width");
+                }
+
+                int s = target.SizeCode >= 0 ? target.SizeCode : SizeCodeOfBytes(target.Bytes);
+                Emit(outcome, Instr(M68000.Family.Move, s, address,
+                    new Operand(OperandKind.PostIncrement, Register: 7), target.Operand), env);
+                return;
+            }
+
+            case "dbranch":
+            {
+                Need(args, 3, name, env);
+                (int register, int sizeCode) = DataRegisterArgument(args[0], env, name);
+                if (sizeCode != 1)
+                {
+                    Fail(env, "dbranch's counter is a 16-bit register alias (d0w or a declared word variable)");
+                }
+
+                int condition = ConditionOf(args[1], env);
+                uint target = TargetAddress(args[2], env);
+                var instruction = new Instruction
+                {
+                    Address = address,
+                    Family = M68000.Family.Dbcc,
+                    Size = 1,
+                    Condition = condition,
+                    BranchWord = true,
+                    Target = target,
+                    Operands = ImmutableArray.Create(new Operand(OperandKind.DataRegister, Register: register))
+                };
+                Emit(outcome, instruction, env);
+                return;
+            }
+        }
+
+        Fail(env, $"unknown v2 call '{name}'");
+    }
+
+    // =========================================================================================
     // dispatch
     // =========================================================================================
 
@@ -112,7 +642,11 @@ public static class Lowerer
                 LowerIncDec(incDec, env, outcome);
                 break;
             case RCallStmt call:
-                if (SugarRegistry.TryFind(call.Name, out SugarEntry sugar))
+                if (call.Name is "enter_frame" or "leave_frame" or "push" or "pop" or "dbranch")
+                {
+                    LowerV2Call(call.Name, call.Args, env, outcome);
+                }
+                else if (SugarRegistry.TryFind(call.Name, out SugarEntry sugar))
                 {
                     LowerSugarCall(sugar, call.Args, env, outcome);
                 }
@@ -124,6 +658,9 @@ public static class Lowerer
                 break;
             case RGoto or RIf or RWhile or RDoWhile or RFor:
                 LowerSugar(statement, env, outcome);
+                break;
+            case RLocalDecl local:
+                DeclareLocal(local.Declaration, env);
                 break;
             case RBlock block:
             {
@@ -276,7 +813,11 @@ public static class Lowerer
     // =========================================================================================
 
     internal sealed record Resolved(Operand Operand, int Bytes, ReverseCType? Type, bool Memory, bool Register,
-                                    int AliasSizeCode);
+                                    int AliasSizeCode, bool Signed = false);
+
+    /// <summary>A resolved memory lvalue: its operand, type and the field it names (for width errors).</summary>
+    internal sealed record MemRef(Operand Operand, ReverseCType Type, int Bytes, bool Signed, string Name,
+                                  bool IsField, string? StructName);
 
     /// <summary>Evaluate a constant or symbol expression (an initializer value) against the environment.</summary>
     internal static bool TryEvaluate(RExpr expr, LowerEnv env, out long value) => TryEvalValue(expr, env, true, out value);
@@ -315,6 +856,8 @@ public static class Lowerer
 
                 value = unary.Op switch { '-' => -operand, '+' => operand, '~' => ~operand, _ => 0 };
                 return unary.Op is '-' or '+' or '~';
+            case RCast cast:
+                return TryEvalValue(cast.Value, env, allowSymbols, out value);
             case RBinary binary:
             {
                 if (!TryEvalValue(binary.Left, env, allowSymbols, out long left) ||
@@ -365,6 +908,782 @@ public static class Lowerer
             : new Operand(OperandKind.AbsoluteLong, Value: value, EffectiveAddress: value & 0x00FF_FFFF);
     }
 
+    // =========================================================================================
+    // v2 declarations, bindings and typed operands (design §5.5)
+    // =========================================================================================
+
+    static char SizeLetter(int bytes) => bytes switch { 1 => 'b', 2 => 'w', 4 => 'l', _ => '?' };
+
+    static int LiteralWidthOf(RExpr expr, LowerEnv env) => expr switch
+    {
+        RNumber number => number.Width,
+        RUnary { Op: '-' or '+' } unary => LiteralWidthOf(unary.Operand, env),
+        RCast cast => TypeBytes(cast.Type, env),
+        _ => 0
+    };
+
+    static bool IsTypedValue(RExpr expr, LowerEnv env)
+    {
+        if (LiteralWidthOf(expr, env) > 0)
+        {
+            return true;
+        }
+
+        return expr is RIdent ident && env.ConstWidths.ContainsKey(ident.Name);
+    }
+
+    static void CheckLiteralFits(RExpr expr, long value, int width, LowerEnv env)
+    {
+        if (width <= 0)
+        {
+            return;
+        }
+
+        long min = -(1L << (width * 8 - 1));
+        long max = (1L << (width * 8)) - 1;
+        if (value < min || value > max)
+        {
+            Fail(env, $"{value}{SizeLetter(width)} does not fit {width * 8} bits");
+        }
+    }
+
+    static int WidthOf(RExpr expr, LowerEnv env)
+    {
+        switch (expr)
+        {
+            case RNumber number:
+                return number.Width;
+            case RUnary { Op: '-' or '+' } unary:
+                return WidthOf(unary.Operand, env);
+            case RCast cast:
+                return TypeBytes(cast.Type, env);
+            case RIdent ident:
+            {
+                if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+                {
+                    return binding.IsArray ? 0 : binding.ElementBytes;
+                }
+
+                if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out _, out int aliasSize, out _))
+                {
+                    if (kind == OperandKind.DataRegister)
+                    {
+                        return aliasSize >= 0 ? BytesOfSizeCode(aliasSize) : 0;
+                    }
+
+                    if (kind == OperandKind.AddressRegister)
+                    {
+                        return 4;
+                    }
+
+                    return 0;
+                }
+
+                if (MachineObjects.TryParseBareRegister(ident.Name, out _))
+                {
+                    return 0;
+                }
+
+                if (env.ConstWidths.TryGetValue(ident.Name, out int constWidth))
+                {
+                    return constWidth;
+                }
+
+                return 0;
+            }
+            case RDeref deref:
+                return TypeBytes(deref.Type.Pointee!, env);
+            case RMember member:
+            {
+                if (member.Base is RIdent { Name: "sr" })
+                {
+                    return 0;
+                }
+
+                (_, _, RField field) = FieldAccess(member, env);
+                return field.ArrayLength > 0 ? 0 : TypeBytes(field.Type, env);
+            }
+            case RArrow arrow:
+            {
+                (_, _, RField field) = FieldAccess(arrow, env);
+                return field.ArrayLength > 0 ? 0 : TypeBytes(field.Type, env);
+            }
+            case RIndex index:
+                return TypeBytes(ArrayElementInfo(index, env, out _, out _), env);
+            default:
+                return 0;
+        }
+    }
+
+    static void ResolveBindingLocation(Binding binding, LowerEnv env, out Operand operand, out bool memory,
+                                       out bool register, out bool dataRegister, out bool addressRegister)
+    {
+        operand = null!;
+        memory = register = dataRegister = addressRegister = false;
+        RPlacement place = binding.Place;
+        switch (place.Kind)
+        {
+            case RPlacementKind.Absolute:
+                operand = ClassifyAbsolute(place.Address);
+                memory = true;
+                break;
+            case RPlacementKind.StackSlot:
+                operand = new Operand(OperandKind.Displacement, Register: place.Register, Displacement: (short)place.Offset);
+                memory = true;
+                break;
+            case RPlacementKind.DataRegister:
+                operand = new Operand(OperandKind.DataRegister, Register: place.Register);
+                register = dataRegister = true;
+                break;
+            case RPlacementKind.AddressRegister:
+                operand = new Operand(OperandKind.AddressRegister, Register: place.Register);
+                register = addressRegister = true;
+                break;
+            case RPlacementKind.Flag:
+                Fail(env, $"'{binding.Name}' is a flag, not an operand");
+                break;
+        }
+    }
+
+    static ReverseCType FailType(LowerEnv env, RExpr expr)
+    {
+        Fail(env, "this expression has no declared type");
+        return null!;
+    }
+
+    static RStruct StructDef(ReverseCType type, LowerEnv env)
+    {
+        if (type.Kind != ReverseCTypeKind.Struct)
+        {
+            Fail(env, $"a field access needs a struct, found '{type.Render()}'");
+        }
+
+        if (!env.Structs.TryGetValue(type.StructName!, out RStruct? structure))
+        {
+            throw new ReverseCException("compile", env.File, env.Line, $"unknown struct '{type.StructName}'");
+        }
+
+        return structure;
+    }
+
+    static RField FieldDef(RStruct structure, string field, LowerEnv env, out int offset)
+    {
+        offset = 0;
+        foreach (RField candidate in structure.Fields)
+        {
+            if (candidate.Name == field)
+            {
+                return candidate;
+            }
+
+            offset += TypeBytes(candidate.Type, env) * Math.Max(1, candidate.ArrayLength);
+        }
+
+        Fail(env, $"field '{field}' is not in 'struct {structure.Name}'");
+        return null!;
+    }
+
+    static (RStruct Structure, int Offset, RField Field) FieldAccess(RExpr expr, LowerEnv env)
+    {
+        if (expr is RMember member)
+        {
+            if (member.Base is RIdent { Name: "sr" })
+            {
+                Fail(env, $"sr.{member.Field} is not a struct field");
+            }
+
+            ReverseCType baseType = TypeOfExpr(member.Base, env) ?? FailType(env, member.Base);
+            RStruct structure = StructDef(baseType, env);
+            RField field = FieldDef(structure, member.Field, env, out int offset);
+            return (structure, offset, field);
+        }
+
+        if (expr is RArrow arrow)
+        {
+            ReverseCType baseType = TypeOfExpr(arrow.Base, env) ?? FailType(env, arrow.Base);
+            if (baseType.Kind != ReverseCTypeKind.Pointer || baseType.Pointee is null ||
+                baseType.Pointee.Kind != ReverseCTypeKind.Struct)
+            {
+                Fail(env, $"'->' needs a pointer to a struct, found '{baseType.Render()}'");
+            }
+
+            RStruct structure = StructDef(baseType.Pointee, env);
+            RField field = FieldDef(structure, arrow.Field, env, out int offset);
+            return (structure, offset, field);
+        }
+
+        Fail(env, "not a field access");
+        return default;
+    }
+
+    static ReverseCType? TypeOfExpr(RExpr expr, LowerEnv env)
+    {
+        switch (expr)
+        {
+            case RIdent ident:
+                if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+                {
+                    return binding.IsArray ? null : binding.Type;
+                }
+
+                if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out _, out _, out ReverseCType regType) &&
+                    kind is OperandKind.DataRegister or OperandKind.AddressRegister)
+                {
+                    return regType;
+                }
+
+                return null;
+            case RDeref deref:
+                return deref.Type.Pointee;
+            case RCast cast:
+                return cast.Type;
+            case RMember member:
+            {
+                if (member.Base is RIdent { Name: "sr" })
+                {
+                    return null;
+                }
+
+                ReverseCType? baseType = TypeOfExpr(member.Base, env);
+                if (baseType is null || baseType.Kind != ReverseCTypeKind.Struct)
+                {
+                    return null;
+                }
+
+                RStruct structure = StructDef(baseType, env);
+                return FieldDef(structure, member.Field, env, out _).Type;
+            }
+            case RArrow arrow:
+            {
+                ReverseCType? baseType = TypeOfExpr(arrow.Base, env);
+                if (baseType is null || baseType.Kind != ReverseCTypeKind.Pointer || baseType.Pointee is null ||
+                    baseType.Pointee.Kind != ReverseCTypeKind.Struct)
+                {
+                    return null;
+                }
+
+                RStruct structure = StructDef(baseType.Pointee, env);
+                return FieldDef(structure, arrow.Field, env, out _).Type;
+            }
+            case RIndex index:
+                return ArrayElementInfo(index, env, out _, out _);
+            default:
+                return null;
+        }
+    }
+
+    static ReverseCType ArrayElementInfo(RIndex index, LowerEnv env, out int stride, out int count)
+    {
+        stride = 0;
+        count = 0;
+        RExpr b = index.Base;
+        if (b is RIdent id && env.Bindings.TryGetValue(id.Name, out Binding? binding))
+        {
+            if (binding.IsArray)
+            {
+                stride = binding.ElementBytes;
+                count = binding.ArrayCount;
+                return binding.Type;
+            }
+
+            if (binding.Type.Kind == ReverseCTypeKind.Pointer)
+            {
+                stride = TypeBytes(binding.Type.Pointee!, env);
+                return binding.Type.Pointee!;
+            }
+
+            Fail(env, $"'{id.Name}' is not an array or a pointer");
+            return null!;
+        }
+
+        if (b is RMember or RArrow)
+        {
+            (_, _, RField field) = FieldAccess(b, env);
+            if (field.ArrayLength > 0)
+            {
+                stride = TypeBytes(field.Type, env);
+                count = field.ArrayLength;
+                return field.Type;
+            }
+
+            if (field.Type.Kind == ReverseCTypeKind.Pointer)
+            {
+                stride = TypeBytes(field.Type.Pointee!, env);
+                return field.Type.Pointee!;
+            }
+
+            Fail(env, "the indexed field is neither an array nor a pointer");
+            return null!;
+        }
+
+        ReverseCType? baseType = TypeOfExpr(b, env);
+        if (baseType is not null && baseType.Kind == ReverseCTypeKind.Pointer)
+        {
+            stride = TypeBytes(baseType.Pointee!, env);
+            return baseType.Pointee!;
+        }
+
+        Fail(env, "an index needs an array or a pointer");
+        return null!;
+    }
+
+    static Operand AddOffset(Operand operand, int offset, LowerEnv env)
+    {
+        switch (operand.Kind)
+        {
+            case OperandKind.AbsoluteShort:
+            case OperandKind.AbsoluteLong:
+                return ClassifyAbsolute(unchecked(operand.EffectiveAddress + (uint)offset));
+            case OperandKind.Displacement:
+            {
+                long d = operand.Displacement + (long)offset;
+                if (d < short.MinValue || d > short.MaxValue)
+                {
+                    Fail(env, $"the displacement {d} is outside -32768..32767");
+                }
+
+                return operand with { Displacement = (short)d };
+            }
+            case OperandKind.AddressIndirect:
+            {
+                if (offset == 0)
+                {
+                    return operand;
+                }
+
+                if (offset < short.MinValue || offset > short.MaxValue)
+                {
+                    Fail(env, $"the displacement {offset} is outside -32768..32767");
+                }
+
+                return new Operand(OperandKind.Displacement, Register: operand.Register, Displacement: (short)offset);
+            }
+            case OperandKind.Indexed:
+            {
+                long d = operand.Displacement + (long)offset;
+                if (d < sbyte.MinValue || d > sbyte.MaxValue)
+                {
+                    Fail(env, $"the indexed displacement {d} is outside -128..127");
+                }
+
+                return operand with { Displacement = (short)d };
+            }
+            case OperandKind.AddressRegister:
+            {
+                if (offset == 0)
+                {
+                    return new Operand(OperandKind.AddressIndirect, Register: operand.Register);
+                }
+
+                if (offset < short.MinValue || offset > short.MaxValue)
+                {
+                    Fail(env, $"the displacement {offset} is outside -32768..32767");
+                }
+
+                return new Operand(OperandKind.Displacement, Register: operand.Register, Displacement: (short)offset);
+            }
+            default:
+                Fail(env, $"cannot add an offset to operand kind {operand.Kind}");
+                return null!;
+        }
+    }
+
+    static Operand ResolveStructBaseOperand(RExpr expr, LowerEnv env, int wordOffset)
+    {
+        if (expr is RIdent ident && env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+        {
+            if (binding.Type.Kind != ReverseCTypeKind.Struct)
+            {
+                Fail(env, $"'{ident.Name}' is not a struct");
+            }
+
+            if (binding.Place.Kind is RPlacementKind.DataRegister or RPlacementKind.AddressRegister or RPlacementKind.Flag)
+            {
+                Fail(env, $"a struct cannot live in a register ('{ident.Name}')");
+            }
+
+            ResolveBindingLocation(binding, env, out Operand op, out _, out _, out _, out _);
+            return op;
+        }
+
+        if (expr is RMember or RArrow or RIndex)
+        {
+            MemRef inner = ResolveMemoryAccess(expr, env, wordOffset);
+            if (inner.Type.Kind != ReverseCTypeKind.Struct)
+            {
+                Fail(env, $"'{inner.Name}' is not a struct");
+            }
+
+            return inner.Operand;
+        }
+
+        Fail(env, "field access on a non-memory struct");
+        return null!;
+    }
+
+    static Operand ResolvePointerRegister(RExpr expr, LowerEnv env)
+    {
+        if (expr is RIdent ident && env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+        {
+            if (binding.Type.Kind != ReverseCTypeKind.Pointer)
+            {
+                Fail(env, $"'{ident.Name}' is not a pointer");
+            }
+
+            if (binding.Place.Kind == RPlacementKind.AddressRegister)
+            {
+                return new Operand(OperandKind.AddressRegister, Register: binding.Place.Register);
+            }
+
+            Fail(env, $"the pointer '{ident.Name}' is not held in an address register; '->' reads through a register");
+        }
+
+        if (expr is RMember or RArrow or RIndex)
+        {
+            Fail(env, "chained pointer access is two instructions; put the pointer in an address register first");
+        }
+
+        Fail(env, "'->' needs a pointer held in an address register");
+        return null!;
+    }
+
+    static Operand ResolveFieldOperand(RExpr expr, LowerEnv env, int wordOffset, out RStruct structure,
+                                       out ReverseCType fieldType, out int arrayLength)
+    {
+        (structure, int offset, RField field) = FieldAccess(expr, env);
+        fieldType = field.Type;
+        arrayLength = field.ArrayLength;
+        Operand baseOperand = expr is RMember member
+            ? ResolveStructBaseOperand(member.Base, env, wordOffset)
+            : ResolvePointerRegister(((RArrow)expr).Base, env);
+        return AddOffset(baseOperand, offset, env);
+    }
+
+    static (int Register, bool Address, bool IsLong) FailIndexWidth(Binding binding, LowerEnv env)
+    {
+        Fail(env, $"the index '{binding.Name}' is {binding.ElementBytes} byte(s); an index is word or long");
+        return default;
+    }
+
+    static (int Register, bool Address, bool IsLong) ResolveIndexRegister(RExpr expr, LowerEnv env)
+    {
+        if (expr is RIdent id)
+        {
+            if (env.Bindings.TryGetValue(id.Name, out Binding? binding))
+            {
+                if (binding.Place.Kind == RPlacementKind.DataRegister)
+                {
+                    return binding.ElementBytes switch
+                    {
+                        2 => (binding.Place.Register, false, false),
+                        4 => (binding.Place.Register, false, true),
+                        _ => FailIndexWidth(binding, env)
+                    };
+                }
+
+                if (binding.Place.Kind == RPlacementKind.AddressRegister)
+                {
+                    return (binding.Place.Register, true, true);
+                }
+
+                Fail(env, $"the index '{id.Name}' is not held in a register");
+            }
+
+            if (MachineObjects.TryParseIndex(id.Name, out int reg, out bool addr, out bool isLong))
+            {
+                return (reg, addr, isLong);
+            }
+
+            if (MachineObjects.TryParseBareRegister(id.Name, out int bare))
+            {
+                Fail(env, $"the index '{id.Name}' has no width; write d{bare}w or d{bare}l");
+            }
+        }
+
+        Fail(env, "an index is a constant or a register (d0w/d0l or a word/long variable in a register)");
+        return default;
+    }
+
+    static MemRef ResolveMemoryAccess(RExpr expr, LowerEnv env, int wordOffset)
+    {
+        if (expr is RDeref deref)
+        {
+            ReverseCType pointee = deref.Type.Pointee!;
+            int derefBytes = TypeBytes(pointee, env);
+            if (derefBytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"operand type '{pointee.Render()}' is {derefBytes} bytes — not a byte, word or long");
+            }
+
+            Operand derefOperand = ResolveAddress(deref.Address, env, wordOffset);
+            return new MemRef(derefOperand, pointee, derefBytes, pointee.Signed, "the dereference", false, null);
+        }
+
+        if (expr is RMember or RArrow)
+        {
+            Operand fieldOperand = ResolveFieldOperand(expr, env, wordOffset, out RStruct structure,
+                out ReverseCType fieldType, out int arrayLength);
+            string fieldName = expr is RMember m ? m.Field : ((RArrow)expr).Field;
+            if (arrayLength > 0)
+            {
+                Fail(env, $"array field '{fieldName}' needs an index");
+            }
+
+            int bytes = TypeBytes(fieldType, env);
+            if (bytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"field '{fieldName}' of 'struct {structure.Name}' is {bytes} bytes — not a byte, word or long");
+            }
+
+            return new MemRef(fieldOperand, fieldType, bytes, fieldType.Signed, fieldName, true, structure.Name);
+        }
+
+        if (expr is RIndex index)
+        {
+            ReverseCType elementType = ArrayElementInfo(index, env, out int stride, out int count);
+            RExpr b = index.Base;
+            Operand baseOperand;
+            if (b is RIdent id && env.Bindings.TryGetValue(id.Name, out Binding? binding))
+            {
+                if (binding.IsArray)
+                {
+                    ResolveBindingLocation(binding, env, out baseOperand, out bool memory, out _, out _, out _);
+                    if (!memory)
+                    {
+                        Fail(env, $"the array binding '{id.Name}' must live in memory");
+                    }
+                }
+                else if (binding.Type.Kind == ReverseCTypeKind.Pointer)
+                {
+                    if (binding.Place.Kind == RPlacementKind.AddressRegister)
+                    {
+                        baseOperand = new Operand(OperandKind.AddressRegister, Register: binding.Place.Register);
+                    }
+                    else
+                    {
+                        Fail(env, $"the pointer '{id.Name}' is not held in an address register; index a pointer in a register");
+                        baseOperand = null!;
+                    }
+                }
+                else
+                {
+                    Fail(env, $"'{id.Name}' is not an array or a pointer");
+                    baseOperand = null!;
+                }
+            }
+            else if (b is RMember or RArrow)
+            {
+                (_, _, RField field) = FieldAccess(b, env);
+                if (field.ArrayLength > 0)
+                {
+                    baseOperand = ResolveFieldOperand(b, env, wordOffset, out _, out _, out _);
+                }
+                else
+                {
+                    Fail(env, "chained pointer access is two instructions; put the pointer in an address register first");
+                    baseOperand = null!;
+                }
+            }
+            else
+            {
+                Fail(env, "an index needs a named array or a pointer in an address register");
+                baseOperand = null!;
+            }
+
+            Operand elementOperand;
+            if (TryEvalValue(index.Index, env, false, out long indexValue))
+            {
+                if (indexValue < 0)
+                {
+                    Fail(env, $"index {indexValue} is negative");
+                }
+
+                if (count > 0 && indexValue >= count)
+                {
+                    Fail(env, $"index {indexValue} is outside the array (0..{count - 1})");
+                }
+
+                long offset = indexValue * stride;
+                if (offset > int.MaxValue)
+                {
+                    Fail(env, "index offset is too large");
+                }
+
+                elementOperand = AddOffset(baseOperand, (int)offset, env);
+            }
+            else
+            {
+                if (stride != 1)
+                {
+                    Fail(env, "the 68000 has no scaled index; write *(u16*)(p + byte_index)");
+                }
+
+                (int indexReg, bool indexAddr, bool indexLong) = ResolveIndexRegister(index.Index, env);
+                int baseReg;
+                int baseDisp;
+                switch (baseOperand.Kind)
+                {
+                    case OperandKind.AddressRegister:
+                        baseReg = baseOperand.Register;
+                        baseDisp = 0;
+                        break;
+                    case OperandKind.AddressIndirect:
+                        baseReg = baseOperand.Register;
+                        baseDisp = 0;
+                        break;
+                    case OperandKind.Displacement:
+                        baseReg = baseOperand.Register;
+                        baseDisp = baseOperand.Displacement;
+                        break;
+                    default:
+                        Fail(env, "a global array indexed by a register needs a base address register; write *(u8*)(name + byte_index)");
+                        baseReg = 0;
+                        baseDisp = 0;
+                        break;
+                }
+
+                if (baseDisp < sbyte.MinValue || baseDisp > sbyte.MaxValue)
+                {
+                    Fail(env, $"the indexed displacement {baseDisp} is outside -128..127");
+                }
+
+                elementOperand = new Operand(OperandKind.Indexed, Register: baseReg, Displacement: (short)baseDisp,
+                    IndexRegister: indexReg, IndexAddress: indexAddr, IndexLong: indexLong);
+            }
+
+            int elementBytes = TypeBytes(elementType, env);
+            if (elementBytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"element type '{elementType.Render()}' is {elementBytes} bytes — not a byte, word or long");
+            }
+
+            return new MemRef(elementOperand, elementType, elementBytes, elementType.Signed, "array element", false, null);
+        }
+
+        Fail(env, "not a memory operand");
+        return null!;
+    }
+
+    static void FailOperandWidth(LowerEnv env, MemRef reference, int sizeCode)
+    {
+        if (reference.IsField && reference.StructName is not null)
+        {
+            Fail(env, $"width mismatch: field '{reference.Name}' of 'struct {reference.StructName}' is {reference.Bytes} bytes, the statement is {SizeName(sizeCode)}");
+        }
+
+        Fail(env, $"width mismatch: {reference.Name} is {reference.Bytes} bytes ({reference.Type.Render()}), the statement is {SizeName(sizeCode)}");
+    }
+
+    static string ValueDisplayName(RExpr expr) => expr switch
+    {
+        RIdent ident => ident.Name,
+        RNumber number => number.Value.ToString(CultureInfo.InvariantCulture),
+        RUnary unary => unary.Op + ValueDisplayName(unary.Operand),
+        RMember member => member.Field,
+        RArrow arrow => arrow.Field,
+        RDeref => "the dereference",
+        _ => "the value"
+    };
+
+    static string ValueTypeText(RExpr expr, LowerEnv env)
+    {
+        if (expr is RIdent id && env.Bindings.TryGetValue(id.Name, out Binding? binding))
+        {
+            return binding.TypeText;
+        }
+
+        if (expr is RIdent ri && MachineObjects.TryParseRegister(ri.Name, out OperandKind kind, out _, out _, out ReverseCType regType) &&
+            kind == OperandKind.DataRegister)
+        {
+            return regType.Render();
+        }
+
+        int width = WidthOf(expr, env);
+        return width switch { 1 => "u8", 2 => "u16", 4 => "u32", _ => "untyped" };
+    }
+
+    static void FailTargetWidth(LowerEnv env, Target target, RExpr value, int valueWidth)
+    {
+        if (target.IsField && target.StructName is not null)
+        {
+            int statementSize = valueWidth > 0 ? valueWidth : target.Bytes;
+            Fail(env, $"width mismatch: field '{target.Name}' of 'struct {target.StructName}' is {target.Bytes} bytes, the statement is {SizeName(SizeCodeOfBytes(statementSize))}");
+        }
+
+        if (value is RMember or RArrow)
+        {
+            (RStruct structure, int _, RField field) = FieldAccess(value, env);
+            int fieldBytes = TypeBytes(field.Type, env);
+            int statementBytes = target.Bytes > 0 ? target.Bytes : valueWidth;
+            Fail(env, $"width mismatch: field '{field.Name}' of 'struct {structure.Name}' is {fieldBytes} bytes, the statement is {SizeName(SizeCodeOfBytes(statementBytes))}");
+        }
+
+        string valueName = ValueDisplayName(value);
+        string valueType = ValueTypeText(value, env);
+        int statement = target.Bytes > 0 ? target.Bytes : valueWidth;
+        if (target.IsRawAlias && target.IsDataReg && target.Name.Length >= 2)
+        {
+            string bare = target.Name[..2];
+            Fail(env, $"width mismatch: '{valueName}' is {valueWidth} bytes ({valueType}), '{bare}' is written {SizeName(SizeCodeOfBytes(statement))} ({target.Name}); write '{bare}{SizeLetter(valueWidth)} = {valueName}' or cast the lvalue");
+        }
+
+        Fail(env, $"width mismatch: '{valueName}' is {valueWidth} bytes ({valueType}), '{target.Name}' is {target.Bytes} bytes ({target.TypeText})");
+    }
+
+    static bool IsRawAddressRegister(RExpr expr, LowerEnv env) =>
+        expr is RIdent id && !env.Bindings.ContainsKey(id.Name) &&
+        MachineObjects.TryParseRegister(id.Name, out OperandKind kind, out _, out _, out _) &&
+        kind == OperandKind.AddressRegister;
+
+    static bool IsV2TypedSource(RExpr expr, LowerEnv env)
+    {
+        switch (expr)
+        {
+            case RIdent ident:
+                return env.Bindings.ContainsKey(ident.Name) || env.ConstWidths.ContainsKey(ident.Name);
+            case RNumber number:
+                return number.Width > 0;
+            case RUnary unary:
+                return LiteralWidthOf(unary, env) > 0;
+            case RMember or RArrow or RIndex or RCast:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static int DetermineSize(Target target, int valueWidth, RExpr value, LowerEnv env)
+    {
+        bool targetHasWidth = target.Bytes > 0;
+        if (targetHasWidth && valueWidth > 0)
+        {
+            if (target.Bytes != valueWidth)
+            {
+                if (IsRawAddressRegister(value, env) && valueWidth == 4 && target.SizeCode is 1 or 2)
+                {
+                    return target.SizeCode;
+                }
+
+                FailTargetWidth(env, target, value, valueWidth);
+            }
+
+            return target.SizeCode >= 0 ? target.SizeCode : SizeCodeOfBytes(target.Bytes);
+        }
+
+        if (targetHasWidth)
+        {
+            return target.SizeCode;
+        }
+
+        if (valueWidth > 0)
+        {
+            return SizeCodeOfBytes(valueWidth);
+        }
+
+        Fail(env, $"'d{target.Register}' has no width: declare it or write d{target.Register}w");
+        return 2;
+    }
+
     static void FlattenSum(RExpr expr, int sign, List<(int Sign, RExpr Expr)> terms)
     {
         if (expr is RBinary binary && (binary.Op == '+' || binary.Op == '-'))
@@ -398,6 +1717,32 @@ public static class Lowerer
 
         if (expr is RIdent ident)
         {
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+            {
+                if (binding.IsArray || binding.Place.Kind == RPlacementKind.Absolute)
+                {
+                    if (binding.Place.Kind == RPlacementKind.Absolute)
+                    {
+                        return ClassifyAbsolute(binding.Place.Address);
+                    }
+
+                    Fail(env, $"array '{ident.Name}' must live in memory");
+                }
+
+                if (binding.Place.Kind == RPlacementKind.AddressRegister)
+                {
+                    return new Operand(OperandKind.AddressIndirect, Register: binding.Place.Register);
+                }
+
+                if (binding.Place.Kind == RPlacementKind.StackSlot)
+                {
+                    return new Operand(OperandKind.Displacement, Register: binding.Place.Register,
+                        Displacement: (short)binding.Place.Offset);
+                }
+
+                Fail(env, $"'{ident.Name}' is not an address expression");
+            }
+
             if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out _, out _) &&
                 kind == OperandKind.AddressRegister)
             {
@@ -443,6 +1788,8 @@ public static class Lowerer
             bool indexLong = false;
             long constant = 0;
             bool hasConstant = false;
+            string? structBaseName = null;
+            int structBaseSize = 0;
 
             foreach ((int sign, RExpr term) in terms)
             {
@@ -469,6 +1816,51 @@ public static class Lowerer
 
                         hasPc = true;
                         continue;
+                    }
+
+                    if (env.Bindings.TryGetValue(ti.Name, out Binding? termBinding))
+                    {
+                        if (termBinding.Place.Kind == RPlacementKind.AddressRegister)
+                        {
+                            if (s < 0 || baseReg >= 0)
+                            {
+                                Fail(env, "an address expression takes one base register, with a plus sign");
+                            }
+
+                            baseReg = termBinding.Place.Register;
+                            if (termBinding.Type.Kind == ReverseCTypeKind.Pointer &&
+                                termBinding.Type.Pointee is { Kind: ReverseCTypeKind.Struct } pointee &&
+                                env.StructSizes.TryGetValue(pointee.StructName!, out int baseStructureSize))
+                            {
+                                structBaseName = pointee.StructName;
+                                structBaseSize = baseStructureSize;
+                            }
+
+                            continue;
+                        }
+
+                        if (termBinding.Place.Kind == RPlacementKind.DataRegister && termBinding.ElementBytes is 2 or 4)
+                        {
+                            if (s < 0 || hasIndex)
+                            {
+                                Fail(env, "an address expression takes one index register, with a plus sign");
+                            }
+
+                            hasIndex = true;
+                            indexReg = termBinding.Place.Register;
+                            indexAddr = false;
+                            indexLong = termBinding.ElementBytes == 4;
+                            continue;
+                        }
+
+                        if (termBinding.Place.Kind == RPlacementKind.Absolute)
+                        {
+                            constant += s * (long)termBinding.Place.Address;
+                            hasConstant = true;
+                            continue;
+                        }
+
+                        Fail(env, $"unsupported term '{ti.Name}' in an address expression");
                     }
 
                     if (AnRegister(ti.Name, out int an))
@@ -537,6 +1929,15 @@ public static class Lowerer
 
             if (baseReg >= 0)
             {
+                if (structBaseName is not null && hasConstant && !hasIndex &&
+                    (constant < 0 || constant >= structBaseSize))
+                {
+                    string rendered = constant < 0
+                        ? "-0x" + (-constant).ToString("X", System.Globalization.CultureInfo.InvariantCulture)
+                        : "+0x" + constant.ToString("X", System.Globalization.CultureInfo.InvariantCulture);
+                    Fail(env, $"offset {rendered} of 'struct {structBaseName}' is outside the struct ({structBaseSize} bytes)");
+                }
+
                 if (hasIndex)
                 {
                     long displacement = hasConstant ? constant : 0;
@@ -589,6 +1990,29 @@ public static class Lowerer
                 Fail(env, $"'{ident.Name}' is a flag, not an operand");
             }
 
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+            {
+                if (binding.IsArray)
+                {
+                    Fail(env, $"array '{ident.Name}' needs an index");
+                }
+
+                ResolveBindingLocation(binding, env, out Operand boundOperand, out bool boundMemory,
+                    out bool boundRegister, out _, out _);
+                if (sizeCode >= 0 && binding.ElementBytes != BytesOfSizeCode(sizeCode))
+                {
+                    Fail(env, $"width mismatch: '{ident.Name}' is {binding.ElementBytes} bytes ({binding.TypeText}), the statement is {SizeName(sizeCode)}");
+                }
+
+                if (boundMemory && eaSizeCode >= 0 && binding.ElementBytes != BytesOfSizeCode(eaSizeCode))
+                {
+                    Fail(env, $"width mismatch: '{ident.Name}' is {binding.ElementBytes} bytes ({binding.TypeText}), the statement is {SizeName(eaSizeCode)}");
+                }
+
+                return new Resolved(boundOperand, binding.ElementBytes, binding.Type, boundMemory, boundRegister,
+                    SizeCodeOfBytes(binding.ElementBytes), binding.Signed);
+            }
+
             if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int aliasSize, out ReverseCType type))
             {
                 if (kind == OperandKind.DataRegister && sizeCode >= 0 && aliasSize >= 0 && aliasSize != sizeCode)
@@ -598,7 +2022,14 @@ public static class Lowerer
 
                 return new Resolved(new Operand(kind, Register: register),
                     Bytes: kind == OperandKind.DataRegister ? BytesOfSizeCode(aliasSize) : kind == OperandKind.AddressRegister ? 4 : 2,
-                    type, Memory: false, Register: true, AliasSizeCode: aliasSize);
+                    type, Memory: false, Register: true, AliasSizeCode: aliasSize, Signed: type.Signed);
+            }
+
+            if (MachineObjects.TryParseBareRegister(ident.Name, out int bareRegister))
+            {
+                int bytes = sizeCode >= 0 ? BytesOfSizeCode(sizeCode) : 0;
+                return new Resolved(new Operand(OperandKind.DataRegister, Register: bareRegister), bytes, null,
+                    Memory: false, Register: true, AliasSizeCode: -1);
             }
 
             if (!TryEvalValue(expr, env, false, out long identValue))
@@ -606,7 +2037,13 @@ public static class Lowerer
                 Fail(env, $"'{ident.Name}' is not a register, a constant or a non-constant expression");
             }
 
-            int immediateSize = sizeCode >= 0 ? sizeCode : 1;
+            int constWidth = env.ConstWidths.TryGetValue(ident.Name, out int typedConst) ? typedConst : 0;
+            if (sizeCode >= 0 && constWidth > 0 && constWidth != BytesOfSizeCode(sizeCode))
+            {
+                Fail(env, $"width mismatch: '{ident.Name}' is {constWidth} bytes, the statement is {SizeName(sizeCode)}");
+            }
+
+            int immediateSize = constWidth > 0 ? SizeCodeOfBytes(constWidth) : sizeCode >= 0 ? sizeCode : 1;
             return new Resolved(new Operand(OperandKind.Immediate, Value: Mask(identValue, immediateSize), Size: immediateSize),
                 BytesOfSizeCode(immediateSize), null, Memory: false, Register: false, AliasSizeCode: immediateSize);
         }
@@ -620,6 +2057,11 @@ public static class Lowerer
                 Fail(env, $"operand type '{pointee.Render()}' is {bytes} bytes — not a byte, word or long");
             }
 
+            if (sizeCode >= 0 && bytes != BytesOfSizeCode(sizeCode))
+            {
+                Fail(env, $"operand type '{pointee.Render()}' is {bytes} byte(s), the statement's size is {SizeName(sizeCode)}");
+            }
+
             if (eaSizeCode >= 0 && bytes != BytesOfSizeCode(eaSizeCode))
             {
                 Fail(env, $"operand type '{pointee.Render()}' is {bytes} byte(s), the statement's size is {SizeName(eaSizeCode)}");
@@ -627,12 +2069,70 @@ public static class Lowerer
 
             Operand operand = ResolveAddress(deref.Address, env, wordOffset);
             int sizeCodeOfBytes = SizeCodeOfBytes(bytes);
-            return new Resolved(operand, bytes, pointee, Memory: true, Register: false, AliasSizeCode: sizeCodeOfBytes);
+            return new Resolved(operand, bytes, pointee, Memory: true, Register: false, AliasSizeCode: sizeCodeOfBytes,
+                Signed: pointee.Signed);
+        }
+
+        if (expr is RMember or RArrow or RIndex)
+        {
+            if (expr is RMember member && member.Base is RIdent { Name: "sr" })
+            {
+                Fail(env, $"'sr.{member.Field}' is a condition, not an operand");
+            }
+
+            MemRef reference = ResolveMemoryAccess(expr, env, wordOffset);
+            if (sizeCode >= 0 && reference.Bytes != BytesOfSizeCode(sizeCode))
+            {
+                FailOperandWidth(env, reference, sizeCode);
+            }
+
+            if (eaSizeCode >= 0 && reference.Bytes != BytesOfSizeCode(eaSizeCode))
+            {
+                FailOperandWidth(env, reference, eaSizeCode);
+            }
+
+            return new Resolved(reference.Operand, reference.Bytes, reference.Type, Memory: true, Register: false,
+                AliasSizeCode: SizeCodeOfBytes(reference.Bytes), Signed: reference.Signed);
+        }
+
+        if (expr is RCast cast)
+        {
+            int castBytes = TypeBytes(cast.Type, env);
+            if (castBytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"cast type '{cast.Type.Render()}' is {castBytes} bytes — not a byte, word or long");
+            }
+
+            int castSizeCode = SizeCodeOfBytes(castBytes);
+            if (TryEvalValue(cast.Value, env, false, out long castValue))
+            {
+                return new Resolved(new Operand(OperandKind.Immediate, Value: Mask(castValue, castSizeCode), Size: castSizeCode),
+                    castBytes, cast.Type, Memory: false, Register: false, AliasSizeCode: castSizeCode, Signed: cast.Type.Signed);
+            }
+
+            Resolved inner = ResolveOperand(cast.Value, castSizeCode, castSizeCode, env, wordOffset);
+            if (inner.Bytes != castBytes)
+            {
+                Fail(env, $"width mismatch: the cast says {castBytes} bytes ({cast.Type.Render()}), the declaration is {inner.Bytes} bytes");
+            }
+
+            return inner with { Bytes = castBytes, Type = cast.Type, Signed = cast.Type.Signed };
         }
 
         if (TryEvalValue(expr, env, false, out long constant))
         {
-            int immediateSize = sizeCode >= 0 ? sizeCode : 1;
+            int typedWidth = LiteralWidthOf(expr, env);
+            if (sizeCode >= 0 && typedWidth > 0 && typedWidth != BytesOfSizeCode(sizeCode))
+            {
+                Fail(env, $"width mismatch: the literal is {typedWidth} bytes, the statement is {SizeName(sizeCode)}");
+            }
+
+            if (typedWidth > 0)
+            {
+                CheckLiteralFits(expr, constant, typedWidth, env);
+            }
+
+            int immediateSize = typedWidth > 0 ? SizeCodeOfBytes(typedWidth) : sizeCode >= 0 ? sizeCode : 1;
             return new Resolved(new Operand(OperandKind.Immediate, Value: Mask(constant, immediateSize), Size: immediateSize),
                 BytesOfSizeCode(immediateSize), null, Memory: false, Register: false, AliasSizeCode: immediateSize);
         }
@@ -666,7 +2166,9 @@ public static class Lowerer
     // =========================================================================================
 
     sealed record Target(Operand Operand, int SizeCode, int Bytes, bool IsDataReg, bool IsAddrReg, bool IsMemory,
-                        bool Signed, string TypeText);
+                         bool Signed, string TypeText, string Name = "", ReverseCType? Type = null,
+                         bool IsRawAlias = false, bool IsBareRegister = false, int Register = 0,
+                         bool IsField = false, string? StructName = null);
 
     static Target ClassifyTarget(RExpr expr, LowerEnv env, int wordOffset)
     {
@@ -677,24 +2179,54 @@ public static class Lowerer
                 Fail(env, $"'{ident.Name}' is a flag, not an assignment target");
             }
 
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+            {
+                if (binding.IsArray)
+                {
+                    Fail(env, $"array '{ident.Name}' needs an index");
+                }
+
+                if (binding.Place.Kind == RPlacementKind.Flag)
+                {
+                    Fail(env, $"flag '{ident.Name}' is set by sr.<flag>, not assigned");
+                }
+
+                ResolveBindingLocation(binding, env, out Operand boundOperand, out bool boundMemory,
+                    out bool boundRegister, out bool dataRegister, out bool addressRegister);
+                return new Target(boundOperand, SizeCodeOfBytes(binding.ElementBytes), binding.ElementBytes,
+                    IsDataReg: dataRegister, IsAddrReg: addressRegister, IsMemory: boundMemory, binding.Signed,
+                    binding.TypeText, ident.Name, binding.Type, IsRawAlias: false, IsBareRegister: false,
+                    Register: binding.Place.Register);
+            }
+
             if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int aliasSize, out ReverseCType type))
             {
                 if (kind == OperandKind.DataRegister)
                 {
                     return new Target(new Operand(kind, Register: register), aliasSize, BytesOfSizeCode(aliasSize),
-                        IsDataReg: true, IsAddrReg: false, IsMemory: false, type.Signed, ident.Name);
+                        IsDataReg: true, IsAddrReg: false, IsMemory: false, type.Signed, type.Render(), ident.Name, type,
+                        IsRawAlias: true, Register: register);
                 }
 
                 if (kind == OperandKind.AddressRegister)
                 {
                     return new Target(new Operand(kind, Register: register), 2, 4, IsDataReg: false, IsAddrReg: true,
-                        IsMemory: false, false, ident.Name);
+                        IsMemory: false, false, ReverseCType.U32.Render(), ident.Name, ReverseCType.U32,
+                        IsRawAlias: true, Register: register);
                 }
 
                 Fail(env, $"'{ident.Name}' is not an assignment target");
             }
 
+            if (MachineObjects.TryParseBareRegister(ident.Name, out int bare))
+            {
+                return new Target(new Operand(OperandKind.DataRegister, Register: bare), -1, 0,
+                    IsDataReg: true, IsAddrReg: false, IsMemory: false, false, "untyped", ident.Name, null,
+                    IsRawAlias: false, IsBareRegister: true, Register: bare);
+            }
+
             Fail(env, $"'{ident.Name}' is not an assignment target");
+            return null!;
         }
 
         if (expr is RDeref deref)
@@ -708,10 +2240,29 @@ public static class Lowerer
 
             Operand operand = ResolveAddress(deref.Address, env, wordOffset);
             return new Target(operand, SizeCodeOfBytes(bytes), bytes, IsDataReg: false, IsAddrReg: false, IsMemory: true,
-                pointee.Signed, pointee.Render());
+                pointee.Signed, pointee.Render(), Type: pointee);
         }
 
-        Fail(env, "not an assignment target: expected a register alias or a dereferenced lvalue");
+        if (expr is RMember or RArrow or RIndex)
+        {
+            if (expr is RMember member && member.Base is RIdent { Name: "sr" })
+            {
+                Fail(env, $"sr.{member.Field} is not an assignment target");
+            }
+
+            MemRef reference = ResolveMemoryAccess(expr, env, wordOffset);
+            if (reference.Bytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"target type '{reference.Type.Render()}' is {reference.Bytes} bytes — not a byte, word or long");
+            }
+
+            string name = reference.IsField ? reference.Name : "array element";
+            return new Target(reference.Operand, SizeCodeOfBytes(reference.Bytes), reference.Bytes, false, false, true,
+                reference.Signed, reference.Type.Render(), name, reference.Type, IsField: reference.IsField,
+                StructName: reference.StructName);
+        }
+
+        Fail(env, "not an assignment target: expected a register alias, a declared variable or a dereferenced lvalue");
         return null!;
     }
 
@@ -722,27 +2273,67 @@ public static class Lowerer
     static void LowerAssign(RAssign assign, LowerEnv env, LowerOutcome outcome)
     {
         uint address = env.Address;
+
+        if (assign.Target is RMember { Base: RIdent { Name: "sr" } } flagTarget)
+        {
+            LowerFlagAssign(flagTarget.Field, assign.Value, env, outcome);
+            return;
+        }
+
+        if (assign.Value is RMember { Base: RIdent { Name: "sr" } } condition)
+        {
+            LowerSccAssign(assign.Target, condition.Field, env, outcome);
+            return;
+        }
+
+        if (assign.Target is RIdent { Name: "sr" })
+        {
+            LowerSrAssign(assign.Value, env, outcome);
+            return;
+        }
+
         Target target = ClassifyTarget(assign.Target, env, 1);
         bool constant = TryEvalValue(assign.Value, env, false, out long c);
+        int valueWidth = WidthOf(assign.Value, env);
+        bool typedValue = IsTypedValue(assign.Value, env);
 
         if (target.IsDataReg)
         {
-            int s = target.SizeCode;
-            if (constant)
+            if (constant && !typedValue)
             {
-                if (c >= sbyte.MinValue && c <= sbyte.MaxValue)
+                // An untyped constant on a register target: the raw alias keeps today's moveq rule;
+                // a bare register or a declared width-4 variable takes moveq when it fits a signed
+                // byte; a declared 1/2-byte variable takes the sized move (moveq writes all 32 bits).
+                bool moveqAllowed = target.IsRawAlias || target.IsBareRegister ||
+                                    (target.Type is not null && target.Bytes == 4);
+                if (moveqAllowed)
                 {
-                    var operands = new[]
+                    if (c >= sbyte.MinValue && c <= sbyte.MaxValue)
                     {
-                        new Operand(OperandKind.Immediate, Value: (uint)(c & 0xFF), Size: 1),
-                        target.Operand
-                    };
-                    Emit(outcome, Instr(M68000.Family.Moveq, 2, address, operands), env);
+                        Emit(outcome, Instr(M68000.Family.Moveq, 2, address,
+                            new Operand(OperandKind.Immediate, Value: (uint)(c & 0xFF), Size: 1), target.Operand), env);
+                        return;
+                    }
+
+                    int longSize = target.SizeCode >= 0 ? target.SizeCode : 2;
+                    Emit(outcome, Instr(M68000.Family.Move, longSize, address, Immediate(c, longSize), target.Operand), env);
                     return;
                 }
 
-                Emit(outcome, Instr(M68000.Family.Move, s, address,
-                    new Operand(OperandKind.Immediate, Value: Mask(c, s), Size: s), target.Operand), env);
+                int sizedSize = target.SizeCode >= 0 ? target.SizeCode : 2;
+                Emit(outcome, Instr(M68000.Family.Move, sizedSize, address, Immediate(c, sizedSize), target.Operand), env);
+                return;
+            }
+
+            int s = DetermineSize(target, valueWidth, assign.Value, env);
+            if (constant)
+            {
+                if (valueWidth > 0)
+                {
+                    CheckLiteralFits(assign.Value, c, valueWidth, env);
+                }
+
+                Emit(outcome, Instr(M68000.Family.Move, s, address, Immediate(c, s), target.Operand), env);
                 return;
             }
 
@@ -765,33 +2356,60 @@ public static class Lowerer
         {
             if (constant)
             {
-                Emit(outcome, Instr(M68000.Family.Movea, 2, address,
-                    new Operand(OperandKind.Immediate, Value: Mask(c, 2), Size: 2), target.Operand), env);
+                int literalWidth = typedValue ? valueWidth : 4;
+                if (literalWidth == 1)
+                {
+                    Fail(env, "width mismatch: an address register holds an address (4 bytes), the value is a byte");
+                }
+
+                int addrSize = literalWidth == 2 ? 1 : 2;
+                Emit(outcome, Instr(M68000.Family.Movea, addrSize, address, Immediate(c, addrSize), target.Operand), env);
                 return;
             }
 
-            Resolved source = ResolveOperand(assign.Value, 2, 2, env, 1);
-            if (source.Register && source.Operand.Kind == OperandKind.DataRegister && source.AliasSizeCode != 2)
+            if (valueWidth == 1)
             {
-                Fail(env, $"to move '{source.Type?.Render() ?? "that"}' into an address register use the movea_w intrinsic");
+                Fail(env, "width mismatch: an address register holds an address (4 bytes), the value is a byte");
             }
 
+            // The word form of movea is inferred from a declared width (a binding, field, element
+            // or typed literal); the old raw-alias and cast-deref spellings keep their refusal so
+            // the decompiler keeps emitting movea_w for the shipped projects (§5.5.13).
+            int moveaSize = valueWidth == 2 && IsV2TypedSource(assign.Value, env) ? 1 : 2;
+            Resolved source = ResolveOperand(assign.Value, moveaSize, moveaSize, env, 1);
             if (!source.Register && !source.Memory)
             {
                 Fail(env, "a movea's source is a register, a memory lvalue or a constant");
             }
 
-            Emit(outcome, Instr(M68000.Family.Movea, 2, address, source.Operand, target.Operand), env);
+            Emit(outcome, Instr(M68000.Family.Movea, moveaSize, address, source.Operand, target.Operand), env);
             return;
         }
 
         // memory destination
         {
             int s = target.SizeCode;
+            if (s < 0)
+            {
+                Fail(env, "the destination has no width");
+            }
+
+            if (valueWidth > 0 && valueWidth != target.Bytes)
+            {
+                if (!(IsRawAddressRegister(assign.Value, env) && valueWidth == 4 && target.SizeCode is 1 or 2))
+                {
+                    FailTargetWidth(env, target, assign.Value, valueWidth);
+                }
+            }
+
             if (constant)
             {
-                Emit(outcome, Instr(M68000.Family.Move, s, address,
-                    new Operand(OperandKind.Immediate, Value: Mask(c, s), Size: s), target.Operand), env);
+                if (valueWidth > 0)
+                {
+                    CheckLiteralFits(assign.Value, c, valueWidth, env);
+                }
+
+                Emit(outcome, Instr(M68000.Family.Move, s, address, Immediate(c, s), target.Operand), env);
                 return;
             }
 
@@ -808,6 +2426,216 @@ public static class Lowerer
 
             Emit(outcome, Instr(M68000.Family.Move, s, address, source.Operand, target.Operand), env);
         }
+    }
+
+    static int ResolveConditionName(string name, LowerEnv env)
+    {
+        if (name == "x")
+        {
+            Fail(env, "'sr.x' has no branch condition");
+        }
+
+        if (!Conditions.TryParseUser(name, out int condition))
+        {
+            Fail(env, $"unknown condition 'sr.{name}'");
+        }
+
+        return condition;
+    }
+
+    static void LowerFlagAssign(string flag, RExpr value, LowerEnv env, LowerOutcome outcome)
+    {
+        if (flag is not ("c" or "v" or "z" or "n" or "x"))
+        {
+            Fail(env, $"sr.{flag} is not a flag: the flags are c, v, z, n, x");
+        }
+
+        if (!TryEvalValue(value, env, false, out long flagValue) || flagValue is not (0 or 1))
+        {
+            Fail(env, $"sr.{flag} takes 0 or 1");
+        }
+
+        int bit = flag switch { "c" => 0, "v" => 1, "z" => 2, "n" => 3, _ => 4 };
+        int immediate = flagValue == 1 ? 1 << bit : 0xFF ^ (1 << bit);
+        M68000.Family family = flagValue == 1 ? M68000.Family.Ori : M68000.Family.Andi;
+        Emit(outcome, Instr(family, 1, env.Address,
+            new Operand(OperandKind.Immediate, Value: (uint)(immediate & 0xFFFF), Size: 1),
+            new Operand(OperandKind.ConditionCodeRegister)), env);
+    }
+
+    static void LowerSccAssign(RExpr targetExpr, string conditionName, LowerEnv env, LowerOutcome outcome)
+    {
+        int condition = ResolveConditionName(conditionName, env);
+        Target target = ClassifyTarget(targetExpr, env, 1);
+        int width = target.IsAddrReg ? 4 : target.Bytes;
+        if (width != 1)
+        {
+            string description = width == 0 ? "untyped" : $"{width} bytes";
+            Fail(env, $"scc's target is a byte (a u8 variable or a byte register), '{target.Name}' is {description}");
+        }
+
+        if (target.Operand.Kind == OperandKind.AddressRegister)
+        {
+            Fail(env, "scc cannot take an address register");
+        }
+
+        var instruction = new Instruction
+        {
+            Address = env.Address,
+            Family = M68000.Family.Scc,
+            Size = 0,
+            Condition = condition,
+            Operands = ImmutableArray.Create(target.Operand)
+        };
+        Emit(outcome, instruction, env);
+    }
+
+    static bool IsConstantExpr(RExpr expr, LowerEnv env) => TryEvalValue(expr, env, false, out _);
+
+    static void LowerSrAssign(RExpr value, LowerEnv env, LowerOutcome outcome)
+    {
+        uint address = env.Address;
+        if (value is RCall { Name: "test" } call)
+        {
+            if (call.Args.Length != 1)
+            {
+                Fail(env, "test takes one operand");
+            }
+
+            RExpr operandExpr = call.Args[0];
+            int width = WidthOf(operandExpr, env);
+            if (width == 0)
+            {
+                if (operandExpr is RIdent id && MachineObjects.TryParseBareRegister(id.Name, out int bare))
+                {
+                    Fail(env, $"'d{bare}' has no width: declare it or write d{bare}w");
+                }
+
+                Fail(env, "test's operand has no width");
+            }
+
+            int s = SizeCodeOfBytes(width);
+            Resolved operand = ResolveOperand(operandExpr, s, s, env, 1);
+            if (!(operand.Memory || operand.Register) || operand.Operand.Kind == OperandKind.AddressRegister ||
+                operand.Operand.Kind == OperandKind.Immediate)
+            {
+                Fail(env, "tst cannot take an address register or an immediate");
+            }
+
+            Emit(outcome, Instr(M68000.Family.Tst, s, address, operand.Operand), env);
+            return;
+        }
+
+        if (value is RRelation relation)
+        {
+            LowerCompare(relation, env, outcome);
+            return;
+        }
+
+        Fail(env, "sr is written by a comparison: 'sr = a <op> b;' or 'sr = test(a);'");
+    }
+
+    static void LowerCompare(RRelation relation, LowerEnv env, LowerOutcome outcome)
+    {
+        uint address = env.Address;
+        if (IsConstantExpr(relation.Left, env))
+        {
+            Fail(env, "compare a constant on the right: write 'index > 3', not '3 < index'");
+        }
+
+        Target left = ClassifyTarget(relation.Left, env, 1);
+        int valueWidth = WidthOf(relation.Right, env);
+        bool constantRight = TryEvalValue(relation.Right, env, false, out long rightValue);
+        bool addressDestination = left.IsAddrReg;
+        int s;
+
+        if (addressDestination)
+        {
+            if (valueWidth == 1)
+            {
+                Fail(env, "width mismatch: cmpa has no byte form");
+            }
+
+            s = valueWidth == 2 ? 1 : 2;
+        }
+        else
+        {
+            int leftWidth = left.Bytes;
+            if (leftWidth > 0 && valueWidth > 0)
+            {
+                if (leftWidth != valueWidth)
+                {
+                    if (IsRawAddressRegister(relation.Right, env) && valueWidth == 4 && leftWidth is 2 or 4)
+                    {
+                        s = SizeCodeOfBytes(leftWidth);
+                        goto sizeDetermined;
+                    }
+
+                    FailTargetWidth(env, left, relation.Right, valueWidth);
+                }
+
+                s = SizeCodeOfBytes(leftWidth);
+            }
+            else if (leftWidth > 0)
+            {
+                s = SizeCodeOfBytes(leftWidth);
+            }
+            else if (valueWidth > 0)
+            {
+                s = SizeCodeOfBytes(valueWidth);
+            }
+            else
+            {
+                string name = left.IsBareRegister ? $"d{left.Register}" : left.Name;
+                Fail(env, $"width mismatch: '{name}' has no width: declare it or write {name}w");
+                s = 1;
+            }
+        }
+
+    sizeDetermined:
+        if (addressDestination)
+        {
+            if (constantRight)
+            {
+                if (valueWidth > 0)
+                {
+                    CheckLiteralFits(relation.Right, rightValue, valueWidth, env);
+                }
+
+                Emit(outcome, Instr(M68000.Family.Cmpa, s, address, Immediate(rightValue, s), left.Operand), env);
+                return;
+            }
+
+            Resolved compareSource = ResolveOperand(relation.Right, s, s, env, 1);
+            ValidateSourceForAlu(compareSource, M68000.Family.Cmpa, s, env);
+            Emit(outcome, Instr(M68000.Family.Cmpa, s, address, compareSource.Operand, left.Operand), env);
+            return;
+        }
+
+        if (constantRight)
+        {
+            if (!(left.IsMemory || left.IsDataReg))
+            {
+                Fail(env, "cmp destination is a data register or an address register (cmpa); compare a memory operand with a constant or load it into a register");
+            }
+
+            if (valueWidth > 0)
+            {
+                CheckLiteralFits(relation.Right, rightValue, valueWidth, env);
+            }
+
+            Emit(outcome, Instr(M68000.Family.Cmpi, s, address, Immediate(rightValue, s), left.Operand), env);
+            return;
+        }
+
+        if (!left.IsDataReg)
+        {
+            Fail(env, "cmp destination is a data register or an address register (cmpa); compare a memory operand with a constant or load it into a register");
+        }
+
+        Resolved source = ResolveOperand(relation.Right, s, s, env, 1);
+        ValidateSourceForAlu(source, M68000.Family.Cmp, s, env);
+        Emit(outcome, Instr(M68000.Family.Cmp, s, address, source.Operand, left.Operand), env);
     }
 
     static Operand Immediate(long value, int sizeCode) =>
@@ -845,15 +2673,23 @@ public static class Lowerer
                 return;
             }
 
-            Resolved source = ResolveOperand(opAssign.Value, 2, 2, env, 1);
-            ValidateSourceForAlu(source, add ? M68000.Family.Add : M68000.Family.Sub, 2, env);
-            Emit(outcome, Instr(add ? M68000.Family.Adda : M68000.Family.Suba, 2, address, source.Operand, target.Operand), env);
+            Resolved source;
+            int addaWidth = WidthOf(opAssign.Value, env);
+            if (addaWidth == 1)
+            {
+                Fail(env, "width mismatch: adda/suba has no byte form");
+            }
+
+            int addaSize = addaWidth == 2 && IsV2TypedSource(opAssign.Value, env) ? 1 : 2;
+            source = ResolveOperand(opAssign.Value, addaSize, addaSize, env, 1);
+            ValidateSourceForAlu(source, add ? M68000.Family.Add : M68000.Family.Sub, addaSize, env);
+            Emit(outcome, Instr(add ? M68000.Family.Adda : M68000.Family.Suba, addaSize, address, source.Operand, target.Operand), env);
             return;
         }
 
         if (target.IsDataReg)
         {
-            int s = target.SizeCode;
+            int s = target.SizeCode >= 0 ? target.SizeCode : 2;
             if (TryEvalValue(opAssign.Value, env, false, out long c))
             {
                 switch (op)
@@ -883,6 +2719,7 @@ public static class Lowerer
                 }
             }
 
+            s = DetermineSize(target, WidthOf(opAssign.Value, env), opAssign.Value, env);
             Resolved source = ResolveOperand(opAssign.Value, s, s, env, 1);
             M68000.Family opFamily = op switch
             {
@@ -906,6 +2743,12 @@ public static class Lowerer
         // memory destination
         {
             int s = target.SizeCode;
+            int memoryValueWidth = WidthOf(opAssign.Value, env);
+            if (memoryValueWidth > 0 && memoryValueWidth != target.Bytes)
+            {
+                FailTargetWidth(env, target, opAssign.Value, memoryValueWidth);
+            }
+
             if (TryEvalValue(opAssign.Value, env, false, out long c))
             {
                 switch (op)
@@ -1009,7 +2852,7 @@ public static class Lowerer
             return;
         }
 
-        int s = target.SizeCode;
+        int s = target.SizeCode >= 0 ? target.SizeCode : 2;
         M68000.Family family = (left, target.Signed) switch
         {
             (true, true) => M68000.Family.Asl,
@@ -1030,13 +2873,37 @@ public static class Lowerer
             return;
         }
 
-        Resolved source = ResolveOperand(value, -1, -1, env, 1);
-        if (source.Operand.Kind != OperandKind.DataRegister)
+        int countRegister = -1;
+        if (value is RIdent countIdent)
         {
-            Fail(env, "a variable shift count is a data register alias");
+            if (env.Bindings.TryGetValue(countIdent.Name, out Binding? countBinding) &&
+                countBinding.Place.Kind == RPlacementKind.DataRegister)
+            {
+                countRegister = countBinding.Place.Register;
+            }
+            else if (MachineObjects.TryParseBareRegister(countIdent.Name, out int bareCount))
+            {
+                countRegister = bareCount;
+            }
+            else if (MachineObjects.TryParseRegister(countIdent.Name, out OperandKind countKind, out int parsedRegister, out _, out _) &&
+                     countKind == OperandKind.DataRegister)
+            {
+                countRegister = parsedRegister;
+            }
         }
 
-        Emit(outcome, Instr(family, s, address, source.Operand, target.Operand), env);
+        if (countRegister < 0)
+        {
+            Resolved source = ResolveOperand(value, -1, -1, env, 1);
+            if (source.Operand.Kind != OperandKind.DataRegister)
+            {
+                Fail(env, "a variable shift count is a data register alias");
+            }
+
+            countRegister = source.Operand.Register;
+        }
+
+        Emit(outcome, Instr(family, s, address, new Operand(OperandKind.DataRegister, Register: countRegister), target.Operand), env);
     }
 
     static void LowerIncDec(RIncDec incDec, LowerEnv env, LowerOutcome outcome)
@@ -1044,7 +2911,7 @@ public static class Lowerer
         uint address = env.Address;
         Target target = ClassifyTarget(incDec.Target, env, 1);
         bool add = incDec.Delta > 0;
-        int s = target.IsAddrReg ? 2 : target.SizeCode;
+        int s = target.IsAddrReg ? 2 : target.SizeCode >= 0 ? target.SizeCode : 2;
         Emit(outcome, Instr(add ? M68000.Family.Addq : M68000.Family.Subq, s, address,
             new Operand(OperandKind.Immediate, Value: 1, Size: 1), target.Operand), env);
     }
@@ -1071,7 +2938,12 @@ public static class Lowerer
             return condition;
         }
 
-        Fail(env, "a sugar's condition is one of t/f/hi/ls/cc/cs/ne/eq/vc/vs/pl/mi/ge/lt/gt/le");
+        if (expr is RMember { Base: RIdent { Name: "sr" } } member)
+        {
+            return ResolveConditionName(member.Field, env);
+        }
+
+        Fail(env, "a sugar's condition is one of t/f/hi/ls/cc/cs/ne/eq/vc/vs/pl/mi/ge/lt/gt/le or sr.<cc>");
         return 0;
     }
 
@@ -1091,8 +2963,38 @@ public static class Lowerer
         return 0;
     }
 
-    static int EmitBranch(int condition, uint address, uint target, LowerEnv env, LowerOutcome outcome)
+    static int EmitBranch(int condition, uint address, uint target, LowerEnv env, LowerOutcome outcome, bool shortForm = false)
     {
+        if (shortForm)
+        {
+            long shortDisplacement = unchecked((long)target - (address + 2));
+            if (shortDisplacement < sbyte.MinValue || shortDisplacement > sbyte.MaxValue)
+            {
+                Fail(env, "the branch displacement does not fit the short form");
+            }
+
+            if (shortDisplacement == 0)
+            {
+                Fail(env, "a zero displacement does not encode as a short branch (it is the word form)");
+            }
+
+            ushort shortOpcode = unchecked((ushort)(0x6000 | (condition < 0 ? 0 : condition << 8) |
+                                                    ((byte)(sbyte)shortDisplacement & 0xFF)));
+            var shortInstruction = new Instruction
+            {
+                Address = address,
+                Family = condition < 0 ? M68000.Family.Bra : M68000.Family.Bcc,
+                Size = 0,
+                Condition = condition < 0 ? 0 : condition,
+                BranchWord = false,
+                Target = target,
+                Words = ImmutableArray.Create(shortOpcode)
+            };
+            outcome.Instructions.Add(shortInstruction);
+            outcome.Words.Add(shortOpcode);
+            return 2;
+        }
+
         long displacement = unchecked((long)target - (address + 2));
         if (displacement < short.MinValue || displacement > short.MaxValue)
         {
@@ -1123,7 +3025,7 @@ public static class Lowerer
         switch (statement)
         {
             case RGoto go:
-                EmitBranch(-1, address, LabelAddress(go.Label, env), env, outcome);
+                EmitBranch(-1, address, LabelAddress(go.Label, env), env, outcome, go.Short);
                 return;
 
             case RIf ifs:
@@ -1131,7 +3033,7 @@ public static class Lowerer
                 int condition = ConditionOf(ifs.Condition, env);
                 if (ifs.Else is null && ifs.Then is RGoto thenGo)
                 {
-                    EmitBranch(condition, address, LabelAddress(thenGo.Label, env), env, outcome);
+                    EmitBranch(condition, address, LabelAddress(thenGo.Label, env), env, outcome, thenGo.Short);
                     return;
                 }
 
@@ -1649,11 +3551,24 @@ public static class Lowerer
 
     static (int Register, int SizeCode) DataRegisterArgument(RExpr expr, LowerEnv env, string name)
     {
-        if (expr is RIdent ident &&
-            MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int sizeCode, out _) &&
-            kind == OperandKind.DataRegister)
+        if (expr is RIdent ident)
         {
-            return (register, sizeCode);
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding) &&
+                binding.Place.Kind == RPlacementKind.DataRegister)
+            {
+                return (binding.Place.Register, SizeCodeOfBytes(binding.ElementBytes));
+            }
+
+            if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int sizeCode, out _) &&
+                kind == OperandKind.DataRegister)
+            {
+                return (register, sizeCode);
+            }
+
+            if (MachineObjects.TryParseBareRegister(ident.Name, out int bare))
+            {
+                return (bare, -1);
+            }
         }
 
         Fail(env, $"{name} needs a data register alias (d0l..d7l, d0w.., d0b..)");

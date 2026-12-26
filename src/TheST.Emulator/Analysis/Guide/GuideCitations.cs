@@ -69,8 +69,8 @@ public static class GuideCitations
 
     const string HexToken = @"0x([0-9A-Fa-f]+)";
 
-    static readonly Regex FunctionPattern = new(@"^\w+ (\w+)\([^)]*\)\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    static readonly Regex BlockHeadPattern = new(@"^\w+ (\w+)\([^)]*\)\s*@\s*0x([0-9A-Fa-f]+)\s*\{\s*$", RegexOptions.CultureInvariant);
+    static readonly Regex FunctionPattern = new(@"^[A-Za-z_]\w*\s*\*?\s+(\w+)\([^)]*\)\s*(?:uses\s*\([^)]*\)\s*)?@\s*0x([0-9A-Fa-f]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+    static readonly Regex BlockHeadPattern = new(@"^[A-Za-z_]\w*\s*\*?\s+(\w+)\([^)]*\)\s*(?:uses\s*\([^)]*\)\s*)?@\s*0x([0-9A-Fa-f]+)\s*\{\s*$", RegexOptions.CultureInvariant);
     static readonly Regex BlockClosePattern = new(@"^\}\s*$", RegexOptions.CultureInvariant);
     static readonly Regex ArrayPattern = new(@"(\w+)\[(\d+)\]\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.CultureInvariant);
     static readonly Regex StructPattern = new(@"struct\s+\w+\s+(\w+)\s*@\s*0x([0-9A-Fa-f]+)", RegexOptions.CultureInvariant);

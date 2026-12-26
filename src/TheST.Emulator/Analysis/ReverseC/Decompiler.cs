@@ -2052,23 +2052,29 @@ public static class Renderer
         RIncDec inc => $"{(inc.Target is RIdent ? Expr(inc.Target) : "(" + Expr(inc.Target) + ")")}{(inc.Delta > 0 ? "++" : "--")};",
         RCallStmt call => $"{call.Name}({string.Join(", ", call.Args.Select(Expr))});",
         RLabel label => $"{label.Name}:",
-        RGoto go => $"goto {go.Label};",
+        RGoto go => go.Short ? $"goto.s {go.Label};" : $"goto {go.Label};",
         RIf ifs => $"if ({Expr(ifs.Condition)}) {Render(ifs.Then)}" + (ifs.Else is null ? string.Empty : $" else {Render(ifs.Else)}"),
         RWhile whiles => $"while ({Expr(whiles.Condition)}) {Render(whiles.Body)}",
         RDoWhile doWhile => $"do {Render(doWhile.Body)} while ({Expr(doWhile.Condition)});",
         RFor forLoop => $"for ({forLoop.Init}) ({Expr(forLoop.Condition)}) {forLoop.Step} {Render(forLoop.Body)}",
         RBlock block => "{ " + string.Join(" ", block.Statements.Select(Render)) + " }",
+        RLocalDecl local => $"{local.Declaration.Type.Render()} {local.Declaration.Name};",
         _ => "/* unknown statement */"
     };
 
     public static string Expr(RExpr expr) => expr switch
     {
-        RNumber number => Number(number.Value),
+        RNumber number => Number(number.Value, number.Width),
         RIdent ident => ident.Name,
         RUnary unary => unary.Op == '-' ? "-" + Expr(unary.Operand) : unary.Op + Expr(unary.Operand),
         RBinary binary => $"{Expr(binary.Left)} {Operator(binary.Op)} {Atom(binary.Right)}",
+        RRelation relation => $"{Expr(relation.Left)} {relation.Op} {Atom(relation.Right)}",
         RCall call => $"{call.Name}({string.Join(", ", call.Args.Select(Expr))})",
         RDeref deref => $"*({deref.Type.Render()}){Atom(deref.Address)}",
+        RCast cast => $"({cast.Type.Render()}){Atom(cast.Value)}",
+        RMember member => $"{Expr(member.Base)}.{member.Field}",
+        RArrow arrow => $"{Expr(arrow.Base)}->{arrow.Field}",
+        RIndex index => $"{Expr(index.Base)}[{Expr(index.Index)}]",
         RPostOp post => $"{Expr(post.Target)}{(post.Delta > 0 ? "++" : "--")}",
         RPreDec pre => "--" + Expr(pre.Target),
         _ => throw new InvalidOperationException("unknown expression")
@@ -2076,12 +2082,25 @@ public static class Renderer
 
     static string Atom(RExpr expr) => expr switch
     {
-        RBinary or RUnary or RPostOp or RPreDec => "(" + Expr(expr) + ")",
+        RBinary or RUnary or RPostOp or RPreDec or RRelation => "(" + Expr(expr) + ")",
         _ => Expr(expr)
     };
 
-    public static string Number(long value)
+    public static string Number(long value, int width = 0)
     {
+        string suffix = width switch { 1 => "b", 2 => "w", 4 => "l", _ => string.Empty };
+        if (width > 0)
+        {
+            uint masked = width == 1 ? (uint)(value & 0xFF) : width == 2 ? (uint)(value & 0xFFFF) : unchecked((uint)value);
+            if (masked < 10)
+            {
+                return masked.ToString(CultureInfo.InvariantCulture) + suffix;
+            }
+
+            string format = width == 1 ? "X2" : width == 2 ? "X4" : "X8";
+            return "0x" + masked.ToString(format, CultureInfo.InvariantCulture) + suffix;
+        }
+
         if (value >= 0 && value < 10)
         {
             return value.ToString(CultureInfo.InvariantCulture);

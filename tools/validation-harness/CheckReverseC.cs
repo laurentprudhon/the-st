@@ -65,6 +65,9 @@ internal static class ReverseCChecks
         Console.WriteLine();
         PackedPeaSugarsSection();
 
+        Console.WriteLine();
+        ReverseCV2Section();
+
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
     }
@@ -1771,6 +1774,503 @@ internal static class ReverseCChecks
         {
             // a leftover temp directory is harmless
         }
+    }
+
+    // =========================================================================================
+    // 12. the v2 declaration and function syntax (design §5.5, #552)
+    // =========================================================================================
+
+    static void ReverseCV2Section()
+    {
+        Console.WriteLine("12. the v2 syntax — typed declarations, placement, comparisons, branches, views, until, enums, structs");
+
+        const uint V2Base = 0x00020000;
+        uint execStart = V2Base + PrgFile.HeaderLength;
+        static string Hex8(uint value) => "0x" + value.ToString("X8", CultureInfo.InvariantCulture);
+
+        var entry = new List<ushort>
+        {
+            0x4E56, 0xFFFC,             // enter_frame(a6, -4)
+            0x2F0A,                     // push(a2)
+            0x2F02,                     // push(d2l)
+            0x302E, 0x0008,             // d0 = command
+            0x1D40, 0xFFFE,             // info[0] = d0b
+            0x422E, 0xFFFF,             // clr_b(info[1])
+            0x383C, 0x0005,             // frame = 5
+            0x3801,                     // frame = d1
+            0xD841,                     // frame += d1
+            0x5644,                     // frame += 3
+            0x0644, 0x0009,             // frame += 9
+            0x5244,                     // frame++
+            0x383C, 0x0080,             // frame = 0x80
+            0x3004,                     // d0 = frame
+            0x323C, 0x0080,             // d1 = 0x80w
+            0x123C, 0x0005,             // d1 = 5b
+            0x323C, 0x0005,             // d1 = 5w
+            0x223C, 0x0000, 0x0005,     // d1 = 5l
+            0x203C, 0x1234, 0x5678,     // d0 = 0x12345678
+            0x7005,                     // d0 = 5
+            0x3045,                     // entity = word_var (movea.w d5,a0)
+            0xD1C1,                     // entity += d1 (adda.l d1,a0)
+            0x5088,                     // entity += 8 (addq.l #8,a0)
+            0xD0C5,                     // entity += word_var (adda.w d5,a0)
+            0x3141, 0x0004,             // entity->x = d1 (move.w d1,4(a0))
+            0x3228, 0x0004,             // d1 = entity->x (move.w 4(a0),d1)
+            0x0C68, 0x0080, 0x0004,     // sr = entity->x >= 0x80w (cmpi.w #$0080,4(a0))
+            0x0C42, 0x00E8,             // sr = d2w >= 0xE8 (cmpi.w #$00E8,d2)
+            0xB845,                     // sr = frame > word_var (cmp.w d5,d4)
+            0xB1C9,                     // sr = entity >= a1 (cmpa.l a1,a0)
+            0x4A68, 0x0004,             // sr = test(entity->x) (tst.w 4(a0))
+            0x0C68, 0x0003, 0x0004,     // sr = entity->x > 3 (cmpi.w #3,4(a0))
+            0x1C3C, 0x00FF,             // done_flag = 0xFFb (move.b #$FF,d6)
+            0x4A06,                     // sr = test(done_flag) (tst.b d6)
+            0x55C6,                     // d6b = sr.cs (scs.b d6)
+            0x57C0,                     // d0b = sr.eq (seq.b d0)
+            0x003C, 0x0001,             // sr.c = 1 (ori.w #$0001,ccr)
+            0x023C, 0x00FB,             // sr.z = 0 (andi.w #$00FB,ccr)
+            0x003C, 0x0010              // sr.x = 1 (ori.w #$0010,ccr)
+        };
+        int modeAddressIndex = entry.Count + 2;
+        entry.AddRange([0x13FC, 0x0001, 0, 0]);   // sound_engine_mode = ENGINE_MUSIC (move.b #$01,abs.l)
+        int bookingAddressIndex = entry.Count + 1;
+        entry.AddRange([0x3239, 0, 0]);           // d1 = booking.param (move.w abs.l,d1)
+        entry.AddRange([
+            0x3E3C, 0x00FF,             // big = (u16)ENGINE_MUTED (move.w #$00FF,d7)
+            0x2F2E, 0x000C,             // push(buffer) (move.l 12(a6),-(sp))
+            0x3F00,                     // push(d0w) (move.w d0,-(sp))
+            0x3D5F, 0x000E,             // pop(popped) (move.w (sp)+,14(a6))
+            0x245F,                     // pop(a2) (movea.l (sp)+,a2)
+            0x301F,                     // pop(d0w) (move.w (sp)+,d0)
+            0x4E5E,                     // leave_frame(a6)
+            0x4E75                      // rts()
+        ]);
+
+        var branch = new List<ushort>
+        {
+            0x0C40, 0x0005,             // sr = d0w >= 5 (cmpi.w #5,d0)
+            0x6C04,                     // if (sr.ge) goto.s px_on (bge.s +4)
+            0x6000, 0x0012,             // goto skip (bra.w +18)
+            0x51C8, 0x0004,             // dbranch(d0w, sr.f, loop_top) (dbf d0,+4)
+            0x600C,                     // goto.s done (bra.s +12)
+            0x4A40,                     // sr = test(d0w) (tst.w d0)
+            0x6600, 0xFFFC,             // if (sr.ne) goto loop_top (bne.w -4)
+            0x6000, 0x0004,             // goto done (bra.w +4)
+            0x4E75,                     // rts() at skip
+            0x4E75                      // rts() at done
+        };
+        var target = new List<ushort> { 0x4E75 };
+        var global = new List<ushort> { 0x6000, 0xFFFC, 0x4E75 };
+        var tbd = new List<ushort> { 0x4E75 };
+        var flagFunction = new List<ushort> { 0x003C, 0x0001, 0x4E75 };
+
+        int entryBytes = entry.Count * 2;
+        int branchBytes = branch.Count * 2;
+        int targetOffset = entryBytes + branchBytes;
+        uint entryAddress = execStart;
+        uint branchAddress = execStart + (uint)entryBytes;
+        uint targetAddress = execStart + (uint)targetOffset;
+        uint globalAddress = targetAddress + 2;
+        uint tbdAddress = globalAddress + 6;
+        uint flagAddress = tbdAddress + 2;
+        int textSize = entryBytes + branchBytes + 2 + 6 + 2 + 6;
+        uint dataAddress = execStart + (uint)textSize;
+
+        entry[modeAddressIndex] = (ushort)((dataAddress + 50) >> 16);
+        entry[modeAddressIndex + 1] = (ushort)(dataAddress + 50);
+        entry[bookingAddressIndex] = (ushort)((dataAddress + 54) >> 16);
+        entry[bookingAddressIndex + 1] = (ushort)(dataAddress + 54);
+
+        var words = new List<ushort>();
+        words.AddRange(entry);
+        words.AddRange(branch);
+        words.AddRange(target);
+        words.AddRange(global);
+        words.AddRange(tbd);
+        words.AddRange(flagFunction);
+        var text = new byte[textSize];
+        for (int i = 0; i < words.Count; i++)
+        {
+            text[i * 2] = (byte)(words[i] >> 8);
+            text[i * 2 + 1] = (byte)(words[i] & 0xFF);
+        }
+
+        uint relativeTarget = (uint)targetOffset;
+        var data = new byte[64];
+        WriteU32(data, 0, relativeTarget);
+        WriteU32(data, 4, 0x00000010);
+        WriteU32(data, 8, 0xFFFFFFFF);
+        data[12] = 0x41;
+        data[13] = 0x42;
+        data[14] = 0xFF;
+        data[15] = 0x00; data[16] = 0x01; data[17] = 0x00; data[18] = 0x02;
+        data[19] = 0x00; data[20] = 0x03; data[21] = 0x00; data[22] = 0x04;
+        data[23] = 0x00; data[24] = 0xFF;
+        data[25] = 0xAA; data[26] = 0x55;
+        data[27] = 0x12; data[28] = 0x34;
+        data[29] = 0x00; data[30] = 0x01; data[31] = 0x00; data[32] = 0x02;
+        data[33] = 0x00; data[34] = 0x03; data[35] = 0x00; data[36] = 0x04;
+        data[37] = 0x00; data[38] = 0x00; data[39] = 0x07; data[40] = 0x77;
+        data[41] = 0x07; data[42] = 0x00; data[43] = 0x12; data[44] = 0x34;
+        data[45] = 0x77;
+        WriteU32(data, 46, relativeTarget);
+        data[50] = 0x00;
+        data[51] = 0x88;
+        data[52] = 0x00; data[53] = 0x00;
+        data[54] = 0x00; data[55] = 0x07;
+        WriteU32(data, 56, relativeTarget);
+        data[60] = 1; data[61] = 2; data[62] = 3; data[63] = 4;
+
+        int[] relocationOffsets = [textSize + 0, textSize + 46, textSize + 56];
+        byte[] stream = RelocationStream.Encode(relocationOffsets.Select(value => (uint)value), out string? streamError);
+        if (streamError is not null)
+        {
+            throw new InvalidOperationException(streamError);
+        }
+
+        var prg = new List<byte>();
+        prg.AddRange(Header(textSize, data.Length, 0, 0, 0, 0, 0));
+        prg.AddRange(text);
+        prg.AddRange(data);
+        prg.AddRange(stream);
+        Manifest manifest = Manifest.FromPrg(PrgFile.Parse(prg.ToArray()), V2Base);
+
+        string declarations =
+            "enum SoundCommand : u16 {\n  MUSIC = 0,\n  EFFECT = 1,\n  TIMER_EFFECT = 2,\n};\n" +
+            "enum SoundEngineMode : u8 {\n  ENGINE_STOPPED = 0,\n  ENGINE_MUSIC = 1,\n  ENGINE_TIMER_EFFECT = 2,\n  ENGINE_MUTED = 0xFF,\n};\n" +
+            "struct Entity {\n  u16 type;\n  u16 state;\n  u16 x;\n  u16 y;\n  u8 pad_08[8];\n  Entity* next;\n};\n" +
+            "struct Exit {\n  u16 side;\n  u16 x;\n};\n" +
+            "struct Pair {\n  u16 a;\n  u16 b;\n};\n" +
+            "struct SoundBooking {\n  SoundCommand command;\n  u16 param;\n  u8* stream;\n};\n" +
+            "const u16 MAGIC = 0x1234;\n" +
+            $"label dispatch_target @ {Hex8(targetAddress)};\n" +
+            $"u32 pointer_cell @ {Hex8(dataAddress + 0)};\n" +
+            $"u32 anim_frames[until 0xFFFFFFFFl] @ {Hex8(dataAddress + 4)};\n" +
+            $"u8 level_name[until 0xFFb] @ {Hex8(dataAddress + 12)};\n" +
+            $"struct Exit exits[until 0x00FFw] @ {Hex8(dataAddress + 15)};\n" +
+            $"u8 residue[2] @ {Hex8(dataAddress + 25)};\n" +
+            $"u16 magic_word @ {Hex8(dataAddress + 27)} = MAGIC;\n" +
+            $"struct Pair pairs[2] @ {Hex8(dataAddress + 29)} = {{ {{ 1w, 2 }}, {{ 3, 4 }} }};\n" +
+            $"u16 palette_default[4] @ {Hex8(dataAddress + 37)} = {{ 0x0000, 0x0777, 0x0700, 0x1234 }};\n" +
+            $"u8 pad_one @ {Hex8(dataAddress + 45)};\n" +
+            $"u32 ptr2 @ {Hex8(dataAddress + 46)} = v2_target;\n" +
+            $"SoundEngineMode sound_engine_mode @ {Hex8(dataAddress + 50)};\n" +
+            $"u8 pad_two @ {Hex8(dataAddress + 51)};\n" +
+            $"struct SoundBooking booking @ {Hex8(dataAddress + 52)} = {{ MUSIC, 7, v2_target }};\n" +
+            $"u8 tail_residue[4] @ {Hex8(dataAddress + 60)};\n";
+
+        string statements =
+            $"u16 v2_entry(u16 command @ a6 + 8, inout u32 buffer @ a6 + 12) uses(pointer_cell, magic_word, v2_target, sound_engine_mode) @ {Hex8(entryAddress)} {{\n" +
+            "  enter_frame(a6, -4);\n" +
+            "  push(a2);\n" +
+            "  push(d2l);\n" +
+            "  u8 info[2] @ a6 - 2;\n" +
+            "  s16 frame @ d4;\n" +
+            "  struct Entity* entity @ a0;\n" +
+            "  u16 word_var @ d5;\n" +
+            "  u8 done_flag @ d6b;\n" +
+            "  u16 big @ d7;\n" +
+            "  u16 popped @ a6 + 14;\n" +
+            "  d0 = command;\n" +
+            "  info[0] = d0b;\n" +
+            "  clr_b(info[1]);\n" +
+            "  frame = 5;\n" +
+            "  frame = d1;\n" +
+            "  frame += d1;\n" +
+            "  frame += 3;\n" +
+            "  frame += 9;\n" +
+            "  frame++;\n" +
+            "  frame = 0x80;\n" +
+            "  d0 = frame;\n" +
+            "  d1 = 0x80w;\n" +
+            "  d1 = 5b;\n" +
+            "  d1 = 5w;\n" +
+            "  d1 = 5l;\n" +
+            "  d0 = 0x12345678;\n" +
+            "  d0 = 5;\n" +
+            "  entity = word_var;\n" +
+            "  entity += d1;\n" +
+            "  entity += 8;\n" +
+            "  entity += word_var;\n" +
+            "  entity->x = d1;\n" +
+            "  d1 = entity->x;\n" +
+            "  sr = entity->x >= 0x80w;\n" +
+            "  sr = d2w >= 0xE8;\n" +
+            "  sr = frame > word_var;\n" +
+            "  sr = entity >= a1;\n" +
+            "  sr = test(entity->x);\n" +
+            "  sr = entity->x > 3;\n" +
+            "  done_flag = 0xFFb;\n" +
+            "  sr = test(done_flag);\n" +
+            "  d6b = sr.cs;\n" +
+            "  d0b = sr.eq;\n" +
+            "  sr.c = 1;\n" +
+            "  sr.z = 0;\n" +
+            "  sr.x = 1;\n" +
+            "  sound_engine_mode = ENGINE_MUSIC;\n" +
+            "  d1 = booking.param;\n" +
+            "  big = (u16)ENGINE_MUTED;\n" +
+            "  push(buffer);\n" +
+            "  push(d0w);\n" +
+            "  pop(popped);\n" +
+            "  pop(a2);\n" +
+            "  pop(d0w);\n" +
+            "  leave_frame(a6);\n" +
+            "  rts();\n" +
+            "}\n" +
+            $"\nvoid v2_branch() @ {Hex8(branchAddress)} {{\n" +
+            "  sr = d0w >= 5;\n" +
+            "  if (sr.ge) goto.s px_on;\n" +
+            "  goto skip;\n" +
+            "px_on:\n" +
+            "  dbranch(d0w, sr.f, loop_top);\n" +
+            "  goto.s done;\n" +
+            "loop_top:\n" +
+            "  sr = test(d0w);\n" +
+            "  if (sr.ne) goto loop_top;\n" +
+            "  goto done;\n" +
+            "skip:\n" +
+            "  rts();\n" +
+            "done:\n" +
+            "  rts();\n" +
+            "}\n" +
+            $"\nvoid v2_target() @ {Hex8(targetAddress)} {{\n  rts();\n}}\n" +
+            $"\nvoid v2_global() @ {Hex8(globalAddress)} {{\n  goto dispatch_target;\n  rts();\n}}\n" +
+            $"\nvoid v2_tbd(TBD) @ {Hex8(tbdAddress)} {{\n  rts();\n}}\n" +
+            $"\nvoid v2_flag(out bool inside @ c) @ {Hex8(flagAddress)} {{\n  sr.c = 1;\n  rts();\n}}\n";
+
+        RoundTripReport report = RoundTrip.Verify(new ProjectDocument(manifest, declarations, statements, null));
+        Check(report.Equal, "the v2 fixture compiles and round-trips byte for byte (typed literals, placement, movea/ada/addq inference, pointer fields, enums, conditions, branches, push/pop, frame)",
+            Mismatch(report));
+
+        CompileResult? compiled = report.Compiled;
+        Check(compiled is not null && compiled.Ok && compiled.Statements.Length == 65,
+            "the v2 fixture lowers 65 statements (49 entry + 10 branch + 1 target + 2 global + 1 TBD + 2 flag)",
+            compiled is null ? "no compiled result" : $"statements {compiled.Statements.Length}");
+        Check(compiled is not null && compiled.Fixups.SequenceEqual(new uint[] { (uint)(textSize + 0), (uint)(textSize + 46), (uint)(textSize + 56) }),
+            "the view's relocated slot and the two spelled pointer initializers report the three fixups",
+            compiled is null ? string.Empty : $"fixups {string.Join(",", compiled.Fixups)}");
+        var regions = compiled?.DataRegions ?? ImmutableArray<DataRegion>.Empty;
+        Check(regions.Length == 14 &&
+              regions.Any(region => region.Name == "anim_frames" && region.Length == 8) &&
+              regions.Any(region => region.Name == "level_name" && region.Length == 3) &&
+              regions.Any(region => region.Name == "exits" && region.Length == 10) &&
+              regions.Any(region => region.Name == "residue" && region.Length == 2) &&
+              regions.Any(region => region.Name == "pairs" && region.Length == 8) &&
+              regions.Any(region => region.Name == "booking" && region.Length == 8) &&
+              regions.Any(region => region.Name == "pointer_cell" && region.Length == 4),
+            "the data regions carry views and spelled pieces: [until] extents 8 and 10, the string view 3, the residue 2, the struct array 8, the booking 8",
+            string.Join(" ", regions.Select(region => $"{region.Name}:{region.Length}")));
+
+        // ---- a re-declared register alias replaces the previous alias for the following lines ----
+        byte[] aliasText = [0x30, 0x00, 0x30, 0x00, 0x4E, 0x75]; // move.w d0,d0 ; move.w d0,d0 ; rts
+        var aliasPrg = new List<byte>();
+        aliasPrg.AddRange(Header(6, 0, 0, 0, 0, 0, 0));
+        aliasPrg.AddRange(aliasText);
+        aliasPrg.AddRange([0, 0, 0, 0]);
+        Manifest aliasManifest = Manifest.FromPrg(PrgFile.Parse(aliasPrg.ToArray()), V2Base);
+        string aliasStatements =
+            $"void f(void) @ {Hex8(V2Base + 28)} {{\n" +
+            "  u16 a @ d0;\n" +
+            "  d0w = a;\n" +
+            "  u16 b @ d0;\n" +
+            "  d0w = b;\n" +
+            "  rts();\n" +
+            "}\n";
+        RoundTripReport aliasReport = RoundTrip.Verify(new ProjectDocument(aliasManifest, string.Empty, aliasStatements, null));
+        Check(aliasReport.Equal,
+            "a declared register alias replaces the previous alias for the following lines (a then b at d0; move.w d0,d0; rts)",
+            Mismatch(aliasReport));
+
+        // ---- small literal-image fixtures: typed literal spellings, struct-array indexing, a register
+        //      index on a byte pointer, a spelled [until] initializer, a signed memory shift ----
+        RoundTripReport Mini(ushort[] miniWords, byte[] miniData, int[] miniRelocs, string miniDecls,
+            string miniStatements, out Manifest miniManifest)
+        {
+            var miniText = new byte[miniWords.Length * 2];
+            for (int i = 0; i < miniWords.Length; i++)
+            {
+                miniText[i * 2] = (byte)(miniWords[i] >> 8);
+                miniText[i * 2 + 1] = (byte)(miniWords[i] & 0xFF);
+            }
+
+            byte[] miniStream = RelocationStream.Encode(miniRelocs.Select(value => (uint)value), out string? miniError);
+            if (miniError is not null)
+            {
+                throw new InvalidOperationException(miniError);
+            }
+
+            var miniPrg = new List<byte>();
+            miniPrg.AddRange(Header(miniText.Length, miniData.Length, 0, 0, 0, 0, 0));
+            miniPrg.AddRange(miniText);
+            miniPrg.AddRange(miniData);
+            miniPrg.AddRange(miniStream);
+            miniManifest = Manifest.FromPrg(PrgFile.Parse(miniPrg.ToArray()), V2Base);
+            return RoundTrip.Verify(new ProjectDocument(miniManifest, miniDecls, miniStatements, null));
+        }
+
+        string miniStart = Hex8(V2Base + 28);
+        RoundTripReport literalReport = Mini(
+            [0x103C, 0x0080, 0x303C, 0x1234, 0x303C, 0xFFFF, 0x4E75], [], [], string.Empty,
+            "void f(void) @ " + miniStart + " {\n  d0 = 0x80b;\n  d0w = $1234w;\n  d0w = -1w;\n  rts();\n}\n",
+            out _);
+        Check(literalReport.Equal,
+            "typed literals: 0x80b is move.b #$80, $1234w is move.w #$1234 and -1w is move.w #$FFFF (the suffix states the width, unary minus the sign)",
+            Mismatch(literalReport));
+
+        uint exitArrayAddress = V2Base + 28 + 8;
+        RoundTripReport structArrayReport = Mini(
+            [0x3039, (ushort)(exitArrayAddress >> 16), (ushort)exitArrayAddress, 0x4E75],
+            [0x00, 0x01, 0x00, 0x02], [],
+            "struct Exit {\n  u16 side;\n  u16 x;\n};\n" +
+            $"struct Exit exits[1] @ {Hex8(exitArrayAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n  d0w = exits[0].side;\n  rts();\n}\n",
+            out _);
+        Check(structArrayReport.Equal,
+            "a packed struct array indexed by a constant folds into the absolute address: exits[0].side is move.w abs.l,d0",
+            Mismatch(structArrayReport));
+
+        RoundTripReport indexRegisterReport = Mini(
+            [0x1030, 0x1000, 0x4E75], [], [], string.Empty,
+            "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0b = p[i];\n  rts();\n}\n",
+            out _);
+        Check(indexRegisterReport.Equal,
+            "a byte pointer indexed by a declared word register is the indexed mode (d8,An,Xn): p[i] is move.b (a0,d1.w),d0b",
+            Mismatch(indexRegisterReport));
+
+        uint untilDataAddress = V2Base + 28 + 2;
+        RoundTripReport spelledUntilReport = Mini(
+            [0x4E75], [0x00, 0x01, 0x00, 0x02, 0xFF, 0xFF], [],
+            $"u16 word_list[until 0xFFFFw] @ {Hex8(untilDataAddress)} = {{ 1, 2, 0xFFFF }};\n",
+            "void f(void) @ " + miniStart + " {\n  rts();\n}\n",
+            out _);
+        Check(spelledUntilReport.Equal && spelledUntilReport.Compiled is { } spelledCompiled &&
+              spelledCompiled.DataRegions.Any(region => region.Name == "word_list" && region.Length == 6),
+            "a spelled [until S] initializer ends after the matching terminator field (3 words = 6 bytes)",
+            Mismatch(spelledUntilReport));
+
+        uint shiftAddress = V2Base + 28 + 8;
+        RoundTripReport signedShiftReport = Mini(
+            [0xE0F9, (ushort)(shiftAddress >> 16), (ushort)shiftAddress, 0x4E75], [0x00, 0x01], [],
+            $"s16 player_x @ {Hex8(shiftAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n  player_x >>= 1;\n  rts();\n}\n",
+            out _);
+        Check(signedShiftReport.Equal,
+            "a declared s16 at memory shifted by 1 is the signed memory shift: player_x >>= 1 is asr.w abs.l",
+            Mismatch(signedShiftReport));
+
+        // ---- the named errors of design §5.5.12, at the statement's (or declaration's) line ----
+        string errorBase = Hex8(V2Base + 28);
+        var refusals = new (string Declarations, string Statements, string Fragment, string? Kind)[]
+        {
+            ("u16 player_x @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  d0l = player_x;\n  rts();\n}\n",
+             "width mismatch: 'player_x' is 2 bytes (u16), 'd0' is written long (d0l); write 'd0w = player_x' or cast the lvalue",
+             "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->foo = d0w;\n  rts();\n}\n",
+             "field 'foo' is not in 'struct Entity'", "compile"),
+            ("u16 index @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  sr = 3 < index;\n  rts();\n}\n",
+             "compare a constant on the right: write 'index > 3', not '3 < index'", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  if (sr.zz) goto done;\ndone:\n  rts();\n}\n",
+             "unknown condition 'sr.zz'", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  if (sr.x) goto done;\ndone:\n  rts();\n}\n",
+             "'sr.x' has no branch condition", "compile"),
+            (string.Empty,
+             "void f(u16 a @ d0, u16 b @ d0) @ " + errorBase + " {\n  rts();\n}\n",
+             "two bindings of one location", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  u16 a @ d0;\n  d0w = a;\n  u16 b @ d0;\n  d0w = a;\n  rts();\n}\n",
+             "'a' is not a register, a constant or a non-constant expression", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  u16 bad @ a0;\n  rts();\n}\n",
+             "an address register holds an address; declare a pointer or u32", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  enter_frame(a6, -4);\n  u16 big_local @ a6 - 6;\n  leave_frame(a6);\n  rts();\n}\n",
+             "is outside the frame", "compile"),
+            (string.Empty,
+             "void f(void) uses(nope) @ " + errorBase + " {\n  rts();\n}\n",
+             "uses names unknown symbol 'nope'", "compile"),
+            (string.Empty,
+             "void f(out bool inside @ q) @ " + errorBase + " {\n  rts();\n}\n",
+             "flag 'q' does not exist", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->x = d0l;\n  rts();\n}\n",
+             "width mismatch: field 'x' of 'struct Entity' is 2 bytes, the statement is long", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0w = *(u16*)(e + 0x50);\n  rts();\n}\n",
+             "offset +0x50 of 'struct Entity' is outside the struct (4 bytes)", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0 = 0x1FFb;\n  rts();\n}\n",
+             "0x1FFb does not fit 8 bits", "parse"),
+            (string.Empty,
+             "void f(u16* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0w = p[i];\n  rts();\n}\n",
+             "the 68000 has no scaled index; write *(u16*)(p + byte_index)", "compile"),
+            ("struct Exit {\n  u16 side;\n  u16 x;\n};\nstruct SubScreen {\n  Exit* exits;\n};\n",
+             "void f(struct SubScreen* e @ a0) @ " + errorBase + " {\n  d0w = e->exits[0].side;\n  rts();\n}\n",
+             "chained pointer access is two instructions", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0w = sr.eq;\n  rts();\n}\n",
+             "scc's target is a byte", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0 = d1;\n  rts();\n}\n",
+             "'d0' has no width: declare it or write d0w", "compile")
+        };
+        var refusalFailures = new List<string>();
+        var zeroText = new Manifest(V2Base, V2Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
+            Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
+        foreach ((string refusalDeclarations, string refusalStatements, string fragment, string? kind) in refusals)
+        {
+            CompileResult refusal = Compiler.Compile(new ProjectDocument(zeroText, refusalDeclarations, refusalStatements, null));
+            if (refusal.Ok || refusal.Error is not { } error ||
+                error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0 ||
+                (kind is not null && error.Kind != kind))
+            {
+                refusalFailures.Add(fragment + " -> " + (refusal.Error?.Locate() ?? "compiled ok"));
+            }
+        }
+
+        Check(refusalFailures.Count == 0,
+            "the v2 refusals are named errors at their line: width mismatch, unknown field, constant on the left, unknown condition, sr.x, two bindings, alias scope, address-register type, stack slot, uses, flag, field width, literal fit, scaled index, chained pointer, scc target, no width",
+            string.Join(" | ", refusalFailures));
+
+        // ---- overlap, gap and [until] not found over a literal image -----------------------------
+        byte[] imageText = new byte[32];
+        var imagePrg = new List<byte>();
+        imagePrg.AddRange(Header(8, 0, 0, 0, 0, 0, 0));
+        imagePrg.AddRange(imageText[..8]);
+        imagePrg.AddRange([0, 0, 0, 0]);
+        Manifest imageManifest = Manifest.FromPrg(PrgFile.Parse(imagePrg.ToArray()), V2Base);
+        string overlapDeclarations =
+            "u8 a_view[4] @ " + errorBase + ";\n" +
+            "u8 b_view[4] @ " + Hex8(V2Base + 28 + 2) + ";\n";
+        CompileResult overlap = Compiler.Compile(new ProjectDocument(imageManifest, overlapDeclarations,
+            "void f(void) @ " + Hex8(V2Base + 28 + 24) + " {\n  rts();\n}\n", null));
+        Check(!overlap.Ok && overlap.Error is { } overlapError &&
+              overlapError.Message.Contains("overlaps", StringComparison.Ordinal) &&
+              overlapError.Message.Contains("a_view", StringComparison.Ordinal) &&
+              overlapError.Message.Contains("b_view", StringComparison.Ordinal) &&
+              overlapError.Message.Contains(Hex8(V2Base + 28 + 2), StringComparison.Ordinal),
+            "two declarations over one address are an overlap error naming both owners and the address",
+            overlap.Error?.Locate() ?? "compiled ok");
+
+        CompileResult gap = Compiler.Compile(new ProjectDocument(imageManifest,
+            "u8 a_view[2] @ " + errorBase + ";\n",
+            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+        Check(!gap.Ok && gap.Error is { } gapError &&
+              gapError.Message.Contains("no statement or data declaration covers address " + Hex8(V2Base + 28 + 2), StringComparison.Ordinal),
+            "an uncovered byte is the existing gap error naming its address",
+            gap.Error?.Locate() ?? "compiled ok");
+
+        CompileResult untilMissing = Compiler.Compile(new ProjectDocument(imageManifest,
+            "u8 level_name[until 0xFFb] @ " + errorBase + ";\n",
+            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+        Check(!untilMissing.Ok && untilMissing.Error is { } untilError &&
+              untilError.Message.Contains("the terminator 0xFFb is not in the data at " + errorBase, StringComparison.Ordinal),
+            "a [until S] with no terminator before the image end names the address and the terminator",
+            untilMissing.Error?.Locate() ?? "compiled ok");
     }
 
     static string RunCli(string arguments, out int exitCode)
