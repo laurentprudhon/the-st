@@ -18,6 +18,10 @@
 //  10. mid-line palette      a store lands on its pixel's tick
 //  11. mid-line resolution   the run width changes at the write's tick (4 → 2 ticks)
 //  12. mid-field base write  the base reloads at the frame, not at the next line (#492)
+//  13. VSYNC at the second reload, VBLANK at the wrap (#538)
+//  14. scroll latch         a write after DE opens waits for the next line (#538)
+//  15. border edge mid-line the border colour rewritten after the line opened keeps its carried
+//                           colour on the left and changes from the store's tick (#583)
 // ============================================================================================
 
 #if DEBUG
@@ -37,6 +41,7 @@ internal static class BeamChecks
 
     const ushort White = 0x0EEE;      // Rotate($0777) — colour 15, the constructor's paper white
     const ushort Red = 0x0E00;        // Rotate($0700) — colour 0, the border the rows paint in
+    const ushort Blue = 0x000E;       // Rotate($0007) — the border's second colour in row 15
 
     static int _failures;
 
@@ -60,10 +65,11 @@ internal static class BeamChecks
         MidFieldBaseWrite();
         VsyncAtTheSecondReload();
         ScrollWaitsForTheNextLine();
+        BorderEdgeAfterTheLineOpened();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "beam PASS — the 12 §8.2 witnesses on the tube picture and the beam field, and the #538 latches"
+            ? "beam PASS — the 12 §8.2 witnesses on the tube picture and the beam field, the #538 latches, and the border edge (#583)"
             : $"beam FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -667,6 +673,38 @@ internal static class BeamChecks
         Check(!prefetchNow && prefetchNext && phaseNext2 == 0,
             "a $FF8265 write after DE opened takes its prefetch (and zero phase) at the next line's boundary",
             $"prefetch {prefetchNow} at line 103, {prefetchNext} at line 104; phase {phaseNext2} at line 104 (expected false, true, 0)");
+        Console.WriteLine();
+    }
+
+    // ---- 15. a border colour rewritten after its line opened (#583) ------------------------------
+
+    static void BorderEdgeAfterTheLineOpened()
+    {
+        Console.WriteLine("15. border rewritten mid-line — the line keeps its carried colour on the left, the new one from the store's tick (#583)");
+
+        var b = new Bench();
+        b.Setup(50);
+        long s = 100 * Line;
+        b.RunTo(s + 624);                    // pixel 100's tick: well inside the line, after its border opened
+        b.Palette(s + 624, 0, 0x0007);       // colour 0 — the border — rewired from this tick on
+        b.RunTo(Frame + 50);
+
+        int row = FaceRow(100);
+        int next = FaceRow(101);
+        ReadOnlySpan<ushort> face = b.Face;
+        ushort left = face[(row * 1024) + 70];
+        ushort right = face[(row * 1024) + 800];
+        ushort nextLeft = face[(next * 1024) + 70];
+
+        Check(left == Red,
+            "the left border of the rewritten line keeps the carried colour — the store appends beside the tick-0 edge, it does not overwrite it",
+            "line 100 column 70 = " + left.ToString("X4") + " (expected " + Red.ToString("X4") + ")");
+        Check(right == Blue,
+            "and the border after the store's tick carries the new colour",
+            "line 100 column 800 = " + right.ToString("X4") + " (expected " + Blue.ToString("X4") + ")");
+        Check(nextLeft == Blue,
+            "the latch holds: the next line opens in the new colour",
+            "line 101 column 70 = " + nextLeft.ToString("X4") + " (expected " + Blue.ToString("X4") + ")");
         Console.WriteLine();
     }
 

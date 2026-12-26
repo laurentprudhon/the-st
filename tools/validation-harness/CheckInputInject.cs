@@ -20,7 +20,8 @@
 // #519 — the run's conditions, its peeks and peek-diff, and the stop report — on the same verb,
 // literal fixtures only (two 256 KiB ROMs built in C#: a counter guest whose level-4 VBL handler
 // adds one to the word at $400 while it is below six, with the overlay released and interrupts
-// unmasked, and a `bra.s *` spin guest with the reset mask):
+// masked at level 2 — the SCU raises the HBL at level 2 on every line, #531 — and a `bra.s *`
+// spin guest with the reset mask):
 //   4. the condition parser: ADDR:MASK:VALUE and LO:HI, the RAM window, the 16-bit width, an odd
 //      address, the peek's frames [1, frames] and window, --peek-diff without a --peek word;
 //   5. the fixture's own count: a peek sweep at every boundary shows the counter's values and the
@@ -922,9 +923,17 @@ internal static class InputInjectChecks
 
     /// <summary>
     /// The counter guest: release the overlay (a sync-mode store, as TOS does before its vectors
-    /// answer from RAM), install the level-4 VBL vector ($70) with the handler at $E03020, unmask
-    /// interrupts, spin; the handler reads the word at $400 and while it is below the limit adds
-    /// one (an interrupt handler returns with rte, which restores the mask).
+    /// answer from RAM), install the level-4 VBL vector ($70) with the handler at $E03020, mask
+    /// interrupts to level 2 and spin; the handler reads the word at $400 and while it is below
+    /// the limit adds one (an interrupt handler returns with rte, which restores the mask).
+    /// <para>
+    /// The mask is level 2, not 0: the SCU raises the horizontal blank (HBL, level 2, autovector
+    /// $68) at every line end — `design/crossings.md`'s 2026-11-11 correction — and this guest
+    /// installs no $68 handler, so `move.w #$2000,sr` sent it through the unset cell to $000000:
+    /// the reset vector's own words ran as `ORI.B #$F0,D7` and an illegal opcode, vector 4 looped
+    /// back to 0, and the boundary PC sample read `000008` inside that entry while the level-4
+    /// handler still counted from the storm (mask 2 < 4; #531).
+    /// </para>
     /// </summary>
     static byte[] BuildCounterRom()
     {
@@ -932,7 +941,7 @@ internal static class InputInjectChecks
         [
             0x13FC, 0x0000, 0x00FF, 0x820A,                                   // move.b #0,$FF820A — the overlay off
             0x23FC, (ushort)(HandlerAddress >> 16), unchecked((ushort)HandlerAddress), 0x0000, 0x0070,  // move.l #handler,$70
-            0x46FC, 0x2000,                                                   // move.w #$2000,sr — unmask
+            0x46FC, 0x2200,                                                   // move.w #$2200,sr — mask level 2 (HBL $68), the VBL (4) is taken
             0x60FE,                                                           // bra.s *
             0x4E71, 0x4E71, 0x4E71, 0x4E71,                                   // pad to $20
             0x3039, (ushort)(CounterAddress >> 16), (ushort)CounterAddress,   // move.w $400,d0
