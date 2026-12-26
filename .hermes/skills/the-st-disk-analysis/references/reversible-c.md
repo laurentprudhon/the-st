@@ -19,15 +19,18 @@ a statement is accepted only when lowering it reproduces the exact words.
 
 ## The three tiers of a statement
 
-1. **Operators** — C whose operand types pin the size: `d0l = d1l;` (move.l), `d0w = 5;` (moveq
-   when the constant fits s8, else move.w #5), `d0w += d1w;` (add.w), `a0 += d1l;` (adda.l),
-   `*(u16*)(a0 + 4) = d0w;` (move.w d0,4(a0)), `*(u16*)(a0++)`, `*(u16*)(--a0)`,
-   `*(u16*)(a0 + d1l)` (d8(a0,d1.l)), `d0w &= 0x0F;` (andi.w), `d0l <<= 3;` (lsl.l).
+1. **Operators** — C whose operand types pin the size: `d0l = d1l;` (move.l), `d0l = 5;` (moveq
+   when the constant fits s8; `d0w = 0x80;` is move.w #$80,d0), `d0w += d1w;` (add.w), `a0 += d1l;`
+   (adda.l), `*(u16*)(a0 + 4) = d0w;` (move.w d0,4(a0)), `*(u16*)(a0++)`, `*(u16*)(--a0)`,
+   `*(u16*)(a0 + d1l)` (d8(a0,d1.l)), `d0w &= 0x0F;` (andi.w), `d0l <<= 3;` (lsl.l). The full
+   equivalence table — every family, size and addressing mode, with its spelling, lowered
+   instruction and bytes — is `design/reverse-c-notation.md`.
 2. **Mnemonic intrinsics** — one call per instruction with no unambiguous operator form, typed in
-   its operands and parameterised by size: `cmp_w(a, b)`, `tst_w(a)`, `addi_w(d0w, 4)`,
-   `bne_s(L_1234)`, `bne_w(L_1234)`, `bra_s(L)`, `bsr_w(L)`, `jmp(addr)`, `lea(addr, a0)`,
-   `movem_l_to(a6, a0, mask)`, `scc_eq(d0b)`, `tas_w(a)`, `trap(1)`, `trap(1, selector)`,
-   `clr_w(*(u16*)(--sp))`, `pea(addr)`, `adda_l(0x0C, sp)`, `move_to_usp/move_from_usp`.
+   its operands and parameterised by size, arguments in the decoder's operand order: `cmp_w(a, b)`,
+   `tst_w(a)`, `addi_w(4, d0w)`, `bne_s(L_1234)`, `bne_w(L_1234)`, `bra_s(L)`, `bsr_w(L)`,
+   `jmp(addr)`, `lea(addr, a0)`, `movem_l_to(mask, ea)`, `seq(d0b)`, `tas(ea)`, `trap(1)` (the
+   selector is a pushed word, never a trap argument), `clr_w(*(u16*)(--sp))`, `pea(addr)`,
+   `adda_l(0x0C, sp)`, `move_to_usp(a0)` / `move_from_usp(a0)`.
    Every family the decoder produces has a tier-2 spelling — coverage is never at risk.
 3. **Sugars** — `if (cc) goto L;` (= bcc.w), `if (cc) { A } else { B }`, `while`, `do`, `for`:
    each has one fixed lowering. The decompiler emits no sugars; you may write one and the gate

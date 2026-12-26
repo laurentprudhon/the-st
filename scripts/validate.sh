@@ -525,6 +525,18 @@ else
     bad "reversec — see $stampdir/check-reversec.log"
 fi
 
+# ---- #550: the instruction equivalence table (families × sizes × addressing modes) --------------
+# The table derived from the decoder sweep × extension probes: the mode vocabulary is OperandKind,
+# every row's spelling lowers to its encoder witness, the census agrees with LoweringTable, the
+# 65 536-word sweep lands on a row, and design/reverse-c-notation.md's generated block equals the
+# generator's own output (a hand-edited row or a drifted block fails here). ~7 s.
+step "lowering-table — #550: the reverse C instruction equivalence table, graded against the tree"
+if harness Debug check-lowering-table | tee "$stampdir/check-lowering-table.log"; then
+    ok "lowering-table: $(grep -c '^  ok  ' "$stampdir/check-lowering-table.log") assertions"
+else
+    bad "lowering-table — see $stampdir/check-lowering-table.log"
+fi
+
 # ---- #447 S9: EmuTOS decompiled, named from its own symbols, verified byte-identical -----------
 # The real 256 KB UK image: the symbol-seeded CFG (coverage, the stub's vector handlers, the unknown
 # bytes listed with reasons), the plain and symbol-named decompiles, compile --verify on the JSON
