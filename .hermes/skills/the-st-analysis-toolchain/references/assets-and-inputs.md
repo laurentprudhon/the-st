@@ -95,14 +95,21 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   `$FF8901` SCNTL (`& $03`), `$FF8903/05/07` base and `$FF890F/11/13` top (high `& $3F`, mid full,
   low `& $FE`). A word at an even address `$FF8902-$FF8912` stores its low byte into the odd
   register; the count triple `$FF8909/0B/0D` is read only and ignored.
-- Slot collision: `Sound.MicrowireLog` and `Channels.BlitterCommand` are both `Internal 0x44` and
-  share one `ValueLog`; the recorder keeps only records whose `Driver` is the Sound chip.
-- Witness: `check-assets` section 9 (`SteDmaChecks.cs`, 15 rows) — a literal bare-machine 68000
+- Slot collision (fixed by #528): `Sound.MicrowireLog` has its own slot `0x55` and
+  `Channels.BlitterCommand` keeps `0x44`; the recorder reads by channel and keeps only records
+  whose `Driver` is the Sound chip (a defensive filter now). Moving a slot moves both digest and
+  stream of both tubes when the boot writes that channel's records — EmuTOS's `lmc1992_init`
+  writes one Microwire volume command at boot (frames 6–12), so #528 moved the folds and the
+  SCU wake chain (hash only, wakes identical).
+- Witness: `check-assets` section 9 (`SteDmaChecks.cs`, 19 rows) — a literal bare-machine 68000
   program (mask `$0FFE`, sample buffer `0x1234 0x5678 0x9ABC 0xDEF0` at `$400` with top `$408`,
   base/top, SAMPMOD 3, one Microwire transfer aborted by a mask write, the four LMC frames,
   SCNTL `$03`) run 3 frames; 15 programmed writes, 3 blocks (5 008 entries at 0/641 024/1 282 048),
   `SLOAD` = `SoundFetches` = 3 003, `SREQ` = `RequestEdges` = 4 740, 5 transfers / 1 abort /
-  4 LMC frames, and a 60 Hz run whose block 1 is at 534 416 ticks. `check-assets` total: 109 `ok` on the merged tree (92 from #485–#487/#516/#518 + 15 #450 + 2 #451).
+  4 LMC frames, and a 60 Hz run whose block 1 is at 534 416 ticks; plus #527's two rows (the
+  60 Hz nominal 2 032 × 263, the block's 4 175 entries) and #528's two (two channels on two
+  slots, each log holds only its own driver's records). `check-assets` total: 113 `ok` on the
+  #528 tree (92 from #485–#487/#516/#518 + 15 #450 + 2 #451 + 2 #527 + 2 #528).
 
 ## Recording the sound out (`Analysis/Sound/SoundRecord.cs`, `Wav.cs`, `sound-record`, #516)
 

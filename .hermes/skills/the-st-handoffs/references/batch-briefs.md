@@ -7,6 +7,25 @@ single-ticket brief's, with these changes.
 
 - **The header carries a per-ticket table** — `ticket | the door | the state on <sha>` — before §0, so a
   session reads in one screen which of them is a fix, which a search, and which a close.
+- **A batch written in one turn shares one §0 verification.** Run the fresh-worktree setup, build and
+  readings once on the named tip and quote the same fenced summary block in each file; only each block's
+  branch/worktree/`TMPDIR` names and its own extra readings differ. Run it before committing any of the
+  files — a §0 defect repeated in four files costs four sessions the setup hour.
+- **A named CLI option or channel slot in a ticket is a claim about the verb's own code, not the shared
+  parser.** Grep the option inside the verb that should consume it — an option parsed centrally can be
+  accepted by every verb and silently ignored by the one the witness names (no error, no file) — and grep
+  every channel that claims the slot (`Channel` equality is `Kind + Id` and `Engine.LogInternal` keys by id,
+  so two channels can claim one slot and share one `ValueLog`). Put each tree fact in the header or that
+  ticket's §1, in the ticket's own comment, and in the ask's traps; if it is a defect beside the ticket, say
+  whose ruling or ticket it belongs to.
+- **A tool ticket's ask is the general instrument, never one title's shape.** The owner's ruling for
+  anything in the missing-tooling register: the verb, its options, its defaults and its output serve any
+  boot, any image, any project, any guide — no frame numbers, no one game's state bytes or record layouts in
+  the ask or an option's default. Put the worked example's numbers in §1, the traps and the
+  external-acceptance line (not committed); a brief whose ask cites one title's addresses bakes that title
+  into the emulator. The same wording applies to the tickets it covers — rewrite an ask that carries one
+  title's facts before writing the brief around it (companion rule in `the-st-game-revival`: the register
+  and the tool tickets are title-agnostic).
 - **When the owner's request embeds a design question in the handoff ask, answer it in the brief before §0.**
   Quote the question and give a direct recommendation as its own section — what exists, what not to build,
   and why — so the next session executes the answer rather than re-litigating it. A question about a
@@ -163,6 +182,18 @@ descriptions, its reading list) — absorbing means the batch file is a superset
 scratch. Where the older file's *claim* is falsified, the new file says so in one clause and the commit message
 names it, so the owner can see which plan the readings overturned.
 
+### When a sibling splits the batch mid-session
+
+The batch file a session read at its start can be **split** while it works: a sibling lands a per-ticket brief
+for one ticket (`the-st-<n>-<slug>.md`) and rewrites the batch file into another ticket's closing state that names
+the per-ticket file as the whole program for the rest. Re-read the batch file at the tip before the first commit
+and again before landing; when it names a per-ticket brief, read that file in full and check the implementation
+against its fixed names — the option names and their grammar, the JSON object names, field order and null shapes,
+the failure signal and exit code, and which check carries the witness (extend that check and its count; do not
+add a sibling check the brief never named). A batch brief leaves those open where a per-ticket brief fixes
+them, so code can run green and still be the wrong shape for the per-ticket file, and the rework is the whole
+slice. Say in the record which file superseded the batch program and what it changed.
+
 ## The implementation-campaign brief — one parent, N children
 
 A design review ends with "write it in a design document, create tickets to implement it, then write a single
@@ -189,3 +220,30 @@ and every child, never one brief per child.
   tickets the campaign supersedes.
 - **Each child's witness appears once**, in the ticket's Done when, not duplicated in the brief with a second
   wording; the brief's table cell points at the ticket and the ticket holds the list.
+
+## Briefs for a parallel frontier — one file per ticket, one landing
+
+The other shape: the map carries several **unblocked** tickets the owner will run in parallel sessions, with
+no request to merge them into one file. Write one brief per ticket, in one sitting, and land them together.
+
+- **One throwaway worktree serves the whole batch.** Cut it off `origin/main`, build both configurations
+  once, run the shared readings and each ticket's own, and quote the same readings in every brief (each
+  header still names the sha they were taken on). Removing the worktree at the end clears the batch.
+- **Put the brief's path in the ticket body.** Add `Brief: docs/handoffs/the-st-<n>-<slug>.md` under
+  `Part of #<map>` on all of them in one scripted PATCH and read each body back — a session told to open
+  the ticket finds the file without globbing. Do not assign any of them: an assignee removes the ticket
+  from the frontier.
+- **One branch, one docs PR, merged at once**: title `docs(#<map>): briefs for the parallel frontier —
+  #a, #b, …`, body listing each file and the readings; merge through the REST payload, fast-forward the
+  shared clone, delete the branch, `git worktree remove --force` the throwaway. Prove docs-only with the
+  content-address hash (`git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum`) equal before and
+  after.
+- **A filing-day count the measurement refutes is corrected wherever it is printed.** Patch the ticket's
+  title **and** body **and** the map's ticket-table row in the turn it is measured (paired replacement,
+  then read all three back from the API) — a correction that reaches the ticket alone leaves the map
+  quoting the old number to the next session. The brief quotes the measured value with the command that
+  produced it, and says the filing-day count was corrected.
+- **A §0 that needs a binary from another checkout builds it in its own throwaway worktree**: point
+  `CLI=` at that worktree's Release binary, never at the shared clone.
+- **A ticket outside the machine's own path passes by not moving it**: its brief's bar names the
+  content-address hash unchanged or re-takes the cheap harness rows on the branch.

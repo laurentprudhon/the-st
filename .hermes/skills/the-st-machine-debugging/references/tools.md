@@ -7,7 +7,11 @@
 | `ReplayProbe` | `src/TheST.Emulator/Debugger/ReplayProbe.cs` | public, reusable replay instrument: owns a `TheST.Machine.Machine` for one replay and exposes `InstructionObserver`, `TraceObserver`, `CallHitRecorded` (ring + chip timing), `FrameCompleted` (counters, digest, snapshot, RAM, PPM, peeks), `MediaInserted`, the Debug-only `SetCycleObserver`, `Run()`, `DumpRam()`, `Peek()`, `Snapshot()`, `FloppyCommands()`, `Cpu`/`Memory`/`Video`/`Machine` views. `Dispose()` detaches the observers; it never resets the machine. |
 | `analysis-cli probe` | `src/TheST.Emulator/Analysis/ProbeCommand.cs` | the verb (flags mirror `stprobe`, `--dir DIR` for outputs, `--out` stays the payload file). Writes `trace.txt`, `calls.txt`, `frames.csv`, `ram-F.bin`/`ram-hit-H.bin`, `picture-F.ppm`, `peek.txt`, `fdc.txt`, Debug-only `cycles.txt`; one JSON object on stdout: `ok, verb, frames, pc, instructions, machineTime, callHits, traceLines`. |
 | `analysis-cli trace-diff` | `src/TheST.Emulator/Analysis/TraceDiffCommand.cs` | pure analysis: `commonPrefix`, `firstDivergence`, `counts` (per-PC, `--loop-pc`, `--spin-pc`), `fields` (`--field-anchor`), `ramDiff` by address class, `framesCsv` lag-4 scan; basenames only. |
+| `analysis-cli ram-diff` | `src/TheST.Emulator/Analysis/RamDiffCommand.cs` | #541: two dump files' changed bytes, pages and cells with signed deltas, byte or 16-bit big-endian word grain (`--words`), `--limit N` (0 = all). The `ramdiff.py` / animation-counter hunt of #492. |
+| `analysis-cli trace-spans` | `src/TheST.Emulator/Analysis/TraceSpansCommand.cs` | #541: pairs each `--from` PC in a probe trace with the first `--to` after it; `spans`, `minTicks`, `medianTicks` (upper middle), `maxTicks`, `rows` (`{fromLine,toLine,fromClock,toClock,ticks}`), `--limit`. Measured #540's render (642 760-tick `$7AC`→`$7DC` segment; 618 896-tick render). |
 | `scripts/hatari-oracle.py` | `scripts/` | parameterised stdlib Hatari control-socket driver (ladder, swap poll, trace window, per-hit RAM dumps, `.bmp` screenshot, timeline JSON, `--self-check`). |
+| `scripts/hatari-shots.py` | `scripts/` | #541: the shot/RAM ladder on `hatari-oracle.py` (`--break-pc --hits --dump-hits`, a `.bmp` and a 1 MiB `savebin` at arbitrary hits, `summary.json`); the oracle side of a state-anchored compare. |
+| `scripts/decode-bank.py` | `scripts/` | #541: decode one low-res screen bank of a 1 MiB dump (group-interleaved; `<palette>` an offset or 16 inline words; `--stride` 256 late-3D / 160 terrain-cloth). |
 | `validation-harness boot` | tree | the production boot/long-trace runner (`--floppy`, `--insert-at F[:PATH]`, `--frames`, `--out`, `--keep-frames`, `--probe-every`, `--trace`, `--frame-out`, `--screen-out`, `--vdi-log`, `--peek`, `--monitor`); digest/fold/G8 authority. |
 | seam debugger | tree | `debug-state`, `debug-cpu`, `debug-mem`, `debug-disk`, `debug-input`, `debug-emutos` projections + `MachineDebugger`'s five views. |
 
@@ -28,6 +32,8 @@
 --trace F0:F1            trace.txt: frame clock pc opcode (entry stamp; ticks, 4 per clock)
 --no-digest              skip per-frame picture SHA (sha16 '-')
 --picture-at F[,F...]    picture-F.ppm (P6, tube's committed 0RGB through the 3-bit cube)
+--state-csv              state.csv: frame,pc,instructions,video_base,va,line,cyc,w8201,w8203,w820d,w820f,w8260 (#541)
+--lines-at F[,F...]      lines-F.csv: line,tick,pc,video_base,va,w8201,w8203,w8205,w8207,w8209,w820f, 313 rows from boundary F
 --fdc-log                fdc.txt: the FDC command-log rows (last 120)
 --read-watch LO:HI --write-watch LO:HI --watch-from F --watch-to F
                          cycles.txt: W|R fc addr data pc=… (Debug build only; Release named refusal)
@@ -73,13 +79,33 @@ python3 scripts/hatari-oracle.py --disk-a /opt/data/the-st/store/9079582d5988370
 python3 scripts/hatari-oracle.py --self-check
 ```
 
+### Swapping disks at a game's prompt in Hatari
+
+`scripts/hatari-oracle.py` carries the braindamage anchors (its `--swap-word` and `--break-pc`). For a
+game with no ladder yet, take the anchors from the game itself and drive the same control socket:
+
+1. Find a RAM word that is 0 until the prompt loop starts and a fixed value while it runs:
+   `analysis-cli probe --floppy A --frames 3000 --no-digest --peek 100:ADDR:LEN --peek 2975:ADDR:LEN ...`
+   (`peek.txt` holds the bytes at each frame boundary; the loader's own state pointer is the usual
+   candidate).
+2. Start Hatari on disk A (`hatari_command_line` in the script: `--machine ste --cpuclock 8 --vsync off
+   --statusbar off --sound off --control-socket`), arm
+   `hatari-debug b pc = $<post-check-pc> :trace :once :file <cmds>` and poll
+   `hatari-debug m w 0xADDR-0xADDR+8` for the prompt value; on the match send
+   `hatari-option --disk-a <disk2>`.
+3. The breakpoint's `:file` commands run **before** the breakpoint instruction executes: a screenshot
+   there still shows the pre-jump screen, while `savebin` of RAM at the hit proves the guest read the
+   swapped disk (the buffer holding the new payload's own marker).
+
 ### Witnesses and known pitfalls
 
-- `check-probe` (42 `ok`, Debug harness, ~25 s): the literal fixture (a 256 KB fake ROM at
+- `check-probe` (49 `ok`, Debug harness, ~25 s): the literal fixture (a 256 KB fake ROM at
   `$00E00040` + two literal 720 KB disks) exercises every file and flag, `--insert-at` swapping
   media (disk A's sector at `$080000`, disk B's at `$080800`), the Debug cycle watch and the
-  Release binary's refusal, and neutrality against a plain machine run.
-- `check-trace-diff` (18 `ok`): inline literal fixtures for every output.
+  Release binary's refusal, `--state-csv`/`--lines-at` (#541), and neutrality against a plain
+  machine run.
+- `check-trace-diff` (34 `ok`): inline literal fixtures for every output, plus `ram-diff` and
+  `trace-spans` (#541).
 - `scripts/hatari-oracle.py` resolves every path to absolute (Hatari's cwd is `--out`) and
   formats the breakpoint PC from its integer value (`str(0x21634)` = decimal `136756` would arm
   `$136756` if re-parsed as hex — the first smoke run did exactly that and never fired).
@@ -115,18 +141,115 @@ images whose sector payloads differ make `--insert-at` swap observable in guest 
   can differ on its very first committed field; assert the last two frames agree, not one digest
   for the whole run.
 
+- **A head placed with `Floppy.ByteTicks` is off on a track that is not 6 250 bytes.** `ByteTicks` is
+  1 024 (the cadence of a 6 250-byte track); on a 6 295-byte image the byte under the head is
+  `(at − index) × length / RevolutionTicks`, so `index + pos × 1024` lands 33 bytes further on by the
+  track's end (a "head 6 280" case was really byte 6 325). Place it as
+  `index + (long)pos * RevolutionTicks / length`, and print the byte back with the same formula before
+  drawing a boundary conclusion.
+- **A scratch bench against the tree is one csproj plus a `Program.cs`** referencing
+  `src/TheST.Emulator/TheST.Emulator.csproj` (like `lin` above): `DiskImageLoader.Open(path).Media`,
+  `new DiskDrive(DriveProfile.Standard, media)`, `new Floppy(engine, Machine.DiskId, drive)`,
+  `engine.Add(fdc); fdc.Launch(); drive.Motor(0, true)`. Two traps: `engine.Run(DiskDrive.ReadyTicks)`
+  does not advance `Engine.MachineTime` when no wake exists — take the constant as `now` and run with
+  increasing instants; and every `fdc.Register(...)` must be followed by `engine.Run(instant)` or the
+  command coroutine never starts. `fdc.DataByteInstant(k) + 64` after the write reads byte *k* of the
+  transfer; `Floppy.DataRegister` reads are the bytes the guest would see.
 - Pitfalls preserved: `--call-from` renumbers; a Debug probe is ~6× slower (Release ∥ ~95 s to
   frame 9 400, Debug ~9.5 min — never use Debug for full replays); `--picture-at` needs a snapshot
   (the probe takes its own); line geometry ±4; `M68000.PC` is prefetch; `--frames` are harness
   tick slabs (641 024 off the raster field). The probe leaves the machine alone — `check-probe`'s
   neutrality rows and the boot constants are the witnesses.
+- **Reading SCU register state per frame boundary and per raster line**: in the tree since #541 —
+  `analysis-cli probe --state-csv` writes `state.csv` (`frame,pc,instructions,video_base,va,line,cyc,w8201,w8203,w820d,w820f,w8260`, one row per boundary: `scu.VideoBase`, `scu.VideoAddressAt(at)`, `LineGeometryAt(at)`'s line and `(at − Start)/4` clock, the five `HeldAt` bytes at `at = frame × 641 024`) and `--lines-at F` writes `lines-F.csv` (313 line rows stepped with `Engine.Run(F×641 024 + n×2 048)`; line 0 is the boundary itself). Prefer the flags over a scratch csproj; `probe.Machine.SystemControlUnit` is public if a one-off needs a field the CSV does not carry. A new `StreamWriter` added to `ProbeVerb` must also be added to that method's `finally` dispose list — one left out flushes nothing and writes a 0-byte file (the header and rows sit in the buffer).
+- **That boundary is the END of its tick slab**: `ReplayProbe.Run` calls `Engine.Run(frame *
+  frameTicks)`, so `--ram-at F` and the trace rows tagged `F` cover clocks `(F−1)·641 024 …
+  F·641 024`, and the trace's tick 0 is not the field origin. Derive the field line from the counter
+  (`VideoAddressAt` − base ÷ stride, ÷ 2 048 ticks a line) — e.g. in the late 3D section (`$FF820F =
+  $30`, stride 256) a boundary reading `va = base + $2B0E` is display line 43, word 7, and its VBL
+  handler ran 211.91 lines into the slab (field line ≈308.98 and the flip ≈5.8 after the wrap; the
+  field line of the boundary itself is display line 43 + 63 = 106). A render whose `trace-spans`
+  ticks start just after the wrap has a slab line index of ~158 for the same reason (`6538768112`
+  = slab 10201 line 157.87); measure the span in ticks, divide by 512 clocks and subtract from 313
+  for the headroom, never subtract the slab's line index.
+- **Minting a dump at a chosen field line of one slab**: inside a `FrameCompleted` handler call
+  `probe.Machine.Engine.Run((long)o.Frame * Ticks.Frame + n * Ticks.Line)` and then
+  `probe.DumpRam()` / `probe.Peek(...)` for each offset `n`. `Engine.Run` takes an absolute
+  instant, so the probe's own next step (a later instant) is unaffected. This is the only way to
+  see a beam-timed renderer after its fills: the boundary dump is mid-draw.
+- **Screen banks: decode group-interleaved, never plane-major.** A low-res bank (`$FF820F = $30`,
+  256-byte stride) is 20 groups of 4 plane words per row (`row[2·(4g+p)]` = plane p, pixels
+  16g..16g+15). Plane-major decoding (`plane·20 + w`) yields convincing vertical bars on both
+  machines — a decode artefact that reads as "both banks have walls". Use the tree's
+  `scripts/decode-bank.py` (`--stride 160` for the 320-px terrain/cloth banks, 256 default for
+  the late-3D corridor; an inline palette `009,…,556` works too),
+  and check the wireframe spans come out as thin diagonals before interpreting any tile.
+- **A `:FILE` Hatari timing probe**: gate on a hit, let the flip's `:file` arm the next marker (a
+  `:once` fires at the first execution after arming — mid-loop in a transition frame); parse
+  `e HBL` as `#(\d+) \(dec\)`; progress = count of `Reading debugger commands from`. Recipe and
+  measured phases in `process.md` §3. **Close the control socket right after sending the gate**
+  (`conn.close()`): a `:file` breakpoint that runs a long `savebin` lets Hatari's socket thread log
+  `ready control socket with 0 bytes available -> close socket`, and the driver's next send then
+  tears the run down mid-chain (the chain itself lives in Hatari's command files and keeps going).
+  Either close the socket once the gate is sent, or keep the `savebin`s for the last marker.
+- **Hatari conditional breakpoints on a section's hook** (#540): the debugger reads memory in
+  conditions — `b pc = $7b0 && ($74).l = $828 :trace :once :file cmds` (`cmds` runs `e CycleCounter`)
+  fires only while the demo's vector `$74` points at the dot-sphere hook. Unconditioned, `$1280`
+  (a low-memory address shared with other code) fired 44 964 times in 20 s and the log grew to
+  20 MB; conditioned it fired 249 times, all in the section. Format from `hatari/doc/debugger.html`
+  (§Breakpoints: `($addr).l` memory values, `&&`).
+- **Hatari runs a HOG blit synchronously inside the register-write instruction.** `e CycleCounter`
+  between `$1280` (the `$FF8A3C` control store) and `$1286` (the next instruction) spans 8 664
+  clocks = 16 + 4 arbitration + 8 640 blit + 4 arbitration, while the-st splits it at 16 then 8 660
+  (after the RTS) — compare the sums, and note the-st does not charge Hatari's 4-clock release.
+- **Per-field word probe on Hatari**: one breakpoint with **no count and no `:once`** fires on
+  every hit — `hatari-debug b pc = $c3062 :trace :file cmds.txt` where `cmds.txt` is `m w
+  0x0000d9c4-0x0000d9ca` / `m w 0x14-0x16` / `m w 0x74-0x78` / `m w 0x922-0x924` (a word range
+  prints one word per 2 bytes and its end is exclusive — `0x14-0x16` is one word; `0x74-0x78` is
+  the long `$74` as hi/lo words; `0x74-0x76` would silently give only the hi word) — the log then
+  carries every field's values in hit order. Parse each block from
+  `N. CPU breakpoint condition(s) matched M times.` where **N is the breakpoint's index (1 for a
+  single breakpoint) and M is its hit count** — key on `M`. The sample is taken at handler
+  **entry** (a value this field's handler writes still reads last field's). The script is
+  `scripts/hatari-fields.py` in this skill (needs the tree's `scripts/hatari-oracle.py`, so run it
+  from the worktree root; `--watch 0xd9c4 --watch 0xd9c6 ...` writes `<out>/fields.json` keyed by
+  hit). The first version of the recipe is `/opt/data/cache/scratch-544/hatari_fields.py`.
+- **A per-frame word series from the-st** to pair with it: one `--peek F:ADDR:LEN` per frame is
+  fine (e.g. 710 frames × 4 words = 2 840 flags, runs in one Release probe) — `peek.txt` is then
+  the word series, and the frame boundary sits at raster line ~157.8 while Hatari's handler-entry
+  probe sits at the wrap, so one event can read one frame apart on phase alone; only differences
+  of 5 fields or more are load-bearing.
+- **`scripts/hatari-shots.py` and ladders past ~40 rungs** (#546, filed; the fix may have landed
+  since — check the script first): the 41st armed `b … :file` line was split at the socket
+  (`ERROR: given file '/op' doesn't exist!`), every rung after it never fired and the run stopped at
+  40 shots. Use 40-rung runs or the every-hit probe above.
+- **`--picture-at F` beyond `--frames` silently writes no file** — assert the picture exists
+  before drawing a comparison sheet, or a missing picture reads as "no picture".
+- **Sampling the raster terms of a running machine (the three-frequency check).** A scratch csproj
+  (the `lin` pattern) with `var m = new Machine(); MachineView view = m.View;
+  m.SystemControlUnit.Launch(); m.Video.Launch(); m.SystemControlUnit.SyncLatchWrite(0x02, 0);`
+  (0x00 = 60 Hz; mono adds `m.Video.RegisterShifter(Video.ModeRegister, 0x02, true, 0)` and
+  `m.SystemControlUnit.TimingLatchWrite(0x02, 0)`), then `m.Engine.Run(t)` and read the **wires
+  through the view** — `view.Wire(Wires.De) & 1`, `Wires.Blank`, `Wires.Hsync`, `Wires.Vsync`
+  (`Engine.ValueAt(channel, instant)` is internal); the level flags are
+  `m.SystemControlUnit.VerticalActive` / `HorizontalActive` / `Blanking`. `LineGeometryAt(t)` returns
+  `(Line, Start, Ticks)` — `cyc = (t − Start) / 4` gives the CPU clock, `Ticks` the line's length in
+  ticks (2 048 / 2 032 / 896). Settle three fields, walk to the next `Line == 0 && t == Start`, then
+  sample every 4 ticks for one full field (313×2 048, 263×2 032, 501×896) and record the edge
+  instants per wire. A transition is quantised to the 4-tick grid. Check the **wire**, not the flag:
+  a level the chip tracks in a field (e.g. `_vsync`) can be cleared per line without a write and
+  the wire then never falls.
+- **Folds are the host's alone.** A `boot --frames 1400` writes a ~850 MB `run.digest` (both tubes);
+  the harness streams it (`DigestArtifacts.WriteWords`) since one `StringBuilder` + `ToString` spiked
+  4–6 GB and OOM'd with a sibling boot in flight. Prune `runs/` bulk, run the folds alone, and quote
+  the parent's own reading on the same host beside G8 (a sibling gate voids it).
 
 ## The scratch raw material (rescue these — outside the tree)
 
 | tool | where | what it does |
 |---|---|---|
 | `stprobe` (`Program.cs` + `stprobe.csproj`) | `/opt/data/cache/stuck2-452/probe/` and `/opt/data/cache/scratch-467/probe/` | the original scratch replay probe; now superseded by `analysis-cli probe`/`ReplayProbe` |
-| `lin` (`lin-Program.cs`) | `/opt/data/cache/stuck2-452/probe/` | one-file linear 68000 disassembler: `lin <ram.bin> 0 <startHex> <endHex>` (built against `src/TheST.Emulator/TheST.Emulator.csproj`, Debug) |
+| `lin` (`lin-Program.cs`) | `/opt/data/cache/stuck2-452/probe/` | one-file linear 68000 disassembler: `lin <ram.bin> 0 <startHex> <endHex>`; superseded by `analysis-cli disasm <dump.bin> --base 0 --entry <HEX> --text` (works on a 1 MiB RAM dump) |
 | `analyze.py` | `/opt/data/cache/scratch-467/analyze.py` | the #467 trace diff/census (st vs Hatari PC stream, per-field counts, RAM dump diff); superseded by `analysis-cli trace-diff` |
 | `hatari_oracle.py`, `orch5.py`–`orch10.py` | `/opt/data/cache/stuck2-452/probe/` | Hatari realtime oracle drivers; superseded by `scripts/hatari-oracle.py` |
 

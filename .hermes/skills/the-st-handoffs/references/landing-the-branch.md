@@ -27,7 +27,13 @@ and every number in it was taken on a tree you do not have.
 Backticks and `$(...)` inside `git commit -m "…"` belong to the shell: a message that names a verb in backticks
 silently loses it ("one failure is counted, and  on the same socket asks the seam…"), and nothing fails — the
 commit lands, wrong, and it is already in the history you are about to push. `write_file` the message to a scratch
-path, `git commit -F <file>`, then read it back with `git log -1 --format=%B` before pushing.
+path, `git commit -F <file>`, then read it back with `git log -1 --format=%B` before pushing. **Never batch the
+message write and the `git commit -F` that consumes it in one parallel turn:** the write can be refused (the
+stale-write guard) while the commit still runs and lands the *previous* message, and the commit reads green —
+write or patch the message file in one call, check it, then commit in the next. **Never pair `-m` with
+`-F`** (nor `-F -` with a heredoc): git refuses with `fatal: options '-m' and '-F' cannot be used
+together` and nothing is committed — a `git show --stat HEAD` chained after it prints the *previous*
+commit and reads like success. Commit with `-F <file>` alone and confirm `git log --oneline -1`.
 
 Two repairs worth knowing: `--amend -F <file> --no-edit` is contradictory (the amend silently does not happen),
 and a `||` chain that falls through to a `rebase` makes a **second** commit with the same subject instead of
@@ -63,7 +69,9 @@ first slice's edits, build and run the checks, commit, copy the scratch copies b
 `git apply --cached` route itself see SKILL.md's "`git commit` commits the whole index" bullet.)
 
 **A scratch filename is shared between sessions, and a refused write is silent to the next command.** `write_file`
-refuses to overwrite a file this task has not read (`stale_write_blocked`), so a generic `pr-body.md` left by a
+refuses to overwrite a file this task has not read (`stale_write_blocked`) — and a read done with `offset`/`limit`
+counts as a partial view, so rewriting a whole brief or record needs `read_file` with no limit (or `patch` the
+sections) — so a generic `pr-body.md` left by a
 sibling stays on disk and a chained `python3` building the PR payload from that same path opens the PR with the
 wrong body. Use a ticket-qualified scratch filename, consume the file only after its write reported verified, and
 read the PR back (`head`, `body_start`, `files`) after creating or patching it.
@@ -102,6 +110,12 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
 
 - **Folds**: `boot --frames 1400` in **Debug** — a Release build carries no digest at all (ADR 0008 §6), so the
   fold row must run the Debug harness while the timing row runs `-c Release`.
+- **A fold pair is the sha256 of the Debug boot's `run.digest` / `run.stream`.** `sha256sum <dir>/run.digest`
+  prints `EXPECT_DIGEST`'s hex and the stream's prints `EXPECT_STREAM`'s, so a merged-tree-vs-inbound-tip proof
+  is one Debug `boot --frames 1400 --out <dir>` per tree and `cmp` of the two files: byte-identical means
+  every fold constant holds without the shape check's corpus run. The Release binary writes
+  `digest=absent (release build)` and cannot give a pair; quote the desktop frame and `pops_per_frame` beside
+  the pair and keep both output directories for the record.
 - **A detached parent worktree is not bootable as it stands**: link `roms` and `research/vendor/m68000` (and
   `tests/680x0/mame`, `tests/680x0/full`) in from the main clone, or the boot rows fail on a missing image or
   microcode and read exactly like a regression you caused. **And a scratch probe built outside the tree
@@ -110,10 +124,52 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
   a missing image rather than a cwd.
 - **G8 on the box**: interleave parent and branch runs in one sitting, print `cut -d' ' -f1-3 /proc/loadavg`
   beside each run, and require `pops_per_frame` identical across every one — that is the proof the workload did
-  not move. A branch that reads 8 ms against a 7 ms budget while the untouched parent reads 8 ms too is the box's
-  number; say so with both series and leave the verdict to the owner.
+  did not move. A branch that reads 8 ms against a 7 ms budget while the untouched parent reads 8 ms too is the box's
+  number; say so with both series and leave the verdict to the owner. **When four or five sibling `validate.sh`
+  gates hold the box for the whole session and no quiet window arrives**, a cheap `boot --frames 1400` (~20 s in
+  Release) still allows two or three alternating pairs (child, parent, child, parent) under the same load: quote
+  every run's `loadavg`, `frame_mean_ms` and `pops_per_frame`, and read identical pops with no systematic delta as
+  the parent over the budget too. That is the host proof: open the PR with the red row and both series quoted,
+  leave it mergeable, and do not re-roll until green. **The brief is still rewritten in place as the closing
+  state while the PR is open** — its header naming the PR, the code commit and the one blocking row, the record's
+  "what is left" naming the merge as the single condition; never leave the old program behind and never write
+  "CLOSED / merged" before the merge (patch the PR number and merge sha in the same docs pass afterwards).
+  `scripts/cpu-shape-check.sh` compares the child's median frame mean over the whole run with `G8_BUDGET`,
+  while the delta compares the two trees on the desktop window:** a host slower than the day the budget was
+  set reds the absolute with the desktop delta inside slack — quote the run medians, the desktop series,
+  `pops_per_frame` and the parent-alone `Release boot --frames 1400` on a quiet box (its `frame_mean_ms` is
+  the proof the unchanged tree is over the budget), and name the sub-row the FAIL text reports ("median
+  frame X ms above the budget" is the absolute, not the delta). **The shape script's own `parent-tree`
+  does not outlive the run** — cut a detached worktree at the base (`git worktree add --detach <dir>
+  <base>`, symlink `research/vendor` and `tests/680x0/mame` + `full`, copy `roms/`, build
+  `tools/validation-harness` Release) and run the boot from its root.
 - Kill any live shell before the timing run (a serving shell costs ~25 % of a core) and name it in the record.
   Run the whole gate with `tee` to a file and grade from that file: the stamp directory is not durable evidence.
+
+- **A `git diff --stat origin/main HEAD` that reports deletions of files your branch never touched means
+  `origin/main` moved above your cut.** Fetch, read `git log --oneline <cut>..origin/main`, and re-read the
+  diff against the tip (or merge the inbound range first) before writing any delta: those deletions are a
+  sibling's landed files your branch does not carry yet, not your change.
+
+### Resolving a shared-file conflict
+
+- **A conflicting table takes the tip's row first, then your addition.** `design/` verb tables and the
+game-revival register are markdown, so both sides land on the same lines: a row upstream *extended* (a
+verb's option list, a state cell) and a row you added sit inside one hunk, and keeping your HEAD copy of
+the block silently reverts the sibling's update. Read the two sides row by row — the tip's edited row with
+your change re-applied on top of it, then the rows each side added. Same for `tooling-gaps.md`: your
+landed-row rewrite and the sibling's landed-row rewrite are different rows in one block, so take theirs
+for theirs — and when a row describes work the sibling is still carrying (a follow-up ticket), keep their
+wording rather than your older one.
+- **Two `validate.sh` steps inserted in one place share one trailing `fi`.** Each side's hunk carries its
+own `if harness …; then … else bad …` and neither carries the `fi` that closed the block, so a resolution
+that pastes both hunks leaves an unterminated `if`: close your block with `fi`, paste theirs bare, and let
+the existing trailing `fi` close the last one — then `bash -n scripts/validate.sh` on the result. In
+`Program.cs` each `case …: return …;` is self-contained, so keep both clauses as written.
+- **Before starting the merge, ask git what it will conflict on:** `git merge-tree --write-tree origin/main
+HEAD` exits 1 and prints the conflicted paths (three stages per path) without touching the branch or the
+index — cheap enough to run every time `origin/main` has moved under a graded branch, and it tells you
+whether the inbound range is docs rows (merge in place) or code that needs a fresh grade.
 
 ## 6. After the merge
 
@@ -125,10 +181,22 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
 
 - **Merge through the API with a message file, and put the record in the merge commit.** `gh api --method PUT
   repos/<owner>/<repo>/pulls/<n>/merge --input merge.json` with `{merge_method, commit_title, commit_message}`
-  written to a scratch file (the token from the clone's origin URL, as for every `gh api`). **When the payload
+  written to a scratch file (the token from the clone's origin URL, as for every `gh api`). **`gh pr merge` is not that call:** it takes no `commit_title` and lands GitHub's default `Merge pull
+  request #<pr> from <owner>/<branch>` subject instead of the user's `Merge #<ticket>: …`, and it runs
+  through GraphQL, where a race on the base answers `Base branch was modified. Review and try the merge
+  again.` on a base that never moved (fetch, confirm `origin/main` is still the base, retry once). **The
+  record's PR number exists only once the PR does:** open the PR, read its number, amend the record to
+  name it, force-push the unmerged branch where the turn admits it (a background-completion turn refuses
+  the force-push — then add the number as a trailing docs commit instead), then merge and read the landed
+  subject back with `git log --oneline origin/main -2`. **When the payload
   carries `sha`, it must be the full 40-character tip (`git rev-parse HEAD`): an abbreviated sha is refused
-  with 422 (`The sha parameter must be exactly 40 characters`).** Build every JSON payload (merge, issue
-  close/title PATCH, comment) in a scratch file with `write_file`/python — a `/bin/sh` process substitution
+  with 422 (`The sha parameter must be exactly 40 characters`).** Right after pushing an updated branch tip,
+  the PR read can still report the previous head for a few seconds (`gh api repos/<o>/<r>/pulls/<n> --jq
+  .head.sha`); re-read it after a short wait before building the merge payload rather than merging against a
+  stale head. Build every JSON payload (merge, issue
+  close/title PATCH, comment, PR create) in a scratch file with `write_file`/python — `jq` is not installed on
+  these hosts, so a `jq -n --rawfile …` builder fails and leaves no payload for the `--input` call; write the
+  JSON with a scratch `python3` script doing `json.dump` — a `/bin/sh` process substitution
   `<(printf …)` is dash syntax that dies before git/gh runs. Closing an issue after the merge is
   `gh api --method PATCH repos/<owner>/<repo>/issues/<n> --input close.json` with `{state:'closed',
   state_reason:'completed'}`; when the session's naming correction also touches the tracker, rename the issue
@@ -144,6 +212,23 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   `git merge --ff-only origin/main` (never a commit in that tree), delete the run directories' bulk files
   (`run.digest`, `run.stream`, `run.batches`, `run.tail`) and leave the logs, and post the graded-table
   comment on the closed ticket in the same pass so the issue carries the numbers the record's table does.
+- **An open PR merged through the API lands on `main`'s tip at merge time, not on the tip your branch last
+  merged.** The merge commit's first parent is whatever `main` was when the API call ran; a sibling's machine
+  landing can sit in `<your-branch>..<merge-sha>` even though your branch merged an older `origin/main`.
+  Read `git show --pretty='%h %p' -1 <merge-sha>` and `git log --oneline <your-branch>..<merge-sha>` right
+  after; when the first parent's range carries a machine change, the merged tree is a third machine — prove
+  it against the inbound tip (same `boot --frames 1400` on each, `git diff --stat <graded-sha> <merge-sha> --
+  <paths your ticket owns>` empty), put that pair and the merged tree's source hash in the record's header
+  and close comment, and say the sources differ from the graded hash by the inbound ticket's files alone.
+
+- **A record-edit push to `main` can be refused because an unrelated landing moved `origin/main` — that is a
+  rebase, not the same-file collision.** `git log --oneline <your-merge>..origin/main` tells the two apart: a
+  sibling's copy of the *same* brief is dropped (`git reset --hard origin/main`), an unrelated landing (another
+  ticket's merge, a new brief) keeps your commit — `git rebase origin/main`, rebuild, and re-take on the new tip
+  the witness, the fold and every check whose count the landing moved (a sibling's fix adds rows to a check:
+  quote its new count in the record, not the merged tree's), add one sentence to the merged-tree proof naming
+  the moved tip and those numbers, amend the unpushed record commit and push `HEAD:main`. The proof taken on
+  the merge commit is then a number about a tree that is no longer the tip.
 
 - **An owner's ruling on a question a landed ticket left open is a follow-up landing, not an edit of the merged
   history.** Cut a new branch from `origin/main`, land the default/behaviour change with its witness (the default
@@ -169,6 +254,31 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   is static at any speed; never re-bless that row, and reconcile any design paragraph the inbound ticket
   wrote about your in-flight number (folds, constants) in the same commit.
 
+- **No placeholder token ever lands in a committed record, brief or PR body — the values that only exist
+  later go in a post-merge follow-up docs commit.** `<DOCS_SHA>`, `<STAMP>`, `GATE_PLACEHOLDER`: the token
+  commits as literal text, rides onto `main` with the merge, and a PR body keeps it until PATCHed. Write the
+  sentence that stands without the value ("this record and the brief are the docs commit above the graded
+  tree", naming the last *code* commit), and grep the text for `<[A-Z_]+>` and `PLACEHOLDER` before
+  `git add`. The merge sha and the merged-tree proof (`ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum`
+  equal to the graded commit's) land as `docs(#N): the after-record for the merge sha and the merged-tree
+  proof`: detach a worktree at the new `origin/main`, edit the header(s), commit. **A direct
+  `git push origin HEAD:main` for that one docs commit can be refused by an approval timeout while the API
+  merge and the issue comments went through:** leave the commit in its scratch worktree and hand back the
+  single push command instead of retrying or routing around it; a refused call aborts the whole command
+  string, so the local commit goes in its own call. **A PR body is still editable after the merge**
+  (`gh api --method PATCH repos/<o>/<r>/pulls/<n> --input` a `{"body": …}` JSON from scratch) — PATCH a
+  placeholder or a stale count out of it in the same session, read the body back and grep for the token;
+  `state` stays `closed` and that is the merge working.
+- **A prerequisite that is a sibling's unlanded commit is proved by a cherry-pick in a scratch worktree,
+  never by merging its branch.** When the option or layout your verb consumes lives on a sibling session's
+  worktree branch not yet on `main` (`git -C <worktree> log --oneline origin/main..HEAD`), do not wait for
+  the landing and do not merge its branch into yours: `git worktree add --detach <scratch>/integ <your-tip>`,
+  `git cherry-pick -n <that one commit>`, build 0/0, run the acceptance there, `git worktree remove --force`
+  the scratch tree. Because your code reads through the shared decoder (no second codec), the integration
+  is one commit and no change is owed when it lands; the closing brief says the option waits on the
+  sibling's landing and names its branch and commits, and the record says which tree the acceptance ran on
+  (the graded commit's source hash does not cover the scratch tree).
+
 ## 7. A rebased parking branch, a background gate, and the merge turn
 
 - **After a rebase of an already-pushed branch the remote branch has diverged.** Push it with
@@ -179,7 +289,11 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
 - **Do not rewrite the tip after the gate has graded it.** `validate.sh` and `cpu-shape-check.sh` stamp the
   commit they ran on; an amend or a docs commit on top makes every quoted gate reading refer to a sha that no
   longer exists and forces a full re-run. Fold the doc/record corrections in *before* the gate or put them in
-  the ticket comment; the validated sha is the one pushed with `HEAD:main`.
+  the ticket comment; the validated sha is the one pushed with `HEAD:main`. **If the rebase over a docs-only
+  inbound (or a message reword of the tip) already happened after the gate, do not re-run the gate:** take
+  `git ls-tree -r <graded-sha> -- src tools tests '*.sln' | sha256sum` on the graded commit and on the new
+  tip — the same hash means the same compiled sources — name the graded sha, the tip sha and the hash in the
+  record and the PR, and re-run only the cheap rows on the tip.
 - **A long gate runs with `background=true`, so its completion arrives as a turn with no user present, and
   that turn's remote writes are refused** (`BLOCKED: Command writes to a remote repository` / `git force
   push`). **In that turn `execute_code` and heredoc shell commands (`python3 - <<'PY'`) are refused by the
@@ -191,9 +305,51 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   Do the local half in that turn (the commit already exists, write the issue close comment to a
   scratch file), report the gate result and the exact pending commands (`git push --force-with-lease origin
   <branch>`, `git push origin HEAD:main`, `gh issue close <n> -c "$(cat <file>)"`), and wait: the owner's next
-  message is a present turn, where smart approval admits the same commands. A handoff that ends in "merge and
+  message is a present turn, where smart approval admits the same commands. Write the pending remote
+  sequence as one scratch `land-<ticket>.sh` (PR create from the body file, merge payload, close comment
+  with the sha substituted, issue close) and hand back that single command: the next turn's `continue`
+  runs it end to end in one call. A handoff that ends in "merge and
   close" therefore normally takes one extra short exchange after the gate — plan the reply around it instead
   of retrying the push by another route.
 - **The re-bless procedure for a branch rebased over another re-bless** (golden conflicts, duplicate
   `EXPECT_*` blocks in `scripts/cpu-shape-check.sh`, Debug harness rebuild, each fold measured twice) is
   `the-st-perf-measurement`'s `references/re-bless-and-merge.md`.
+
+## 8. Skills: mirror every `the-st-*` skill, and file tickets the way `gh` accepts
+
+- **Every `the-st-*` skill is mirrored into the repo's `.hermes/skills/` in the same session, and a
+  mirror is a full replacement.** The profile's skills directory is the live copy agents load
+  (`/opt/data/skills` on this host; its category subdirs flatten into `.hermes/skills/<name>/`), the
+  repo copy is what a reader of the repo gets, and the README's table and refresh loop there must
+  list every skill. A session that creates or edits *any* `the-st-*` skill mirrors **all** of them —
+  copying only its new one leaves the stale copies diverging silently — and lands them with the work
+  that taught it (the docs-only landing rules apply: source tree hash unchanged, no gate owed). Mirror
+  one by `rm -rf .hermes/skills/<name> && cp -a "$P/<src>" .hermes/skills/<name>` — removing the target
+  first keeps the two trees identical where `cp -a` over an existing directory leaves files the profile
+  no longer carries — and never write the `rm` flags with the directory in the middle
+  (`rm -f "$R" -rf` deletes the whole skills directory; git restores it before a commit, but it stops
+  the copy). Prove it: `diff -rq` empty between each profile source and its repo target. **A brief that
+  names a path under `.hermes/skills/` means the profile copy too** — the session edits the repo file,
+  the merge lands it on `main`, and the live copy at `/opt/data/skills/<name>/` still carries the old
+  text until someone re-mirrors it: the next session reads the profile copy, so the mirror runs in the
+  same sitting as the edit (both files, one docs commit), not after the merge.
+- **`gh issue create` prints the new issue's URL and takes no `--json` flag.** Passing `--json` fails
+  with `unknown flag: --json` before anything is created; take the number from the printed URL's last
+  segment or read the issue back with `gh api repos/<owner>/<repo>/issues/<n>`, and claim it in the
+  same call with `--assignee @me`.
+
+## 9. Answering "what is next" right after a landing
+
+- **A finished sitting can leave its branch local-only.** Its worktree branch is ahead of `origin/main`,
+  never pushed, has no PR and no `origin/<n>-…` ref — so `git branch -r` shows nothing and the ticket reads
+  untouched. Enumerate the worktrees instead and test ancestry per head:
+  `for w in /opt/data/the-st-wt/*; do h=$(git -C $w rev-parse HEAD 2>/dev/null) && git -C $w merge-base
+  --is-ancestor $h origin/main && echo "IN $(basename $w)" || echo "NOT-IN $(basename $w) $h"; done`,
+  with `git -C $w log -1 --format='%h %cr %s'` for whether it is finished and `git -C $w status --short |
+  wc -l` for whether it is still moving.
+- **A branch cut from your own merge commit cannot land before yours.** Its history shows your merge sha as
+  an ancestor: report the order — yours lands, then push theirs and open its PR — instead of calling that
+  ticket unstarted.
+- **Read the open PR list beside the branches** (`gh pr list --state open`): a pushed branch with no PR is
+  parked work the hand-back should name, and a PR carrying a bless or a red gate row is a decision the
+  owner still owes — say which, so the queue separates "waiting on you" from "waiting on a sitting".

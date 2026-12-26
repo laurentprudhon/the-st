@@ -61,6 +61,17 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   exit code must be gated on both `"equal":false` and `"ok":false` — grepping only for the diff
   silently exits 0 on a compile refusal. A project's `verify` script `exec`s the CLI and reads that
   exit; `session --lint` exits 1 while anything is flagged, same contract.
+- A brief's literal JSON blocks, option names and failure signals are the contract: implement them
+  as written — no added fields (`expects`, `expectReached`), no renamed keys; when the tree already
+  carries a name the brief's object wants (`reached` = the instant in `keys`), the brief's object
+  lands beside it under the name it fixes (`stop`), and the failure signal is the one it names
+  (`ok:false`, exit 1).
+- When a ticket's clauses extend an earlier ticket's instrument, the brief names which check carries
+  the witness: extend that check (its own sections, its count) rather than adding a sibling check
+  file the brief did not ask for.
+- A landing that edits the repo's skill copies (`.hermes/skills/the-st-*/…`) leaves the agent's loaded
+  copy at `/opt/data/skills/the-st-*/…` stale: copy the edited files across in the same turn
+  (`cp .hermes/skills/... /opt/data/skills/...`), or the next session loads the pre-landing text.
 - The kit verbs live in `Analysis/Kit.cs` (`run`, `session`, `init`) and `Analysis/Session/SessionStore.cs`:
   `run <image>` boots the image under `MachineDebugger.RunTo` and answers the phase map from
   `Debugger.DiskView.Phases` (one row per issuing PC and contiguous DMA range), the stop's
@@ -220,7 +231,8 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   the reset 60 Hz field turns over at 534 416 ticks); programmed writes (`$FF8900-$FF8915` SCU
   channel, `$FF8920-$FF8925` page) decode from the shared bus wire with the parts' own rules,
   `SREQ`/`SLOAD` are the wires, and the LMC commands are `Sound.MicrowireLog` records (kept only
-  when `Driver == Sound.Id`: `MicrowireLog` and `BlitterCommand` share Internal 0x44).
+  when `Driver == Sound.Id`: `MicrowireLog` has its own slot 0x55 since #528 — 0x44 is
+  `BlitterCommand`; the driver filter stays as a defensive filter).
 - SNDH: `bra.w` at 0/4/8, `'SNDH'` at 12, tags as 4 ASCII bytes + big-endian 32-bit length + data
   (even-padded), `'HDNS'` + 0, then the unmodified driver; `Read -> Wrap` must reproduce the bytes.
 - RSC: the 36-byte header is 18 big-endian words in EmuTOS 1.4 `include/rsdefs.h` order (`vrsn,
@@ -360,9 +372,14 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   threshold to loosen.
 
 - Intrinsic names: `<family mnemonic>[_<size>]` with pinned extras (`movem_<size>_to/_from(mask, ea)`
-  logical mask, `lea(addr, aN)`, `jmp(addr)`, `trap(n[, selector])`, `b<cc>_s/_w`, `db<cc>(dNw, L)`,
-  `move_to_usp/move_from_usp`). Arguments follow the decoder's operand order. Sugar conditions are the
-  cc names (`if (ne) goto L;` = `bne.w`; sugars always use word-form branches, 4 bytes each).
+  logical mask, `lea(addr, aN)`, `jmp(addr)`, `trap(n)` — one argument, the selector is a pushed word,
+  `b<cc>_s/_w`, `db<cc>(dNw, L)`, `move_to_usp/move_from_usp(aN)`). Arguments follow the decoder's
+  operand order (listing order: source before destination, immediate before destination, EA before
+  register, count/bit before its operand). `Decompiler.RenderIntrinsic(instruction)` is the tier-2
+  renderer whether or not an operator form also matches. Sugar conditions are the cc names
+  (`if (ne) goto L;` = `bne.w`; sugars always use word-form branches, 4 bytes each). **Read the full
+  spelling of a family × size × mode from `design/reverse-c-notation.md`** (generated, graded — the
+  equivalence table), never from a prose list here or in a design doc: those lists go stale silently.
 - The decompiler tries the operator candidate first and accepts it only when lowering it reproduces the
   exact words (the parser/lowerer is the oracle); otherwise the intrinsic. That is why `d0l = 5` is an
   operator (moveq) while `move.w #5,d0` must be the intrinsic; `d0l = 0x12345678` is an operator
@@ -460,6 +477,21 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   statement reported at its address with expected/actual words, and a rename/retype pass that
   recompiles to the same bytes. The census prints the count of tier-1 vs tier-2 statements; it is a
   report, not a hidden assertion.
+
+### Reversible C — derived tables and their generated documents
+
+- **A table that must not drift from the code is derived from the tree's own pipeline and rendered
+  into the doc between markers.** The library exposes the rows and `Markdown()`/`ReplaceBlock`; a
+  harness row `check-<name> [--write] [DOC]` rewrites the block (that is the generator) and, with no
+  flag, grades the committed block — byte-for-byte against the generator **and** parsed back row by
+  row (witness re-decodes, `InstructionEncoder` re-encodes, the spelling re-lowers). A script
+  `scripts/derive-<name>.sh` wraps `--write` then the check. Recipe, probe and template traps:
+  `references/derived-table-witness.md`.
+- **A generated table is the authority for a hand-written doc's claims about spellings, and the
+  hand-written lists are what goes stale** (`addi_w(d0w, 4)` against the tree's `addi_w(4, d0w)`,
+  `movem_l_to(a6, a0, mask)` against `movem_l_to(mask, ea)`, `scc_eq` against `seq`): correct the
+  prose in place in the same commit, keep one home, and have the other docs point at the generated
+  file rather than restate its rows.
 
 ## Pitfalls
 

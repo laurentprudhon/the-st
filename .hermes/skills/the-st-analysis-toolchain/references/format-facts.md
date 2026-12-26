@@ -19,6 +19,29 @@ Entry address is `loadBase + 28`. The PRG body is `TEXT` (`tlen`), `DATA` (`dlen
 table (`slen`), then the relocation stream. The absolute flag is at offset 26, not 24: offset 24 is
 the high half of the flags long.
 
+## Medway Boys / Zippy packed PRG
+
+A GEMDOS PRG whose TEXT is a loader followed by a packed stream read **backwards** from the end of
+TEXT (`MedwayPack.Depack`, `analysis-cli depack`):
+
+- Anchor on the header, not the file length: `text_end = 28 + tlen`; `outlen` (u32 BE) at
+  `text_end - 4`, a dead second seed word at `text_end - 8`, seed 0 at `text_end - 12`, and every
+  further 32-bit BE word at `a0 -= 4` down to TEXT's start. A file's 4-byte trailer after TEXT is
+  the empty relocation stream — a file-length-based reference tool reads the same words only while
+  that trailer is present (a fixture keeps it).
+- Bit machine: LSB-first shifts of `d0`; when `d0 == 0` after the shift, refill sets
+  `d0 = 0x80000000 | (w >> 1)` and the consumed bit is `w & 1`. Seed 0 contributes data bits only
+  up to its highest set bit (that bit is discarded, not data — put `0x80000000` in a fixture's
+  seed 0 for 31 bits); each refill word contributes all 32 bits LSB-first. Multi-bit fields
+  assemble MSB-first.
+- Output is built backwards from `a2 = outlen`; a copy step is `a2 -= 1; out[a2] = out[a2 + offset]`
+  byte-by-byte (overlap legal), and the loop ends at `a2 == 0`.
+- Tokens: `0 0` literal (3-bit n, n+1 bytes); `0 1` copy 2 bytes (8-bit offset); `1 0` copy 3
+  (9-bit offset); `1 1` copy 4 (10-bit offset); `1 2` copy m+1 (8-bit m, 12-bit offset); `1 3`
+  literal (8-bit v, v+9 bytes). Offsets are >= 1 and must land inside the already-written output.
+- The decoded output is a standard GEMDOS PRG (`$601A`, sizes fitting the output; absflag 0 carries
+  the 4-byte `00000000` stream); the dead seed's XOR accumulator is never read.
+
 ## DRI symbol entry (14 bytes)
 
 | offset | size | meaning |

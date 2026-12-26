@@ -11,6 +11,10 @@ A session may not re-bless them; the owner may. This is the procedure for the ca
   instruction count changes, so the digest and the desktop frame change.
 - **A change that only redefines what a snapshot *means* cannot move the pair.** If the fold moved with such a
   change in the tree, something else in the same branch moved it — find that, do not re-bless around it.
+- **A batch brief that splits analysis-only from machine work owes a bless on the machine slice only.** Asked
+  why a bless is owed on work that "only developed tooling", answer with the per-slice proof
+  (`git diff --stat <base> <commit> -- src/TheST.Machine` empty for the analysis commit; the machine commit's
+  folded record is the mover) and offer to split the PR so the analysis slice lands without one.
 
 So the first question is never "may I re-bless?" but "did the guest see it?". Answer it from the diff.
 
@@ -21,7 +25,10 @@ So the first question is never "may I re-bless?" but "did the guest see it?". An
    ticket touched (`--tos`). One line each: digest / stream / desktop frame / `pops_per_frame`.
 2. **Post both numbers to the owner and stop.** A bubble in the record is not a blessing; the session quotes
    and waits, exactly as it would for any other machine change. If the owner is not present in the turn, say
-   so in the record and leave the bar as it is — a red fold row with its A/B quoted is an honest state.
+   so in the record and leave the bar as it is — a red fold row with its A/B quoted is an honest state. Ask
+   with a question (the clarify form) in the turn the PR opens; **a timed-out question is silence, not
+   consent** — leave `EXPECT_*` untouched, write the record with the bless pending, and name the bless as
+   the one thing blocking the merge.
 3. **On his word, edit the bar** with a dated comment above the block: both pairs, the mechanism in one
    sentence, and which rows hold the new behaviour. The comment is what stops the next session re-deriving the
    old pair or "fixing" the movement.
@@ -46,6 +53,18 @@ before the merge, so the tree that lands is green against its own bar. Write the
 were already true. When the gate runs twice in one session (before and after the blessing), quote both series
 with their medians rather than the uglier absolute: the later run is the one measured on a box your own boots
 have loaded, and its parent is red for the same reason its child is.
+
+## When the bless arrives in a later turn, on a moved main
+
+The question asked in the PR turn can time out and be answered in a later one, after `origin/main` has moved.
+The answer is not applied to the old branch tip: `git fetch`, merge the moved `main` into the ticket branch
+(`git merge --no-ff origin/main -F <msgfile>`), and resolve docs conflicts on shared design/skill files as a
+**union** of both sides' rows — neither side's count survives, so re-run the check on the merged tree and write
+its printed number. Rebuild, then boot both tubes on the merged tree beside a worktree of the *new* parent. Cut
+the four `EXPECT_*` with the merged pair's numbers in the `bless(#…)` commit (its comment names the merged tree
+and the parent worktree), re-bless the two chains on the merged tree with `--boot-only --re-bless`, and re-run
+both trace checks green before the gates. When the merged pair equals the one measured before the merge, say
+so — it is the sentence that the inbound landing and the bless do not interact.
 
 ## Telling a legitimate move from a regression
 
@@ -74,6 +93,18 @@ child's, never a single run's mean, and never measure beside your own Debug boot
   untouched with the PR open on the owner's silence. **When the handoff reserves the trace chains as well,
   ask for the pair and the two chains as named items in one message**: `bless the folds` answers only the
   four `EXPECT_*` constants, and the gate stays red on the two wake-chain rows until a second explicit word.
+- **A folded internal-channel anchor moves the pair and the boot chains with every work count unmoved, and
+  only the boot legs.** A record appended to a chip-internal log (no wire, no subscriber, no guest read)
+  leaves `instructions`, `bus_cycles`, `pops_per_frame`, `frames_to_desktop` and `batches` identical to the
+  digit on both tubes while `run.digest` and `run.stream` move; the boot wake-chain legs move in hash only
+  (wake counts identical, bisect landing in the frames where the boot first writes that device), and the
+  scripted trace legs stay green when the scripted workload never touches the device. Run both trace checks
+  unblessed on the branch (quick: the scripted leg plus a short boot) and read each leg before the ask, so
+  the ask names exactly what moved: the four `EXPECT_*` constants and the two `--boot-only --re-bless`
+  goldens, never the scripted ones. Quote the two tubes' work counts beside the pair — identical counts
+  with a moved pair is what makes the ask decidable (the records, not the guest). Four `boot --frames 1400`
+  runs (branch and parent, both tubes) take ~25 min on a loaded box; the pair is deterministic, so sibling
+  gates running beside them do not void it — quote the loadavg anyway.
 - **A fold can move twice in one session.** Blessing an intermediate state and then landing another
   guest-visible change means quoting again; batch the guest-visible changes, or expect a second ask.
 - **The blessed pair is a fingerprint of the guest, not of the fix.** Once re-blessed, the old pair must not
@@ -90,6 +121,12 @@ child's, never a single run's mean, and never measure beside your own Debug boot
   `6.76/6.86/6.87 vs 6.74/6.75/6.66`, same `pops_per_frame`) the row still reds on the over-run median
   (`7.39 ms` above `7.00`). That is the box's ambient rate, not the branch: quote both series and the
   identical pops in the record, leave the bar to the owner, and merge on his word rather than tuning.
+  **The script's G8 number is the median of its three child pairs' `frame_mean_ms`, judged at the end of a
+  ~25-minute run:** a sibling gate that starts during the corpus or the folds reds it at the finish even on a
+  box quiet at the start, so check `pgrep -f 'cpu-shape-check|validate\.sh'` before starting and again when
+  the verdict prints; when the box can be freed, wait until `pgrep` is empty and re-run the whole script — a
+  boot re-run alone cannot reproduce a median verdict. A passing median can sit one hundredth of a millisecond
+  under the budget (11.49 against 11.50): quote the digits.
 - **Merging onto a moved `main` is a new measurement, not a replay of the branch's bless — unless the
   machine did not move.** A branch's blessed pair describes the lineage it was cut from; the inbound tip
   may itself carry unblessed movement from a sibling landing (its `EXPECT_*` can be stale — boot the

@@ -127,6 +127,24 @@ ticket: they share the setup block, the bar and the traps, and four files make t
 - **The landing is a docs-only PR** (branch cut off `origin/main` inside the worktree, PR, merge read-back, one
   line on the tickets that the brief now exists); the range's tickets stay open until their own rows are green.
 
+## A ticket handed over in chat with no brief on main
+
+When the owner says "handle #N here" for a ticket whose sitting has not started, there is nothing to
+execute on `main` — the ticket body is the program. Do it in this order:
+
+- **Work the ticket, write the record, then write the brief once as its closing state** (the same
+  `docs/handoffs/the-st-<n>-<slug>.md` name the record's header names). The record's header says the
+  brief did not exist when the sitting began, so a later reader does not hunt for the program that
+  was followed. Both files land in the same docs-only commit.
+- **After the merge, patch the ticket body** to name the brief and the record (`gh api --method
+  PATCH .../issues/N` with the JSON `{"body": ...}` built from the body you just read), and post
+  the closing comment that carries the answer table, the stamps and the residue pointers — the
+  ticket stays the entry point.
+- **Never write a ticket number into a doc before the API returns it.** Issues and PRs share one
+  counter and interleave: a PR opened in the same sitting takes the next number, so a new issue
+  comes out one higher than guessed. Create the issue, read the returned `number`, then fix the
+  drafts that cite it before the commit.
+
 ## A correction the owner makes to a landed design lands in three places the same turn
 
 The design doc is committed and its design ticket is closed by the time the owner reads it, so a correction he
@@ -204,3 +222,32 @@ it would revert them while the brief itself looks perfect. The tell is one comma
 then merge. Re-read the readings' sha at the same moment: when the sibling's diff touches only `docs/` and
 analysis sources, the machine is unchanged and the brief's header says so ("byte-identical between <old>
 and <new>"), with §0 re-run on the new tip.
+
+## A validation-gate ticket lands the artefact and stays open on the owner's verdict
+
+Some tickets are not done when their rows are green: the ruling asks the owner to validate an artefact
+(a table, a notation, a spec) *"before moving on"*, and a sibling ticket is blocked on his word. The
+session still lands — push, PR titled `Merge #<ticket>: …` with **no `Closes` keyword**, merge through
+the API — and then stops with the ticket **open** and assigned to self:
+
+- **The ask is one comment on the ticket**, written to a file and posted with `gh issue comment <n> -F`
+  (read it back through `gh api …/issues/<n>/comments --jq '.[-1]'`): the artefact's link or section,
+  the counts its own check printed, and the **three or four contested decisions numbered**, each one
+  line of decision / recommendation / cost. Post the same list in the PR body, and put it in the doc's
+  own open-questions section so the artefact carries its own questions.
+- **No successor work the verdict gates, and no successor brief**, until he answers; the hand-back says
+  what awaits his verdict and names the blocked ticket, never that the merge or the next step is his.
+- **When he rules**: revise the document in place (never append a second document), regenerate its
+  blocks, re-run the check, and PATCH the same comment with the API (`gh api --method PATCH
+  …/issues/comments/<id> -F body=@<file>`) — one current plan on the ticket — then land the change and
+  close the ticket with the graded table.
+- **A contested spelling the ticket's own sketch gets wrong is a question, not a silent correction**:
+  the table records what the tree does today (`x = 0` being a move rather than `clr` is the type case)
+  and the question says which ruling it would take to change that, and what the change costs.
+
+## A new option or output name, and the refiled ticket's brief
+
+- **A new option or output field name is a claim about the verb's existing shape — grep the envelope and its readers before fixing it.** Read the verb's own `Prop("…")` lines and every harness row that reads them before adopting a name the ask uses: a name like `reached` can already be a **number** in the same envelope, asserted as `GetInt64()` by a check, and a second top-level key of that name is a duplicate JSON key. When the collision exists, leave the existing field's shape alone, give the new object its own top-level name (`stop`), and state the ruling in the brief's §1 table and §2 so the implementing session does not "fix" the old field.
+- **A flag the ask names twice cannot share one name.** A grid's row count and a text file's path both spelled `--rows` parse into a dictionary keyed by option name, so the later value overwrites the earlier: give the second its own flag (`--rows-out`) and record the ruling in the brief, the design row and the commit.
+- **A flag the ask borrows for a data output is the CLI's own payload file.** `--out` is consumed by the generic pre-parse for every verb but `extract`; when the ask writes `--out out.wav`, the data path needs its own option (`--wav`) and the brief's §1 says which flag is which.
+- **A batch brief whose first ticket landed and whose second is refiled as its own single-ticket brief (`the-st-<n>-<slug>.md`) is rewritten in place as the landed ticket's closing state pointing at the new file — delete the old A2 program in the same edit.** Two files programming one ticket are two authorities; the new file is the program, the old one keeps only what the tree now hands you and the residue pointer.
