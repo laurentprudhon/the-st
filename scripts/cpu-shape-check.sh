@@ -524,12 +524,26 @@ EXPECT_MAME_FILES=127
 # The digest alone moved in both tubes — the streams, desktops, pops, instructions and bus cycles
 # are identical to #538's, because the moved date appends no record. Both wake chains unmoved
 # (SCU golden `ceb186d6…`, 29 422 wakes; MFP `53565343…`, 4 840 wakes).
-EXPECT_DIGEST=fde44afc
-EXPECT_STREAM=d059c301
+# **Blessed 2026-12-26, on the owner's word** (*"bless #528"*) for **#528**,
+# `Sound.MicrowireLog`'s own slot 0x55 (`Channels.BlitterCommand` keeps 0x44; the two shared one
+# `Engine` internal log by id). One boot Microwire record — EmuTOS's `dmasound_init` →
+# `lmc1992_init` volume command through `$FF8922`, frames 6–12 — carries 0x55 instead of 0x44,
+# and the channel id is folded into both digest and stream, so BOTH moved on both tubes; the
+# desktops, instructions, bus cycles and batches are identical and pops fell 0.2 / 0.1 (the
+# shared log's spurious cross-channel wake is gone). Measured on `179b1910`, re-booted fresh on
+# the merged tree `c121171b` on each tube:
+#   colour  **82335cea… / 8c4f675e…**, desktop executed **1121**, 68 251.5 pops a frame,
+#           17 103 054 instructions, 40 487 532 bus cycles, 58 633 305 batches
+#   mono    **12c25539… / 7ab87ff8…**, desktop executed **1191**, 73 460.0 pops a frame,
+#           17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches
+# The SCU boot wake chain was re-blessed on the branch (hash `47433e34…` → `db10fffa…`,
+# 7 134 840 wakes identical, first moves at frame 12); scripted leg and MFP chain unmoved.
+EXPECT_DIGEST=82335cea
+EXPECT_STREAM=8c4f675e
 EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=be3e0e58
-EXPECT_MONO_STREAM=7bceed69
+EXPECT_MONO_DIGEST=12c25539
+EXPECT_MONO_STREAM=7ab87ff8
 EXPECT_MONO_DESKTOP=1191
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
