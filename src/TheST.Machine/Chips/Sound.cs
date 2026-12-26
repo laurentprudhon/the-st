@@ -119,9 +119,10 @@ public sealed partial class Sound : Chip, ISoundView
     /// <summary>
     /// The link's command log: a `$FF8922` write is a bus cycle, and a bus cycle cannot resume a
     /// coroutine that awaits a date (`the-st-virtual-chips`, `references/engine-seams.md`). The chip
-    /// writes this log and subscribes to it, so the transfer start reaches its own run.
+    /// writes this log and subscribes to it, so the transfer start reaches its own run. Its own slot
+    /// 0x55 (#528): 0x44 is `Channels.BlitterCommand`, and `Engine.Log` keys internal logs by id.
     /// </summary>
-    public static readonly Channel MicrowireLog = Channels.Slot(0x44, "Microwire");
+    public static readonly Channel MicrowireLog = Channels.Slot(0x55, "Microwire");
 
     ushort _mwWord;
     ushort _mwMask;

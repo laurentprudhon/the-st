@@ -82,6 +82,7 @@ internal static class SteDmaChecks
         BlockCut(capture);
         BlockCutIsTheChipsOwn();
         Mixer(capture, machine);
+        SlotIsNotShared();
 
         Console.WriteLine();
         return _failures;
@@ -465,6 +466,50 @@ internal static class SteDmaChecks
         return differing;
     }
 
+    // ---- 9b. the internal slot is not shared (#528) ---------------------------------------------
+
+    static void SlotIsNotShared()
+    {
+        // The collision's witness: the fixture writes one Microwire command and one blitter control
+        // word. Before #528 both channels were Internal 0x44 and Engine.Log keys by id, so the two
+        // shared one ValueLog; now MicrowireLog is 0x55, BlitterCommand 0x44 and each log holds its
+        // own driver's records alone.
+        var program = new SteDmaProgram(blitterControlWrite: true);
+        var recorder = new SteDmaRecorder(program.Machine);
+        program.Start();
+        recorder.RunTo(50_000);
+
+        Engine engine = program.Machine.Engine;
+        IWireLog blitterLog = engine.Log(Channels.BlitterCommand);
+        IWireLog microwireLog = engine.Log(MachineSound.MicrowireLog);
+
+        bool distinct = Channels.BlitterCommand.Id == 0x44
+            && MachineSound.MicrowireLog.Id == 0x55
+            && !ReferenceEquals(blitterLog, microwireLog);
+        Check(distinct,
+            "BlitterCommand and Sound.MicrowireLog are two channels on two slots and two logs — 0x44 and 0x55",
+            $"BlitterCommand id 0x{Channels.BlitterCommand.Id.ToString("X2")}, " +
+            $"MicrowireLog id 0x{MachineSound.MicrowireLog.Id.ToString("X2")}, " +
+            $"shared log {ReferenceEquals(blitterLog, microwireLog)}");
+
+        int blitterOwn = 0, blitterForeign = 0, microwireOwn = 0, microwireForeign = 0;
+        for (int index = 0; index < blitterLog.Count; index++)
+        {
+            if (blitterLog[index].Driver == MachineModel.BlitterId) blitterOwn++;
+            else blitterForeign++;
+        }
+        for (int index = 0; index < microwireLog.Count; index++)
+        {
+            if (microwireLog[index].Driver == MachineModel.SoundId) microwireOwn++;
+            else microwireForeign++;
+        }
+
+        Check(blitterOwn >= 1 && blitterForeign == 0 && microwireOwn >= 1 && microwireForeign == 0,
+            "each log holds only its own driver's records — the blitter's control word in BlitterCommand, the Microwire command in MicrowireLog",
+            $"BlitterCommand: {blitterOwn} blitter / {blitterForeign} foreign record(s); " +
+            $"MicrowireLog: {microwireOwn} Sound / {microwireForeign} foreign record(s)");
+    }
+
     static void Check(bool condition, string assertion, string measured)
     {
         if (!condition)
@@ -493,7 +538,7 @@ internal static class SteDmaChecks
         readonly bool _fiftyHertz;
         bool _started;
 
-        public SteDmaProgram(bool fiftyHertz = true)
+        public SteDmaProgram(bool fiftyHertz = true, bool blitterControlWrite = false)
         {
             _fiftyHertz = fiftyHertz;
             Machine = new MachineModel();
@@ -501,6 +546,11 @@ internal static class SteDmaChecks
             Put32(rom, 0, 0x0007F000);
             Put32(rom, 4, 0x00000100);
             Machine.LoadRom(rom);
+
+            if (blitterControlWrite)
+            {
+                MoveW(0x0000, 0xFF8A3C);     // the blitter's control word: a record, no transfer (#528)
+            }
 
             MoveW(MaskWord, 0xFF8924);
 

@@ -62,8 +62,10 @@ public static class Channels
 
     // ---- the coverage audit's channel homes (#426, design/analysis-toolchain.md §3.2) --------
     // Fields that change and have no history today are findings, not oversights. Each gets a named
-    // internal channel here (the next free slots, 0x47+). Registering a channel writes no record, so
-    // the boot pair does not move; a writer lands when its ticket takes the finding.
+    // internal channel here (the next free slots, 0x47+; 0x55 is Sound's `MicrowireLog` in
+    // Sound.cs — #528 gave it its own slot, 0x44 being `BlitterCommand`; the next free is 0x56).
+    // Registering a channel writes no record, so the boot pair does not move; a writer lands when
+    // its ticket takes the finding.
 
     /// <summary>CPU register file, PC, SR and stack pointers — no anchor exists today.</summary>
     public static readonly Channel CpuRegisters = new(ChannelKind.Internal, 0x47, "CPU registers");
