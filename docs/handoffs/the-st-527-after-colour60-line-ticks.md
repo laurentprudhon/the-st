@@ -1,10 +1,9 @@
 # #527 after — `Colour60`'s line is 2 032 ticks; the reset 60 Hz block's wake moves the digests
 
 **Session 2026-12-26 on `1e98a4d0`** (branch `527-colour60-line-ticks`, code commit `6820baa3`,
-PR **#548**). **Done on the branch; the merge awaits the owner's bless** — the question was put in
-the PR's own turn with the four numbers and timed out: silence is no, `EXPECT_*` untouched, the
-PR open with the bless as the one blocking condition. On the owner's word: merge #548, bless the
-two digests on `main`, close #527.
+docs `5a0293d7`; merged as `159b7366` with PR **#548**; bless commit `72e21e06`; #527 closed).
+The owner blessed the two digests on 2026-12-26 ("bless, merge, and handle #528 here") after the
+first ask timed out; the merge, the bless and the ticket's close landed in the same sitting.
 
 ## 1. What landed
 
@@ -12,7 +11,7 @@ two digests on `main`, close #527.
 |---|---|---|
 | A1 | `Raster.cs:111` `Colour60 = new(Line60Clocks * CycleClockTicks, 263, 34, …)` (2 032) | `RasterNow.LineTicks` 2 288 → 2 032; the SCU wraps 508 × 4 (`Raster.cs:553`) and the doc comment already said 2 032 (`Raster.cs:109`) |
 | A2 | two rows in `SteDmaChecks.BlockCutIsTheChipsOwn`: the 60 Hz nominal (`LineTicks == 2_032`, `Lines == 263`, product 534 416) and the reset 60 Hz block's whole 4 175 entries (both blocks) | `check-assets` 109 → **111** ok 0 FAIL; detail line `tick 0/4175 entries, tick 534416/4175 entries` |
-| A3 | the bless ask, measured on the branch (§3) | folds/mono-fold FAIL on the two moved digests; streams, desktops, pops, instructions and bus cycles identical |
+| A3 | the bless ask, measured on the branch (§2); blessed and cut in `72e21e06` | folds/mono-fold FAIL on the two moved digests until the bless; streams, desktops, pops, instructions and bus cycles identical |
 
 Red proof (documented, both rows in with A1's line stashed): `check-assets` **109 ok 2 FAIL** —
 `RasterNow.LineTicks=2288, Lines=263, LineTicks × Lines=601744`; `block 0: tick 0/4171 entries,
@@ -22,9 +21,10 @@ block 1: tick 534416/4171 entries`. A1 restored: 111 ok 0 FAIL; `check-sound` 12
 
 ## 2. What moved and why
 
-`boot --frames 1400` Debug on the branch (`6820baa3`) against the blessed constants (#538):
+`boot --frames 1400` Debug on the branch (`6820baa3`) against the blessed constants (#538), and
+re-taken fresh on the merged tree `159b7366` on each tube:
 
-| | blessed | branch | moved |
+| | blessed | after #527 | moved |
 |---|---|---|---|
 | colour digest / stream | `6c132185…` / `d059c301…` | `fde44afc…` / `d059c301…` | digest only |
 | colour desktop, pops, instructions, bus cycles, batches | 1 121, 68 251.7, 17 103 054, 40 487 532, 58 633 304 | 1 121, 68 251.7, 17 103 054, 40 487 532, 58 633 305 | batches +1 |
@@ -35,7 +35,8 @@ The moved date is the reset 60 Hz block's turnover wake (first moved batch insta
 543 312 against 543 328), dated at the field's wrap instead of 67 328 ticks past it — the brief's
 trial reproduced to the digit. No stream, desktop, pop, instruction or bus cycle moved. The two
 wake-chain goldens are unmoved: `check-scu-trace` PASS (`ceb186d6…`, 29 422 wakes) and
-`check-mfp-trace` PASS (`53565343…`, 4 840 wakes).
+`check-mfp-trace` PASS (`53565343…`, 4 840 wakes). The bless (`72e21e06`) cut `EXPECT_DIGEST`
+and `EXPECT_MONO_DIGEST` only, with the cause in the script's comment block.
 
 ## 3. The bar
 
@@ -53,7 +54,11 @@ wake-chain goldens are unmoved: `check-scu-trace` PASS (`ceb186d6…`, 29 422 wa
   unchanged above `1e98a4d0`. Source-tree hash
   `git ls-tree -r 6820baa3 -- src tools tests '*.sln' | sha256sum` =
   `c44f9d02a33c4c1ebf5cff457c833e36d26ed7cf227e21f0aed06b974bd0bb99` (the docs commit above it
-  leaves it equal).
+  and the `159b7366` merge leave it equal — the machine diff vs the graded commit is empty).
+- Post-bless `scripts/cpu-shape-check.sh 159b7366` on `72e21e06` →
+  `runs/20261226T083253Z/shape`: **all four verdicts PASS** — corpus 317 500 / 317 500; folds
+  `fde44afc…` / `d059c301…`, desktop 1121, 68 251.7 pops; mono fold `be3e0e58…` / `7bceed69…`,
+  desktop 1191; G8 PASS, median 11.13 ms, delta −0.26 ms, 68 251.7 pops both; interface PASS.
 
 ## 4. Traps that turned out real
 
@@ -66,7 +71,6 @@ wake-chain goldens are unmoved: `check-scu-trace` PASS (`ceb186d6…`, 29 422 wa
 
 ## 5. What is left
 
-The bless (owner's word) → merge #548 → `bless(#527)` commit on `main` (`EXPECT_DIGEST`,
-`EXPECT_MONO_DIGEST` only) → close #527 with the graded table. Then **#528** (needs the owner's
-ruling on which `0x44` channel moves) and **#531** (the `Cpu.PC` study). #546
-(`scripts/hatari-shots.py`, filed by #544) is unrelated.
+Nothing for #527. **#528** (the internal slot `0x44` claimed twice) was taken in the same
+sitting — its own record. Then **#531** (the `Cpu.PC` study) and #546
+(`scripts/hatari-shots.py`, filed by #544).
