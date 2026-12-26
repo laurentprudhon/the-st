@@ -3,7 +3,8 @@
 > **Closed 2026-12-26 on host `7aecd6e9d21c`**: the machine vocabulary, the audit, the regenerated
 > EmuTOS project and the book landed in `the-st`; the record is
 > `docs/handoffs/the-st-602-after-emutos-quality.md`. Base `cf2bf547`. Worktree
-> `/opt/data/the-st-wt/602-emutos-quality`, branch `602-emutos-quality`.
+> `/opt/data/the-st-wt/602-emutos-quality`, branch `602-emutos-quality`. Landed as **`908386be`**
+> (PR #605); the follow-up is **#604** (frameless parameter naming).
 
 ## What the ticket asked
 
