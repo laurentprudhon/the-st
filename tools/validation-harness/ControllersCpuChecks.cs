@@ -928,8 +928,8 @@ internal static class ControllersCpuChecks
         long pairAt = exec + 320_000;
         var pair = Reply(mon, pairAt + Char, 2);
         mon.RunTo(pairAt + (3 * Char));
-        Check(ByteOf(mon, pair[0]) == 0x01 && ByteOf(mon, pair[1]) == 0x28,
-            "$17 01 sends the two-byte pair: $01 (triggers port0|port1<<1), $28 (port0 levels high nibble, port1 low)",
+        Check(ByteOf(mon, pair[0]) == 0x02 && ByteOf(mon, pair[1]) == 0x28,
+            "$17 01 sends the two-byte pair: $02 (joystick 0's fire bit 1, joystick 1's fire bit 0 — ROM $F778–$F793), $28 (port 0 levels high nibble, port 1 low)",
             $"read ${ByteOf(mon, pair[0]):x2} ${ByteOf(mon, pair[1]):x2} at {pairAt + Char + 500}; " +
             "ours uses 10 ms exactly (320 000 ticks); Hatari 320 850 ticks, Steem's VBL/ms model");
 
