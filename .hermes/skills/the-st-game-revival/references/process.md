@@ -466,17 +466,20 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
   already named differently; it exits 1 while anything is flagged. S2 added 157 names (93
   functions, 35 data, 29 variables) for 163 total, `clean: true`.
 - **Applying names to the project.** The decompiler's function names (`sub_XXXXXXXX` / `fn_…` /
-  `L_…`) and its `d_XXXXXXXX` data declarations are C identifiers: rename them in both
-  `decl/declarations.c` and `src/statements.c` (word-bounded replacement, every use), then
-  `./verify` — names and types are free, the bytes decide. Rename a `d_` blob only when its extent
-  is the named object (S2 renamed 11: `game_header_block`, `sound_channel_table`,
-  `sound_engine_state`, `highscore_text`, `gameplay_state`, `level_names`,
-  `tile_collision_masks`, `score_state`, `mission_text`, `saved_player_state`, `palettes`); a
-  named variable inside a larger blob keeps its numeric literal in the C (the store keeps the name
-  and why) until a retype pass splits the blob. S2 renamed 93 functions and re-ran `./verify`:
-  `equal: true`. Evidence comes from the statements: hardware registers (`$FFxxxx`), trap
-  annotations, string content, callers/callees, table indexes; a guessed name stays unimplemented
-  until a body fact supports it.
+  `L_…`) and its `d_XXXXXXXX` data declarations are C identifiers: use the deterministic CLI verbs
+  (`rename <project> <old> <new> [--scope <function|struct>] [--store <dir> --evidence <text>]`, and
+  `retype <project> --address <addr> --name <name> --type <T>|--struct <Name> [--count N]
+  [--until <literal>]`), each of which rewrites the declaration and every use, keeps comments and
+  listings, and proves `compile --verify` `equal: true` before writing — or make the same edit by
+  hand in both `decl/declarations.c` and `src/statements.c` and run `./verify` after it; names and
+  types are free, the bytes decide. Rename a `d_` blob only when its extent is the named object (S2
+  renamed 11: `game_header_block`, `sound_channel_table`, `sound_engine_state`, `highscore_text`,
+  `gameplay_state`, `level_names`, `tile_collision_masks`, `score_state`, `mission_text`,
+  `saved_player_state`, `palettes`); a named variable inside a larger blob keeps its numeric literal
+  until `retype` splits the view around it. S2 renamed 93 functions and re-ran `./verify`:
+  `equal: true`. Evidence comes from the statements: hardware registers (`$FFxxxx`), trap annotations,
+  string content, callers/callees, table indexes; a guessed name stays unimplemented until a body
+  fact supports it.
 - Assets: the cracktro "screen" is **TOS console text** (the loader entry's `Cconws` string at
   `0x015864`); it is not a bitmap asset. The real assets come from the game body at `0x00CB04` —
   S3 measured them (`§4.2`, `formats.md` §5): four screen PNG round trips, the sound engine
