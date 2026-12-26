@@ -233,9 +233,11 @@ internal static class InputInjectChecks
         InputLedger ledger = debugger.Input.Ledger;
         byte[] values = ledger.Bytes.Select(entry => entry.Value).ToArray();
         bool allRead = ledger.Bytes.All(entry => entry.Read && entry.ReadingPc is not null);
-        bool sequence = values.SequenceEqual(new byte[] { 0x14, 0x94, 0xFF, 0x80, 0xFF, 0x00 });
+        // The trigger is DR2's right-button line: each press and release is also a mouse record
+        // ($F9 while held, $F8 after) ahead of the stick's own $FF record (#586).
+        bool sequence = values.SequenceEqual(new byte[] { 0x14, 0x94, 0xF9, 0x00, 0x00, 0xFF, 0x80, 0xF8, 0x00, 0x00, 0xFF, 0x00 });
         Check(sequence && allRead,
-            "the ledger holds the whole schedule: the make $14, its break $94, the $FF header + $80 stick record, the header + $00 release",
+            "the ledger holds the whole schedule: the make $14, its break $94, the trigger's $F9 mouse record, the $FF header + $80 stick record, and the $F8/$FF releases",
             $"{ledger.Bytes.Length} byte(s): {string.Join(" ", values.Select(value => value.ToString("X2", CultureInfo.InvariantCulture)))}");
 
         uint handlerStart = ProgramBase + (uint)(injected.LoopStartWord * 2);
@@ -459,7 +461,7 @@ internal static class InputInjectChecks
                     pcs.Add(entry.GetProperty("readingPc").GetString() ?? string.Empty);
                 }
 
-                bool sequence = values.SequenceEqual(new int[] { 0x14, 0x94, 0xFF, 0x80, 0xFF, 0x00 });
+                bool sequence = values.SequenceEqual(new int[] { 0x14, 0x94, 0xF9, 0x00, 0x00, 0xFF, 0x80, 0xF8, 0x00, 0x00, 0xFF, 0x00 });
                 bool attributed = pcs.Count == values.Count && pcs.All(pc => pc == readPcText);
                 Check(sequence && attributed,
                     "the ledger holds the schedule's bytes, each read attributed to the boot program's reading PC",

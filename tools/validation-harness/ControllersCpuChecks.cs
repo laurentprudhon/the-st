@@ -599,6 +599,7 @@ internal static class ControllersCpuChecks
         var b = new Board();
         b.Write(1_000, Kbd, 0x16, bytes: true);
         b.Write(2_000, Kbd + 2, 0x15, bytes: true);       // interrogation mode: host stick changes stay unprompted silence
+        b.Write(2_000 + Char, Kbd + 2, 0x12, bytes: true); // mouse off: a trigger is then not also the mouse's button line (#586)
         b.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: true, 100_000);
         b.Chip.Stick(1, up: false, down: false, left: true, right: false, trigger: true, 100_000);
         long w = 200_000;
@@ -904,9 +905,9 @@ internal static class ControllersCpuChecks
         var st = new Board();
         st.Write(1_000, Kbd, 0x16, bytes: true);
         long sc = ColumnAtOrAfter(100_000);
+        st.Write(sc - (Char + 2_000), Kbd + 2, 0x12, bytes: true);   // mouse off first: triggers are stick records only (#586)
         st.Chip.Stick(1, up: false, down: true, left: false, right: false, trigger: true, sc - 500);
         var srec = Reply(st, sc + Char, 2);
-        st.Write(sc + (3 * Char), Kbd + 2, 0x12, bytes: true);
         long pc = ColumnAtOrAfter(sc + (6 * Char));
         st.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: true, pc - 500);
         var prec = Reply(st, pc + Char, 2);
@@ -919,9 +920,10 @@ internal static class ControllersCpuChecks
         var mon = new Board();
         mon.Write(1_000, Kbd, 0x16, bytes: true);
         mon.Write(2_000, Kbd + 2, 0x15, bytes: true);      // interrogation first: host changes are silent
-        mon.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: true, 50_000);
-        mon.Chip.Stick(1, up: false, down: false, left: false, right: true, trigger: false, 50_000);
-        long monCmd = 100_000;
+        mon.Write(2_000 + Char, Kbd + 2, 0x12, bytes: true); // mouse off: port 0's trigger is not also a mouse button (#586)
+        mon.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: true, 100_000);
+        mon.Chip.Stick(1, up: false, down: false, left: false, right: true, trigger: false, 100_000);
+        long monCmd = 200_000;
         mon.Write(monCmd, Kbd + 2, 0x17, bytes: true);
         mon.Write(monCmd + Char, Kbd + 2, 0x01, bytes: true);
         long exec = monCmd + (2 * Char);
@@ -936,7 +938,8 @@ internal static class ControllersCpuChecks
         var fire = new Board();
         fire.Write(1_000, Kbd, 0x16, bytes: true);
         fire.Write(2_000, Kbd + 2, 0x15, bytes: true);     // interrogation first: host changes are silent
-        fire.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: true, 50_000);
+        fire.Write(2_000 + Char, Kbd + 2, 0x12, bytes: true); // mouse off: the trigger is not also the mouse's button line (#586)
+        fire.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: true, 100_000);
         fire.Write(100_000, Kbd + 2, 0x18, bytes: true);
         fire.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: false, 260_000);
         var fPoll = Poll(fire, 200_000, 500_000, 4_096);
