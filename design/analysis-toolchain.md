@@ -429,7 +429,7 @@ surface** (the view, the logs, the control) — it is the one product project th
 
 | view | answers | reads |
 |---|---|---|
-| `CpuView` | registers, the next instruction in text, the stack from the active SP, step-instruction | `view.Cpu` + the disassembler (§5.2) |
+| `CpuView` | registers, the instruction's own address (`InstructionAddress`) and the next instruction in text at it, the stack from the active SP, step-instruction | `view.Cpu` + the disassembler (§5.2) |
 | `MemoryView` | dump, word/long/ASCII, search, a cell's history (value, setAt, previous, previousSetAt), the base page, the TPA, the screen at the video base | `view.Memory`, `view.Video`, `view.Scu` |
 | `DiskView` | the FDC and the drives in the drive's terms; **the sector-read ledger** — one row per sector read (instant, track, side, sector, DMA address, PC); the protection facts beside the bytes | `view.Disk`, FDC records, the DMA's registers |
 | `InputView` | each byte received on the keyboard ACIA with its instant and the PC that read it; the vectors installed (`$118`, `$70`, `$454/6`) and when | ACIA receive records + CPU `PC` records, the vector writes as memory history |
@@ -453,17 +453,23 @@ DmaStart, DmaEnd, Tracks, Sides, Sectors, FirstInstant, LastInstant, Reads)`. Wi
 Sector commands matched by sector and DMA address, the destination bytes through
 `MemoryView.Dump`, the desktop's base page read back at the `_run` breakpoint (Dump == RAM, `p_xdta =
 base + $80`, `p_tbase` = `_ui_start`), TOS's own ACIA bytes and vector installs, and the five
-views answering the live machine (36 assertions).
+views answering the live machine (38 assertions), the counter's next-instruction projection on a
+literal ROM (#588).
 
-**The PC a view reads (2026-12-26, #531).** `CpuView.PC` is `MachineView.Cpu.PC` = `_au`, the
+**The PC a view reads (2026-12-26, #531, #588).** `CpuView.PC` is `MachineView.Cpu.PC` = `_au`, the
 address adder — the same sample `probe` and the seam projections take (`design/machine-debugging.md`
-§4.1): at an instruction boundary the next opcode is at `_at` = `PC − 4`; inside an instruction it
-is the stream's read position, and inside an exception entry a leftover. `CpuView.NextInstruction`,
-`debug-cpu`'s `next` and `debug-emutos` with no argument read that sample
-(`InstructionText.Format(view, Cpu.PC)`, `EmutosProject.Containing(PC)`): `next` therefore formats
-the word after the opcode at a boundary — a projection to fix (#588: it needs the instruction's own
-address, which `ICpuView` does not carry) — and `debug-emutos` answers the statement whose range
-contains the adder.
+§4.1): at an instruction boundary the opcode is at `_at` = `PC − 4`; inside an instruction `PC` is
+the stream's read position, and inside an exception entry a leftover. `ICpuView.InstructionAddress`
+is `_at`, the decode's own latch of the instruction's address (`AT`, `AtEqualsConsumed`;
+implemented explicitly on `M68000`, so the frozen public surface is unmoved, #588); `CpuView`
+exposes it as `InstructionAddress`, and `CpuView.NextInstruction` — which the seam's `debug-cpu`
+`next` carries — formats there: at an instruction boundary the line is the instruction whose word
+is `IRD` (`E03016: 60FE bra.s $E03016`), not the word at the adder (`E0301A` was the pad `4E71`).
+Inside the shift, multiply and divide loops the part borrows `AT` for the stream position it is
+about to spend (`AtEqualsAu`), so a pause taken there is not an instruction address — the same
+limit as the `PC` sample. `debug-emutos` with no argument still resolves `Cpu.PC` (the adder)
+through `EmutosProject.Containing` — the statement whose range contains it, not necessarily the
+executing one — and `debug-cpu`'s `pc` stays the adder beside `next.address`.
 
 ### 4.2 The pipeline (`TheST.Emulator.Analysis`)
 
@@ -1726,11 +1732,11 @@ Emulator types only — no `TheST.Machine` type crosses the seam (ADR 0016 §2, 
 | projection | answers |
 |---|---|
 | `debug-state` | powered, the host pause, the condition pause, where it stopped, the machine time, the frame count |
-| `debug-cpu` | the registers, SR, PC, the next instruction (text + words), the stack's top words |
+| `debug-cpu` | the registers, SR, PC (the adder), the next instruction at the CPU's own address (`AT`: address + words + text), the stack's top words |
 | `debug-mem` | a window around an address: bytes, words, per-cell history |
 | `debug-disk` | the FDC's registers, both drives, the last rows of the sector ledger |
 | `debug-input` | the last bytes received on the keyboard ACIA with their instants and reading PCs; the installed vectors |
-| `debug-emutos` | the PC (or `debug-emutos <addr>`) resolved into the booted image's reversible C project (#447, S9): the function name, the statement's line in the project's statements, its address and text; `emutos: null` when the address is not a placed statement or the booted image has no matching project; no host path |
+| `debug-emutos` | the PC (`Cpu.PC`, the adder) or `debug-emutos <addr>` resolved into the booted image's reversible C project (#447, S9): the function name, the statement's line in the project's statements, its address and text; `emutos: null` when the address is not a placed statement or the booted image has no matching project; no host path |
 
 `derived` The seam's contract stays what it was: `pause`/`resume` are the host loop's; `resume` also
 clears a condition pause; `reset` refuses while paused (unchanged); a debug verb that the route does not
@@ -1745,7 +1751,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 |---|---|---|
 | `check-machine-api` | a run paused by a condition and resumed to the same instant folds to the same digest words as the plain run; each `Breaks` factory fires at its expected instant; the counters equal the chips' resumes; `Paused` stops the machine until `Resume()`; the view reads every chip's sample and the logs at the instant | S1 |
 | `check-mem-history` | word and byte writes stamp `SetAt` with the slot's instant, move the old pair into `Previous`/`PreviousSetAt`, leave the untouched lane alone; `-1` reads as never written; the G8 measurement of the write path's cost is recorded | S1 |
-| `check-debugger` | boot of a real image: the sector ledger matches the sectors the boot sector's code names and the DMA destinations; dumps at a breakpoint sit at the true base (the base page reads back) | S2 |
+| `check-debugger` | boot of a real image: the sector ledger matches the sectors the boot sector's code names and the DMA destinations; dumps at a breakpoint sit at the true base (the base page reads back); the next-instruction projection on a literal ROM (#588) | S2 |
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
 | `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
