@@ -206,16 +206,21 @@ internal static class SeamDebugChecks
         JsonElement cpuRoot = Value(cpu);
         JsonElement next = cpuRoot.GetProperty("next");
         uint pc = cpuRoot.GetProperty("pc").GetUInt32();
+        uint instruction = rig.Host.Machine!.View.Cpu.InstructionAddress;
+        ushort ird = rig.Host.Machine.View.Cpu.Ird;
+        string nextText = next.GetProperty("text").GetString() ?? "";
         Check(cpuRoot.GetProperty("power").GetString() == "on" &&
               cpuRoot.TryGetProperty("d0", out _) && cpuRoot.TryGetProperty("a6", out _) &&
               cpuRoot.TryGetProperty("sp", out _) && cpuRoot.TryGetProperty("usp", out _) &&
               cpuRoot.TryGetProperty("ssp", out _) && cpuRoot.TryGetProperty("sr", out _) &&
               cpuRoot.GetProperty("stack").GetArrayLength() == 8 &&
-              next.GetProperty("address").GetUInt32() == pc &&
+              pc == rig.Host.Machine.View.Cpu.PC &&
+              next.GetProperty("address").GetUInt32() == instruction &&
               next.GetProperty("words").GetArrayLength() > 0 &&
-              (next.GetProperty("text").GetString() ?? "").Length > 0,
-            "debug-cpu answers the registers, SR, PC, the next instruction with its words and the eight stack longs",
-            $"pc=${pc:X6} next={next.GetProperty("text").GetString()} [{next.GetProperty("words")}]");
+              next.GetProperty("words")[0].GetString() == ird.ToString("X4", System.Globalization.CultureInfo.InvariantCulture) &&
+              nextText.Length > 0,
+            "debug-cpu answers the registers, SR, PC (the adder), the next instruction at the CPU's own address (AT) with its first word the word being executed (IRD), and the eight stack longs",
+            $"pc=${pc:X6} at=${instruction:X6} ird=${ird:X4} next={nextText} [{next.GetProperty("words")}]");
 
         // debug-mem, the verb: the bytes and each cell's history, the bytes equal to the machine's RAM.
         SeamText mem = rig.Command(12, "debug-mem", "0x00000400:16");
