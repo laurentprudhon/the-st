@@ -277,8 +277,28 @@ Digest/CSV semantics (the scratch probe's own): `sha16` is the first eight bytes
 the committed picture's 0RGB words written big-endian, as sixteen uppercase hex digits; `-` when
 `--no-digest` or before the first committed picture. `fields` and `firstTick` are `-1` before the
 first picture; `pixelDiff` is the number of differing words against the previous frame's digest
-bytes (`-1` on the first picture or with no digest). `pc` in the envelope is the CPU's prefetch
-PC (`M68000.PC` is `_au` — a `bra.s *` parked at `$31A` reports `$31E`).
+bytes (`-1` on the first picture or with no digest). **`pc` is the adder at the tick sample, not an
+executing address (2026-12-26, #531).** `pc` in the envelope, the `pc` column of `frames.csv`,
+`state.csv` and `lines-F.csv`, and `cycles.txt`'s `pc=` are `Cpu.PC` = `M68000.PC` = `_au`, the
+68000's address adder, sampled at the instant the run stopped on (`frame × Ticks.Frame` for the frame
+columns — not an instruction boundary). At an instruction boundary the adder is the next word to be
+fetched: the opcode is at `pc − 4`, two prefetched words behind it (a `bra.s *` parked at `$31A`
+reports `$31E`; the corpus's own `pc` is the same convention, `m_au` with the opcode at `pc − 4`).
+Inside an instruction the adder is the instruction stream's read position — and in the shift,
+multiply and divide loops the loop's counter (`AuEqualsDataRegister`, `AuMinusOne`) — and inside an
+exception entry it is the value the faulting instruction's last stream read left: the frame's writes
+and the vector long are issued at their own addresses, and only the entry's closing refill sets `_au`
+to the handler. A boundary `pc` can therefore name no instruction at all: the #519 counter guest
+unmasked every level with only the VBL's `$70` installed, so the SCU's level-2 horizontal blank
+(`$68`, raised at every line end — `design/crossings.md`) went through an unset vector cell to
+`$000000`, the reset vector's own words ran as `ORI.B #$F0,D7` and an illegal opcode, and vector 4
+looped back to 0 — the boundary sample read `000008` inside that entry on every frame of the run (a
+per-line sweep of one frame: `000008` ×253, `000006` ×30, `000004` ×29, one real handler line).
+`--trace` / `trace.txt` is the instruction stream — its `pc` is `_at`, the instruction's own address
+(the corpus's `ir_addr`) — and a reader that needs the instruction address reads none of the boundary
+cells: the machine's latch for it is `_at` (the decode's `AtEqualsConsumed`, at a boundary
+`_au − 4`), which the debugger's `next` line does not read yet (#588). The readings, and the
+per-reader call, are `docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md`.
 
 The envelope (`ok`, `verb`, `frames`, `pc`, `instructions`, `machineTime`, `callHits`,
 `traceLines`) is the only stdout output; no host path appears in it. In a Release build
@@ -459,6 +479,14 @@ no Hatari; `check-probe` runs it.
   the harness `BusDriver` and puts the formula on the 4-tick grid — the external-slot grid is no
   longer load-bearing (`design/system-control-unit.md` §3/§5, `design/cpu-core.md` §5,
   `design/timers-and-events.md` §5, `docs/handoffs/the-st-467-after-md-wire.md`).
+- **#531**: a tick-boundary `Cpu.PC` sample is the adder at that instant, never an executing address:
+  opcode + 4 at an instruction boundary, the stream's read position (or a shift/mul/div loop count)
+  inside an instruction, the faulting instruction's leftover inside an exception entry. `probe`'s
+  `pc` reading `000008` on the #519 counter guest was a vector-4 illegal-instruction entry after an
+  unhandled level-2 HBL (`$68`) — the guest's own `move.w #$2000,sr` with no `$68` handler — while
+  the level-4 VBL handler counted from the storm (mask 2 < 4: the counter row was true). The fixture
+  now masks level 2; `CpuView.NextInstruction` formats at `Cpu.PC` (the word after the opcode) and
+  is #588.
 
 ## 5. Witnesses, invariants, and the bar
 
