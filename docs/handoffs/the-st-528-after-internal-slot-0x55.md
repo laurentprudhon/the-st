@@ -1,10 +1,12 @@
 # #528 after — `Sound.MicrowireLog` gets its own slot 0x55; 0x44 is `Channels.BlitterCommand`
 
 **Session 2026-12-26** on `445e52e8` (#527's docs follow-up), branch `528-internal-slot-0x55`,
-code commit `179b1910`, trace re-bless `a8a655ad`, docs `9ee6205e`, merge of `origin/main`
-`b64dc952` as `e1da054b` (#549/#550 landed while the branch was graded — no machine file
-changed, the pair read identical on the merged tree); PR open on the owner's bless
-(`EXPECT_DIGEST`, `EXPECT_STREAM`, `EXPECT_MONO_DIGEST`, `EXPECT_MONO_STREAM` all moved).
+code commit `179b1910`, trace re-bless `a8a655ad`, docs `9ee6205e` and `c0c9b2d9`, merges of
+`origin/main` `b64dc952` as `e1da054b` (#549/#550) and `e55bf0f1` as `a404b23b` (#551, docs-only);
+merged as `c121171b` (PR **#582**) on the owner's word ("bless #528"); `bless(#528)` `5ea90a25`
+on `main` cut the four fold constants; #528 closed with the graded table. The frozen pair:
+colour `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops a frame; mono `12c25539…` /
+`7ab87ff8…`, desktop 1191, 73 460.0 pops a frame.
 
 The owner said "handle #528 here" in the turn he blessed #527. The clarify that asked which of
 the two `0x44` channels moves timed out; the session took the documented alternative ("give
@@ -98,6 +100,14 @@ records; now each log wakes only its own subscriber.
   bus cycles, 58 633 305 batches; mono `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops,
   17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches — identical to the
   pre-merge `179b1910` boot (the inbound range touches no machine file).
+- Post-bless `scripts/cpu-shape-check.sh c121171b` on `5ea90a25` →
+  `runs/20261226T115956Z/shape`: **corpus 317 500 / 317 500 PASS, folds PASS** (`82335cea…` /
+  `8c4f675e…`, desktop 1121, 68 251.5 pops), **mono fold PASS** (`12c25539…` / `7ab87ff8…`,
+  desktop 1191, 73 460.0 pops), **interface PASS**; G8 red on the absolute only — parent 12.43 /
+  11.76 / 11.69 vs child 12.01 / 11.86 / 11.83 ms, deltas −0.17 / +0.21 / +0.23, median
+  +0.21 ms on the desktop (11.24 / 10.89 / 10.76 vs 11.07 / 11.10 / 10.99, 278 frames a side),
+  pops 68 251.5 both — host ambient ~11.9 ms (a sibling's `TheST.Host` serve shell from
+  `/opt/data/the-st-wt/serve-main` stayed on the box), delta inside +0.6.
 
 ## 4. Traps that turned out real
 
@@ -112,8 +122,6 @@ records; now each log wakes only its own subscriber.
 
 ## 5. What is left
 
-The owner's bless of the four constants (`EXPECT_DIGEST`, `EXPECT_STREAM`, `EXPECT_MONO_DIGEST`,
-`EXPECT_MONO_STREAM` — `EXPECT_DESKTOP` and `EXPECT_MONO_DESKTOP` do not move) → merge → the
-`bless(#528)` commit on `main` proved by fresh `boot --frames 1400` on each tube → close #528.
-The successor's brief is filed: `docs/handoffs/the-st-531-cpu-pc-at-frame-boundary.md` (#531, the
-`Cpu.PC` study). #546 (`scripts/hatari-shots.py`) is unrelated.
+Nothing for #528. The successor's brief is filed:
+`docs/handoffs/the-st-531-cpu-pc-at-frame-boundary.md` (#531, the `Cpu.PC` study).
+#546 (`scripts/hatari-shots.py`) is unrelated.
