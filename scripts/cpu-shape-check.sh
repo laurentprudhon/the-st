@@ -512,11 +512,23 @@ EXPECT_MAME_FILES=127
 # re-blessed on the same tree: SCU 7 134 840 wakes (`390c8933…` → `47433e34…`), MFP 218 905 wakes
 # (`19b6a583…` → `3837fd09…`); scripted traces re-cut 29 807 lines (`5aa8fec7…` → `ceb186d6…`) and
 # 5 225 lines (`90833001…` → `53565343…`, reason only).
-EXPECT_DIGEST=6c132185
+# **Blessed 2026-12-26, on the owner's word** (*"bless, merge, and handle #528 here"*) for **#527**,
+# `Colour60`'s line is 2 032 ticks (`Line60Clocks * CycleClockTicks`, was `60 * 4 + Ticks.Line`
+# = 2 288) against the 508-clock line the SCU wraps (`Raster.cs:553`): Sound's block turnover wake
+# is dated at the field's wrap instead of 67 328 ticks past it. Measured on `6820baa3` (parent
+# `1e98a4d0`), re-booted fresh on the merged tree `159b7366` on each tube:
+#   colour  **fde44afc… / d059c301…**, desktop executed **1121**, 68 251.7 pops a frame,
+#           17 103 054 instructions, 40 487 532 bus cycles, 58 633 305 batches (+1)
+#   mono    **be3e0e58… / 7bceed69…**, desktop executed **1191**, 73 460.1 pops a frame,
+#           17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches (−1 052)
+# The digest alone moved in both tubes — the streams, desktops, pops, instructions and bus cycles
+# are identical to #538's, because the moved date appends no record. Both wake chains unmoved
+# (SCU golden `ceb186d6…`, 29 422 wakes; MFP `53565343…`, 4 840 wakes).
+EXPECT_DIGEST=fde44afc
 EXPECT_STREAM=d059c301
 EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=3e21ad1b
+EXPECT_MONO_DIGEST=be3e0e58
 EXPECT_MONO_STREAM=7bceed69
 EXPECT_MONO_DESKTOP=1191
 G8_SLACK=0.6
