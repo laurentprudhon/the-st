@@ -1121,17 +1121,44 @@ internal static class ControllersChecks
         int at = -1;
         for (int index = 0; index + 1 < stream.Count; index++)
         {
-            if (stream[index] == 0x01 && stream[index + 1] == 0x28)
+            if (stream[index] == 0x02 && stream[index + 1] == 0x28)
             {
                 at = index;
             }
         }
 
+
+        // the other trigger alone: joystick 1's fire is bit 0 of the same byte ($F78F-F793: port 1's $A5)
+        var other = new Bench();
+        other.Program(1_000);
+        other.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: true, 2_000);
+        SendCommand(other, 2_000, [0x17, 0x01]);
+
+        long otherCursor = 2_000 + (3 * Char);
+        var otherStream = new List<byte>();
+        for (int index = 0; index < 6 && TryAwait(other, ref otherCursor, out byte value, out _, silence: 200 * Char); index++)
+        {
+            otherStream.Add(value);
+        }
+
+        bool otherPair = false;
+        for (int index = 0; index + 1 < otherStream.Count; index++)
+        {
+            if (otherStream[index] == 0x01 && otherStream[index + 1] == 0x00)
+            {
+                otherPair = true;
+            }
+        }
+
+        Check(otherPair,
+            "$17 with only joystick 1's fire held: %000000xy = $01 — joystick 1's fire is bit 0, joystick 0's bit 1",
+            "wire held " + string.Join(" ", otherStream.Select(value => $"${value:x2}")) + " — expected a pair $01 $00");
+
         Check(at >= 0 && monitored.Chip.MonitoredPairs > 0,
-            "and $17's pair names both ports — %000000xy is the two triggers, %nnnnmmmm the two levels",
+            "and $17's pair names both ports — %000000xy has joystick 0's fire in bit 1 and joystick 1's in bit 0, %nnnnmmmm the two levels",
             $"{monitored.Chip.MonitoredPairs} pair(s) queued, the wire held " +
             string.Join(" ", stream.Select(value => $"${value:x2}")) +
-            " — expected a pair of $01 $28 (port 0 down+fire, port 1 right)");
+            " — expected a pair of $02 $28 (port 0 down+fire, port 1 right; ROM $F778 tests port 0's fire first, as bit 1)");
     }
 
     // =========================================================================================
