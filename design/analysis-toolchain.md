@@ -557,8 +557,9 @@ u8  n, z, v, c, x;                                        /* the condition codes
 to that address. Offsets, sizes and addresses are the truth the round trip checks. The **v2
 declaration and function syntax** ruled in #551 — typed literals, enums, memory/register/stack
 placement, frame and push, comparisons/conditions/branches over `sr`, named labels, parameters,
-locals, structs, arrays, the blob split and the comment rule — is **§5.5**; until #552 implements
-it and #554/#555 migrate the two projects, today's spellings and §5.5's are both accepted.
+locals, structs, arrays, the blob split and the comment rule — is **§5.5**; #552 implements it
+and #554/#555 migrated both shipped projects (EmuTOS, then the four Rick Dangerous projects), and
+today's spellings stay accepted until the contraction.
 
 **The three tiers of statement lowering.** Every tier compiles to one instruction or one fixed pattern:
 
@@ -683,12 +684,14 @@ ours because the bar is ours. And the decompiled project's `verify` is one comma
 syntax in which every name has a declared type, storage location and — where relevant — initial
 value, and the compiler infers the instruction from the declarations. This subsection is that
 syntax. It is **additive**: every form below lowers to the same instructions as today's notation,
-and today's spellings stay accepted until #554/#555 have converted both shipped projects (expand,
-then contract). The instruction equivalence table is `design/reverse-c-notation.md` (1 839 rows —
+and today's spellings stay accepted until the contraction (expand, then contract); #554 and #555
+converted both shipped projects — EmuTOS (`project.json` 3 907 561 B) and the four Rick Dangerous
+projects — on the default v2 emitter, their `compile --verify` equal. The instruction equivalence table is `design/reverse-c-notation.md` (1 839 rows —
 726 operator, 1 113 intrinsic; 77 decodable families; 15 addressing modes = `OperandKind`): the rows
 named below are that table's rows, and **no row's instruction or bytes move** — what changes is the
 spelling of an assignment and the declarations around it. #552 implements the compiler side, #553
-the emitter/rename/excerpt pass, #554 migrates EmuTOS first, #555/#556 the game.
+the emitter/rename/excerpt pass, #554 migrated EmuTOS first, #555 the four Rick Dangerous projects,
+#556 the game's shared structures and tables.
 
 **Ruled, with additions.** The owner validated this section on 2026-12-26 and added: comparison,
 condition and branch syntax over `sr` with named labels (§5.5.5); enums (§5.5.2); typed pointer
@@ -1522,12 +1525,13 @@ the intrinsic for the same reason.)
   row and each old spelling keeps its current lowering (`d0w = 5` is `moveq`; `d0 = 5w` is `move.w
   #5,d0`; `d0w = 0x80` and `d0 = 0x80w` are both `move.w #$0080,d0`).
   `design/reverse-c-notation.md`'s "one spelling, one lowering" is the post-contraction invariant:
-  the v2 spelling is the canonical one #553 emits, the old one is accepted until #554/#555 have
-  converted both projects and then contracts. Nothing an existing
-  project compiles moves a byte: `check-reversec` 102,
-  `check-emutos-reversible` 18 and the Rick Dangerous body `compile --verify` equal (226 120 image
-  bytes) stay the bar, and EmuTOS's shipped `project.json` keeps compiling until #554 regenerates
-  it (`scripts/build-emutos-reversec.sh` proves `REBUILD-IDENTICAL`).
+  the v2 spelling is the canonical one #553 emits, the old one is accepted until the contraction.
+  Both shipped projects are v2 now — EmuTOS since #554, the four Rick Dangerous projects since
+  #555 — and nothing an existing project compiles moved a byte across the window: every
+  `compile --verify` stayed `equal: true` (EmuTOS's 262 144-byte image `3bfdc561…`, the Rick
+  Dangerous body's 226 120-byte image `e4afba32…`, its `unpacked`, `rickdat` and `rickprg`
+  beside it). The bar is `check-reversec` 137, `check-emutos-reversible` 18 and the four Rick
+  Dangerous projects' `./verify` equal.
 - **Order**: #552 compiler v2 (the syntax above, old spellings side by side) → #553 the emitter,
   rename/excerpt pass on v2 → #554 EmuTOS migrated first → #555 the Rick Dangerous projects → #556
   the shared structures and tables (Entity, SubScreen, Exit, LevelDef, anim lists, spawn records).
@@ -1562,8 +1566,9 @@ over `sr`, and named labels (§5.5.5); enums (§5.5.2); typed pointer fields in 
 `[until S]` (§5.5.9).
 
 **Landed (#553).** `Decompiler.Decompile`/`DecompileRom` emit the v2 notation by default (`--notation
-v2`); `Notation.Old` (`--notation old`) keeps the legacy emitter, still available for the projects
-not yet migrated (#555 — the shipped EmuTOS artifact itself is v2 since #554). The emitter writes declarations
+v2`); `Notation.Old` (`--notation old`) keeps the legacy emitter for the acceptance window — both
+shipped projects are v2 now (EmuTOS since #554, the four Rick Dangerous projects since #555), so no
+project in the tree uses it. The emitter writes declarations
 partitioning TEXT+DATA exactly once (typed placements and views; spelled initialisers only where the
 manifest's fixup slots demand them), v2 statements verified through the compiler's own lowering, typed
 function heads (`out`/`inout`, `uses`, `TBD`), locals before first use and function-scoped labels.
@@ -1664,7 +1669,7 @@ stable for an agent to script (S3–S6):
 | `depack <file> [--out <prg>]` | the Medway Boys / Zippy packer decoder (#479): the packed GEMDOS PRG's bytes to the GEMDOS PRG it holds — `outlen`, the output `sha256`, `words` (32-bit stream words consumed), the decoded `header` (`magic`, `tlen`, `dlen`, `blen`, `slen`, `flags`, `absflag`); `--out` is the decoded PRG (the verb's own flag, like `extract`, so stdout keeps the one envelope); malformed streams are the named `ok:false` refusal, exit 1 |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
-| `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation v2\|old]` | the C project (statements + declarations + manifest) in the v2 notation by default (#553); `--notation old` keeps the legacy emitter for the projects not yet migrated (#555); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
+| `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation v2\|old]` | the C project (statements + declarations + manifest) in the v2 notation by default (#553); `--notation old` keeps the legacy emitter (acceptance window; both shipped projects are v2 since #555); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
 | `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch (four segments for a PRG, one `image` segment for a ROM) |
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map. `assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>] [--tile-width N --tile-height N] --map <offset> --cols <n> --rows <n> [--cell 2] [--index-mask M] [--scale 1] [--palette <16 words>] [--png <path>] [--png-roundtrip] [--rows-out <path>]` is the tilemap renderer (#518): tiles read through `Tiles.Decode` in the layout's own rule (tile shape derived from `--tile-bytes` and the layout: 8 px wide for `plane-byte-rows`, 16 for `word-interleaved`/`contiguous-planes`), cells big-endian in `--cell` bytes with the tile index their low `--index-mask` bits, composed cols × rows at `--scale` into a `PlanarImage` written through `Png`/`PictureAsset` (`--png-roundtrip` re-reads the PNG's metadata and pixels) and `--rows-out` one text line a cell row (the masked tile indices in hex, `2 × --cell` digits) — the brief's `--rows <n>` and `--rows <path>` collide, so the text path is `--rows-out` |

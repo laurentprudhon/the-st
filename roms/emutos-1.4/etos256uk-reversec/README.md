@@ -45,8 +45,9 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 `scripts/build-emutos-reversec.sh` regenerates `project.json`, `project.json.gz` and `LICENSE.txt`
 from the ROM and its `.sym`/`.src` (`analysis-cli` built, python3): rebuilds are byte-identical
 (`git diff --exit-code`). The decompile runs on the default v2 emitter (`decompile` since #553); the
-`--notation old` emitter stays in the CLI for the projects still on the legacy notation (#555), not
-for this artifact. `README.md` and `verify` are documentation and the gate, not generated.
+`--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
+§5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md` and `verify`
+are documentation and the gate, not generated.
 
 The debugger resolves a PC through this project with the seam's `debug-emutos` projection
 (`design/analysis-toolchain.md` §8): `{"function":…, "line":…, "address":…, "statement":…}` — one address per statement and one line per statement, the line in
