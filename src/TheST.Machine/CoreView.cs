@@ -45,6 +45,16 @@ public interface ICpuView
     uint PC { get; }
     ushort SR { get; }
 
+    /// <summary>
+    /// The instruction's own address — the address temporary the decode latches on the opcode's word
+    /// (<c>AT</c>, <c>AtEqualsConsumed</c>): at an instruction boundary <see cref="PC"/> is the adder
+    /// four bytes past it and <see cref="Ird"/> is the word at this address. Inside the shift,
+    /// multiply and divide loops the part borrows <c>AT</c> for the stream position it is about to
+    /// spend (<c>AtEqualsAu</c>), so a sample taken there is not an instruction address — the same
+    /// limit as a <see cref="PC"/> sample (#531, #588; design/machine-debugging.md §4.1).
+    /// </summary>
+    uint InstructionAddress { get; }
+
     /// <summary>The word being executed, the queue head and the word behind it.</summary>
     ushort Ird { get; }
     ushort Ir { get; }

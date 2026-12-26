@@ -11,6 +11,9 @@ public sealed partial class M68000 : ICpuView
     ushort ICpuView.Irc => _irc;
     bool ICpuView.IrcValid => _ircValid;
 
+    /// <summary>The instruction's own address, the decode's AT latch (#588).</summary>
+    uint ICpuView.InstructionAddress => _at;
+
     long ICpuView.Instructions => Emulator.Instructions;
 
     bool ICpuView.Stopped => _stopped;
