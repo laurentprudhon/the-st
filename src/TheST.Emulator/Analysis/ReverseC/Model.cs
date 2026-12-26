@@ -433,6 +433,7 @@ public static class MachineObjects
         builder.Append("u32 a0; u32 a1; u32 a2; u32 a3; u32 a4; u32 a5; u32 a6; u32 sp;\n");
         builder.Append("u16 sr; u16 ccr;\n");
         builder.Append("u8 n; u8 z; u8 v; u8 c; u8 x;\n");
+        builder.Append(MachineVocabulary.Declarations());
         return builder.ToString();
     }
 }

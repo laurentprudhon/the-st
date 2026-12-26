@@ -1,0 +1,77 @@
+# EmuTOS — the book of the operating system
+
+EmuTOS is a free operating system for the Atari ST and STE, written from scratch by the EmuTOS
+team and standing in for Atari's TOS: when the machine powers on, the first code it runs is the
+ROM at `0x00E00000`. This book explains how the machine underneath it works — the 68000, the
+clocks and the bus, the video, interrupt, input, sound and storage silicon — and then what the
+functions of EmuTOS's own code do.
+
+It is written from the operating system's own code. The 256 KB UK release image (EmuTOS 1.4) was
+translated back into readable C, statement by statement, and every function you will meet in these
+pages is one of those statements. The translation is not a paraphrase: the C compiles back to the
+original bytes, bit for bit.
+
+## Two parts
+
+**Part I — the machine.** For the reader who wants to know what the operating system is talking to.
+
+1. [The machine and its memory](01-the-machine.md) — the 68000, the board, where ROM, RAM and the
+   chips live, and how EmuTOS sits in that map.
+2. [The 68000 and its traps](02-the-cpu-and-its-traps.md) — registers, supervisor mode, exception
+   vectors, and the four trap gates EmuTOS answers.
+3. [Clocks, the bus and video](03-clocks-video-and-the-bus.md) — the 8 MHz clock, bus cycles, and
+   the Shifter's bitplanes, palette and screen base.
+4. [Interrupts and timers](04-interrupts-and-timers.md) — the MFP 68901, the vertical blank, and
+   how a handler gets called sixty times a second.
+5. [Input, sound and storage](05-input-sound-and-storage.md) — the keyboard and MIDI processors,
+   the PSG, the STE's DMA sound, and the disk controller behind the DMA.
+
+**Part II — inside the operating system.** For the reader who wants to know how EmuTOS is built.
+
+6. [From reset to the desktop prompt](06-boot.md) — what runs first: memory sizing, machine
+   detection, the interrupt setup and the jump to the BIOS main loop.
+7. [The trap interface](07-the-trap-interface.md) — how a program's `trap #13` becomes a BIOS call:
+   the register save block and the dispatch tables.
+8. [BIOS and XBIOS](08-bios-and-xbios.md) — the low-level calls: screen, palette, timers, vectors,
+   mouse, blitter and DMA sound.
+9. [GEMDOS and the filesystem](09-gemdos-and-the-filesystem.md) — processes, memory, files and
+   directories, and the disk drivers under them.
+10. [VDI and AES](10-vdi-and-aes.md) — drawing, fonts, windows, menus and the desktop.
+11. [The memory map](11-memory-map.md) — where everything lives. The one chapter that quotes
+    addresses throughout.
+12. [Open questions](12-open-questions.md) — what is settled and what is not.
+
+## How we know what we say
+
+Two kinds of statement appear in this book, and each paragraph says which one it is:
+
+- **(static)** — read from the code itself: the reversible C and the tables it points at.
+- **(measured)** — read from a live run of the machine or from the emulator's own records.
+
+The code is quoted in short excerpts. In those excerpts the addresses and the statement listings
+are shown as the project keeps them, because the excerpt is the real thing; everywhere else the
+prose uses the *names* — `_mfp_init`, `_physbase`, `_trap1` — and leaves the numbers to chapter 11.
+
+Names in this font (`_vblqueue`) are the names of EmuTOS's own routines, variables and symbols, or
+of the machine's registers and vectors as the reversible C declares them (`HW_FDC_DMA_MFD_DMA_CONTROL_STATUS`,
+`VEC_VBL_INTERRUPT_VECTOR`). Addresses in this font (`0x00E0075E`) appear in chapter 11 and in the
+code excerpts only.
+
+## Where the sources are
+
+The project lives beside the image, in the emulator's repository:
+`roms/emutos-1.4/etos256uk-reversec/` — `project.json` (the reversible C: manifest, declarations,
+statements, census), `README.md` (the verified facts) and this guide. The image itself is
+`roms/emutos-1.4/etos256uk.img` with its `.sym` and `.src`; the EmuTOS 1.4 source tree it was built
+from is unpacked beside it under `roms/emutos-1.4/src/`. EmuTOS is **GNU GPL v2**: the reversible C
+derived from its image inherits GPL-2 and travels with EmuTOS's own `LICENSE.txt`.
+
+The witness that the code is faithful is the project's own `verify` (`compile --verify`, `equal:
+true`, the rebuilt image's SHA-256 equal to the ROM's). The witness that this book matches the code
+is `analysis-cli check-citations` over this directory against the project: every name and address
+quoted in these pages exists in the project.
+
+The citations were checked from the tree — `analysis-cli check-citations guide --project
+roms/emutos-1.4/etos256uk-reversec/project.json` — with zero unresolved rows.
+
+Rendered 2026-12-26 — for the sitting that shipped #602.

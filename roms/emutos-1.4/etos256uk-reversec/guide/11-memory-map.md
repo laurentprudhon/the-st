@@ -1,0 +1,104 @@
+# 11 — The memory map
+
+This is the one chapter that quotes addresses throughout. Everything here is a cell the code has
+been seen to write or read, or a declaration the reversible C places at that address; the table is
+the map of the 256 KB EmuTOS 1.4 UK ROM and of the low RAM it shares with the machine.
+
+## Low memory: vectors and system variables
+
+The 68000 reads its initial stack pointer and program counter from the bottom of RAM, and every
+exception reads its handler from a slot four bytes later (chapter 2). The low page below `$400` is
+the vector table; between `$400` and `$600` sit the system variables TOS and EmuTOS share —
+the ones the code annotates with their name and address in every comment **(static)**:
+
+| address | name | what it holds |
+|---|---|---|
+| `$400` | `_memvalid` | the checksum the boot writes to mark memory valid |
+| `$42E` | `_phystop` | the top of physical RAM |
+| `$432` | `_membot` | the bottom of the TPA (free memory) |
+| `$436` | `_memtop` | the top of the TPA |
+| `$44E` | `_v_bas_ad` | the current screen base address |
+| `$452` | `_vblsem` | the VBL routine gate |
+| `$456` | `_vblqueue` | the queue of VBL routines |
+| `$45A` | `_colorptr` | the palette to load at the next VBL |
+| `$462`, `$466` | `_vbclock`, `_frclock` | the VBL and frame counters |
+| `$4A2` | `_savptr` | the BIOS/XBIOS register save block pointer |
+| `$59E` | `_longframe` | non-zero when the processor pushes long exception frames |
+| `$5A0` | `_p_cookies` | the cookie jar pointer |
+| `$649C` | `_run` | the current process descriptor |
+
+The exact addresses above are the ones the code's own comments carry (`_; _vblsem (~tosvars.ld:56
+_vblsem = 0x452; …)`) — the reversible C has no declarations for them, so they appear as raw
+numbers in the statements, but the annotations name them wherever they are touched.
+
+## The ROM image
+
+The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the order they appear
+**(static)**:
+
+| address | what |
+|---|---|
+| `0x00E00000` | the entry point — a short branch to `_main` |
+| `0x00E00030` | `_main`, branching to `run_00E0004E` |
+| `0x00E0004E` | the boot routine: supervisor mode, SCU memory configuration, stack, handler vectors |
+| `0x00E00074`, `0x00E00088` | the illegal-instruction and bus-error handlers installed by the boot |
+| `0x00E00748` | `_int_hbl`, the horizontal blank handler |
+| `0x00E0075E` | `_int_vbl`, the vertical blank handler |
+| `0x00E00808` | `_int_timerc`, the MFP timer C tick |
+| `0x00E00BB2` | `_biostrap`, the BIOS trap #13 entry |
+| `0x00E00BC0` | `_xbiostrap`, the XBIOS trap #14 entry |
+| `0x00E00D14` | `_int_acia`, the keyboard/MIDI ACIA interrupt |
+| `0x00E0111E` | `_biosmain`, the BIOS main loop |
+| `0x00E0173E`, `0x00E01740` | the BIOS selector count and dispatch table |
+| `0x00E0183A`, `0x00E0183C` | the XBIOS selector count and dispatch table |
+| `0x00E068B4` | `_font_init`, loading the ROM's system fonts |
+| `0x00E08BFE` | `_kbd_init`, the IKBD set-up |
+| `0x00E09E2C` | `_machine_init` |
+| `0x00E0A0E8` | `_mfp_init` |
+| `0x00E0A19E` | `_mfpint` |
+| `0x00E0ABE2` | `_physbase` |
+| `0x00E0AC24` | `_getrez` |
+| `0x00E0AC6C` | `_vsync` |
+| `0x00E0AD0C` | `_screen_init_mode` |
+| `0x00E1325C` | `_xmalloc` |
+| `0x00E133E4` | `_cookie_init` |
+| `0x00E13C34` | `_trap1`, the GEMDOS trap entry |
+| `0x00E145B8` | `_off_6x6_table`, the 258-word 6×6 character offset table |
+| `0x00E147BC` | `_off_8x8_table`, the 258-word 8×8 character offset table |
+| `0x00E149C0` | `struct FontHead _fnt_st_6x6` |
+| `0x00E14E9C` | `struct FontHead _fnt_st_8x8` |
+| `0x00E156F8` | `struct FontHead _fnt_st_8x16` |
+| `0x00E16754` | `_version`, the four bytes `"1.4\0"` |
+| `0x00E167F4` | `_GSX_ENTRY`, the VDI entry |
+| `0x00E2C1B6` | `_deskmain`, the desktop |
+| `0x00E3B7B8` | `_cmdmain`, the command shell |
+
+Between those named landmarks the image is 84 226 data bytes (strings, tables, the fonts'
+bitmaps) and 177 918 code bytes; the rest of the 262 144 is unknown to the recovery, 82 962 bytes
+in the CFG's list **(static)**. The data declarations name every piece; where the ROM's own
+symbols give a name the declaration uses it (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), and
+where the bytes were only reached as an operand the declaration is a `d_…` view at its address.
+
+## The machine's registers
+
+The hardware is not in this map as numbers: it is in the `MachineRegister`, `MachineVector` and
+value enums at the top of the declarations (chapter 1). Every row of the S7 catalogue is there —
+the Shifter's palette and base bytes at `$FF8240`…, the MFP at `$FFFA01`…, the PSG at `$FF8800`,
+the DMA/FDC at `$FF8604`/`$FF8606`, the ACIAs at `$FFFC00`…, the STE sound and blitter — each at
+the 68000 address the CPU computes (`$FFFFxxxx` sign-extended, low 24 bits `$00FFxxxx`). The
+vectors are `MachineVector` slots `$00`–`$3FC`; the traps are `MachineTrapNumber`
+(`TRAP_GEMDOS` = 1, `TRAP_AES_VDI` = 2, `TRAP_BIOS` = 13, `TRAP_XBIOS` = 14).
+
+## Reading the map
+
+Three places tell you where a byte is **(static)**:
+
+- `declarations` — every placed object: `u8 d_00E3EC2E[10] @ 0x00E3EC2E;` is a ten-byte view at
+  that address; `struct FontHead _fnt_st_6x6 @ 0x00E149C0;` is the 90-byte font header; the
+  enum block is the hardware.
+- the `@ 0x…` of every function head — `_trap1` at `0x00E13C34`, and so on.
+- `analysis-cli cfg` — the CFG's coverage report, with every unknown range listed by address and
+  reason.
+
+And one place tells you whether a number is what it says: `analysis-cli compile --verify` rebuilds
+the image from these declarations and statements, byte for byte.
