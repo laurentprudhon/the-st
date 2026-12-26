@@ -23,7 +23,7 @@ public sealed class ReverseCException : Exception
     public string Locate() => Line > 0 ? $"{File}:{Line}: {Message}" : $"{File}: {Message}";
 }
 
-/// <summary>The language's fixed-width types, pointers and packed structs.</summary>
+/// <summary>The language's fixed-width types, pointers, packed structs and enums.</summary>
 public enum ReverseCTypeKind
 {
     U8,
@@ -35,11 +35,13 @@ public enum ReverseCTypeKind
     Bool,
     Void,
     Pointer,
-    Struct
+    Struct,
+    Enum
 }
 
-/// <summary>One type of the notation: a fixed-width integer, bool, void, a pointer, or a named struct.</summary>
-public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee = null, string? StructName = null)
+/// <summary>One type of the notation: a fixed-width integer, bool, void, a pointer, a named struct or an enum.</summary>
+public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee = null, string? StructName = null,
+                                  ReverseCType? Underlying = null, string? EnumName = null)
 {
     public static readonly ReverseCType U8 = new(ReverseCTypeKind.U8);
     public static readonly ReverseCType U16 = new(ReverseCTypeKind.U16);
@@ -52,6 +54,10 @@ public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee =
 
     public static ReverseCType Pointer(ReverseCType pointee) => new(ReverseCTypeKind.Pointer, Pointee: pointee);
     public static ReverseCType StructOf(string name) => new(ReverseCTypeKind.Struct, StructName: name);
+    public static ReverseCType EnumOf(string name, ReverseCType underlying) =>
+        new(ReverseCTypeKind.Enum, Underlying: underlying, EnumName: name);
+
+    public bool IsEnum => Kind == ReverseCTypeKind.Enum;
 
     /// <summary>The size in bytes; a struct is resolved through the unit's struct table.</summary>
     public int Size => Kind switch
@@ -59,15 +65,25 @@ public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee =
         ReverseCTypeKind.U8 or ReverseCTypeKind.S8 or ReverseCTypeKind.Bool => 1,
         ReverseCTypeKind.U16 or ReverseCTypeKind.S16 => 2,
         ReverseCTypeKind.U32 or ReverseCTypeKind.S32 or ReverseCTypeKind.Pointer => 4,
+        ReverseCTypeKind.Enum => Underlying?.Size ?? 0,
         _ => 0
     };
 
-    public bool Signed => Kind is ReverseCTypeKind.S8 or ReverseCTypeKind.S16 or ReverseCTypeKind.S32;
+    public bool Signed => Kind switch
+    {
+        ReverseCTypeKind.S8 or ReverseCTypeKind.S16 or ReverseCTypeKind.S32 => true,
+        ReverseCTypeKind.Enum => Underlying?.Signed ?? false,
+        _ => false
+    };
+
+    /// <summary>The integer width kind of an enum (its underlying type).</summary>
+    public ReverseCType UnderlyingType => Kind == ReverseCTypeKind.Enum && Underlying is not null ? Underlying : this;
 
     public string Render() => Kind switch
     {
         ReverseCTypeKind.Pointer => RenderInner(Pointee!) + "*",
         ReverseCTypeKind.Struct => "struct " + StructName,
+        ReverseCTypeKind.Enum => EnumName ?? "enum",
         _ => Kind.ToString().ToLowerInvariant()
     };
 
@@ -75,6 +91,7 @@ public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee =
     {
         ReverseCTypeKind.Pointer => RenderInner(type.Pointee!) + "*",
         ReverseCTypeKind.Struct => "struct " + type.StructName,
+        ReverseCTypeKind.Enum => type.EnumName ?? "enum",
         _ => type.Kind.ToString().ToLowerInvariant()
     };
 
@@ -100,7 +117,8 @@ public sealed record ReverseCType(ReverseCTypeKind Kind, ReverseCType? Pointee =
 
 public abstract record RExpr;
 
-public sealed record RNumber(long Value) : RExpr;
+/// <summary>A number; <see cref="Width"/> is a typed literal's width in bytes (0: untyped).</summary>
+public sealed record RNumber(long Value, int Width = 0) : RExpr;
 
 public sealed record RIdent(string Name) : RExpr;
 
@@ -108,9 +126,24 @@ public sealed record RUnary(char Op, RExpr Operand) : RExpr;
 
 public sealed record RBinary(char Op, RExpr Left, RExpr Right) : RExpr;
 
+/// <summary>A comparison expression (<c>a &gt; b</c>), lowered only by <c>sr = …</c>.</summary>
+public sealed record RRelation(string Op, RExpr Left, RExpr Right) : RExpr;
+
 public sealed record RCall(string Name, ImmutableArray<RExpr> Args) : RExpr;
 
 public sealed record RDeref(ReverseCType Type, RExpr Address) : RExpr;
+
+/// <summary>A cast of a value to another type's width (<c>(u8)x</c>).</summary>
+public sealed record RCast(ReverseCType Type, RExpr Value) : RExpr;
+
+/// <summary><c>s.f</c> (a placed struct's field) and <c>sr.&lt;cc&gt;</c> (a condition).</summary>
+public sealed record RMember(RExpr Base, string Field) : RExpr;
+
+/// <summary><c>p-&gt;f</c> (a typed pointer's field).</summary>
+public sealed record RArrow(RExpr Base, string Field) : RExpr;
+
+/// <summary><c>a[i]</c> (an array element or a pointer's element).</summary>
+public sealed record RIndex(RExpr Base, RExpr Index) : RExpr;
 
 /// <summary>Postfix <c>++</c>/<c>--</c> on a register alias (an effective-address post-increment, or an inc/dec statement).</summary>
 public sealed record RPostOp(RExpr Target, int Delta) : RExpr;
@@ -134,7 +167,7 @@ public sealed record RCallStmt(string Name, ImmutableArray<RExpr> Args) : RStmt;
 
 public sealed record RLabel(string Name) : RStmt;
 
-public sealed record RGoto(string Label) : RStmt;
+public sealed record RGoto(string Label, bool Short = false) : RStmt;
 
 public sealed record RIf(RExpr Condition, RStmt Then, RStmt? Else = null) : RStmt;
 
@@ -145,6 +178,9 @@ public sealed record RDoWhile(RBlock Body, RExpr Condition) : RStmt;
 public sealed record RFor(RStmt? Init, RExpr Condition, RStmt? Step, RBlock Body) : RStmt;
 
 public sealed record RBlock(ImmutableArray<RStmt> Statements) : RStmt;
+
+/// <summary>A function-local declaration in the statement stream: a binding, never bytes.</summary>
+public sealed record RLocalDecl(RDataDecl Declaration) : RStmt;
 
 // ---- declarations -----------------------------------------------------------------------------
 
@@ -158,24 +194,81 @@ public sealed record RField(string Name, ReverseCType Type, int ArrayLength);
 
 public sealed record RStruct(string Name, ImmutableArray<RField> Fields);
 
+public sealed record REnumMember(string Name, long Value);
+
+/// <summary>An enum: a named integer type whose enumerators are typed constants of the underlying type.</summary>
+public sealed record REnum(string Name, ReverseCType Underlying, ImmutableArray<REnumMember> Members);
+
 public sealed record RConst(string Name, ReverseCType Type, long Value);
 
+/// <summary>Where a declaration lives: memory, a data/address register, a stack slot, or a flag.</summary>
+public enum RPlacementKind
+{
+    Absolute,
+    DataRegister,
+    AddressRegister,
+    StackSlot,
+    Flag
+}
+
+/// <summary>
+/// A declaration's location: <c>@ 0xADDR</c>, <c>@ dN</c> (or <c>@ dNb/w/l</c>), <c>@ aN</c>,
+/// <c>@ aN ± k</c> / <c>@ sp ± k</c> (a stack slot), or <c>@ c|v|z|n|x</c> (a flag output).
+/// </summary>
+public sealed record RPlacement(RPlacementKind Kind, uint Address = 0, int Register = 0, int Offset = 0,
+                                 int RegisterAliasSize = -1, string? Flag = null);
+
 public sealed record RDataDecl(string Name, ReverseCType Type, int ArrayLength, uint? Address, RInit? Init,
-                               bool Extern, int Line)
+                               bool Extern, int Line, RPlacement? Place = null, long UntilValue = 0,
+                               int UntilWidth = 0)
 {
     /// <summary>A machine object's declaration in the generated block (declared, never stored).</summary>
     public bool IsMachineObject { get; init; }
+
+    /// <summary><c>[until S]</c>: an array bounded by a typed-literal terminator of <see cref="UntilWidth"/> bytes.</summary>
+    public bool IsUntil => UntilWidth > 0;
+
+    /// <summary>A placed declaration with no initialiser: its bytes are the manifest's original image bytes.</summary>
+    public bool IsView => !IsMachineObject && !Extern && Init is null && Place is { Kind: RPlacementKind.Absolute };
 }
 
-public sealed record RFunction(string Name, uint Address, ImmutableArray<RStmt> Body, int Line);
+/// <summary>A function parameter: <c>[in|out|inout] Type name @ location</c>.</summary>
+public sealed record RParam(string Mode, string Name, ReverseCType Type, RPlacement Place, int Line);
 
-/// <summary>The parsed project: structs, constants, placed data, functions and the machine block.</summary>
+public sealed record RFunction(string Name, uint Address, ImmutableArray<RStmt> Body, int Line,
+                               ReverseCType? ResultType = null, ImmutableArray<RParam> Params = default,
+                               ImmutableArray<string> Uses = default, bool Tbd = false);
+
+/// <summary>A top-level named label: <c>label name @ 0xADDR;</c> (names an address elsewhere).</summary>
+public sealed record RGlobalLabel(string Name, uint Address, int Line);
+
+/// <summary>A variable binding: a function parameter or a function-local declaration (register, stack or memory).</summary>
+public sealed class Binding
+{
+    public string Name { get; init; } = "";
+    public ReverseCType Type { get; init; } = ReverseCType.U32;
+    public RPlacement Place { get; init; } = new(RPlacementKind.Absolute);
+    public bool IsArray { get; init; }
+    public int ArrayCount { get; init; }
+    public int ElementBytes { get; init; }
+    public bool Signed { get; init; }
+    public bool IsParameter { get; init; }
+    public bool IsGlobal { get; init; }
+    public string Mode { get; init; } = "in";
+    public int Line { get; init; }
+
+    public string TypeText => Type.Render();
+}
+
+/// <summary>The parsed project: structs, enums, constants, placed data, functions, global labels and the machine block.</summary>
 public sealed class RTranslationUnit
 {
     public ImmutableArray<RStruct> Structs { get; init; } = ImmutableArray<RStruct>.Empty;
+    public ImmutableArray<REnum> Enums { get; init; } = ImmutableArray<REnum>.Empty;
     public ImmutableArray<RConst> Consts { get; init; } = ImmutableArray<RConst>.Empty;
     public ImmutableArray<RDataDecl> Data { get; init; } = ImmutableArray<RDataDecl>.Empty;
     public ImmutableArray<RFunction> Functions { get; init; } = ImmutableArray<RFunction>.Empty;
+    public ImmutableArray<RGlobalLabel> Labels { get; init; } = ImmutableArray<RGlobalLabel>.Empty;
 }
 
 /// <summary>The machine's own register aliases, status pseudo-registers and flags (declared, never stored).</summary>
@@ -262,6 +355,39 @@ public static class MachineObjects
         return false;
     }
 
+    /// <summary>A bare data register (<c>d0</c>..<c>d7</c>): no alias size, no declared width.</summary>
+    public static bool TryParseBareRegister(string name, out int register)
+    {
+        register = 0;
+        if (name.Length == 2 && name[0] == 'd' && name[1] >= '0' && name[1] <= '7')
+        {
+            register = name[1] - '0';
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>A register spelling for a placement or a location: a raw alias or a bare data register.</summary>
+    public static bool TryParseRegisterOrBare(string name, out OperandKind kind, out int register, out int sizeCode,
+                                              out ReverseCType type)
+    {
+        if (TryParseRegister(name, out kind, out register, out sizeCode, out type))
+        {
+            return true;
+        }
+
+        if (TryParseBareRegister(name, out register))
+        {
+            kind = OperandKind.DataRegister;
+            sizeCode = -1;
+            type = ReverseCType.U32;
+            return true;
+        }
+
+        return false;
+    }
+
     public static bool IsFlag(string name) => name is "n" or "z" or "v" or "c" or "x";
 
     /// <summary>An index token: d0w/d0l/a0w/a0l … (a7 is the stack register as an index).</summary>
@@ -321,6 +447,20 @@ public static class Conditions
     {
         condition = Array.IndexOf(Names, name);
         return condition >= 0;
+    }
+
+    /// <summary>A condition as written after <c>sr.</c>: the flag names <c>z/n/c/v</c> alias <c>eq/mi/cs/vs</c>.</summary>
+    public static bool TryParseUser(string name, out int condition)
+    {
+        string canonical = name switch
+        {
+            "z" => "eq",
+            "n" => "mi",
+            "c" => "cs",
+            "v" => "vs",
+            _ => name
+        };
+        return TryParse(canonical, out condition);
     }
 
     public static int Invert(int condition) => condition ^ 1;

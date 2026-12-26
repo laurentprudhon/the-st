@@ -106,7 +106,7 @@ internal static class CitationChecks
 
     const string StatementsText = """
 // the reversible C of the fixture program at base 0x00010000.
-void f_fixture(void) @ 0x00010000 {
+void f_fixture(u16 arg @ a6 + 8) uses(small_table) @ 0x00010000 {
   d0w = 0x1234;  // 0x00010000  move.w #$1234,d0
   move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010004  move.l (a0),(a1)+
   rts();  // 0x00010006  rts
