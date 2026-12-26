@@ -539,6 +539,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
     statement;
   - **nested struct fields are refused** (`a.b.c` fails the inner field's width check): declare flat
     fields, or `u16* p @ aN;` indexed `p[0..2]` when a register points at a sub-block;
+  - **a closed value set is an enum, not prose** (the owner's rule, #556): a field whose comment
+    would list its possible values gets an `enum` (`ExitSide`, `Tileset`, `SoundCommand`) — generate
+    the type, never leave the list in a comment;
   - **enum-typed fields** (`ExitSide side;`, `SoundCommand command;`) take enumerators on both sides
     (`booking->command == EFFECT` -> `cmpi.w #$0001,(a0)`); an enum row in the store anchored at the
     field's address collides with the field row (`Tileset`/`tileset` collide case-insensitively), so
