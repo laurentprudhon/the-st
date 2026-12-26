@@ -2533,8 +2533,8 @@ the tree produces them. The new surface is syntax for #551 (declarations, types,
    `*(u16*)…` remains only where no declaration exists yet. #551's typed declarations and call-site
    inference are where the casts go away.
 
-The #551 proposal that settles these four — typed literals, the width rule, register/stack
-placement, parameters, locals, structs, arrays, the blob split and the comment convention — is
-**`design/analysis-toolchain.md` §5.5** (written 2026-12-26, awaiting the owner's validation on
-#551). The table above is unchanged by it: no row's instruction, bytes witness or intrinsic
-fallback moves.
+The #551 design that settles these four — ruled by the owner on 2026-12-26 — is
+**`design/analysis-toolchain.md` §5.5**: typed literals, the width rule, enums, register/stack
+placement, frame and push statements, comparisons/conditions/branches over `sr`, named labels,
+parameters, locals, structs, arrays, the blob split (`[until S]`) and the comment rule. The table
+above is unchanged by it: no row's instruction, bytes witness or intrinsic fallback moves.
