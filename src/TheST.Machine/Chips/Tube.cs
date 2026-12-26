@@ -415,25 +415,31 @@ public sealed class Tube
 
         int at = Rel(line, instant);
         int count = _borderCount[line];
-        int index = (line * MaxBorderEdges) + Math.Max(0, count - 1);
+        int baseIndex = line * MaxBorderEdges;
+        int last = baseIndex + Math.Max(0, count - 1);
 
-        if (count > 0 && _borderAt[index] == at)
+        // the tick the table's last edge carries rewritten: the tick-0 base slot *is* the carried
+        // colour, so a store at the line's start updates that edge and a store after it appends
+        // beside it — overwriting the base would leave the line's first ticks reading the zeroed
+        // slot after it (the whole unpainted border black for the line)
+        if (count > 0 && _borderAt[last] == at)
         {
-            _borderRed[index] = (byte)(rgb >> 8);
-            _borderGreen[index] = (byte)(rgb >> 4);
-            _borderBlue[index] = (byte)rgb;
+            _borderRed[last] = (byte)(rgb >> 8);
+            _borderGreen[last] = (byte)(rgb >> 4);
+            _borderBlue[last] = (byte)rgb;
             return;
         }
 
         if (count >= MaxBorderEdges)
         {
             // a line with more border writes than the table holds: the newest wins from its tick
-            _borderRed[index] = (byte)(rgb >> 8);
-            _borderGreen[index] = (byte)(rgb >> 4);
-            _borderBlue[index] = (byte)rgb;
+            _borderRed[last] = (byte)(rgb >> 8);
+            _borderGreen[last] = (byte)(rgb >> 4);
+            _borderBlue[last] = (byte)rgb;
             return;
         }
 
+        int index = baseIndex + count;
         _borderAt[index] = at;
         _borderRed[index] = (byte)(rgb >> 8);
         _borderGreen[index] = (byte)(rgb >> 4);
