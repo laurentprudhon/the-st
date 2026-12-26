@@ -6,7 +6,9 @@ byte-identically by the script, `compile --verify` equal, embedded gzip rebuilt 
 `debug-emutos` projection still a 54 178-statement bijection. Every gate green on `c20f6430`;
 `src/TheST.Machine` untouched.
 
-Host `7aecd6e9d21c`, 2026-12-26. Base `fd7c1551` (the #553 merge). Two commits on the branch:
+Host `7aecd6e9d21c`, 2026-12-26. Base `fd7c1551` (the #553 merge). Merged as
+`96149416ea82d2a2fef7c1a76621559da4806261` (PR #598, no inbound range since the gate). Three
+commits on the branch:
 
 1. **`c20f6430`** `feat(#554): ship the EmuTOS reversible C project in the v2 notation` —
    `scripts/build-emutos-reversec.sh` (drop `--notation old`, v2 comment), the regenerated
@@ -17,6 +19,9 @@ Host `7aecd6e9d21c`, 2026-12-26. Base `fd7c1551` (the #553 merge). Two commits o
    `design/analysis-toolchain.md` §5.5, §7.1 (`decompile` row), §9 (the check row, the artifact
    paragraph, the tier split); `.hermes/skills/the-st-analysis-toolchain/SKILL.md` (two sentences;
    copied to `/opt/data/skills/the-st-analysis-toolchain/SKILL.md`).
+3. **`c2a7dbf4`** `docs(#554): the after-record, the closing brief and #555's brief` — this file,
+   the closing-state `the-st-554-emutos-reversec-migration.md`, and
+   `the-st-555-rick-dangerous-v2.md`.
 
 ## The witnesses
 
