@@ -93,6 +93,6 @@
   `analysis-cli excerpt <project> <function>`.
 - **Re-build the harness before quoting a check count**: `dotnet build TheST.sln` does not rebuild
   `tools/validation-harness` (build that project explicitly), and new checks move the counts
-  (`check-reversec` 147, `check-assets` 113, `check-sound-record` 33, `check-probe` 49,
-  `check-trace-diff` 34 on the #560 tip, 2026-12-27). A count that differs is a stale binary or a
+  (`check-reversec` 147, `check-assets` 113, `check-sound-record` 33, `check-sound-render` 24,
+  `check-probe` 49, `check-trace-diff` 34 on the #561 tip, 2026-12-27). A count that differs is a stale binary or a
   new fixture — re-take it, never quote an older brief's number.
