@@ -138,6 +138,8 @@ def find_signature(path, fname):
         return None, None
     text = strip_comments(raw, drop_preprocessor=True)
     for m in re.finditer(r'(?<![\w.>])' + re.escape(fname) + r'\s*\(', text):
+        before = text[:m.start()].rstrip()
+        declarator = before.endswith('(*') or before.endswith('( *')
         start = m.end() - 1
         depth = 0
         i = start
@@ -153,11 +155,18 @@ def find_signature(path, fname):
             continue
         params = text[start + 1:i]
         j = i + 1
-        # Skip trailing '(' … ')' groups: a function-pointer return type `(*name(...))(...)`.
+        # Skip trailing '(' … ')' groups and the closing parenthesis of a function-pointer
+        # declarator: `LONG (*name(params))(params)` has a ')' between the parameter list and the
+        # body's '{'. Only a declarator `(*name( … ))` may be followed by that ')': for a plain
+        # call inside `if (name( … ))` the same skip would read the call as a definition.
         while True:
             k = j
             while k < len(text) and text[k].isspace():
                 k += 1
+            if declarator and k < len(text) and text[k] == ')':
+                j = k + 1
+                declarator = False
+                continue
             if k < len(text) and text[k] == '(':
                 d = 0
                 kk = k

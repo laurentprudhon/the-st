@@ -157,16 +157,16 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1350 && argSlots <= 560 && namedSlots + argSlots >= 1900;
+                           namedSlots >= 1361 && argSlots <= 548 && namedSlots + argSlots >= 1909;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 359 source-named body stack slots (550 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 361 source-named body stack slots (548 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
         int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
-        bool residue = subHeads == 244 && runHeads == 145 && mchRefs >= 20 && outInout >= 153 &&
+        bool residue = subHeads == 244 && runHeads == 2 && mchRefs >= 20 && outInout >= 153 &&
                        statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
                        statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
@@ -174,10 +174,22 @@ internal static class MachineVocabularyChecks
                        EmutosSourceNames.TryFunctionName(0x00E259BA, out string justDraw) && justDraw == "_just_draw" &&
                        EmutosSourceNames.TryFunctionName(0x00E05952, out string flopCmd) && flopCmd == "_flopcmd" &&
                        EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
-                       EmutosSourceNames.Parameters.Length >= 1570;
+                       EmutosSourceNames.Parameters.Length >= 1579;
         Check(residue,
-            "the #618 pass: 25 static C functions carry their source names (244 sub_ + 145 run_ generated names left), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 153 out/inout parameters, 1 577 parameter rows",
+            "the #618 pass: 25 static C functions carry their source names (244 sub_ + 2 run_ generated names left), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 153 out/inout parameters, 1 579 parameter rows",
             $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
+
+        int contHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?\w+_cont(?:_\d+)?\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
+        bool continuations = contHeads == 143 &&
+                             statementsText.Contains("void _main() uses(_main_cont)", StringComparison.Ordinal) &&
+                             statementsText.Contains("u32 _main_cont() @ 0x00E0004E", StringComparison.Ordinal) &&
+                             statementsText.Contains("u8 run_00E0BEFE()", StringComparison.Ordinal) &&
+                             statementsText.Contains("void run_00E1B476()", StringComparison.Ordinal) &&
+                             statementsText.Contains("u16 argc @ sp + 4;", StringComparison.Ordinal) &&
+                             statementsText.Contains("u32 argv @ sp + 6;", StringComparison.Ordinal);
+        Check(continuations,
+            "the #622 pass: 143 run_ heads carry their owner's name (<owner>_cont, a second continuation <owner>_cont_2), leaving 2 run_ heads (shared tails reached from more than one function); _lookup_builtin's function-pointer signature names argc/argv",
+            $"continuations {contHeads}, run {runHeads}");
 
         string sourceMfp = File.Exists("roms/emutos-1.4/src/bios/mfp.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/mfp.c") : string.Empty;
         string sourceUmem = File.Exists("roms/emutos-1.4/src/bdos/umem.c") ? File.ReadAllText("roms/emutos-1.4/src/bdos/umem.c") : string.Empty;

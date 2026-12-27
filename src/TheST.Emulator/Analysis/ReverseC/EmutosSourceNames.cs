@@ -2366,6 +2366,9 @@ public static class EmutosSourceNames
         new(0x00E3C1B6, 4, 2, "argc"),
         new(0x00E3C1B6, 6, 4, "argv"),
         new(0x00E3C1B6, 10, 4, "redir"),
+        // 0x00E3D9B0 _lookup_builtin  cli/cmdint.c:168  LONG (*lookup_builtin(WORD argc,char **argv))(WORD,char **) {
+        new(0x00E3D9B0, 4, 2, "argc"),
+        new(0x00E3D9B0, 6, 4, "argv"),
         // 0x00E3DA6A _get_path  cli/cmdint.c:929  LONG get_path(char *buf,WORD drive) {
         new(0x00E3DA6A, 4, 4, "buf"),
         new(0x00E3DA6A, 8, 2, "drive"),

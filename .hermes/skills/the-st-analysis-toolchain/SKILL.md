@@ -531,7 +531,7 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 953 900 B, gzip 829 469 B since #618, regenerated
+  run the default emitter (`project.json` 3 955 941 B, gzip 829 431 B since #622, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
@@ -598,14 +598,22 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   functions their body calls (`_flopcmd`, `_vkprintf`, `_gr_stilldn`, `_update_fcb`, `_just_draw`,
   `_menu_select`, `_win_blt`, `_execute`, …); the generator adds them to `Parameters` and
   `FunctionRenames`. `_MCH`/`_VDO` comparisons get `AddressLiterals` (20 refs, not global values:
-  `0x20000` is also a memory size and a division constant). EmuTOS after #618: 93 heads / 153
-  head params, 1 909 body slot locals = 1 359 named + 550 `arg_XX` (split 364 sub_ / 62 assembly /
-  53 run_ / 28 flag-named / 17 sub-word / 13 beyond / 13 other), 244 `sub_` + 145 `run_` generated
-  names left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
+  `0x20000` is also a memory size and a division constant). **#622 names the continuations.** A run
+  whose head is not a function entry is named `<owner>_cont` when exactly one function entry
+  reaches it backwards through the branch/jmp edges of the runs (`<owner>_cont_2` for a second
+  continuation of one function); a run reached from more than one function is a shared tail and
+  keeps `run_`. `scripts/check-emutos-continuations.py` re-reads every `_cont` head's branch
+  sites from the owner's body and exits 1 on an unowned continuation. The signature reader also
+  follows the closing ')' of a function-pointer declarator (`LONG (*f(params))(params)`), which
+  only a `(*name(` form may take — for a plain call inside `if (f(x))` the skip would read the
+  call as a definition. EmuTOS after #622: 93 heads / 153 head params, 1 909 body slot locals =
+  1 361 named + 548 `arg_XX` (split 364 sub_ / 62 assembly / 53 continuation / 28 flag-named / 17
+  sub-word / 13 beyond / 11 other), 143 continuations named, 244 `sub_` + 2 `run_` generated names
+  left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
   embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
   KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
   file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
-  `check-machine-vocabulary` 13 ok. A statement
+  `check-machine-vocabulary` 14 ok. A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
