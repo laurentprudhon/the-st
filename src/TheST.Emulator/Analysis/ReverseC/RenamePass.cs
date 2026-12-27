@@ -405,10 +405,24 @@ public static class RenamePass
                 storeKind = "label";
                 break;
             case TargetKind.LocalLabel:
-                AnchorAddress = function!.Address;
-                storeScope = function.Name;
+            {
+                // A label row anchors at the label's own address (the binding the compiler's layout
+                // gave it), never at the function's entry: a function's second label is a second place.
+                // The function stays the row's scope.
+                LabelBinding? binding = report.Compiled?.LocalLabels.FirstOrDefault(item =>
+                    string.Equals(item.Function, function!.Name, StringComparison.Ordinal) &&
+                    string.Equals(item.Name, newName, StringComparison.Ordinal));
+                if (binding is null)
+                {
+                    throw new ReverseCException("rename", "rename", 0,
+                        $"the label '{newName}' has no binding in function '{function!.Name}' after the rename");
+                }
+
+                AnchorAddress = binding.Address;
+                storeScope = function!.Name;
                 storeKind = "label";
                 break;
+            }
             case TargetKind.Parameter:
                 AnchorAddress = function!.Address;
                 storeScope = function.Name;

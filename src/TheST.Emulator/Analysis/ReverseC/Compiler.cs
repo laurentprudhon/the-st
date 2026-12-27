@@ -11,6 +11,13 @@ public sealed record StatementLayout(string Function, uint FunctionEntry, uint A
 /// <summary>One placed data declaration: its name, address, byte length and source line.</summary>
 public sealed record DataRegion(string Name, uint Address, int Length, int Line);
 
+/// <summary>
+/// One function-local label's binding: the address the compiler binds the label to (the address of
+/// the next statement that emits bytes, or the function's end for a trailing label). A label emits
+/// no bytes, so the layout's statement list does not carry it.
+/// </summary>
+public sealed record LabelBinding(string Function, uint FunctionEntry, string Name, uint Address);
+
 /// <summary>The compiler's output: the rebuilt segments, the image, the layout and the derived fixups.</summary>
 public sealed class CompileResult
 {
@@ -25,6 +32,7 @@ public sealed class CompileResult
     public ImmutableArray<uint> Fixups { get; set; } = ImmutableArray<uint>.Empty;
     public ImmutableArray<StatementLayout> Statements { get; set; } = ImmutableArray<StatementLayout>.Empty;
     public ImmutableArray<DataRegion> DataRegions { get; set; } = ImmutableArray<DataRegion>.Empty;
+    public ImmutableArray<LabelBinding> LocalLabels { get; set; } = ImmutableArray<LabelBinding>.Empty;
 }
 
 /// <summary>
@@ -193,6 +201,7 @@ public static class Compiler
         var pending = new List<Pending>();
         var functionsOrdered = unit.Functions.OrderBy(f => f.Address).ThenBy(f => f.Line).ToList();
         var labelsByFunction = new List<Dictionary<string, uint>>();
+        var labelBindings = new List<LabelBinding>();
         foreach (RFunction function in functionsOrdered)
         {
             Lowerer.BindFunctionScope(function, env);
@@ -223,6 +232,8 @@ public static class Compiler
                         throw new ReverseCException("compile", Parser.StatementsFile, label.Line,
                             $"label '{label.Name}' is declared twice");
                     }
+
+                    labelBindings.Add(new LabelBinding(function.Name, function.Address, label.Name, pc));
 
                     // A label is also a symbol for data initializers (the old notation's sub_XXXXXXXX:
                     // names are referenced by relocated pointers); a name reused in another function
@@ -412,6 +423,7 @@ public static class Compiler
         result.Statements = layouts.ToImmutableArray();
         result.DataRegions = pieces.Select(piece => new DataRegion(piece.Name, piece.Address, piece.Bytes.Length, piece.Line))
             .OrderBy(region => region.Address).ToImmutableArray();
+        result.LocalLabels = labelBindings.ToImmutableArray();
 
         if (manifest.IsRom)
         {
