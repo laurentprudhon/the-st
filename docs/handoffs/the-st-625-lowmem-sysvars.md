@@ -11,7 +11,8 @@
 > **832 464 B** sha256
 > `a8c3b35ea7c9c2f27b04953b3e2be99816075dc9609d44cb5a644911bfa14353`; `compile --verify`
 > `equal: true`; census 54 521 instructions / 54 171 statements / 1 283 functions, 20 enums /
-> 393 enumerators. Record: `docs/handoffs/the-st-625-after-lowmem-sysvars.md`. Ticket closed.
+> 393 enumerators. Record: `docs/handoffs/the-st-625-after-lowmem-sysvars.md`. Ticket closed;
+> merged on `main` as **`de42e444a66bac04da2ce5eabca1d6ac8e444d24`** (PR #637).
 
 ## Next ticket
 

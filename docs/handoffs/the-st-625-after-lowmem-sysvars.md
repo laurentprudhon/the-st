@@ -14,7 +14,9 @@ Branch `625-lowmem-sysvars`, worktree `/opt/data/the-st-wt/625-lowmem-sysvars`, 
 `a956edd1`'s ancestor and `#624` (byte views, `sr.<bit>`) at `a956edd1`; both were merged into the
 branch and the generator, table and artifact regenerated on the merged trees. The pinned numbers
 below are taken on the last code commit, `23875aa4`; the docs-only merge `b499ae62` above it moves
-no source (see the header of the closing brief).
+no source (see the header of the closing brief). Merged on `main` as
+**`de42e444a66bac04da2ce5eabca1d6ac8e444d24`** (PR #637); the merged tip's `src tools tests '*.sln'`
+tree hash is `f90a1d4d…`, the graded `23875aa4`'s.
 
 ## Commits
 
