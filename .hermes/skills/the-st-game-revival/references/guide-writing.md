@@ -206,6 +206,9 @@ pictures). They govern this guide and should be built into the next title's from
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
 
+- **A chapter's figures are written in the builder's fence vocabulary, and the layout is chosen for label placement**: the guide kit (`Analysis/Guide/README.md`) takes `blocks`/`edges`/`layout`/`figure`, `bands`, `records`, `bits`, `grid`/`signals`. A label on a wire between two same-row adjacent blocks has only the 64 px gap (≈ 8 characters); same-column or adjacent-column edges spanning more than one row route a corridor whose label lands on a middle row's block, while multi-column (|Δcol| ≥ 2) and diagonal edges fit any label. A label over 17 characters wraps to two lines and cannot share a 56 px row gap with a second label, so two opposite wires on one gap need one-line labels each. Searching grid placements for that rule (no same-column span > 1, no adjacent-column |Δrow| > 1) finds a legal layout for a 14-state flow in seconds.
+- **Read every code excerpt back against the parent by extracting the fenced c blocks and diffing them**: the only difference allowed is the comment word the brief names. A dropped suffix in a provenance comment (`bchg.b` → `bchg`) reads as harmless prose and is a changed excerpt.
+
 ## The checklist before calling the rewrite done
 
 - [ ] the checker prints **0 unresolved** (its own counts quoted), and the one-page manual has
