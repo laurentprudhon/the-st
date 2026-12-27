@@ -15,6 +15,19 @@ A session may not re-bless them; the owner may. This is the procedure for the ca
   why a bless is owed on work that "only developed tooling", answer with the per-slice proof
   (`git diff --stat <base> <commit> -- src/TheST.Machine` empty for the analysis commit; the machine commit's
   folded record is the mover) and offer to split the PR so the analysis slice lands without one.
+- **A channel or slot id is folded into both folds, so renaming a channel moves the digest AND the stream
+  whenever the boot writes that channel once.** `record.Channel.Kind`/`Id` is folded per record into both
+  `run.digest` and `run.stream`; a slot reassignment therefore moves both constants on both tubes with
+  `instructions`, `bus_cycles`, `batches` and the desktop frame identical, and the SCU boot wake chain
+  moving in hash only (wake count identical) in the frames where the guest first writes that channel. The
+  guest's own OS init writes channels no harness fixture names — EmuTOS's `dmasound_init()` →
+  `lmc1992_init()` writes an LMC1992 volume command through `$FF8922` during boot — and its access is a
+  struct-member macro (`DMASOUND->microwire_data`), so a literal-address grep over the OS source comes
+  back empty and reads as "the boot never writes it". The OS source is vendored in the tree
+  (`roms/emutos-1.4/emutos-src-1.4.tar.gz`): extract it into scratch and read `bios/*.c`'s init path
+  structurally before forecasting a channel change as fold-free, and measure one boot; when two channels
+  collided on one id and were split onto two logs, a couple of tenths off `pops a frame` is the collision
+  itself disappearing (the spurious cross-channel wake), the rest of the work counts unmoved.
 
 So the first question is never "may I re-bless?" but "did the guest see it?". Answer it from the diff.
 
@@ -28,7 +41,13 @@ So the first question is never "may I re-bless?" but "did the guest see it?". An
    so in the record and leave the bar as it is — a red fold row with its A/B quoted is an honest state. Ask
    with a question (the clarify form) in the turn the PR opens; **a timed-out question is silence, not
    consent** — leave `EXPECT_*` untouched, write the record with the bless pending, and name the bless as
-   the one thing blocking the merge.
+   the one thing blocking the merge. In the desktop chat the clarify form can time out with no answer
+   while the owner is reading and answers in the chat stream afterwards: the ask must therefore also
+   stand in the PR body *and* in the turn's final message (the moved constants, the unchanged work
+   counts, the one question), and the bless then arrives as the owner's next chat message — the next
+   turn applies it (merge, `bless(#…)`, prove, close). A ruling question the owner has already waved
+   through in prose ("handle #N here") is delegation to take the ticket's documented alternative when
+   the form times out; state the choice and its price in the record so he can overrule it.
 3. **On his word, edit the bar** with a dated comment above the block: both pairs, the mechanism in one
    sentence, and which rows hold the new behaviour. The comment is what stops the next session re-deriving the
    old pair or "fixing" the movement.
@@ -192,4 +211,8 @@ child's, never a single run's mean, and never measure beside your own Debug boot
   reconcile the sibling design doc that quotes the old rule; never re-tune a pixel count to the new speed.
 - **Stop the owner's test shell before the G8 pair** (it is a consumer: do not measure the box with a live
   `TheST.Host` ticking beside it); if a shell is killed mid-run, restart it after the landing with the fresh
-  token and hand the owner the new URL.
+  token and hand the owner the new URL. **A sibling session's long-lived serve process does the same for
+  hours** (`TheST.Host.dll --port 8080 --store …`): its command line names the shared store rather than a
+  worktree, so name the session from `ls -l /proc/<pid>/cwd` (its worktree) and quote it in the record;
+  never kill another session's shell — quote the parent-alone boot series and read the delta sub-row,
+  which is unaffected by an ambient load both sides share.
