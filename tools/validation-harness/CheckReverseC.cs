@@ -72,6 +72,9 @@ internal static class ReverseCChecks
         Console.WriteLine();
         SpRelativeSection();
 
+        Console.WriteLine();
+        SysvarNamesSection();
+
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
     }
@@ -2781,6 +2784,90 @@ internal static class ReverseCChecks
         Check(namedBefore >= 0 && rawAfter > namedBefore && spUnknownReport.Equal,
             "after an unlk a6 the stack offset is unknown: the same 10(sp) access is named before it (d0 = arg_06) and stays raw after it — and the ROM still round-trips equal",
             string.Join(" | ", spUnknownLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
+    }
+
+    // =========================================================================================
+    // 13. the TOS low-memory sysvars (#625): tosvars.ld addresses spelled by name, with the proof
+    // =========================================================================================
+
+    static void SysvarNamesSection()
+    {
+        Console.WriteLine("13. the TOS low-memory sysvars (#625) — tosvars.ld names in address positions, values untouched");
+
+        bool lookups = EmutosSourceNames.Sysvars.Length == 82 &&
+                       EmutosSourceNames.TrySysvar(0x00000426, out string resvalid) && resvalid == "RESVALID" &&
+                       EmutosSourceNames.TrySysvar(0x0000042A, out string resvector) && resvector == "RESVECTOR" &&
+                       !EmutosSourceNames.TrySysvar(0x00000400, out _) &&
+                       !EmutosSourceNames.TrySysvar(0x00000421, out _);
+        Check(lookups, "the generated sysvar table carries tosvars.ld's 83 addresses minus the ambiguous 0x400 (82 rows): RESVALID 0x0426, RESVECTOR 0x042A, PROC_LIVES 0x0380, and no name for 0x0400", EmutosSourceNames.Sysvars.Length.ToString(CultureInfo.InvariantCulture));
+
+        var rewrites = new (string Input, string Expected)[]
+        {
+            ("d0 = *(u32*)0x042A;", "d0 = *(u32*)RESVECTOR;"),
+            ("sr = test(*(u16*)abs_l(0x059E));", "sr = test(*(u16*)abs_l(LONGFRAME));"),
+            ("pea(0x0380);", "pea(PROC_LIVES);"),
+            ("lea(0x048E, a1);", "lea(THEMD, a1);")
+        };
+        var rewriteErrors = new List<string>();
+        foreach ((string input, string expected) in rewrites)
+        {
+            if (!Decompiler.TryRewriteSysvarAddresses(input, out string actual) || actual != expected)
+            {
+                rewriteErrors.Add(input + " -> " + actual);
+            }
+        }
+
+        Check(rewriteErrors.Count == 0,
+            "an absolute low address in a cast, abs_l(...), pea(...) or lea(...) is spelled by its sysvar name (0x042A -> RESVECTOR, abs_l(0x059E) -> abs_l(LONGFRAME), pea(0x0380) -> pea(PROC_LIVES), lea(0x048E) -> lea(THEMD))",
+            string.Join(" | ", rewriteErrors));
+
+        var untouched = new (string Input, string Expected)[]
+        {
+            ("movem_l_from(0x040C, *(u32*)(--sp));", "movem_l_from(0x040C, *(u32*)(--sp));"),
+            ("pea(0x0400);", "pea(0x0400);"),
+            ("d0 = *(u32*)abs_l(0x0400);", "d0 = *(u32*)abs_l(0x0400);"),
+            ("d0l += 0x0466;", "d0l += 0x0466;"),
+            ("d0 = *(u32*)0x0842;", "d0 = *(u32*)0x0842;")
+        };
+        var untouchedErrors = new List<string>();
+        foreach ((string input, string expected) in untouched)
+        {
+            bool changed = Decompiler.TryRewriteSysvarAddresses(input, out string actual);
+            if (changed || actual != expected)
+            {
+                untouchedErrors.Add(input + " -> " + actual);
+            }
+        }
+
+        Check(untouchedErrors.Count == 0,
+            "a hex number equal to a sysvar address in a value position is left alone: a movem mask (0x040C), a comparison constant (0x0466), the ambiguous address 0x0400 and an address the table does not carry (0x0842)",
+            string.Join(" | ", untouchedErrors));
+
+        ImmutableArray<ushort> LowerWithSysvars(string text)
+        {
+            var env = new LowerEnv { Address = 0x00E000FC, File = Parser.StatementsFile, Line = 1 };
+            EmutosSourceNames.ApplyConstants(env);
+            RStmt statement = Parser.ParseSingleStatement(text);
+            var outcome = new LowerOutcome();
+            Lowerer.LowerInto(statement, env, outcome);
+            return outcome.Words.ToImmutableArray();
+        }
+
+        ushort[] resvectorExpected = [0x2038, 0x042A];
+        ushort[] dskbufpExpected = [0x2839, 0x0000, 0x04C6];
+        ushort[] procLivesExpected = [0x4878, 0x0380];
+        ImmutableArray<ushort> resvectorWords = LowerWithSysvars("d0 = *(u32*)RESVECTOR;");
+        ImmutableArray<ushort> dskbufpWords = LowerWithSysvars("d4 = *(u32*)abs_l(DSKBUFP);");
+        ImmutableArray<ushort> procLivesWords = LowerWithSysvars("pea(PROC_LIVES);");
+        Check(resvectorWords.SequenceEqual(resvectorExpected) && dskbufpWords.SequenceEqual(dskbufpExpected) &&
+              procLivesWords.SequenceEqual(procLivesExpected),
+            "the compiler lowers the named spellings to the original words: d0 = *(u32*)RESVECTOR -> 2038 042A (abs.w), d4 = *(u32*)abs_l(DSKBUFP) -> 2839 0000 04C6 (abs.l), pea(PROC_LIVES) -> 4878 0380",
+            $"RESVECTOR {string.Join(" ", resvectorWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))} | DSKBUFP {string.Join(" ", dskbufpWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))} | ETV_TIMER {string.Join(" ", procLivesWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
+
+        ImmutableArray<ushort> bareWords = LowerWithSysvars("d4 = *(u32*)DSKBUFP;");
+        Check(!bareWords.SequenceEqual(dskbufpExpected) && bareWords.SequenceEqual(new ushort[] { 0x2838, 0x04C6 }),
+            "the proof refuses the wrong width: a bare name where the instruction is abs.l lowers shorter (2838 04C6, abs.w) and the word comparison rejects it — no special case",
+            string.Join(" ", bareWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture))));
     }
 
     static string RunCli(string arguments, out int exitCode)

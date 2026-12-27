@@ -2969,6 +2969,92 @@ public static class EmutosSourceNames
         "  TRAP2_AES_OPCODE = 0x00C8,      // AES call (200)\n" +
         "  TRAP2_AES_TRAP_OPCODE = 0x00C9, // AES trap call (201)\n" +
         "};\n" +
+        "\n" +
+        "// TOS low-memory system variables: the fixed addresses tosvars.ld names (supervisor mode only).\n" +
+        "enum TosSysvar : u32 {\n" +
+        "  PROC_LIVES = 0x00000380,  // tosvars.ld:23 _proc_lives\n" +
+        "  PROC_DREGS = 0x00000384,  // tosvars.ld:24 _proc_dregs\n" +
+        "  PROC_AREGS = 0x000003A4,  // tosvars.ld:25 _proc_aregs\n" +
+        "  PROC_ENUM = 0x000003C4,  // tosvars.ld:26 _proc_enum\n" +
+        "  PROC_USP = 0x000003C8,  // tosvars.ld:27 _proc_usp\n" +
+        "  PROC_STK = 0x000003CC,  // tosvars.ld:28 _proc_stk\n" +
+        "  ETV_CRITIC = 0x00000404,  // tosvars.ld:34 _etv_critic\n" +
+        "  ETV_TERM = 0x00000408,  // tosvars.ld:35 _etv_term\n" +
+        "  ETV_XTRA = 0x0000040C,  // tosvars.ld:36 _etv_xtra\n" +
+        "  MEMVALID = 0x00000420,  // tosvars.ld:37 _memvalid\n" +
+        "  MEMCTRL = 0x00000424,  // tosvars.ld:39 memctrl\n" +
+        "  RESVALID = 0x00000426,  // tosvars.ld:40 resvalid\n" +
+        "  RESVECTOR = 0x0000042A,  // tosvars.ld:41 resvector\n" +
+        "  PHYSTOP = 0x0000042E,  // tosvars.ld:42 _phystop\n" +
+        "  MEMBOT = 0x00000432,  // tosvars.ld:43 _membot\n" +
+        "  MEMTOP = 0x00000436,  // tosvars.ld:44 _memtop\n" +
+        "  MEMVAL2 = 0x0000043A,  // tosvars.ld:45 _memval2\n" +
+        "  FLOCK = 0x0000043E,  // tosvars.ld:47 _flock\n" +
+        "  SEEKRATE = 0x00000440,  // tosvars.ld:48 _seekrate\n" +
+        "  TIMER_MS = 0x00000442,  // tosvars.ld:49 _timer_ms\n" +
+        "  FVERIFY = 0x00000444,  // tosvars.ld:50 _fverify\n" +
+        "  BOOTDEV = 0x00000446,  // tosvars.ld:51 _bootdev\n" +
+        "  PALMODE = 0x00000448,  // tosvars.ld:52 _palmode\n" +
+        "  DEFSHIFTMOD = 0x0000044A,  // tosvars.ld:53 _defshiftmod\n" +
+        "  SSHIFTMOD = 0x0000044C,  // tosvars.ld:54 _sshiftmod\n" +
+        "  V_BAS_AD = 0x0000044E,  // tosvars.ld:55 _v_bas_ad\n" +
+        "  VBLSEM = 0x00000452,  // tosvars.ld:56 _vblsem\n" +
+        "  NVBLS = 0x00000454,  // tosvars.ld:57 _nvbls\n" +
+        "  VBLQUEUE = 0x00000456,  // tosvars.ld:58 _vblqueue\n" +
+        "  COLORPTR = 0x0000045A,  // tosvars.ld:59 _colorptr\n" +
+        "  SCREENPT = 0x0000045E,  // tosvars.ld:60 _screenpt\n" +
+        "  VBCLOCK = 0x00000462,  // tosvars.ld:61 _vbclock\n" +
+        "  FRCLOCK = 0x00000466,  // tosvars.ld:62 _frclock\n" +
+        "  HDV_INIT = 0x0000046A,  // tosvars.ld:63 _hdv_init\n" +
+        "  SWV_VEC = 0x0000046E,  // tosvars.ld:64 _swv_vec\n" +
+        "  HDV_BPB = 0x00000472,  // tosvars.ld:65 _hdv_bpb\n" +
+        "  HDV_RW = 0x00000476,  // tosvars.ld:66 _hdv_rw\n" +
+        "  HDV_BOOT = 0x0000047A,  // tosvars.ld:67 _hdv_boot\n" +
+        "  HDV_MEDIACH = 0x0000047E,  // tosvars.ld:68 _hdv_mediach\n" +
+        "  CMDLOAD = 0x00000482,  // tosvars.ld:69 _cmdload\n" +
+        "  CONTERM = 0x00000484,  // tosvars.ld:70 _conterm\n" +
+        "  TRP14RET = 0x00000486,  // tosvars.ld:71 trp14ret\n" +
+        "  CRITICRET = 0x0000048A,  // tosvars.ld:72 criticret\n" +
+        "  THEMD = 0x0000048E,  // tosvars.ld:73 _themd\n" +
+        "  MD = 0x0000049E,  // tosvars.ld:74 ____md\n" +
+        "  SAVPTR = 0x000004A2,  // tosvars.ld:75 _savptr\n" +
+        "  NFLOPS = 0x000004A6,  // tosvars.ld:76 _nflops\n" +
+        "  CON_STATE = 0x000004A8,  // tosvars.ld:77 _con_state\n" +
+        "  SAVE_ROW = 0x000004AC,  // tosvars.ld:78 _save_row\n" +
+        "  SAV_CONTEXT = 0x000004AE,  // tosvars.ld:79 sav_context\n" +
+        "  BUFL = 0x000004B2,  // tosvars.ld:80 _bufl\n" +
+        "  HZ_200 = 0x000004BA,  // tosvars.ld:81 _hz_200\n" +
+        "  THE_ENV = 0x000004BE,  // tosvars.ld:82 the_env\n" +
+        "  DRVBITS = 0x000004C2,  // tosvars.ld:83 _drvbits\n" +
+        "  DSKBUFP = 0x000004C6,  // tosvars.ld:84 _dskbufp\n" +
+        "  AUTOPATH = 0x000004CA,  // tosvars.ld:85 _autopath\n" +
+        "  VBL_LIST = 0x000004CE,  // tosvars.ld:86 _vbl_list\n" +
+        "  DUMPFLG = 0x000004EE,  // tosvars.ld:87 _dumpflg\n" +
+        "  PRTABT = 0x000004F0,  // tosvars.ld:88 _prtabt\n" +
+        "  SYSBASE = 0x000004F2,  // tosvars.ld:89 _sysbase\n" +
+        "  SHELL_P = 0x000004F6,  // tosvars.ld:90 _shell_p\n" +
+        "  END_OS = 0x000004FA,  // tosvars.ld:91 _end_os\n" +
+        "  EXEC_OS = 0x000004FE,  // tosvars.ld:92 _exec_os\n" +
+        "  DUMP_VEC = 0x00000502,  // tosvars.ld:93 _dump_vec\n" +
+        "  PRT_STAT = 0x00000506,  // tosvars.ld:94 _prt_stat\n" +
+        "  PRT_VEC = 0x0000050A,  // tosvars.ld:95 _prt_vec\n" +
+        "  AUX_STAT = 0x0000050E,  // tosvars.ld:96 _aux_stat\n" +
+        "  AUX_VEC = 0x00000512,  // tosvars.ld:97 _aux_vec\n" +
+        "  PUN_PTR = 0x00000516,  // tosvars.ld:98 _pun_ptr\n" +
+        "  MEMVAL3 = 0x0000051A,  // tosvars.ld:99 _memval3\n" +
+        "  BCONSTAT_VEC = 0x0000051E,  // tosvars.ld:101 _bconstat_vec\n" +
+        "  BCONIN_VEC = 0x0000053E,  // tosvars.ld:102 _bconin_vec\n" +
+        "  BCOSTAT_VEC = 0x0000055E,  // tosvars.ld:103 _bcostat_vec\n" +
+        "  BCONOUT_VEC = 0x0000057E,  // tosvars.ld:104 _bconout_vec\n" +
+        "  LONGFRAME = 0x0000059E,  // tosvars.ld:105 _longframe\n" +
+        "  P_COOKIES = 0x000005A0,  // tosvars.ld:106 _p_cookies\n" +
+        "  RAMTOP = 0x000005A4,  // tosvars.ld:107 _ramtop\n" +
+        "  RAMVALID = 0x000005A8,  // tosvars.ld:108 _ramvalid\n" +
+        "  BELL_HOOK = 0x000005AC,  // tosvars.ld:109 _bell_hook\n" +
+        "  KCL_HOOK = 0x000005B0,  // tosvars.ld:110 _kcl_hook\n" +
+        "  WARM_MAGIC = 0x000006FC,  // tosvars.ld:119 _warm_magic\n" +
+        "  PMMUTREE = 0x00000700,  // tosvars.ld:128 _pmmutree\n" +
+        "};\n" +
         "\n";
 
     /// <summary>Cookie tag values written as long constants (width 4), by value.</summary>
@@ -3028,6 +3114,93 @@ public static class EmutosSourceNames
         new(0x00E0593C, 0x00030000, 4, "MCH_FALCON"),         // bios/floppy.c:1639 cookie_mch == MCH_FALCON
         new(0x00E3B9DC, 0x00030000, 4, "VDO_FALCON"),         // cli/cmdmain.c:307 vdo_value == _VDO_VIDEL (0x30000)
         new(0x00E3B9F6, 0x00020000, 4, "VDO_TT"),             // cli/cmdmain.c:315 vdo_value != _VDO_TT (0x20000)
+    ];
+
+    /// <summary>The TOS low-memory system variables: the addresses tosvars.ld names, from the source.</summary>
+    public static readonly ImmutableArray<(uint Address, string Name)> Sysvars =
+    [
+        (0x00000380, "PROC_LIVES"),  // tosvars.ld:23 _proc_lives
+        (0x00000384, "PROC_DREGS"),  // tosvars.ld:24 _proc_dregs
+        (0x000003A4, "PROC_AREGS"),  // tosvars.ld:25 _proc_aregs
+        (0x000003C4, "PROC_ENUM"),  // tosvars.ld:26 _proc_enum
+        (0x000003C8, "PROC_USP"),  // tosvars.ld:27 _proc_usp
+        (0x000003CC, "PROC_STK"),  // tosvars.ld:28 _proc_stk
+        (0x00000404, "ETV_CRITIC"),  // tosvars.ld:34 _etv_critic
+        (0x00000408, "ETV_TERM"),  // tosvars.ld:35 _etv_term
+        (0x0000040C, "ETV_XTRA"),  // tosvars.ld:36 _etv_xtra
+        (0x00000420, "MEMVALID"),  // tosvars.ld:37 _memvalid
+        (0x00000424, "MEMCTRL"),  // tosvars.ld:39 memctrl
+        (0x00000426, "RESVALID"),  // tosvars.ld:40 resvalid
+        (0x0000042A, "RESVECTOR"),  // tosvars.ld:41 resvector
+        (0x0000042E, "PHYSTOP"),  // tosvars.ld:42 _phystop
+        (0x00000432, "MEMBOT"),  // tosvars.ld:43 _membot
+        (0x00000436, "MEMTOP"),  // tosvars.ld:44 _memtop
+        (0x0000043A, "MEMVAL2"),  // tosvars.ld:45 _memval2
+        (0x0000043E, "FLOCK"),  // tosvars.ld:47 _flock
+        (0x00000440, "SEEKRATE"),  // tosvars.ld:48 _seekrate
+        (0x00000442, "TIMER_MS"),  // tosvars.ld:49 _timer_ms
+        (0x00000444, "FVERIFY"),  // tosvars.ld:50 _fverify
+        (0x00000446, "BOOTDEV"),  // tosvars.ld:51 _bootdev
+        (0x00000448, "PALMODE"),  // tosvars.ld:52 _palmode
+        (0x0000044A, "DEFSHIFTMOD"),  // tosvars.ld:53 _defshiftmod
+        (0x0000044C, "SSHIFTMOD"),  // tosvars.ld:54 _sshiftmod
+        (0x0000044E, "V_BAS_AD"),  // tosvars.ld:55 _v_bas_ad
+        (0x00000452, "VBLSEM"),  // tosvars.ld:56 _vblsem
+        (0x00000454, "NVBLS"),  // tosvars.ld:57 _nvbls
+        (0x00000456, "VBLQUEUE"),  // tosvars.ld:58 _vblqueue
+        (0x0000045A, "COLORPTR"),  // tosvars.ld:59 _colorptr
+        (0x0000045E, "SCREENPT"),  // tosvars.ld:60 _screenpt
+        (0x00000462, "VBCLOCK"),  // tosvars.ld:61 _vbclock
+        (0x00000466, "FRCLOCK"),  // tosvars.ld:62 _frclock
+        (0x0000046A, "HDV_INIT"),  // tosvars.ld:63 _hdv_init
+        (0x0000046E, "SWV_VEC"),  // tosvars.ld:64 _swv_vec
+        (0x00000472, "HDV_BPB"),  // tosvars.ld:65 _hdv_bpb
+        (0x00000476, "HDV_RW"),  // tosvars.ld:66 _hdv_rw
+        (0x0000047A, "HDV_BOOT"),  // tosvars.ld:67 _hdv_boot
+        (0x0000047E, "HDV_MEDIACH"),  // tosvars.ld:68 _hdv_mediach
+        (0x00000482, "CMDLOAD"),  // tosvars.ld:69 _cmdload
+        (0x00000484, "CONTERM"),  // tosvars.ld:70 _conterm
+        (0x00000486, "TRP14RET"),  // tosvars.ld:71 trp14ret
+        (0x0000048A, "CRITICRET"),  // tosvars.ld:72 criticret
+        (0x0000048E, "THEMD"),  // tosvars.ld:73 _themd
+        (0x0000049E, "MD"),  // tosvars.ld:74 ____md
+        (0x000004A2, "SAVPTR"),  // tosvars.ld:75 _savptr
+        (0x000004A6, "NFLOPS"),  // tosvars.ld:76 _nflops
+        (0x000004A8, "CON_STATE"),  // tosvars.ld:77 _con_state
+        (0x000004AC, "SAVE_ROW"),  // tosvars.ld:78 _save_row
+        (0x000004AE, "SAV_CONTEXT"),  // tosvars.ld:79 sav_context
+        (0x000004B2, "BUFL"),  // tosvars.ld:80 _bufl
+        (0x000004BA, "HZ_200"),  // tosvars.ld:81 _hz_200
+        (0x000004BE, "THE_ENV"),  // tosvars.ld:82 the_env
+        (0x000004C2, "DRVBITS"),  // tosvars.ld:83 _drvbits
+        (0x000004C6, "DSKBUFP"),  // tosvars.ld:84 _dskbufp
+        (0x000004CA, "AUTOPATH"),  // tosvars.ld:85 _autopath
+        (0x000004CE, "VBL_LIST"),  // tosvars.ld:86 _vbl_list
+        (0x000004EE, "DUMPFLG"),  // tosvars.ld:87 _dumpflg
+        (0x000004F0, "PRTABT"),  // tosvars.ld:88 _prtabt
+        (0x000004F2, "SYSBASE"),  // tosvars.ld:89 _sysbase
+        (0x000004F6, "SHELL_P"),  // tosvars.ld:90 _shell_p
+        (0x000004FA, "END_OS"),  // tosvars.ld:91 _end_os
+        (0x000004FE, "EXEC_OS"),  // tosvars.ld:92 _exec_os
+        (0x00000502, "DUMP_VEC"),  // tosvars.ld:93 _dump_vec
+        (0x00000506, "PRT_STAT"),  // tosvars.ld:94 _prt_stat
+        (0x0000050A, "PRT_VEC"),  // tosvars.ld:95 _prt_vec
+        (0x0000050E, "AUX_STAT"),  // tosvars.ld:96 _aux_stat
+        (0x00000512, "AUX_VEC"),  // tosvars.ld:97 _aux_vec
+        (0x00000516, "PUN_PTR"),  // tosvars.ld:98 _pun_ptr
+        (0x0000051A, "MEMVAL3"),  // tosvars.ld:99 _memval3
+        (0x0000051E, "BCONSTAT_VEC"),  // tosvars.ld:101 _bconstat_vec
+        (0x0000053E, "BCONIN_VEC"),  // tosvars.ld:102 _bconin_vec
+        (0x0000055E, "BCOSTAT_VEC"),  // tosvars.ld:103 _bcostat_vec
+        (0x0000057E, "BCONOUT_VEC"),  // tosvars.ld:104 _bconout_vec
+        (0x0000059E, "LONGFRAME"),  // tosvars.ld:105 _longframe
+        (0x000005A0, "P_COOKIES"),  // tosvars.ld:106 _p_cookies
+        (0x000005A4, "RAMTOP"),  // tosvars.ld:107 _ramtop
+        (0x000005A8, "RAMVALID"),  // tosvars.ld:108 _ramvalid
+        (0x000005AC, "BELL_HOOK"),  // tosvars.ld:109 _bell_hook
+        (0x000005B0, "KCL_HOOK"),  // tosvars.ld:110 _kcl_hook
+        (0x000006FC, "WARM_MAGIC"),  // tosvars.ld:119 _warm_magic
+        (0x00000700, "PMMUTREE"),  // tosvars.ld:128 _pmmutree
     ];
 
     public static bool TryParameter(uint function, int offset, int width, out string name)
@@ -3091,6 +3264,27 @@ public static class EmutosSourceNames
             env.Consts[literal.Identifier] = literal.Value;
             env.ConstWidths[literal.Identifier] = literal.Width;
         }
+
+        foreach ((uint Address, string Name) sysvar in Sysvars)
+        {
+            env.Consts[sysvar.Name] = sysvar.Address;
+            env.ConstWidths[sysvar.Name] = 4;
+        }
+    }
+
+    public static bool TrySysvar(uint address, out string name)
+    {
+        foreach ((uint Address, string Name) sysvar in Sysvars)
+        {
+            if (sysvar.Address == address)
+            {
+                name = sysvar.Name;
+                return true;
+            }
+        }
+
+        name = string.Empty;
+        return false;
     }
 
     public static bool TryDataName(uint address, out string name)
