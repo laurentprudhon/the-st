@@ -76,7 +76,7 @@ new), 3 enums; `src/statements.c` is 4 563 statements, 132 functions, 5 477 line
 
 | bullet | the tree today |
 |---|---|
-| the store's CLI rows | 133 `rename`/`retype --store` rows of #557 were written by the CLI to `e4afba321531abe0.json` (the body image's sha), not to `05a43357dff2f9ab.json`: the pass merged them by hand — **#606** asks the rule; until it is ruled, do the same |
+| the store's CLI rows | **#606 landed** (`0f62e6e4`): `05a43357dff2f9ab.json` lists the four images derived from the spool (body e4afba32, RICK.PRG ab932481, RICK.DAT f5d3676b, unpacked 3401459f) as `derived` rows, so `rename --store` / `retype --store` on any of the four projects now lands its row in the spool document — no `<projectId>.json`, no hand merge. The store is 540 names, sha256 `ba5ecad9…` |
 | a row whose place already carries a name | `05a43357dff2f9ab.json` holds 6 corrected-in-place rows (#557's findings): a `rename --store` on those addresses is refused by the lint's one-name-per-place rule — edit the row in place and say so |
 | the 6 remaining `d_` declarations | `d_000388E6`, `d_0003890A`, `d_00038924`, `d_00038952`, `d_000389A8` (the five 0x0000 terminator words after `level_script_N_steps`, read by `level_script_step`: `cmpi.w #0,0(a1,d0.w)` — **yours**) and `d_00038C7E[1422]` (the motion scripts `ObjectTypeDef.handler_arg` points into — N3's) |
 | `Entity` placeholders left | N4 reads `field_08`, `field_0a` (player state); N3 reads `field_30`, `field_3a`, `field_47`, `field_48`, `field_49`, `field_4a`; **N2 reads none** (its fields — `home_x`, `home_y`, `rect_*`, `script_index`, `entry_frames` — are named) |
@@ -123,9 +123,9 @@ owns is theirs.
 
 Every rename and retype is written through the CLI (which proves `compile --verify` equal before
 writing) and lands a store row with its evidence. After **every** edit: `./verify` on `body` (and
-the other three, whose diff must stay empty). The `--store` id question is #606: until ruled, merge
-the CLI's `e4afba321531abe0.json` rows into `05a43357dff2f9ab.json` as #557 did, and remove the
-stray file.
+the other three, whose diff must stay empty). `--store` resolves the spool document through its
+`derived` rows (#606, landed `0f62e6e4`): a run that writes `e4afba321531abe0.json` means the claim
+is gone — check `session <spool.st> --store <dir> --derive <file>` before merging by hand.
 
 ### A3 — the store and the lint
 
@@ -184,7 +184,7 @@ in the record.
 
 ## 5. Reading list
 
-- Tickets **#557–#560** (N1–N4), **#595**, **#597**, **#606** (the store id question), **#549**
+- Tickets **#557–#560** (N1–N4), **#595**, **#597**, **#606** (landed), **#549**
   (map); the records `docs/handoffs/the-st-557-after-naming-pass-n1.md`,
   `the-st-556-after-shared-structs-and-tables.md`, `the-st-555-after-rick-dangerous-v2.md`.
 - `design/analysis-toolchain.md` §5.5.8–§5.5.12 and §5.5.14's **Landed (#556)** note;
