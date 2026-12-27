@@ -1,6 +1,6 @@
 # #565 — `guide build` and `guide check`: the self-contained book builder in the tree
 
-> **Executed, verified and closed 2026-12-27** — PR #<n> merged, host `7aecd6e9d21c`. The record is
+> **Executed, verified and closed 2026-12-27** — PR #642 merged, host `7aecd6e9d21c`. The record is
 > **`the-st-565-after-guide-builder.md`** (the witnesses, the fidelity proof, the traps, the gate
 > stamp `runs/20261227T132717Z`: PASS, `check-guide` 34 `  ok  `, `assets` 113). This file is kept as
 > the closing state of the door: what the tree hands you, and what is still open.
