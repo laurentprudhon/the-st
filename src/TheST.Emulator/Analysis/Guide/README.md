@@ -79,18 +79,48 @@ blocks passed through, and inline `**bold**`, `*italic*`, `[text](…)`, `![alt]
 
 ## Directives — the hook set the later book tickets use
 
-A line of its own, `::name{key=value …}` (values may be quoted). Two forms, and they are stable:
+A line of its own, `::name{key=value …}` (values may be quoted). Three forms:
 
 | directive | becomes |
 |---|---|
 | `::audio{src=audio/x.mp3}` | `<p><audio controls preload="metadata" src="data:audio/mpeg;base64,…"></audio></p>` |
+| `::map{level=N src=maps/level_N.svg width=W height=H caption="…"}` | a `guide-map` figure (below) |
 | `::name{k=v …}` | `<div class="guide-name" data-k="v" …></div>` — `src=` and `href=` values inlined as data URIs, every other key a `data-` attribute |
 
-So `::map{level=1 src=img/level1.png}` is a `<div class="guide-map" data-level="1" data-src="data:…">`
-whose script the map ticket writes, and `::overlay{…}` / `::gif{…}` follow the same shape. Raw HTML
-lines stay the other hook: `<audio preload="metadata" src="audio/…mp3">` (never `preload="none"`: a
-data URI then shows `0:00/0:00`) and `<a class="dl-file" href="audio/x.sndh" download>` are inlined
-too. A `::name{…}` left in the page is a check failure.
+So `::overlay{…}` / `::gif{…}` follow the generic shape. Raw HTML lines stay the other hook:
+`<audio preload="metadata" src="audio/…mp3">` (never `preload="none"`: a data URI then shows
+`0:00/0:00`) and `<a class="dl-file" href="audio/x.sndh" download>` are inlined too. A `::name{…}`
+left in the page is a check failure.
+
+**`::map`** (#566) — the interactive level map:
+
+```
+<figure class="guide-map" data-level="N">
+<button type="button" class="guide-map-open" aria-label="Open the map at 1:1 — W × H pixels"><img src="data:image/svg+xml;base64,…" alt="caption" width="W" height="H"></button>
+<button type="button" class="guide-map-close" aria-label="Close the map">Close the map</button>
+<span class="guide-map-hint">click the map to open it at 1:1 — W × H pixels</span>
+<figcaption>caption</figcaption>
+</figure>
+```
+
+The `<img>` is the only copy of the picture: in the text the CSS sizes it to the column
+(`max-width:100%`, `image-rendering:auto`); clicking or activating the button adds `open` to the
+figure, which becomes a fixed full-viewport dialog (`role="dialog"`, `aria-modal="true"`) whose
+button is the scrollable pane (`overflow:auto`, the image at its natural pixels,
+`image-rendering:pixelated`), with the Close button shown and body scroll locked. Esc, the Close
+button or a click on the closed state shut it and put focus back on the pane's button. The
+template script scrolls the focused pane with the arrow keys, Page Up/Down, Space, Home and End
+(measured in a browser: a focused scroll container did not scroll on PageDown by itself). No
+data URI is repeated for the thumbnail and the pane, and an SVG embedded as `<img>` is not an
+inline `<svg>` (so its `<image>` does not fail `svg-external`).
+
+**One data URI per asset (#566).** A file the guide names twice is inlined once: the first
+occurrence in page order keeps its `src`/`href` data URI and gains `data-asset="<relative name>"`;
+every later occurrence carries `data-asset="<relative name>"` alone (`<img data-asset="…" alt=…
+width=… height=…>`, `<audio … data-asset="…"></audio>`) and the template script's `assets` map
+copies the URI from the first occurrence at load. The build report's `assets` count is the number
+of distinct referenced files; `guide check`'s `srcs`/`dataUris` count the inline payloads (one per
+distinct file). An asset named once is untouched.
 
 ## `guide check` — the rules
 
@@ -112,7 +142,9 @@ too. A `::name{…}` left in the page is a check failure.
    (the report counts the `svgs`);
 9. no figure fence left unrendered — a figure fence emitted as a code block
    (`class="language-blocks"` …) or a bare ```` ```bands ```` line in the page fails
-   `figure-unexpanded`.
+   `figure-unexpanded`;
+10. every `data-asset` key is bound — a tag carrying `data-asset` with no data URI of its own must
+    have an occurrence in the page carrying the same key and a data URI (`asset-unbound`).
 
 **No browser is on the host**, so the check decodes the data URIs structurally and says so in its
 `decode` row; it takes no network log and runs no `decodeAudioData`. One manual open of the page in

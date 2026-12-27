@@ -72,6 +72,7 @@ public static class GuideCheck
     static readonly Regex SpacePattern = new(@"\s+", RegexOptions.CultureInvariant);
     static readonly Regex DataUriPattern = new(@"^data:([^;,]*)(;base64)?,(.*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline);
     static readonly Regex SwGridTagPattern = new(@"class=""sw-grid""([^>]*)>", RegexOptions.CultureInvariant);
+    static readonly Regex AssetAttributePattern = new(@"\bdata-asset=""([^""]*)""", RegexOptions.CultureInvariant);
     static readonly Regex IdAttributePattern = new(@"\bid=""([^""]*)""", RegexOptions.CultureInvariant);
     static readonly Regex SvgHrefPattern = new(@"\b(?:xlink:)?href\s*=\s*""([^""]*)""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex SvgUrlPattern = new(@"url\(\s*['""]?([^)'""]*)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -242,6 +243,39 @@ public static class GuideCheck
             collapsed++;
             string snippet = match.Value.Replace('\n', ' ');
             failures.Add(new GuideCheckFailure("collapsed-list", snippet.Length > 60 ? snippet[..60] : snippet, "a list is nested inside a paragraph (the 2026-12-22 rewrite's pitfall)"));
+        }
+
+        // the deduped asset references (#566): a tag carrying data-asset with no data URI of its own
+        // must be bound by a first occurrence that carries the same key and its data URI
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        var referenced = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (Match match in TagPattern.Matches(ScriptOrStylePattern.Replace(html, " ")))
+        {
+            string tag = match.Value;
+            Match asset = AssetAttributePattern.Match(tag);
+            if (!asset.Success)
+            {
+                continue;
+            }
+
+            string key = asset.Groups[1].Value;
+            referenced.Add(key);
+            Match src = SrcPattern.Match(tag);
+            Match href = HrefPattern.Match(tag);
+            bool inline = (src.Success && src.Groups[1].Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                          || (href.Success && href.Groups[1].Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase));
+            if (inline)
+            {
+                bound.Add(key);
+            }
+        }
+
+        foreach (string key in referenced)
+        {
+            if (!bound.Contains(key))
+            {
+                failures.Add(new GuideCheckFailure("asset-unbound", key, "a data-asset reference has no occurrence carrying its data URI"));
+            }
         }
 
         // the figures (#571): an inline <svg> carries no external reference, and no figure fence is
