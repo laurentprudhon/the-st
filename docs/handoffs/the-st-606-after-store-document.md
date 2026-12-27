@@ -7,7 +7,8 @@ recorded by `session <image> --store <dir> --derive <file>...`). The live Rick D
 document `05a43357dff2f9ab.json` carries the four derived images of the spool (body, `RICK.PRG`,
 `RICK.DAT`, the unpacked PRG) and still lints clean with 540 names.
 
-Host `7aecd6e9d21c`, 2026-12-27. Base `the-st` `5f5cab1c`; branch `606-store-document`; worktree
+**Landed as `0f62e6e4`** (PR #610): the merge of `a65fac19` into `5f5cab1c`. Host `7aecd6e9d21c`,
+2026-12-27. Base `the-st` `5f5cab1c`; branch `606-store-document`; worktree
 `/opt/data/the-st-wt/606-store-document`. `src/TheST.Machine` untouched; the machine gates were
 not run (tooling only — the affected `check-*` rows, `check-layers.sh` and the four builds were).
 Docs-only proof: `git ls-tree -r <tree-ish> -- src tools tests '*.sln' | sha256sum` =
