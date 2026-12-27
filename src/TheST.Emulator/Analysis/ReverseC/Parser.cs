@@ -855,7 +855,7 @@ public static class Parser
             RPlacementKind.AddressRegister => place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture),
             RPlacementKind.StackSlot => (place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture)) +
                                         (place.Offset >= 0 ? " + " : " - ") + Math.Abs(place.Offset).ToString(CultureInfo.InvariantCulture),
-            RPlacementKind.Flag => place.Flag ?? "flag",
+            RPlacementKind.Flag => "sr." + (place.Flag ?? "flag"),
             _ => "0x" + place.Address.ToString("X8", CultureInfo.InvariantCulture)
         };
 
@@ -881,17 +881,24 @@ public static class Parser
             return new RDataDecl(name, type, 0, null, null, false, line) { IsMachineObject = true };
         }
 
-        /// <summary>Parse the location after <c>@</c>: an absolute address, a register, a stack slot or a flag.</summary>
+        /// <summary>Parse the location after <c>@</c>: an absolute address, a register, a stack slot or a flag <c>sr.&lt;bit&gt;</c>.</summary>
         RPlacement ParsePlacement()
         {
             int line = Peek.Line;
             if (Peek.Kind == TokenKind.Ident)
             {
                 string name = Peek.Text;
-                if (MachineObjects.IsFlag(name))
+                if (name == "sr")
                 {
+                    if (Lookahead(1).Text != ".")
+                    {
+                        Fail("a flag placement is '@ sr.<bit>' (sr.c, sr.v, sr.z, sr.n, sr.x)");
+                    }
+
                     Next();
-                    return new RPlacement(RPlacementKind.Flag, Flag: name);
+                    Next();
+                    string flag = ExpectIdent("a flag name (c, v, z, n, x)");
+                    return new RPlacement(RPlacementKind.Flag, Flag: flag);
                 }
 
                 if (MachineObjects.TryParseRegisterOrBare(name, out OperandKind kind, out int register, out int sizeCode, out _))
@@ -937,12 +944,14 @@ public static class Parser
                     Fail($"'{name}' is not a valid placement");
                 }
 
+                if (MachineObjects.IsFlag(name))
+                {
+                    Fail($"'{name}' is a bare flag letter; a flag placement is written '@ sr.{name}'");
+                }
+
                 if (!Consts.ContainsKey(name))
                 {
-                    // An identifier that is not a register or a constant is a flag name; the binding
-                    // check refuses an unknown flag ("flag 'q' does not exist").
-                    Next();
-                    return new RPlacement(RPlacementKind.Flag, Flag: name);
+                    Fail($"'{name}' is not a placement: expected an address, a register, a stack slot or a flag '@ sr.<bit>'");
                 }
             }
 

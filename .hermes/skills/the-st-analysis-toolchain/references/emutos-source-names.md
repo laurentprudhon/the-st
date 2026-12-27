@@ -12,7 +12,8 @@ it. Change the generator, regenerate, then commit the table.
 - **`Parameters` rows** are entry-relative stack slots: `(function address, entry offset, width,
 source name)`. Widths follow the C declaration: 16-bit `int`/WORD is 2 bytes, 32-bit LONG and
 pointers are 4 bytes, `char`/`UBYTE` is promoted to a 2-byte stack slot. Register names and C
-keywords (`sp`, `sr`, `d0`–`d7`, `a0`–`a6`, and flag names `n`, `z`, `v`, `c`, `x`) are reserved
+keywords (`sp`, `sr`, `d0`–`d7`, `a0`–`a6`) are reserved; since #624 the bare flag letters
+`x`, `n`, `c`, `v`, `z` are ordinary identifiers (a flag is `sr.<bit>`)
 and skipped.
 - **`FunctionRenames`** maps a generated name (`sub_XXXXXXXX`) to a source function. Global
 symbols come from `.sym`; unnamed static C functions come from the matcher below.
@@ -37,7 +38,8 @@ symbols come from `.sym`; unnamed static C functions come from the matcher below
   widths — a tail call writing a callee's argument frame over the function's own parameters, as
   in `_disk_rw` — name the width that matches the source parameter and leave the other access
   raw. An access strictly inside a named parameter's byte range is not a second parameter; it
-  stays a raw `(sp + …)` access (or a sub-word view, below).
+  stays a raw `(sp + …)` access, or — when the parameter is not itself accessed at its own width
+  — becomes a byte view `<param>_b<k>` with the parameter declared in the head (#624, below).
 
 ## Match an unnamed static C function
 
@@ -65,16 +67,17 @@ order within a translation unit, and `.sym` object markers can share a function'
 
 The residual `arg_XX` slots fall into classes that must be counted apart, never quoted as one
 number: unnamed `sub_` bodies (no matched source function), assembly `.S` functions, `run_`
-bodies, flag-named source parameters rejected by the identifier check, sub-word byte views
-inside a wider parameter, accesses beyond the C prototype's parameters, and compiler helpers
-with no C signature. Count head parameters and body slot locals separately (see the skill's
-pitfall on the two streams) and quote both with their denominators.
+bodies, accesses beyond the C prototype's parameters, and compiler helpers with no C signature.
+Count head parameters and body slot locals separately (see the skill's pitfall on the two
+streams) and quote both with their denominators.
 
-- A byte inside a word/pointer parameter is a different slot from the parameter. It stays raw
-  unless the notation gains a byte-view spelling and `check-reversec` gains a fixture for it.
-- A flag-named source parameter (`x`, `n`, `c`, `v`, `z`) cannot take the name while the
-  notation reads those tokens as registers; resolving it needs a naming/notation ruling, not a
-  generator edit alone.
+- A byte inside a word/pointer parameter is named after the parameter since #624: `<param>_b<k>`
+  at its own offset and width (k the byte index inside the parameter), the parameter declared in
+  the head at its own offset and width (`TryParameterView` in the generated table; a 1-byte
+  parameter's slot is 2 bytes, so `u8 b @ sp + 4` views its high byte as `b_b1 @ sp + 5`). An
+  access strictly inside a parameter named at its own width stays raw (the mixed-width rule).
+- A flag-named source parameter (`x`, `n`, `c`, `v`, `z`) takes that name since #624: the bare
+  letters are ordinary identifiers and the flag is spelled `sr.<bit>`.
 
 ## Emitter rules and data declarations
 

@@ -754,7 +754,7 @@ public static partial class Decompiler
         RPlacementKind.AddressRegister => place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture),
         RPlacementKind.StackSlot => (place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture)) +
                                     (place.Offset >= 0 ? " + " : " - ") + Math.Abs(place.Offset).ToString(CultureInfo.InvariantCulture),
-        RPlacementKind.Flag => place.Flag ?? "flag",
+        RPlacementKind.Flag => "sr." + (place.Flag ?? "flag"),
         _ => "?"
     };
 
@@ -1726,6 +1726,7 @@ public static partial class Decompiler
             var builderSpSlots = new Dictionary<int, (string Name, int Width)>();
             var sourceSlotNames = new HashSet<string>(StringComparer.Ordinal);
             var sourceSlotRanges = new List<(int Start, int End)>();
+            var viewedParameters = new HashSet<string>(StringComparer.Ordinal);
             var parameters = ImmutableArray.CreateBuilder<RParam>();
             var localDecls = new List<(int Position, RDataDecl Declaration)>();
             foreach (int offset in slotWidths.Keys.OrderBy(value => value))
@@ -1795,6 +1796,30 @@ public static partial class Decompiler
                         {
                             name = sourceName;
                             sourceSlotRanges.Add((offset, offset + width));
+                        }
+                        else if (EmutosSourceNames.TryParameterView(head, entryOffset, out EmutosParameter viewed) &&
+                                 entryOffset + width <= viewed.Offset + (viewed.Width == 1 ? 2 : viewed.Width) &&
+                                 IsSafeSlotName(viewed.Name))
+                        {
+                            // A byte view inside a source parameter: declare the parameter at its own
+                            // offset and width in the head and name the byte slot <param>_b<k> (#624).
+                            string derivedName = viewed.Name + "_b" +
+                                (entryOffset - viewed.Offset).ToString(CultureInfo.InvariantCulture);
+                            bool knownParameter = viewedParameters.Contains(viewed.Name);
+                            if (IsSafeSlotName(derivedName) && !sourceSlotNames.Contains(derivedName) &&
+                                (knownParameter ||
+                                 (sourceSlotNames.Add(viewed.Name) && viewedParameters.Add(viewed.Name))))
+                            {
+                                sourceSlotNames.Add(derivedName);
+                                if (!knownParameter)
+                                {
+                                    int paramOffset = frameRegister >= 0 ? viewed.Offset + 4 : viewed.Offset;
+                                    parameters.Add(new RParam("in", viewed.Name, V2ScalarTypeValue(viewed.Width, false),
+                                        new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: paramOffset), 0));
+                                }
+
+                                name = derivedName;
+                            }
                         }
                     }
                 }

@@ -2041,7 +2041,7 @@ internal static class ReverseCChecks
             $"\nvoid v2_target() @ {Hex8(targetAddress)} {{\n  rts();\n}}\n" +
             $"\nvoid v2_global() @ {Hex8(globalAddress)} {{\n  goto dispatch_target;\n  rts();\n}}\n" +
             $"\nvoid v2_tbd(TBD) @ {Hex8(tbdAddress)} {{\n  rts();\n}}\n" +
-            $"\nvoid v2_flag(out bool inside @ c) @ {Hex8(flagAddress)} {{\n  sr.c = 1;\n  rts();\n}}\n";
+            $"\nvoid v2_flag(out bool inside @ sr.c) @ {Hex8(flagAddress)} {{\n  sr.c = 1;\n  rts();\n}}\n";
 
         RoundTripReport report = RoundTrip.Verify(new ProjectDocument(manifest, declarations, statements, null));
         Check(report.Equal, "the v2 fixture compiles and round-trips byte for byte (typed literals, placement, movea/ada/addq inference, pointer fields, enums, conditions, branches, push/pop, frame)",
@@ -2197,6 +2197,34 @@ internal static class ReverseCChecks
             "a declared s16 at memory shifted by 1 is the signed memory shift: player_x >>= 1 is asr.w abs.l",
             Mismatch(signedShiftReport));
 
+        RoundTripReport byteViewReport = Mini(
+            [0x102F, 0x0005, 0x122F, 0x0007, 0x4E75], [], [],
+            string.Empty,
+            "void f(u32 addr @ sp + 4) @ " + miniStart + " {\n" +
+            "  u8 addr_b1 @ sp + 5;\n" +
+            "  u8 addr_b3 @ sp + 7;\n" +
+            "  d0b = addr_b1;\n" +
+            "  d1b = addr_b3;\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(byteViewReport.Equal,
+            "a byte view inside a parameter is bound at its own offset: addr_b1 @ sp + 5 is move.b 5(sp),d0 and addr_b3 @ sp + 7 is move.b 7(sp),d1",
+            Mismatch(byteViewReport));
+
+        RoundTripReport promotedViewReport = Mini(
+            [0x102F, 0x0005, 0x4E75], [], [],
+            string.Empty,
+            "void f(u8 b @ sp + 4) @ " + miniStart + " {\n" +
+            "  u8 b_b1 @ sp + 5;\n" +
+            "  d0b = b_b1;\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(promotedViewReport.Equal,
+            "a 1-byte parameter is passed in a 2-byte promoted slot: b @ sp + 4 views its high byte as b_b1 @ sp + 5 (move.b 5(sp),d0)",
+            Mismatch(promotedViewReport));
+
         // ---- the named errors of design §5.5.12, at the statement's (or declaration's) line ----
         string errorBase = Hex8(V2Base + 28);
         var refusals = new (string Declarations, string Statements, string Fragment, string? Kind)[]
@@ -2233,8 +2261,20 @@ internal static class ReverseCChecks
              "void f(void) uses(nope) @ " + errorBase + " {\n  rts();\n}\n",
              "uses names unknown symbol 'nope'", "compile"),
             (string.Empty,
-             "void f(out bool inside @ q) @ " + errorBase + " {\n  rts();\n}\n",
+             "void f(out bool inside @ sr.q) @ " + errorBase + " {\n  rts();\n}\n",
              "flag 'q' does not exist", "compile"),
+            (string.Empty,
+             "void f(out bool inside @ c) @ " + errorBase + " {\n  rts();\n}\n",
+             "'c' is a bare flag letter; a flag placement is written '@ sr.c'", "parse"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0w = x;\n  rts();\n}\n",
+             "'x' is a flag, not an operand", "compile"),
+            (string.Empty,
+             "void f(u32 addr @ sp + 4) @ " + errorBase + " {\n  u8 addr_b1 @ sp + 6;\n  rts();\n}\n",
+             "'addr_b1' is a byte view of parameter 'addr' but does not fit its bytes", "compile"),
+            (string.Empty,
+             "void f(u32 addr @ sp + 4) @ " + errorBase + " {\n  u8 addr_b2 @ sp + 9;\n  rts();\n}\n",
+             "'addr_b2' is a byte view of parameter 'addr' but does not fit its bytes", "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
              "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->x = d0l;\n  rts();\n}\n",
              "width mismatch: field 'x' of 'struct Entity' is 2 bytes, the statement is long", "compile"),
@@ -2272,7 +2312,7 @@ internal static class ReverseCChecks
         }
 
         Check(refusalFailures.Count == 0,
-            "the v2 refusals are named errors at their line: width mismatch, unknown field, constant on the left, unknown condition, sr.x, two bindings, alias scope, address-register type, stack slot, uses, flag, field width, literal fit, scaled index, chained pointer, scc target, no width",
+            "the v2 refusals are named errors at their line: width mismatch, unknown field, constant on the left, unknown condition, sr.x, two bindings, alias scope, address-register type, stack slot, uses, flag, bare flag placement and operand, byte view inside/outside a parameter, field width, literal fit, scaled index, chained pointer, scc target, no width",
             string.Join(" | ", refusalFailures));
 
         // ---- overlap, gap and [until] not found over a literal image -----------------------------

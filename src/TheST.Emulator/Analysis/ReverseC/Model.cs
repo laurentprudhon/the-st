@@ -213,7 +213,7 @@ public enum RPlacementKind
 
 /// <summary>
 /// A declaration's location: <c>@ 0xADDR</c>, <c>@ dN</c> (or <c>@ dNb/w/l</c>), <c>@ aN</c>,
-/// <c>@ aN ± k</c> / <c>@ sp ± k</c> (a stack slot), or <c>@ c|v|z|n|x</c> (a flag output).
+/// <c>@ aN ± k</c> / <c>@ sp ± k</c> (a stack slot), or <c>@ sr.c|sr.v|sr.z|sr.n|sr.x</c> (a flag output).
 /// </summary>
 public sealed record RPlacement(RPlacementKind Kind, uint Address = 0, int Register = 0, int Offset = 0,
                                  int RegisterAliasSize = -1, string? Flag = null);
@@ -271,14 +271,14 @@ public sealed class RTranslationUnit
     public ImmutableArray<RGlobalLabel> Labels { get; init; } = ImmutableArray<RGlobalLabel>.Empty;
 }
 
-/// <summary>The machine's own register aliases, status pseudo-registers and flags (declared, never stored).</summary>
+/// <summary>The machine's own register aliases and status registers (declared, never stored).</summary>
 public static class MachineObjects
 {
     public const string RegisterNames =
         "d0l d1l d2l d3l d4l d5l d6l d7l d0w d1w d2w d3w d4w d5w d6w d7w d0b d1b d2b d3b d4b d5b d6b d7b " +
-        "a0 a1 a2 a3 a4 a5 a6 a7 sp sr ccr n z v c x";
+        "a0 a1 a2 a3 a4 a5 a6 a7 sp sr ccr";
 
-    /// <summary>A register alias or pseudo-register: its operand kind, register number and size code.</summary>
+    /// <summary>A register alias: its operand kind, register number and size code.</summary>
     public static bool TryParseRegister(string name, out OperandKind kind, out int register, out int sizeCode,
                                         out ReverseCType type)
     {
@@ -343,15 +343,6 @@ public static class MachineObjects
             return true;
         }
 
-        if (name is "n" or "z" or "v" or "c" or "x")
-        {
-            kind = OperandKind.DataRegister;
-            register = -1;
-            sizeCode = 0;
-            type = ReverseCType.U8;
-            return true;
-        }
-
         return false;
     }
 
@@ -388,6 +379,7 @@ public static class MachineObjects
         return false;
     }
 
+    /// <summary>The five condition-code bits a flag is named by (<c>sr.c</c>, <c>sr.v</c>, <c>sr.z</c>, <c>sr.n</c>, <c>sr.x</c>).</summary>
     public static bool IsFlag(string name) => name is "n" or "z" or "v" or "c" or "x";
 
     /// <summary>An index token: d0w/d0l/a0w/a0l … (a7 is the stack register as an index).</summary>
@@ -432,7 +424,6 @@ public static class MachineObjects
         builder.Append("u8 d0b; u8 d1b; u8 d2b; u8 d3b; u8 d4b; u8 d5b; u8 d6b; u8 d7b;\n");
         builder.Append("u32 a0; u32 a1; u32 a2; u32 a3; u32 a4; u32 a5; u32 a6; u32 sp;\n");
         builder.Append("u16 sr; u16 ccr;\n");
-        builder.Append("u8 n; u8 z; u8 v; u8 c; u8 x;\n");
         builder.Append(MachineVocabulary.Declarations());
         return builder.ToString();
     }
