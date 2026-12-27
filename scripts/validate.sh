@@ -766,6 +766,18 @@ else
     bad "sound-record — see $stampdir/check-sound-record.log"
 fi
 
+# ---- every sound the game can play (#561) ------------------------------------------------------
+# Literal fixtures only: an 8 070-byte tracker driver whose channel table carries the 29 bookings
+# (9 songs, 17 effects, 3 timer lanes) over a body image holding the timer streams, and the chip's
+# tone fixture for the synth's row against the machine's own block. Debug only, like every row that
+# boots the machine.
+step "sound-render — the 29 bookings to clips, the synth against the chip, the render verb (#561)"
+if harness Debug check-sound-render | tee "$stampdir/check-sound-render.log"; then
+    ok "sound-render: $(grep -c '^  ok  ' "$stampdir/check-sound-render.log") assertions"
+else
+    bad "sound-render — see $stampdir/check-sound-render.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These

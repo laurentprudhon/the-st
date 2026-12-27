@@ -533,7 +533,7 @@ body is now 132 functions, 4 563 statements, its 678-name store, all four `./ver
   or PRG bytes to the spool's document.
 - **The readings move with every pass**: quote the run's own counts (`check-reversec` 147,
   `check-citations` 15, `check-lowering-table` 17, `check-assets` 113, `check-sound-record` 33,
-  `check-probe` 49, `check-trace-diff` 34 on the #560 tip, 2026-12-27 — re-build
+  `check-sound-render` 24, `check-probe` 49, `check-trace-diff` 34 on the #561 tip, 2026-12-27 — re-build
   `tools/validation-harness` explicitly before quoting them).
 
 ## 4.9 The guide for a human reader (#505, 2026-12-22)

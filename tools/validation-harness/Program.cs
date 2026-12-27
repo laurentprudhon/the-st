@@ -284,6 +284,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-sound-render":
+#if DEBUG
+                return SoundRenderChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound-render: the check boots the chip fixture through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-ipl":
 #if DEBUG
                 return CombinerChecks.Run();
@@ -610,6 +618,11 @@ internal static class Program
                                                  the header, the length and the channel rule, the
                                                  per-frame log reading Sound.BlockCount, the silent
                                                  control and the named refusals
+              check-sound-render                #561: the channel table's 29 bookings rendered to clips —
+                                                 the measured volume table against the machine's,
+                                                 the synth against the machine's block, the 29 bookings
+                                                 (9 + 17 + 3) non-silent and deterministic, the Timer A
+                                                 ISR and its rate, the render verb and its refusals
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

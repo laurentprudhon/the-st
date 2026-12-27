@@ -560,17 +560,51 @@ public sealed class TrackerEngine
 {
     readonly SoundTrackerDriver _driver;
     readonly byte[] _ram;
+    readonly ReadOnlyMemory<byte> _body;
+    readonly uint _bodyBase;
     byte _d1;
+    int _effectVoice = -1;
 
     public TrackerEngine(SoundTrackerDriver driver)
+        : this(driver, ReadOnlyMemory<byte>.Empty, 0)
+    {
+    }
+
+    /// <summary>
+    /// The engine with the body image around the driver: the timer lanes' byte streams live outside
+    /// the 8 070-byte region (the body's own data, at absolute addresses — <c>0x3FB72</c> and its two
+    /// neighbours on the first title), so the Timer A ISR reads them through the body window while
+    /// the region's own bytes are the engine's mutable state. Without a body only the region is
+    /// readable and a stream pointer outside it is refused by name (#561).
+    /// </summary>
+    public TrackerEngine(SoundTrackerDriver driver, ReadOnlyMemory<byte> body, uint bodyBase)
     {
         ArgumentNullException.ThrowIfNull(driver);
         _driver = driver;
         _ram = driver.Bytes.ToArray();
+        _body = body;
+        _bodyBase = bodyBase;
     }
 
     /// <summary>The driver's 8 070 bytes as the engine's state (mutated as the engine runs).</summary>
     public byte[] State => _ram;
+
+    /// <summary>The engine's mode byte: 0 stopped, 1 music, 2 timer effect armed, $FF muted; a high bit set means busy.</summary>
+    public int Mode => _ram[TrackerLayout.EngineMode];
+
+    /// <summary>The voice the last effect booking was applied to (0, 1 or 2) — <c>sound_play</c>'s <c>d6</c>: 2 for the alternate voice, else the toggle.</summary>
+    public int EffectVoice { get => _effectVoice; private set => _effectVoice = value; }
+
+    /// <summary>
+    /// True while the last effect booking's voice still holds its note: <c>sound_apply_channel</c> and
+    /// the one-shot's own <c>bset.b #7,24(a6)</c> set the voice's flag bit 7, and the release's end or
+    /// <c>sound_voice_mute</c> clears it again — the engine's own word for "the effect is over".
+    /// </summary>
+    public bool EffectSounding =>
+        EffectVoice >= 0 && (_ram[TrackerLayout.PsgStructs + (EffectVoice * TrackerLayout.PsgStructBytes) + 0x18] & 0x80) != 0;
+
+    /// <summary>True when all three channels have ended (<c>sound_channels_active</c>, the word at 0x36C82, reads 0).</summary>
+    public bool Finished => (_ram[TrackerLayout.EngineState] | _ram[TrackerLayout.EngineState + 1]) == 0;
 
     /// <summary>sound_play: start the booking (0..28) — command 0 music, 1 effect, 2 timer effect.</summary>
     public ImmutableArray<TrackerRegisterWrite> Play(int booking, int replayFlag)
@@ -599,6 +633,7 @@ public sealed class TrackerEngine
                 }
             }
 
+            EffectVoice = d6;
             int a6 = TrackerLayout.PsgStructs + (d6 * TrackerLayout.PsgStructBytes);
             int param = Word(a0 + 2);
             int a5 = TrackerLayout.Effects + (param * TrackerLayout.EffectBytes);
@@ -691,6 +726,96 @@ public sealed class TrackerEngine
         SoundUpdateChannels(writes);
         return writes.ToImmutable();
     }
+
+    /// <summary>
+    /// <c>sound_timer_isr</c> (0x00036C0E): the Timer A interrupt's one event. It reads the byte the
+    /// cell <c>sound_timer_psg_cell</c> points at and steps the cell; a non-zero byte indexes the
+    /// three 1 024-byte lanes at <c>0x373B8 + byte × 4</c> (lane 0 channel A's level, lane 1 channel
+    /// B's, lane 2 channel C's — two of its 256 entries write R13 instead) and each lane's longword
+    /// is a selected register in byte 2 and its data in byte 4 as the bus reads a long at $FF8800
+    /// (the even bytes select and write; the odd bytes are the YM's void aliases). A zero byte ends
+    /// the stream: replay flag 0 stops the timer (the shadow TACR cleared, the engine back to mode
+    /// 0), a non-zero replay flag reloads the cell from <c>sound_timer_stream</c>.
+    /// </summary>
+    public ImmutableArray<TrackerRegisterWrite> TimerInterrupt()
+    {
+        var writes = ImmutableArray.CreateBuilder<TrackerRegisterWrite>();
+        uint cell = Long(TrackerLayout.TimerPsgCell);
+        byte index = ReadByteAt(cell);
+
+        if (index == 0)
+        {
+            if (_ram[TrackerLayout.ReplayFlag] == 0)
+            {
+                _ram[TrackerLayout.Tacr] = 0;
+                _ram[TrackerLayout.EngineMode] = 0;
+                return writes.ToImmutable();
+            }
+
+            WriteLong(TrackerLayout.TimerPsgCell, Long(TrackerLayout.TimerStreamPointer));
+            return writes.ToImmutable();
+        }
+
+        WriteLong(TrackerLayout.TimerPsgCell, cell + 1);
+        for (int lane = 0; lane < 3; lane++)
+        {
+            int at = TrackerLayout.TimerPsgTable + (lane * TrackerLayout.TimerPsgLaneBytes) + (index * 4);
+            uint entry = Long(at);
+            writes.Add(new TrackerRegisterWrite((byte)(entry >> 24), (byte)(entry >> 8)));
+        }
+
+        return writes.ToImmutable();
+    }
+
+    /// <summary>
+    /// One byte of the engine's address space: the region's own mutable state when the address is
+    /// inside it, the body window otherwise. A pointer outside both is refused by name.
+    /// </summary>
+    public byte ReadByteAt(uint address)
+    {
+        if (address >= TrackerLayout.OriginalBase && address < TrackerLayout.OriginalBase + TrackerLayout.RegionBytes)
+        {
+            return _ram[address - TrackerLayout.OriginalBase];
+        }
+
+        if (!_body.IsEmpty && address >= _bodyBase && (long)address - _bodyBase < _body.Length)
+        {
+            return _body.Span[(int)(address - _bodyBase)];
+        }
+
+        throw new InvalidDataException(
+            $"the engine reads address 0x{address.ToString("X6", CultureInfo.InvariantCulture)}, outside the driver region 0x{TrackerLayout.OriginalBase.ToString("X6", CultureInfo.InvariantCulture)}–0x{(TrackerLayout.OriginalBase + TrackerLayout.RegionBytes).ToString("X6", CultureInfo.InvariantCulture)}{(_body.IsEmpty ? " and with no body image supplied" : $" and the {_body.Length}-byte body image at 0x{_bodyBase.ToString("X6", CultureInfo.InvariantCulture)}")}");
+    }
+
+    /// <summary>
+    /// The rate the MFP's Timer A interrupts at for a control byte (<c>sound_tacr</c>: bits 3–0 pick
+    /// the prescaler — 1 = /4, 2 = /10, 3 = /16, 4 = /50, 5 = /64, 6 = /100, 7 = /200, 0 = stopped) and
+    /// a reload (<c>sound_tadr</c>, 0 = 256), from the MFP's own 2.4576 MHz clock: 0 when stopped.
+    /// </summary>
+    public static double TimerRate(int tacr, int tadr)
+    {
+        int divider = TimerDivider(tacr);
+        if (divider == 0)
+        {
+            return 0;
+        }
+
+        int count = tadr == 0 ? 256 : tadr;
+        return 2_457_600.0 / divider / count;
+    }
+
+    /// <summary>The Timer A prescaler a control byte's low three bits name; 0 for stopped (or an event-count mode).</summary>
+    public static int TimerDivider(int tacr) => (tacr & 0x0F) switch
+    {
+        1 => 4,
+        2 => 10,
+        3 => 16,
+        4 => 50,
+        5 => 64,
+        6 => 100,
+        7 => 200,
+        _ => 0,
+    };
 
     /// <summary>Render a song: its booking's Play, then <paramref name="ticks"/> ticks.</summary>
     public static TrackerSongRender RenderSong(SoundTrackerDriver driver, int song, int ticks)

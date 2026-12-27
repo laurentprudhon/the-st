@@ -24,6 +24,11 @@ public static partial class Cli
             return AssetSndhDecode(arguments[2], ParseAssetOptions(arguments, 3));
         }
 
+        if (kind == "sndh" && arguments.Count >= 3 && arguments[1] == "render")
+        {
+            return AssetSndhRender(arguments[2], ParseAssetOptions(arguments, 3));
+        }
+
         string path = arguments[1];
         Dictionary<string, string> options = ParseAssetOptions(arguments, 2);
         return kind switch
@@ -69,6 +74,7 @@ public static partial class Cli
             if (name is not ("width" or "height" or "planes" or "layout" or "count" or "offset" or "palette"
                 or "first-word" or "png" or "write" or "init" or "exit" or "play" or "title" or "composer" or "png-roundtrip"
                 or "player" or "song" or "frames"
+                or "body" or "booking" or "replay" or "max-frames" or "wav" or "wavs" or "catalogue"
                 or "tileset" or "tile-bytes" or "tile-width" or "tile-height" or "map" or "cols" or "rows"
                 or "cell" or "scale" or "index-mask" or "rows-out"))
             {
