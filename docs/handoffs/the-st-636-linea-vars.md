@@ -12,7 +12,7 @@
 > `f74034e6b19a00e261dc8c22c62240a2e4bfdf5405bb5b558ea87a558f5c960d`; `compile --verify`
 > `equal: true`; census 54 521 instructions / 54 171 statements / 1 283 functions, declarations
 > **21 enums / 505 enumerators**. Record: `docs/handoffs/the-st-636-after-linea-vars.md`.
-> Ticket closed; PR #643.
+> Ticket closed; PR #643, merged on `main` as **`d4bb002f08ec6bd07cc6f35c1ecfa69456217dbd`**.
 
 ## Next ticket
 
