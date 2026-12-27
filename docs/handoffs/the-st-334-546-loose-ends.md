@@ -1,11 +1,11 @@
 # #334, #335, #415, #546 — the loose ends after the sittings — closed
 
-> **Closing state written 2026-12-26 on the batch branch `334-546-loose-ends` `1366d166` (PR #608,
+> **Closing state written 2026-12-26 on the batch branch `334-546-loose-ends` `5bdd144f` (PR #608,
 > host `7aecd6e9d21c`)**: all four tickets are done. The record is
 > `docs/handoffs/the-st-334-546-after-loose-ends.md`. The next ticket is **#603**, briefed in
 > `docs/handoffs/the-st-603-monitor-geometry.md`. The merge sha lands as a post-merge docs follow-up.
 
-| ticket | outcome on `1366d166` |
+| ticket | outcome on `5bdd144f` |
 |---|---|
 | **#335** | **closed** (no commit): `e6869d4` + `check-trace` 1 ok stand; the re-taken 14 000-frame boot (Release) never reaches the desktop — `pc=e13ca2`, `peek 00007c = 00E00C1A`, EmuTOS console idle — the Dec-14 hang reading moved with 101 machine commits since `e6869d4`; the image fails in Hatari/Steem too (owner, 2026-12-14) |
 | **#546** | **landed** `b6d8965d`: `ArmPacer` / `arm_ladder` pace the arming one rung per debugger confirmation in both drivers, bounded wait, `ERROR:` aborts, `arm-failed` + exit 4; self-check 22 → 32 ok, `check-probe` 49 ok; live 85-rung ladder 85 shots, `timedOut` false, `swapped` true (197.7 s) |
@@ -22,10 +22,11 @@
   re-reads the store at every `images` ask; `StoreJson` omits `tos` rows; `disk-insert` refuses a TOS
   image by name; `Program.cs` passes the spool into `Describe`. Docs: `design/host-layer.md` §2.1, §8, §9.
 - **`design/machine-debugging.md` §4.3 / §4.3b**: the paced arming sentence and exit 4.
-- **The gate** (`scripts/validate.sh`, stamp `runs/20261227T075519Z` on the clean tree `1366d166`):
-  **3145 ok, 1 FAIL** — the one red row is `G8` (12.75 ms of 20.03, budget 11.50), the box's reading
-  under sibling gates (load 3–6; 10.97 ms at load ~1.2 on the same machine code, 12.68 / 12.76 ms
-  isolated); `volume` is green (`check-volume` 64 ok, the `#599` fix `b365462c` via #588).
+- **The gate** (`scripts/validate.sh`, stamp `runs/20261227T090358Z` on the clean tree `5bdd144f`):
+  **3147 ok, 1 FAIL** — the one red row is `G8` (12.56 ms of 20.03, budget 11.50), the box's reading
+  under sibling sessions (load 1.3–5.6; 10.97 ms at load ~1.2 on the same machine code, 11.89 ms on
+  the parent `7f937f10` at load 2.1, 12.25–12.76 ms isolated on this tree); `volume` is green
+  (`check-volume` 64 ok, the `#599` fix `b365462c` via #588).
 
 ## Residue (not this batch's)
 
