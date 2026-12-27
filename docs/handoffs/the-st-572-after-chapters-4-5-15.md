@@ -33,8 +33,8 @@ keeps the register-level detail chapter 5 is the one chapter for.
   #575 landed before the PR opened and #573 before the merge, so the page was rebuilt on the
   merged markdown and the README counts moved to 3 163.
 - `the-st-software` PR #30 merged as `0e3ca5b` (`Merge #572: Chapters 4, 5 and 15: …`).
-- `the-st` docs commit on `origin/main` — this record, the closing brief and the-st-572's
-  predecessor's pointers (docs only; the source content address below is unchanged).
+- `the-st` docs commit `bfc38ff4` on `origin/main` — this record and the brief rewritten as the
+  closing state (docs only, two files; the source content address below is unchanged).
 
 ## the bar, before and after
 
