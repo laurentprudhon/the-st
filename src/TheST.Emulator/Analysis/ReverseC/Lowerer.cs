@@ -151,7 +151,7 @@ public static class Lowerer
         RPlacementKind.AddressRegister => RegisterNameOf(place.Register),
         RPlacementKind.StackSlot => RegisterNameOf(place.Register) + (place.Offset >= 0 ? " + " : " - ") +
                                     Math.Abs(place.Offset).ToString(CultureInfo.InvariantCulture),
-        RPlacementKind.Flag => place.Flag ?? "flag",
+        RPlacementKind.Flag => "sr." + (place.Flag ?? "flag"),
         _ => "?"
     };
 
@@ -271,7 +271,7 @@ public static class Lowerer
             case RPlacementKind.Flag:
                 if (!isParameter)
                 {
-                    FailAt(env, line, $"flag '{name}' is only a function parameter (out bool {name} @ flag)");
+                    FailAt(env, line, $"flag '{name}' is only a function parameter (out bool {name} @ sr.<bit>)");
                 }
 
                 if (type.Kind != ReverseCTypeKind.Bool)
@@ -281,7 +281,7 @@ public static class Lowerer
 
                 if (place.Flag is not ("c" or "v" or "z" or "n" or "x"))
                 {
-                    FailAt(env, line, $"flag '{place.Flag}' does not exist: the flags are c, v, z, n, x");
+                    FailAt(env, line, $"flag '{place.Flag}' does not exist: the flags are sr.c, sr.v, sr.z, sr.n, sr.x");
                 }
 
                 if (isArray)
@@ -340,8 +340,10 @@ public static class Lowerer
             declaration.IsUntil, line, isParameter: false, mode: "local", env);
         if (binding.Place.Kind == RPlacementKind.Flag)
         {
-            FailAt(env, line, $"flag '{binding.Name}' is only a function parameter (out bool {binding.Name} @ flag)");
+            FailAt(env, line, $"flag '{binding.Name}' is only a function parameter (out bool {binding.Name} @ sr.<bit>)");
         }
+
+        ValidateByteView(binding, env);
 
         if (env.Bindings.TryGetValue(binding.Name, out Binding? sameName))
         {
@@ -378,6 +380,42 @@ public static class Lowerer
         }
 
         env.Bindings[binding.Name] = binding;
+    }
+
+    /// <summary>The bytes a stack parameter occupies: a 1-byte parameter is passed in a 2-byte promoted slot.</summary>
+    static int ParameterSlotBytes(Binding parameter) => parameter.ElementBytes == 1 ? 2 : parameter.ElementBytes;
+
+    /// <summary>
+    /// A local named <c>&lt;param&gt;_b&lt;k&gt;</c> is a byte view of the parameter <c>param</c>
+    /// and must sit k bytes into that parameter's slot, fitting inside it; the same name outside the
+    /// parameter's bytes is refused (§5.5.3). A local with any other name may still reuse the
+    /// parameter area (the tail-call slot of #614).
+    /// </summary>
+    static void ValidateByteView(Binding binding, LowerEnv env)
+    {
+        if (binding.IsParameter || binding.Place.Kind != RPlacementKind.StackSlot)
+        {
+            return;
+        }
+
+        int marker = binding.Name.LastIndexOf("_b", StringComparison.Ordinal);
+        if (marker <= 0 ||
+            !int.TryParse(binding.Name[(marker + 2)..], NumberStyles.None, CultureInfo.InvariantCulture, out int ordinal) ||
+            !env.Bindings.TryGetValue(binding.Name[..marker], out Binding? named) || !named.IsParameter ||
+            named.Place.Kind != RPlacementKind.StackSlot)
+        {
+            return;
+        }
+
+        int bytes = ParameterSlotBytes(named);
+        int total = binding.ElementBytes * Math.Max(1, binding.IsArray ? binding.ArrayCount : 1);
+        if (named.Place.Register != binding.Place.Register || ordinal <= 0 ||
+            binding.Place.Offset != named.Place.Offset + ordinal ||
+            binding.Place.Offset + total > named.Place.Offset + bytes)
+        {
+            FailAt(env, binding.Line,
+                $"'{binding.Name}' is a byte view of parameter '{named.Name}' but does not fit its bytes ({LocationText(named.Place)} + {bytes})");
+        }
     }
 
     static IEnumerable<RStmt> FlattenStatements(ImmutableArray<RStmt> statements)
@@ -418,7 +456,7 @@ public static class Lowerer
         }
 
         return env.Consts.ContainsKey(name) || env.StructSizes.ContainsKey(name) ||
-               MachineObjects.TryParseRegister(name, out _, out _, out _, out _) || MachineObjects.IsFlag(name);
+               MachineObjects.TryParseRegister(name, out _, out _, out _, out _);
     }
 
     /// <summary>Reset the function's binding scope: parameters bound, frame pre-scanned, uses and result checked.</summary>
@@ -2274,11 +2312,6 @@ public static class Lowerer
     {
         if (expr is RIdent ident)
         {
-            if (MachineObjects.IsFlag(ident.Name))
-            {
-                Fail(env, $"'{ident.Name}' is a flag, not an operand");
-            }
-
             if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
             {
                 if (binding.IsArray)
@@ -2300,6 +2333,11 @@ public static class Lowerer
 
                 return new Resolved(boundOperand, binding.ElementBytes, binding.Type, boundMemory, boundRegister,
                     SizeCodeOfBytes(binding.ElementBytes), binding.Signed);
+            }
+
+            if (MachineObjects.IsFlag(ident.Name))
+            {
+                Fail(env, $"'{ident.Name}' is a flag, not an operand; a flag is written sr.{ident.Name}");
             }
 
             if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int aliasSize, out ReverseCType type))
@@ -2463,11 +2501,6 @@ public static class Lowerer
     {
         if (expr is RIdent ident)
         {
-            if (MachineObjects.IsFlag(ident.Name))
-            {
-                Fail(env, $"'{ident.Name}' is a flag, not an assignment target");
-            }
-
             if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
             {
                 if (binding.IsArray)
@@ -2486,6 +2519,11 @@ public static class Lowerer
                     IsDataReg: dataRegister, IsAddrReg: addressRegister, IsMemory: boundMemory, binding.Signed,
                     binding.TypeText, ident.Name, binding.Type, IsRawAlias: false, IsBareRegister: false,
                     Register: binding.Place.Register);
+            }
+
+            if (MachineObjects.IsFlag(ident.Name))
+            {
+                Fail(env, $"'{ident.Name}' is a flag, not an assignment target; a flag is written sr.{ident.Name}");
             }
 
             if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out int register, out int aliasSize, out ReverseCType type))
@@ -2736,7 +2774,7 @@ public static class Lowerer
     {
         if (flag is not ("c" or "v" or "z" or "n" or "x"))
         {
-            Fail(env, $"sr.{flag} is not a flag: the flags are c, v, z, n, x");
+            Fail(env, $"sr.{flag} is not a flag: the flags are sr.c, sr.v, sr.z, sr.n, sr.x");
         }
 
         if (!TryEvalValue(value, env, false, out long flagValue) || flagValue is not (0 or 1))

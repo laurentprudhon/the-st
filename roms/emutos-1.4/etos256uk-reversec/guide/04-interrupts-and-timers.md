@@ -63,11 +63,11 @@ programs have installed, and loads the palette if a new one was requested **(sta
 
 ```c
 u32 _int_vbl() uses(_blink, _detect_monitor_change, _flopvbl) @ 0x00E0075E {
-  (*(u32*)0x0466)++;  // 0x00E0075E  addq.l #1,$00000466  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
-  (*(u16*)0x0452)--;  // 0x00E00762  subq.w #1,$00000452  ; _vblsem (~tosvars.ld:56 _vblsem         = 0x452;        /* if > 0, the VBL routine is executed */)
+  (*(u32*)FRCLOCK)++;  // 0x00E0075E  addq.l #1,$00000466  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
+  (*(u16*)VBLSEM)--;  // 0x00E00762  subq.w #1,$00000452  ; _vblsem (~tosvars.ld:56 _vblsem         = 0x452;        /* if > 0, the VBL routine is executed */)
   if (sr.mi) goto L_00E00802;  // 0x00E00766  bmi.w $00E00802
   movem_l_from(0x7FFF, *(u32*)(--sp));  // 0x00E0076A  movem.l d0/d1/d2/d3/d4/d5/d6/d7/a0/a1/a2/a3/a4/a5/a6,-(sp)
-  (*(u32*)0x0462)++;  // 0x00E0076E  addq.l #1,$00000462  ; _vbclock (~tosvars.ld:61 _vbclock        = 0x462;        /* number of VBL routines executed */)
+  (*(u32*)VBCLOCK)++;  // 0x00E0076E  addq.l #1,$00000462  ; _vbclock (~tosvars.ld:61 _vbclock        = 0x462;        /* number of VBL routines executed */)
   jsr(_detect_monitor_change);  // 0x00E00772  jsr $FFE0AD90
   jsr(_blink);  // 0x00E00778  jsr $FFE0C1F6
 ```

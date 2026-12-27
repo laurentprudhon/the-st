@@ -35,16 +35,16 @@ void _xbiostrap() uses(xbios_ent, xbios_vecs) @ 0x00E00BC0 {
   d1 = *(u16*)xbios_ent;  // 0x00E00BC0  move.w $FFE0183A,d1
   lea(xbios_vecs, a0);  // 0x00E00BC6  lea $FFE0183C,a0
 L_00E00BCC:
-  a1 = *(u32*)0x04A2;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
+  a1 = *(u32*)SAVPTR;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
   pop(d0w);  // 0x00E00BD0  move.w (sp)+,d0
   *(u16*)(--a1) = d0;  // 0x00E00BD2  move.w d0,-(a1)
   pop(*(u32*)(--a1));  // 0x00E00BD4  move.l (sp)+,-(a1)
-  sr = test(*(u16*)0x059E);  // 0x00E00BD6  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
+  sr = test(*(u16*)LONGFRAME);  // 0x00E00BD6  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
   if (sr.eq) goto.s L_00E00BDE;  // 0x00E00BDA  beq.s $00E00BDE
   pop(*(u16*)(--a1));  // 0x00E00BDC  move.w (sp)+,-(a1)
 L_00E00BDE:
   movem_l_from(0xF8F8, *(u32*)(--a1));  // 0x00E00BDE  movem.l d3/d4/d5/d6/d7/a3/a4/a5/a6/a7,-(a1)
-  *(u32*)0x04A2 = a1;  // 0x00E00BE2  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
+  *(u32*)SAVPTR = a1;  // 0x00E00BE2  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
   btst(0x0D, d0l);  // 0x00E00BE6  btst.l #13,d0
   if (sr.ne) goto.s L_00E00BEE;  // 0x00E00BEA  bne.s $00E00BEE
   move_from_usp(sp);  // 0x00E00BEC  move.l usp,a7
@@ -60,15 +60,15 @@ L_00E00BEE:
   a0 = *(u32*)a0;  // 0x00E00BFE  movea.l (a0),a0
   jsr(a0);  // 0x00E00C00  jsr (a0)
 L_00E00C02:
-  a1 = *(u32*)0x04A2;  // 0x00E00C02  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
+  a1 = *(u32*)SAVPTR;  // 0x00E00C02  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
   movem_l_to(0xF8F8, *(u32*)(a1++));  // 0x00E00C06  movem.l (a1)+,d3/d4/d5/d6/d7/a3/a4/a5/a6/a7
-  sr = test(*(u16*)0x059E);  // 0x00E00C0A  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
+  sr = test(*(u16*)LONGFRAME);  // 0x00E00C0A  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
   if (sr.eq) goto.s L_00E00C12;  // 0x00E00C0E  beq.s $00E00C12
   push(*(u16*)(a1++));  // 0x00E00C10  move.w (a1)+,-(sp)
 L_00E00C12:
   push(*(u32*)(a1++));  // 0x00E00C12  move.l (a1)+,-(sp)
   push(*(u16*)(a1++));  // 0x00E00C14  move.w (a1)+,-(sp)
-  *(u32*)0x04A2 = a1;  // 0x00E00C16  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
+  *(u32*)SAVPTR = a1;  // 0x00E00C16  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
 }
 ```
 
@@ -135,9 +135,12 @@ A function that writes an argument back lists it `out` or `inout` in its head; a
 argument is declared as a local at its first use (chapter 8's `_mfpint` and chapter 9's
 `_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
 slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
-`_xmalloc`, `tree` and `obj` in `_just_draw`; 1 361 of the 1 909 slot locals carry such a name,
-and the remaining 548 keep the positional `arg_XX` form **(static)**. The head parameters add
-153 more slots (96 named, 57 positional) across 93 function heads. The trap entries themselves are the exception: `_biostrap`,
+`_xmalloc`, `tree` and `obj` in `_just_draw` — or a byte view of the parameter's bytes
+(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 577 of the 1 909 slot
+locals carry such a name, and the remaining 332 keep the positional `arg_XX` form **(static)**.
+The head parameters add
+174 more slots (105 named at their own width, 50 positional, and the 19 read-only byte-view
+parameters of #624) across 94 function heads. The trap entries themselves are the exception: `_biostrap`,
 `_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
 processor's, not the C calling convention's **(static)**.
 
@@ -146,6 +149,6 @@ The VDI and AES entries arrive by `trap #2` and are covered in chapter 10.
 
 ![Reading the stack slots](schemas/19-stack-slots.svg)
 
-*Figure 7.3 — entry-relative stack slots, the running sp delta that rebases each use, frame offsets, and the measured reasons 548 slots keep arg_XX.*
+*Figure 7.3 — entry-relative stack slots, the running sp delta that rebases each use, frame offsets, and the measured reasons 332 slots keep arg_XX.*
 
 

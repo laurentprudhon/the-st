@@ -20,19 +20,26 @@ settled, what is not, and where a reader can check either.
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
-  at their entry-relative positions: 93 function heads carry 153 `out`/`inout` parameters and
-  1 909 read-only slot locals are declared at first use. Since #622, 1 361 of those slots carry
+  at their entry-relative positions: 94 function heads carry 155 `out`/`inout` parameters and
+  1 909 read-only slot locals are declared at first use. Since #623, 1 524 of those slots carry
   the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
-  `u32 amount @ sp + 4;`), and 548 keep the positional `arg_XX` form. #618 raised the count from
+  `u32 amount @ sp + 4;`); #624 adds 21 byte views named `<param>_b<k>` (with the parameter itself
+  declared in the head: `_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;`) and the
+  32 slots whose source parameter is called `x`, `n` or `c`, so 1 577 carry a name and 332 keep the
+  positional `arg_XX` form. #618 raised the count from
   1 200 by fixing the signature reader (35 functions whose brace is on the next line, typedef'd
   types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
   two widths sharing the slot, and matching 25 static C functions to their source by stack
-  signature and named calls (`_just_draw`, `_menu_select`, `_win_blt`, `_execute`, …).
-- **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic` and
-  `Trap2Opcode` are enums in the declarations, derived from `include/cookie.h`, `tosvars.ld` and
-  the trap entries; the statements spell the cookie writes, the memory-validity checks and the
-  `TRAP #2` opcode tests with those names, and 20 `MCH_`/`VDO_` comparisons spell the machine and
-  video type tests (`MCH_STE`, `MCH_MSTE`, `MCH_TT`, `MCH_FALCON`, `VDO_STE`, …). The unnamed entry
+  signature and named calls (`_just_draw`, `_menu_select`, `_win_blt`, `_execute`, …). #623
+  matched 79 more sub_ heads — 62 tree-unique static C functions on their stack slots, call
+  sets (through inlined statics and source macros), data symbols and strings, 3 through a matched
+  caller's callees, and 14 emitted copies of the static inline `strcpy` of `include/string.h`.
+- **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic`,
+  `Trap2Opcode` and `TosSysvar` are enums in the declarations, derived from `include/cookie.h`,
+  `tosvars.ld` and the trap entries; the statements spell the cookie writes, the memory-validity
+  checks, the `TRAP #2` opcode tests and the low-memory system-variable addresses with those names
+  (chapter 11), and 20 `MCH_`/`VDO_` comparisons spell the machine and video type tests (`MCH_STE`,
+  `MCH_MSTE`, `MCH_TT`, `MCH_FALCON`, `VDO_STE`, …). The unnamed entry
   at `0x00E1ECF8` is `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`; 25 static C
   functions matched by signature and calls took their source names too (`_flopcmd`, `_just_draw`,
   `_menu_select`, `_win_blt`, `_execute`, …).
@@ -42,7 +49,7 @@ settled, what is not, and where a reader can check either.
 
 ![The residue, measured](schemas/20-residue-census.svg)
 
-*Figure 12.1 — the body stack-slot declarations and what the 548 positional slots are; the 246 generated function names beside them.*
+*Figure 12.1 — the body stack-slot declarations and what the 332 positional slots are; the 167 generated function names beside them.*
 
 ## What is not settled
 
@@ -60,11 +67,15 @@ settled, what is not, and where a reader can check either.
   are mixed code-like or index data. No byte is named: the seed a range would need (a computed
   pointer, a resource reference) is not in the symbol table. Each range is a candidate for a
   seed, a declaration or a reasoned note.
-- **Unnamed functions.** 246 of the recovered function entries have generated names — 244
+- **Unnamed functions.** 167 of the recovered function entries have generated names — 165
   sub_… entries and 2 run_… entries — rather than a symbol: they are code the CFG reached through
-  an address in a data table, a jump or a branch, not through the `.sym`. The 25 functions matched
-  in #618 took their source names (`_just_draw`, `_win_blt`, `_execute`, …); the rest are static
-  C functions or assembly local entries with no symbol the build carries. The 143 continuation
+  an address in a data table, a jump or a branch, not through the `.sym`. 104 static C
+  functions matched in #618/#623 took their source names (`_just_draw`, `_win_blt`, `_execute`,
+  `_flopio`, `_iorec`, …); the rest are static C functions or assembly local entries with no
+  symbol the build carries. #623 named 79 of them (62 tree-unique on slots and calls, 3 through
+  a matched caller, 14 `strcpy` inline copies); 165 remain — 26 assembly entries, 13 with no
+  slot or call evidence, 31 with no matching source function, 79 ambiguous, and 16 unique in
+  their translation unit but not across the tree. The 143 continuation
   heads — runs that start after a gap (a table or an unknown span) — carry their owner's name
   since #622 (`_main_cont`, `meminit_cont`, `_settime_cont`; a second continuation of one
   function is `<owner>_cont_2`), the owner being the function whose branch reaches the run, read
@@ -76,30 +87,32 @@ settled, what is not, and where a reader can check either.
   at a `.sym` address (a `T` row there would have named the entry), so no label is a
   source-named loop or branch target. Naming them is a reading of the surrounding code, not a
   machine fact; none of them is claimed here.
-- **Stack slots the machine code does not settle.** 559 raw `(sp + 0x…)` accesses remain in the
+- **Stack slots the machine code does not settle.** 551 raw `(sp + 0x…)` accesses remain in the
   statements: a slot addressed after a stack pointer change the analysis cannot know statically
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The 548 remaining `arg_XX` slots are positions, not meanings:
-  364 belong to the 244 unnamed sub_ functions, 62 to assembly functions, 53 to continuation
-  bodies (`<owner>_cont`); 28 had a source parameter called `x`, `n`, `c`, `v` or `z` (a
-  condition-code flag name in the notation); 17 are sub-word views inside one parameter; 13 lie
-  beyond the parameters (variadics, outgoing tail-call slots, frameless locals); the last 11 are
-  runtime helpers, header inlines and one width mismatch. Reading each body may still suggest a
+- **The names of the arguments.** The 332 remaining `arg_XX` slots are positions, not meanings:
+  196 belong to the 165 unnamed sub_ functions, 62 to assembly functions, 53 to continuation
+  bodies (`<owner>_cont`), 13 lie beyond the parameters (variadics, outgoing tail-call slots,
+  frameless locals) and 8 are runtime helpers, header inlines, width mismatches and residual
+  slots — the #623 residue less the 32 flag-named and 21 byte-view slots #624 named. Reading each body may still suggest a
   name; that is a later pass, not a machine fact. #622 read the last unread C signature
   (`LONG (*lookup_builtin(WORD argc, char **argv))(WORD, char **)`, `cli/cmdint.c:168`), which
-  named `_lookup_builtin`'s two arguments; the 17 sub-word views stay positional because a byte
-  inside a word or pointer parameter is a different stack slot than the parameter and the
-  notation has no byte-view spelling (a ruling, not a generator edit); the 28 flag-named slots
-  stay positional because `x`, `n`, `c`, `v` and `z` are condition-code registers in the
-  notation.
-- **The low memory variables.** They have names in the code's annotations (`_frclock`, `_vblsem`,
-  `_savptr`, `_colorptr` …) and appear as raw addresses in the statements; they are not declared
-  objects of the project, because they are not part of the image. A program that wants the names
-  must take them from the annotations or from the machine's own headers. Declaring them needs a
-  form that names an absolute RAM sysvar and adds no image byte to the rebuilt ROM (#622 left
-  this decision open rather than invent one).
+  named `_lookup_builtin`'s two arguments; #624 gave the bare flag letters back to the program
+  as ordinary identifiers (`x`, `n`, `c`, `v`, `z` are only flags as `sr.c`, `sr.v`, `sr.z`,
+  `sr.n`, `sr.x`) and spelled a byte inside a parameter `<param>_b<k>` with the parameter
+  declared in the head (`in u32 addr @ sp + 4`, its bytes `addr_b1`..`addr_b3`; a 1-byte
+  parameter occupies a 2-byte promoted slot, so `u8 b @ sp + 4` has `b_b1 @ sp + 5`).
+- **The low memory variables.** They are named since #625: the declarations carry `enum TosSysvar`
+  — 82 names for the addresses `tosvars.ld` names once (the linker symbol without its leading
+  underscore and upper-cased; `0x400` carries two symbols and keeps its raw number) — and the
+  statements address them by those constants (`d0 = *(u32*)RESVECTOR;`, `(*(u16*)VBLSEM)--;`,
+  `*(u16*)abs_l(BOOTDEV) = d0;`), 69 of the 82 names used across 267 statements. The name is a
+  constant, not a declared object: no byte is added to the rebuilt ROM, and the `tosvars.ld`
+  symbol stays in the annotation beside each statement. The remaining low addresses are the
+  Line-A block (`lineavars.S`), whose labels are offsets from a block base rather than fixed
+  addresses — a second table with its own rule, left open.
 - **The guide's coverage.** Part II walks the main paths — boot, trap dispatch, BIOS, XBIOS,
   GEMDOS, the filesystem, VDI and AES — through the functions that carry the system's weight; the
   ROM also holds the printer, serial, RTC, SCC, MIDI and network-adjacent code (the Atari

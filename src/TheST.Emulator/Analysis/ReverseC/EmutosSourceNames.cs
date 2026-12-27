@@ -2522,6 +2522,263 @@ public static class EmutosSourceNames
         new(0x00E3B650, 4, 2, "argc"),
         new(0x00E3B650, 6, 4, "argv"),
         new(0x00E3B650, 10, 4, "redir"),
+        // 0x00E01770 _iorec  bios/xbios.c  static LONG iorec(WORD devno) {
+        new(0x00E01770, 4, 2, "devno"),
+        // 0x00E01A92 _acsi_begin  bios/acsi.c  static void acsi_begin(void) {
+        // 0x00E021F4 _blkdev_mediach  bios/blkdev.c  static LONG blkdev_mediach(WORD dev) {
+        new(0x00E021F4, 4, 2, "dev"),
+        // 0x00E02FA4 _igetregs  bios/clock.c  static void igetregs(void) {
+        // 0x00E0307C _isetdt  bios/clock.c  static void isetdt(ULONG dt) {
+        new(0x00E0307C, 4, 4, "dt"),
+        // 0x00E040FC _natfeats_inquire  bios/disk.c  static LONG natfeats_inquire(UWORD unit, ULONG *blocksize, ULONG *deviceflags, char *productname, UWORD stringlen) {
+        new(0x00E040FC, 4, 2, "unit"),
+        new(0x00E040FC, 6, 4, "blocksize"),
+        new(0x00E040FC, 10, 4, "deviceflags"),
+        new(0x00E040FC, 14, 4, "productname"),
+        new(0x00E040FC, 18, 2, "stringlen"),
+        // 0x00E04200 _OK_id  bios/disk.c  static int OK_id(const char *s) {
+        new(0x00E04200, 4, 4, "s"),
+        // 0x00E04626 _disk_init_one  bios/disk.c  static void disk_init_one(UWORD unit,LONG *devices_available) {
+        new(0x00E04626, 4, 2, "unit"),
+        new(0x00E04626, 6, 4, "devices_available"),
+        // 0x00E05774 _flop_init  bios/floppy.c  static void flop_init(WORD dev) {
+        new(0x00E05774, 4, 2, "dev"),
+        // 0x00E058A0 _floplock  bios/floppy.c  static void floplock(WORD dev) {
+        new(0x00E058A0, 4, 2, "dev"),
+        // 0x00E05C44 _flopio  bios/floppy.c  static WORD flopio(UBYTE *userbuf, WORD rw, WORD dev, WORD sect, WORD track, WORD side, WORD count) {
+        new(0x00E05C44, 4, 4, "userbuf"),
+        new(0x00E05C44, 8, 2, "rw"),
+        new(0x00E05C44, 10, 2, "dev"),
+        new(0x00E05C44, 12, 2, "sect"),
+        new(0x00E05C44, 14, 2, "track"),
+        new(0x00E05C44, 16, 2, "side"),
+        new(0x00E05C44, 18, 2, "count"),
+        // 0x00E0624E _flopio_ver  bios/floppy.c  static WORD flopio_ver(UBYTE *buf, WORD rw, WORD dev, WORD sect, WORD track, WORD side, WORD count) {
+        new(0x00E0624E, 4, 4, "buf"),
+        new(0x00E0624E, 8, 2, "rw"),
+        new(0x00E0624E, 10, 2, "dev"),
+        new(0x00E0624E, 12, 2, "sect"),
+        new(0x00E0624E, 14, 2, "track"),
+        new(0x00E0624E, 16, 2, "side"),
+        new(0x00E0624E, 18, 2, "count"),
+        // 0x00E08280 _push_ikbdiorec  bios/ikbd.c  static void push_ikbdiorec(ULONG value) {
+        new(0x00E08280, 4, 4, "value"),
+        // 0x00E08E00 _cprint_devices  bios/initinfo.c  static void cprint_devices(WORD dev) {
+        new(0x00E08E00, 4, 2, "dev"),
+        // 0x00E0BE9E _cursor_off  bios/vt52.c  static void cursor_off(void) {
+        // 0x00E0D068 _set_multiple_idxreg  bios/nova.c  static void set_multiple_idxreg(UWORD port, UBYTE startreg, UBYTE cnt, const UBYTE *values) {
+        new(0x00E0D068, 4, 2, "port"),
+        new(0x00E0D068, 6, 1, "startreg"),
+        new(0x00E0D068, 8, 1, "cnt"),
+        new(0x00E0D068, 10, 4, "values"),
+        // 0x00E0EA26 _conbrk  bdos/console.c  static void conbrk(int h) {
+        new(0x00E0EA26, 4, 2, "h"),
+        // 0x00E0EACE _conout  bdos/console.c  static void conout(int h, int ch) {
+        new(0x00E0EACE, 4, 2, "h"),
+        new(0x00E0EACE, 6, 2, "ch"),
+        // 0x00E0F4A6 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E0F4A6, 4, 4, "dest"),
+        new(0x00E0F4A6, 8, 4, "src"),
+        // 0x00E0F662 _makdnd  bdos/fsdir.c  static DND *makdnd(DND *p, FCB *fcb) {
+        new(0x00E0F662, 4, 4, "p"),
+        new(0x00E0F662, 8, 4, "fcb"),
+        // 0x00E11226 _xrw  bdos/fsio.c  static long xrw(int wrtflg, OFD *p, long len, char *ubufr) {
+        new(0x00E11226, 4, 2, "wrtflg"),
+        new(0x00E11226, 6, 4, "p"),
+        new(0x00E11226, 10, 4, "len"),
+        new(0x00E11226, 14, 4, "ubufr"),
+        // 0x00E1178C _opnfil  bdos/fsopnclo.c  static long opnfil(FCB *f, DND *dn, int mod) {
+        new(0x00E1178C, 4, 4, "f"),
+        new(0x00E1178C, 8, 4, "dn"),
+        new(0x00E1178C, 12, 2, "mod"),
+        // 0x00E1265C _reserve_blocks  bdos/proc.c  static void reserve_blocks(PD *p, MPB *mpb) {
+        new(0x00E1265C, 4, 4, "p"),
+        new(0x00E1265C, 8, 4, "mpb"),
+        // 0x00E12698 _alloc_env  bdos/proc.c  static char *alloc_env(ULONG flags, char *env) {
+        new(0x00E12698, 4, 4, "flags"),
+        new(0x00E12698, 8, 4, "env"),
+        // 0x00E12702 _alloc_tpa  bdos/proc.c  static UBYTE *alloc_tpa(ULONG flags,LONG needed,LONG *avail) {
+        new(0x00E12702, 4, 4, "flags"),
+        new(0x00E12702, 8, 4, "needed"),
+        new(0x00E12702, 12, 4, "avail"),
+        // 0x00E127A4 _init_pd_fields  bdos/proc.c  static void init_pd_fields(PD *p, char *tail, long max, char *envptr) {
+        new(0x00E127A4, 4, 4, "p"),
+        new(0x00E127A4, 8, 4, "tail"),
+        new(0x00E127A4, 12, 4, "max"),
+        new(0x00E127A4, 16, 4, "envptr"),
+        // 0x00E127EC _init_pd_files  bdos/proc.c  static void init_pd_files(PD *p) {
+        new(0x00E127EC, 4, 4, "p"),
+        // 0x00E12E78 _tikfrk  bdos/time.c  static void tikfrk(int n) {
+        new(0x00E12E78, 4, 2, "n"),
+        // 0x00E18C30 _linea_color  vdi/vdi_line.c  static UWORD linea_color(void) {
+        // 0x00E18C5C _lineA2Attrib  vdi/vdi_line.c  static void lineA2Attrib(VwkAttrib *attr) {
+        new(0x00E18C5C, 4, 4, "attr"),
+        // 0x00E1987C _do_circ  vdi/vdi_line.c  static void do_circ(Vwk * vwk, WORD cx, WORD cy) {
+        new(0x00E1987C, 4, 4, "vwk"),
+        new(0x00E1987C, 8, 2, "cx"),
+        new(0x00E1987C, 10, 2, "cy"),
+        // 0x00E1ABF8 _tick_int  vdi/vdi_misc.c  static void tick_int(int u) {
+        new(0x00E1ABF8, 4, 2, "u"),
+        // 0x00E1AD4C _gloc_key  vdi/vdi_mouse.c  static WORD gloc_key(void) {
+        // 0x00E1BECC _output_text  vdi/vdi_text.c  static void output_text(Vwk *vwk, WORD count, WORD *str, WORD width, JUSTINFO *justified) {
+        new(0x00E1BECC, 4, 4, "vwk"),
+        new(0x00E1BECC, 8, 2, "count"),
+        new(0x00E1BECC, 10, 4, "str"),
+        new(0x00E1BECC, 14, 2, "width"),
+        new(0x00E1BECC, 16, 4, "justified"),
+        // 0x00E1F4DC _perform_untop  aes/gemctrl.c  static void perform_untop(WORD wh) {
+        new(0x00E1F4DC, 4, 2, "wh"),
+        // 0x00E201B4 _fm_strbrk  aes/gemfmalt.c  static char *fm_strbrk(OBJECT *start,WORD maxnum,WORD maxlen,char *alert, WORD *pnum,WORD *plen) {
+        new(0x00E201B4, 4, 4, "start"),
+        new(0x00E201B4, 8, 2, "maxnum"),
+        new(0x00E201B4, 10, 2, "maxlen"),
+        new(0x00E201B4, 12, 4, "alert"),
+        new(0x00E201B4, 16, 4, "pnum"),
+        new(0x00E201B4, 20, 4, "plen"),
+        // 0x00E205FC _find_obj  aes/gemfmlib.c  static WORD find_obj(OBJECT *tree, WORD start_obj, WORD which) {
+        new(0x00E205FC, 4, 4, "tree"),
+        new(0x00E205FC, 8, 2, "start_obj"),
+        new(0x00E205FC, 10, 2, "which"),
+        // 0x00E20BE8 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E20BE8, 4, 4, "dest"),
+        new(0x00E20BE8, 8, 4, "src"),
+        // 0x00E20CF0 _fs_back  aes/gemfslib.c  static char *fs_back(char *pstr, char *pend) {
+        new(0x00E20CF0, 4, 4, "pstr"),
+        new(0x00E20CF0, 8, 4, "pend"),
+        // 0x00E20D52 _fs_pspec  aes/gemfslib.c  static char *fs_pspec(char *pstr, char *pend) {
+        new(0x00E20D52, 4, 4, "pstr"),
+        new(0x00E20D52, 8, 4, "pend"),
+        // 0x00E20D9A _set_mask  aes/gemfslib.c  static void set_mask(char *mask, char *path) {
+        new(0x00E20D9A, 4, 4, "mask"),
+        new(0x00E20D9A, 8, 4, "path"),
+        // 0x00E22F70 _gsx_ncode  aes/gemgsxif.c  static void gsx_ncode(WORD code, WORD n, WORD m) {
+        new(0x00E22F70, 4, 2, "code"),
+        new(0x00E22F70, 6, 2, "n"),
+        new(0x00E22F70, 8, 2, "m"),
+        // 0x00E237AC _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E237AC, 4, 4, "dest"),
+        new(0x00E237AC, 8, 4, "src"),
+        // 0x00E243AA _post_mouse  aes/geminput.c  static void post_mouse(AESPD *pd, WORD x, WORD y) {
+        new(0x00E243AA, 4, 4, "pd"),
+        new(0x00E243AA, 8, 2, "x"),
+        new(0x00E243AA, 10, 2, "y"),
+        // 0x00E244DE _post_button  aes/geminput.c  static void post_button(AESPD *pd, WORD new, WORD numclicks) {
+        new(0x00E244DE, 4, 4, "pd"),
+        new(0x00E244DE, 8, 2, "new"),
+        new(0x00E244DE, 10, 2, "numclicks"),
+        // 0x00E249B2 _menu_sr  aes/gemmnlib.c  static void menu_sr(WORD saveit, OBJECT *tree, WORD imenu) {
+        new(0x00E249B2, 4, 2, "saveit"),
+        new(0x00E249B2, 6, 4, "tree"),
+        new(0x00E249B2, 10, 2, "imenu"),
+        // 0x00E24F7C _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E24F7C, 4, 4, "dest"),
+        new(0x00E24F7C, 8, 4, "src"),
+        // 0x00E24F8E _curfld  aes/gemobed.c  static void curfld(OBJECT *tree, WORD obj, WORD new_pos, WORD dist) {
+        new(0x00E24F8E, 4, 4, "tree"),
+        new(0x00E24F8E, 8, 2, "obj"),
+        new(0x00E24F8E, 10, 2, "new_pos"),
+        new(0x00E24F8E, 12, 2, "dist"),
+        // 0x00E26740 _doq  aes/gemqueue.c  static void doq(WORD donq, AESPD *p, QPB *m) {
+        new(0x00E26740, 4, 2, "donq"),
+        new(0x00E26740, 6, 4, "p"),
+        new(0x00E26740, 10, 4, "m"),
+        // 0x00E26BB2 _transform_cicon  aes/gemrslib.c  static void transform_cicon(WORD *src, WORD *dest, WORD w, WORD h, WORD planes) {
+        new(0x00E26BB2, 4, 4, "src"),
+        new(0x00E26BB2, 8, 4, "dest"),
+        new(0x00E26BB2, 12, 2, "w"),
+        new(0x00E26BB2, 14, 2, "h"),
+        new(0x00E26BB2, 16, 2, "planes"),
+        // 0x00E27288 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E27288, 4, 4, "dest"),
+        new(0x00E27288, 8, 4, "src"),
+        // 0x00E27368 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E27368, 4, 4, "dest"),
+        new(0x00E27368, 8, 4, "src"),
+        // 0x00E28F7C _w_cpwalk  aes/gemwmlib.c  static void w_cpwalk(WORD wh, WORD obj, WORD depth, BOOL usetrue) {
+        new(0x00E28F7C, 4, 2, "wh"),
+        new(0x00E28F7C, 6, 2, "obj"),
+        new(0x00E28F7C, 8, 2, "depth"),
+        new(0x00E28F7C, 10, 2, "usetrue"),
+        // 0x00E2966A _draw_change  aes/gemwmlib.c  static void draw_change(WORD w_handle, GRECT *pt) {
+        new(0x00E2966A, 4, 2, "w_handle"),
+        new(0x00E2966A, 6, 4, "pt"),
+        // 0x00E2B3D0 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E2B3D0, 4, 4, "dest"),
+        new(0x00E2B3D0, 8, 4, "src"),
+        // 0x00E2B4E0 _cnx_put  desk/deskmain.c  static void cnx_put(void) {
+        // 0x00E2B89E _hndl_menu  desk/deskmain.c  static WORD hndl_menu(WORD title, WORD item) {
+        new(0x00E2B89E, 4, 2, "title"),
+        new(0x00E2B89E, 6, 2, "item"),
+        // 0x00E2BBDA _men_list  desk/deskmain.c  static void men_list(OBJECT *mlist, const UBYTE *dlist, WORD enable) {
+        new(0x00E2BBDA, 4, 4, "mlist"),
+        new(0x00E2BBDA, 8, 4, "dlist"),
+        new(0x00E2BBDA, 12, 2, "enable"),
+        // 0x00E2BC06 _men_update  desk/deskmain.c  static void men_update(void) {
+        // 0x00E2DA24 _gr_obfind  desk/deskact.c  static WORD gr_obfind(OBJECT *tree, WORD root, WORD mx, WORD my) {
+        new(0x00E2DA24, 4, 4, "tree"),
+        new(0x00E2DA24, 8, 2, "root"),
+        new(0x00E2DA24, 10, 2, "mx"),
+        new(0x00E2DA24, 12, 2, "my"),
+        // 0x00E2E448 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E2E448, 4, 4, "dest"),
+        new(0x00E2E448, 8, 4, "src"),
+        // 0x00E2FBD0 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E2FBD0, 4, 4, "dest"),
+        new(0x00E2FBD0, 8, 4, "src"),
+        // 0x00E2FD88 _do_namecon  desk/deskdir.c  static WORD do_namecon(void) {
+        // 0x00E30F78 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E30F78, 4, 4, "dest"),
+        new(0x00E30F78, 8, 4, "src"),
+        // 0x00E31CD0 _fun_file2desk  desk/deskfun.c  static WORD fun_file2desk(PNODE *pn_src, WORD icontype_src, ANODE *an_dest, WORD dobj, WORD keystate) {
+        new(0x00E31CD0, 4, 4, "pn_src"),
+        new(0x00E31CD0, 8, 2, "icontype_src"),
+        new(0x00E31CD0, 10, 4, "an_dest"),
+        new(0x00E31CD0, 14, 2, "dobj"),
+        new(0x00E31CD0, 16, 2, "keystate"),
+        // 0x00E32438 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E32438, 4, 4, "dest"),
+        new(0x00E32438, 8, 4, "src"),
+        // 0x00E324C0 _init_conf_funkeys  desk/deskinf.c  static void init_conf_funkeys(OBJECT *tree, ANODE *pa) {
+        new(0x00E324C0, 4, 4, "tree"),
+        new(0x00E324C0, 8, 4, "pa"),
+        // 0x00E32538 _init_conf_shortcuts  desk/deskinf.c  static void init_conf_shortcuts(OBJECT *tree, WORD shortcut_num) {
+        new(0x00E32538, 4, 4, "tree"),
+        new(0x00E32538, 8, 2, "shortcut_num"),
+        // 0x00E325EC _fmt_date  desk/deskinf.c  static char *fmt_date(UWORD date, BOOL fourdigit, char *pdate) {
+        new(0x00E325EC, 4, 2, "date"),
+        new(0x00E325EC, 6, 2, "fourdigit"),
+        new(0x00E325EC, 8, 4, "pdate"),
+        // 0x00E326AC _fmt_time  desk/deskinf.c  static char *fmt_time(UWORD time, char *fmt_string, char *ptime) {
+        new(0x00E326AC, 4, 2, "time"),
+        new(0x00E326AC, 6, 4, "fmt_string"),
+        new(0x00E326AC, 10, 4, "ptime"),
+        // 0x00E32BE8 _inf_fifosz  desk/deskinf.c  static void inf_fifosz(OBJECT *tree, WORD dl_fi, WORD dl_fo, WORD dl_sz) {
+        new(0x00E32BE8, 4, 4, "tree"),
+        new(0x00E32BE8, 8, 2, "dl_fi"),
+        new(0x00E32BE8, 10, 2, "dl_fo"),
+        new(0x00E32BE8, 12, 2, "dl_sz"),
+        // 0x00E33828 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E33828, 4, 4, "dest"),
+        new(0x00E33828, 8, 4, "src"),
+        // 0x00E34012 _install_desktop_icon  desk/deskins.c  static WORD install_desktop_icon(ANODE *pa) {
+        new(0x00E34012, 4, 4, "pa"),
+        // 0x00E34F38 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E34F38, 4, 4, "dest"),
+        new(0x00E34F38, 8, 4, "src"),
+        // 0x00E3509C _retry_format  desk/desksupp.c  static BOOL retry_format(void) {
+        // 0x00E3B592 _change_res  cli/cmdmain.c  PRIVATE void change_res(WORD res) {
+        new(0x00E3B592, 4, 2, "res"),
+        // 0x00E3BA5C _delete_char  cli/cmdedit.c  PRIVATE void delete_char(char *line,WORD pos,WORD len,WORD backspace) {
+        new(0x00E3BA5C, 4, 4, "line"),
+        new(0x00E3BA5C, 8, 2, "pos"),
+        new(0x00E3BA5C, 10, 2, "len"),
+        new(0x00E3BA5C, 12, 2, "backspace"),
+        // 0x00E3C118 _find_executable  cli/cmdexec.c  PRIVATE WORD find_executable(char *fullname,const char *name) {
+        new(0x00E3C118, 4, 4, "fullname"),
+        new(0x00E3C118, 8, 4, "name"),
+        // 0x00E3C3D8 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
+        new(0x00E3C3D8, 4, 4, "dest"),
+        new(0x00E3C3D8, 8, 4, "src"),
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -2569,6 +2826,85 @@ public static class EmutosSourceNames
         new(0x00E327D2, "_count_ffs", "desk/deskinf.c static count_ffs, matched by stack signature and the named functions it calls"),
         new(0x00E3711A, "_win_blt", "desk/deskwin.c static win_blt, matched by stack signature and the named functions it calls"),
         new(0x00E3B650, "_execute", "cli/cmdmain.c static execute, matched by stack signature and the named functions it calls"),
+        new(0x00E01770, "_iorec", "bios/xbios.c static iorec, matched by stack signature and the named functions it calls"),
+        new(0x00E01A92, "_acsi_begin", "bios/acsi.c static acsi_begin, matched by stack signature and the named functions it calls"),
+        new(0x00E021F4, "_blkdev_mediach", "bios/blkdev.c static blkdev_mediach, matched by stack signature and the named functions it calls"),
+        new(0x00E02FA4, "_igetregs", "bios/clock.c static igetregs, matched by stack signature and the named functions it calls"),
+        new(0x00E0307C, "_isetdt", "bios/clock.c static isetdt, matched by stack signature and the named functions it calls"),
+        new(0x00E040FC, "_natfeats_inquire", "bios/disk.c static natfeats_inquire, matched by stack signature and the named functions it calls"),
+        new(0x00E04200, "_OK_id", "bios/disk.c static OK_id, matched by stack signature and the named functions it calls"),
+        new(0x00E04626, "_disk_init_one", "bios/disk.c static disk_init_one, matched by stack signature and the named functions it calls"),
+        new(0x00E05774, "_flop_init", "bios/floppy.c static flop_init, matched by stack signature and the named functions it calls"),
+        new(0x00E058A0, "_floplock", "bios/floppy.c static floplock, matched by stack signature and the named functions it calls"),
+        new(0x00E05C44, "_flopio", "bios/floppy.c static flopio, matched by stack signature and the named functions it calls"),
+        new(0x00E0624E, "_flopio_ver", "bios/floppy.c static flopio_ver, matched by stack signature and the named functions it calls"),
+        new(0x00E08280, "_push_ikbdiorec", "bios/ikbd.c static push_ikbdiorec, matched by stack signature and the named functions it calls"),
+        new(0x00E08E00, "_cprint_devices", "bios/initinfo.c static cprint_devices, matched by stack signature and the named functions it calls"),
+        new(0x00E0BE9E, "_cursor_off", "bios/vt52.c static cursor_off, matched by stack signature and the named functions it calls"),
+        new(0x00E0D068, "_set_multiple_idxreg", "bios/nova.c static set_multiple_idxreg, matched by stack signature and the named functions it calls"),
+        new(0x00E0EA26, "_conbrk", "bdos/console.c static conbrk, matched by stack signature and the named functions it calls"),
+        new(0x00E0EACE, "_conout", "bdos/console.c static conout, matched by stack signature and the named functions it calls"),
+        new(0x00E0F4A6, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E0F662, "_makdnd", "bdos/fsdir.c static makdnd, matched by stack signature and the named functions it calls"),
+        new(0x00E11226, "_xrw", "bdos/fsio.c static xrw, matched by stack signature and the named functions it calls"),
+        new(0x00E1178C, "_opnfil", "bdos/fsopnclo.c static opnfil, matched by stack signature and the named functions it calls"),
+        new(0x00E1265C, "_reserve_blocks", "bdos/proc.c static reserve_blocks, matched by stack signature and the named functions it calls"),
+        new(0x00E12698, "_alloc_env", "bdos/proc.c static alloc_env, matched by stack signature and the named functions it calls"),
+        new(0x00E12702, "_alloc_tpa", "bdos/proc.c static alloc_tpa, matched by stack signature and the named functions it calls"),
+        new(0x00E127A4, "_init_pd_fields", "bdos/proc.c static init_pd_fields, matched by stack signature and the named functions it calls"),
+        new(0x00E127EC, "_init_pd_files", "bdos/proc.c static init_pd_files, matched by stack signature and the named functions it calls"),
+        new(0x00E12E78, "_tikfrk", "bdos/time.c static tikfrk, matched by stack signature and the named functions it calls"),
+        new(0x00E18C30, "_linea_color", "vdi/vdi_line.c static linea_color, matched by stack signature and the named functions it calls"),
+        new(0x00E18C5C, "_lineA2Attrib", "vdi/vdi_line.c static lineA2Attrib, matched by stack signature and the named functions it calls"),
+        new(0x00E1987C, "_do_circ", "vdi/vdi_line.c static do_circ, matched by stack signature and the named functions it calls"),
+        new(0x00E1ABF8, "_tick_int", "vdi/vdi_misc.c static tick_int, matched by stack signature and the named functions it calls"),
+        new(0x00E1AD4C, "_gloc_key", "vdi/vdi_mouse.c static gloc_key, matched by stack signature and the named functions it calls"),
+        new(0x00E1BECC, "_output_text", "vdi/vdi_text.c static output_text, matched by stack signature and the named functions it calls"),
+        new(0x00E1F4DC, "_perform_untop", "aes/gemctrl.c static perform_untop, matched by stack signature and the named functions it calls"),
+        new(0x00E201B4, "_fm_strbrk", "aes/gemfmalt.c static fm_strbrk, matched by stack signature and the named functions it calls"),
+        new(0x00E205FC, "_find_obj", "aes/gemfmlib.c static find_obj, matched by stack signature and the named functions it calls"),
+        new(0x00E20BE8, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E20CF0, "_fs_back", "aes/gemfslib.c static fs_back, matched by stack signature and the named functions it calls"),
+        new(0x00E20D52, "_fs_pspec", "aes/gemfslib.c static fs_pspec, matched by stack signature and the named functions it calls"),
+        new(0x00E20D9A, "_set_mask", "aes/gemfslib.c static set_mask, matched by stack signature and the named functions it calls"),
+        new(0x00E22F70, "_gsx_ncode", "aes/gemgsxif.c static gsx_ncode, matched by stack signature and the named functions it calls"),
+        new(0x00E237AC, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E243AA, "_post_mouse", "aes/geminput.c static post_mouse, matched by stack signature and the named functions it calls"),
+        new(0x00E244DE, "_post_button", "aes/geminput.c static post_button, matched by stack signature and the named functions it calls"),
+        new(0x00E249B2, "_menu_sr", "aes/gemmnlib.c static menu_sr, matched by stack signature and the named functions it calls"),
+        new(0x00E24F7C, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E24F8E, "_curfld", "aes/gemobed.c static curfld, matched by stack signature and the named functions it calls"),
+        new(0x00E26740, "_doq", "aes/gemqueue.c static doq, matched by stack signature and the named functions it calls"),
+        new(0x00E26BB2, "_transform_cicon", "aes/gemrslib.c static transform_cicon, matched by stack signature and the named functions it calls"),
+        new(0x00E27288, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E27368, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E28F7C, "_w_cpwalk", "aes/gemwmlib.c static w_cpwalk, matched by stack signature and the named functions it calls"),
+        new(0x00E2966A, "_draw_change", "aes/gemwmlib.c static draw_change, matched by stack signature and the named functions it calls"),
+        new(0x00E2B3D0, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E2B4E0, "_cnx_put", "desk/deskmain.c static cnx_put, matched by stack signature and the named functions it calls"),
+        new(0x00E2B89E, "_hndl_menu", "desk/deskmain.c static hndl_menu, matched by stack signature and the named functions it calls"),
+        new(0x00E2BBDA, "_men_list", "desk/deskmain.c static men_list, matched by stack signature and the named functions it calls"),
+        new(0x00E2BC06, "_men_update", "desk/deskmain.c static men_update, matched by stack signature and the named functions it calls"),
+        new(0x00E2DA24, "_gr_obfind", "desk/deskact.c static gr_obfind, matched by stack signature and the named functions it calls"),
+        new(0x00E2E448, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E2FBD0, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E2FD88, "_do_namecon", "desk/deskdir.c static do_namecon, matched by stack signature and the named functions it calls"),
+        new(0x00E30F78, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E31CD0, "_fun_file2desk", "desk/deskfun.c static fun_file2desk, matched by stack signature and the named functions it calls"),
+        new(0x00E32438, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E324C0, "_init_conf_funkeys", "desk/deskinf.c static init_conf_funkeys, matched by stack signature and the named functions it calls"),
+        new(0x00E32538, "_init_conf_shortcuts", "desk/deskinf.c static init_conf_shortcuts, matched by stack signature and the named functions it calls"),
+        new(0x00E325EC, "_fmt_date", "desk/deskinf.c static fmt_date, matched by stack signature and the named functions it calls"),
+        new(0x00E326AC, "_fmt_time", "desk/deskinf.c static fmt_time, matched by stack signature and the named functions it calls"),
+        new(0x00E32BE8, "_inf_fifosz", "desk/deskinf.c static inf_fifosz, matched by stack signature and the named functions it calls"),
+        new(0x00E33828, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E34012, "_install_desktop_icon", "desk/deskins.c static install_desktop_icon, matched by stack signature and the named functions it calls"),
+        new(0x00E34F38, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E3509C, "_retry_format", "desk/desksupp.c static retry_format, matched by stack signature and the named functions it calls"),
+        new(0x00E3B592, "_change_res", "cli/cmdmain.c static change_res, matched by stack signature and the named functions it calls"),
+        new(0x00E3BA5C, "_delete_char", "cli/cmdedit.c static delete_char, matched by stack signature and the named functions it calls"),
+        new(0x00E3C118, "_find_executable", "cli/cmdexec.c static find_executable, matched by stack signature and the named functions it calls"),
+        new(0x00E3C3D8, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
     ];
 
     /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>
@@ -2633,6 +2969,92 @@ public static class EmutosSourceNames
         "  TRAP2_AES_OPCODE = 0x00C8,      // AES call (200)\n" +
         "  TRAP2_AES_TRAP_OPCODE = 0x00C9, // AES trap call (201)\n" +
         "};\n" +
+        "\n" +
+        "// TOS low-memory system variables: the fixed addresses tosvars.ld names (supervisor mode only).\n" +
+        "enum TosSysvar : u32 {\n" +
+        "  PROC_LIVES = 0x00000380,  // tosvars.ld:23 _proc_lives\n" +
+        "  PROC_DREGS = 0x00000384,  // tosvars.ld:24 _proc_dregs\n" +
+        "  PROC_AREGS = 0x000003A4,  // tosvars.ld:25 _proc_aregs\n" +
+        "  PROC_ENUM = 0x000003C4,  // tosvars.ld:26 _proc_enum\n" +
+        "  PROC_USP = 0x000003C8,  // tosvars.ld:27 _proc_usp\n" +
+        "  PROC_STK = 0x000003CC,  // tosvars.ld:28 _proc_stk\n" +
+        "  ETV_CRITIC = 0x00000404,  // tosvars.ld:34 _etv_critic\n" +
+        "  ETV_TERM = 0x00000408,  // tosvars.ld:35 _etv_term\n" +
+        "  ETV_XTRA = 0x0000040C,  // tosvars.ld:36 _etv_xtra\n" +
+        "  MEMVALID = 0x00000420,  // tosvars.ld:37 _memvalid\n" +
+        "  MEMCTRL = 0x00000424,  // tosvars.ld:39 memctrl\n" +
+        "  RESVALID = 0x00000426,  // tosvars.ld:40 resvalid\n" +
+        "  RESVECTOR = 0x0000042A,  // tosvars.ld:41 resvector\n" +
+        "  PHYSTOP = 0x0000042E,  // tosvars.ld:42 _phystop\n" +
+        "  MEMBOT = 0x00000432,  // tosvars.ld:43 _membot\n" +
+        "  MEMTOP = 0x00000436,  // tosvars.ld:44 _memtop\n" +
+        "  MEMVAL2 = 0x0000043A,  // tosvars.ld:45 _memval2\n" +
+        "  FLOCK = 0x0000043E,  // tosvars.ld:47 _flock\n" +
+        "  SEEKRATE = 0x00000440,  // tosvars.ld:48 _seekrate\n" +
+        "  TIMER_MS = 0x00000442,  // tosvars.ld:49 _timer_ms\n" +
+        "  FVERIFY = 0x00000444,  // tosvars.ld:50 _fverify\n" +
+        "  BOOTDEV = 0x00000446,  // tosvars.ld:51 _bootdev\n" +
+        "  PALMODE = 0x00000448,  // tosvars.ld:52 _palmode\n" +
+        "  DEFSHIFTMOD = 0x0000044A,  // tosvars.ld:53 _defshiftmod\n" +
+        "  SSHIFTMOD = 0x0000044C,  // tosvars.ld:54 _sshiftmod\n" +
+        "  V_BAS_AD = 0x0000044E,  // tosvars.ld:55 _v_bas_ad\n" +
+        "  VBLSEM = 0x00000452,  // tosvars.ld:56 _vblsem\n" +
+        "  NVBLS = 0x00000454,  // tosvars.ld:57 _nvbls\n" +
+        "  VBLQUEUE = 0x00000456,  // tosvars.ld:58 _vblqueue\n" +
+        "  COLORPTR = 0x0000045A,  // tosvars.ld:59 _colorptr\n" +
+        "  SCREENPT = 0x0000045E,  // tosvars.ld:60 _screenpt\n" +
+        "  VBCLOCK = 0x00000462,  // tosvars.ld:61 _vbclock\n" +
+        "  FRCLOCK = 0x00000466,  // tosvars.ld:62 _frclock\n" +
+        "  HDV_INIT = 0x0000046A,  // tosvars.ld:63 _hdv_init\n" +
+        "  SWV_VEC = 0x0000046E,  // tosvars.ld:64 _swv_vec\n" +
+        "  HDV_BPB = 0x00000472,  // tosvars.ld:65 _hdv_bpb\n" +
+        "  HDV_RW = 0x00000476,  // tosvars.ld:66 _hdv_rw\n" +
+        "  HDV_BOOT = 0x0000047A,  // tosvars.ld:67 _hdv_boot\n" +
+        "  HDV_MEDIACH = 0x0000047E,  // tosvars.ld:68 _hdv_mediach\n" +
+        "  CMDLOAD = 0x00000482,  // tosvars.ld:69 _cmdload\n" +
+        "  CONTERM = 0x00000484,  // tosvars.ld:70 _conterm\n" +
+        "  TRP14RET = 0x00000486,  // tosvars.ld:71 trp14ret\n" +
+        "  CRITICRET = 0x0000048A,  // tosvars.ld:72 criticret\n" +
+        "  THEMD = 0x0000048E,  // tosvars.ld:73 _themd\n" +
+        "  MD = 0x0000049E,  // tosvars.ld:74 ____md\n" +
+        "  SAVPTR = 0x000004A2,  // tosvars.ld:75 _savptr\n" +
+        "  NFLOPS = 0x000004A6,  // tosvars.ld:76 _nflops\n" +
+        "  CON_STATE = 0x000004A8,  // tosvars.ld:77 _con_state\n" +
+        "  SAVE_ROW = 0x000004AC,  // tosvars.ld:78 _save_row\n" +
+        "  SAV_CONTEXT = 0x000004AE,  // tosvars.ld:79 sav_context\n" +
+        "  BUFL = 0x000004B2,  // tosvars.ld:80 _bufl\n" +
+        "  HZ_200 = 0x000004BA,  // tosvars.ld:81 _hz_200\n" +
+        "  THE_ENV = 0x000004BE,  // tosvars.ld:82 the_env\n" +
+        "  DRVBITS = 0x000004C2,  // tosvars.ld:83 _drvbits\n" +
+        "  DSKBUFP = 0x000004C6,  // tosvars.ld:84 _dskbufp\n" +
+        "  AUTOPATH = 0x000004CA,  // tosvars.ld:85 _autopath\n" +
+        "  VBL_LIST = 0x000004CE,  // tosvars.ld:86 _vbl_list\n" +
+        "  DUMPFLG = 0x000004EE,  // tosvars.ld:87 _dumpflg\n" +
+        "  PRTABT = 0x000004F0,  // tosvars.ld:88 _prtabt\n" +
+        "  SYSBASE = 0x000004F2,  // tosvars.ld:89 _sysbase\n" +
+        "  SHELL_P = 0x000004F6,  // tosvars.ld:90 _shell_p\n" +
+        "  END_OS = 0x000004FA,  // tosvars.ld:91 _end_os\n" +
+        "  EXEC_OS = 0x000004FE,  // tosvars.ld:92 _exec_os\n" +
+        "  DUMP_VEC = 0x00000502,  // tosvars.ld:93 _dump_vec\n" +
+        "  PRT_STAT = 0x00000506,  // tosvars.ld:94 _prt_stat\n" +
+        "  PRT_VEC = 0x0000050A,  // tosvars.ld:95 _prt_vec\n" +
+        "  AUX_STAT = 0x0000050E,  // tosvars.ld:96 _aux_stat\n" +
+        "  AUX_VEC = 0x00000512,  // tosvars.ld:97 _aux_vec\n" +
+        "  PUN_PTR = 0x00000516,  // tosvars.ld:98 _pun_ptr\n" +
+        "  MEMVAL3 = 0x0000051A,  // tosvars.ld:99 _memval3\n" +
+        "  BCONSTAT_VEC = 0x0000051E,  // tosvars.ld:101 _bconstat_vec\n" +
+        "  BCONIN_VEC = 0x0000053E,  // tosvars.ld:102 _bconin_vec\n" +
+        "  BCOSTAT_VEC = 0x0000055E,  // tosvars.ld:103 _bcostat_vec\n" +
+        "  BCONOUT_VEC = 0x0000057E,  // tosvars.ld:104 _bconout_vec\n" +
+        "  LONGFRAME = 0x0000059E,  // tosvars.ld:105 _longframe\n" +
+        "  P_COOKIES = 0x000005A0,  // tosvars.ld:106 _p_cookies\n" +
+        "  RAMTOP = 0x000005A4,  // tosvars.ld:107 _ramtop\n" +
+        "  RAMVALID = 0x000005A8,  // tosvars.ld:108 _ramvalid\n" +
+        "  BELL_HOOK = 0x000005AC,  // tosvars.ld:109 _bell_hook\n" +
+        "  KCL_HOOK = 0x000005B0,  // tosvars.ld:110 _kcl_hook\n" +
+        "  WARM_MAGIC = 0x000006FC,  // tosvars.ld:119 _warm_magic\n" +
+        "  PMMUTREE = 0x00000700,  // tosvars.ld:128 _pmmutree\n" +
+        "};\n" +
         "\n";
 
     /// <summary>Cookie tag values written as long constants (width 4), by value.</summary>
@@ -2694,6 +3116,93 @@ public static class EmutosSourceNames
         new(0x00E3B9F6, 0x00020000, 4, "VDO_TT"),             // cli/cmdmain.c:315 vdo_value != _VDO_TT (0x20000)
     ];
 
+    /// <summary>The TOS low-memory system variables: the addresses tosvars.ld names, from the source.</summary>
+    public static readonly ImmutableArray<(uint Address, string Name)> Sysvars =
+    [
+        (0x00000380, "PROC_LIVES"),  // tosvars.ld:23 _proc_lives
+        (0x00000384, "PROC_DREGS"),  // tosvars.ld:24 _proc_dregs
+        (0x000003A4, "PROC_AREGS"),  // tosvars.ld:25 _proc_aregs
+        (0x000003C4, "PROC_ENUM"),  // tosvars.ld:26 _proc_enum
+        (0x000003C8, "PROC_USP"),  // tosvars.ld:27 _proc_usp
+        (0x000003CC, "PROC_STK"),  // tosvars.ld:28 _proc_stk
+        (0x00000404, "ETV_CRITIC"),  // tosvars.ld:34 _etv_critic
+        (0x00000408, "ETV_TERM"),  // tosvars.ld:35 _etv_term
+        (0x0000040C, "ETV_XTRA"),  // tosvars.ld:36 _etv_xtra
+        (0x00000420, "MEMVALID"),  // tosvars.ld:37 _memvalid
+        (0x00000424, "MEMCTRL"),  // tosvars.ld:39 memctrl
+        (0x00000426, "RESVALID"),  // tosvars.ld:40 resvalid
+        (0x0000042A, "RESVECTOR"),  // tosvars.ld:41 resvector
+        (0x0000042E, "PHYSTOP"),  // tosvars.ld:42 _phystop
+        (0x00000432, "MEMBOT"),  // tosvars.ld:43 _membot
+        (0x00000436, "MEMTOP"),  // tosvars.ld:44 _memtop
+        (0x0000043A, "MEMVAL2"),  // tosvars.ld:45 _memval2
+        (0x0000043E, "FLOCK"),  // tosvars.ld:47 _flock
+        (0x00000440, "SEEKRATE"),  // tosvars.ld:48 _seekrate
+        (0x00000442, "TIMER_MS"),  // tosvars.ld:49 _timer_ms
+        (0x00000444, "FVERIFY"),  // tosvars.ld:50 _fverify
+        (0x00000446, "BOOTDEV"),  // tosvars.ld:51 _bootdev
+        (0x00000448, "PALMODE"),  // tosvars.ld:52 _palmode
+        (0x0000044A, "DEFSHIFTMOD"),  // tosvars.ld:53 _defshiftmod
+        (0x0000044C, "SSHIFTMOD"),  // tosvars.ld:54 _sshiftmod
+        (0x0000044E, "V_BAS_AD"),  // tosvars.ld:55 _v_bas_ad
+        (0x00000452, "VBLSEM"),  // tosvars.ld:56 _vblsem
+        (0x00000454, "NVBLS"),  // tosvars.ld:57 _nvbls
+        (0x00000456, "VBLQUEUE"),  // tosvars.ld:58 _vblqueue
+        (0x0000045A, "COLORPTR"),  // tosvars.ld:59 _colorptr
+        (0x0000045E, "SCREENPT"),  // tosvars.ld:60 _screenpt
+        (0x00000462, "VBCLOCK"),  // tosvars.ld:61 _vbclock
+        (0x00000466, "FRCLOCK"),  // tosvars.ld:62 _frclock
+        (0x0000046A, "HDV_INIT"),  // tosvars.ld:63 _hdv_init
+        (0x0000046E, "SWV_VEC"),  // tosvars.ld:64 _swv_vec
+        (0x00000472, "HDV_BPB"),  // tosvars.ld:65 _hdv_bpb
+        (0x00000476, "HDV_RW"),  // tosvars.ld:66 _hdv_rw
+        (0x0000047A, "HDV_BOOT"),  // tosvars.ld:67 _hdv_boot
+        (0x0000047E, "HDV_MEDIACH"),  // tosvars.ld:68 _hdv_mediach
+        (0x00000482, "CMDLOAD"),  // tosvars.ld:69 _cmdload
+        (0x00000484, "CONTERM"),  // tosvars.ld:70 _conterm
+        (0x00000486, "TRP14RET"),  // tosvars.ld:71 trp14ret
+        (0x0000048A, "CRITICRET"),  // tosvars.ld:72 criticret
+        (0x0000048E, "THEMD"),  // tosvars.ld:73 _themd
+        (0x0000049E, "MD"),  // tosvars.ld:74 ____md
+        (0x000004A2, "SAVPTR"),  // tosvars.ld:75 _savptr
+        (0x000004A6, "NFLOPS"),  // tosvars.ld:76 _nflops
+        (0x000004A8, "CON_STATE"),  // tosvars.ld:77 _con_state
+        (0x000004AC, "SAVE_ROW"),  // tosvars.ld:78 _save_row
+        (0x000004AE, "SAV_CONTEXT"),  // tosvars.ld:79 sav_context
+        (0x000004B2, "BUFL"),  // tosvars.ld:80 _bufl
+        (0x000004BA, "HZ_200"),  // tosvars.ld:81 _hz_200
+        (0x000004BE, "THE_ENV"),  // tosvars.ld:82 the_env
+        (0x000004C2, "DRVBITS"),  // tosvars.ld:83 _drvbits
+        (0x000004C6, "DSKBUFP"),  // tosvars.ld:84 _dskbufp
+        (0x000004CA, "AUTOPATH"),  // tosvars.ld:85 _autopath
+        (0x000004CE, "VBL_LIST"),  // tosvars.ld:86 _vbl_list
+        (0x000004EE, "DUMPFLG"),  // tosvars.ld:87 _dumpflg
+        (0x000004F0, "PRTABT"),  // tosvars.ld:88 _prtabt
+        (0x000004F2, "SYSBASE"),  // tosvars.ld:89 _sysbase
+        (0x000004F6, "SHELL_P"),  // tosvars.ld:90 _shell_p
+        (0x000004FA, "END_OS"),  // tosvars.ld:91 _end_os
+        (0x000004FE, "EXEC_OS"),  // tosvars.ld:92 _exec_os
+        (0x00000502, "DUMP_VEC"),  // tosvars.ld:93 _dump_vec
+        (0x00000506, "PRT_STAT"),  // tosvars.ld:94 _prt_stat
+        (0x0000050A, "PRT_VEC"),  // tosvars.ld:95 _prt_vec
+        (0x0000050E, "AUX_STAT"),  // tosvars.ld:96 _aux_stat
+        (0x00000512, "AUX_VEC"),  // tosvars.ld:97 _aux_vec
+        (0x00000516, "PUN_PTR"),  // tosvars.ld:98 _pun_ptr
+        (0x0000051A, "MEMVAL3"),  // tosvars.ld:99 _memval3
+        (0x0000051E, "BCONSTAT_VEC"),  // tosvars.ld:101 _bconstat_vec
+        (0x0000053E, "BCONIN_VEC"),  // tosvars.ld:102 _bconin_vec
+        (0x0000055E, "BCOSTAT_VEC"),  // tosvars.ld:103 _bcostat_vec
+        (0x0000057E, "BCONOUT_VEC"),  // tosvars.ld:104 _bconout_vec
+        (0x0000059E, "LONGFRAME"),  // tosvars.ld:105 _longframe
+        (0x000005A0, "P_COOKIES"),  // tosvars.ld:106 _p_cookies
+        (0x000005A4, "RAMTOP"),  // tosvars.ld:107 _ramtop
+        (0x000005A8, "RAMVALID"),  // tosvars.ld:108 _ramvalid
+        (0x000005AC, "BELL_HOOK"),  // tosvars.ld:109 _bell_hook
+        (0x000005B0, "KCL_HOOK"),  // tosvars.ld:110 _kcl_hook
+        (0x000006FC, "WARM_MAGIC"),  // tosvars.ld:119 _warm_magic
+        (0x00000700, "PMMUTREE"),  // tosvars.ld:128 _pmmutree
+    ];
+
     public static bool TryParameter(uint function, int offset, int width, out string name)
     {
         foreach (EmutosParameter parameter in Parameters)
@@ -2707,6 +3216,23 @@ public static class EmutosSourceNames
         }
 
         name = string.Empty;
+        return false;
+    }
+
+    /// <summary>The source parameter whose stack slot strictly contains this entry offset (a 1-byte parameter is passed in a 2-byte promoted slot).</summary>
+    public static bool TryParameterView(uint function, int offset, out EmutosParameter parameter)
+    {
+        foreach (EmutosParameter candidate in Parameters)
+        {
+            int width = candidate.Width == 1 ? 2 : candidate.Width;
+            if (candidate.Function == function && offset > candidate.Offset && offset < candidate.Offset + width)
+            {
+                parameter = candidate;
+                return true;
+            }
+        }
+
+        parameter = default;
         return false;
     }
 
@@ -2738,6 +3264,27 @@ public static class EmutosSourceNames
             env.Consts[literal.Identifier] = literal.Value;
             env.ConstWidths[literal.Identifier] = literal.Width;
         }
+
+        foreach ((uint Address, string Name) sysvar in Sysvars)
+        {
+            env.Consts[sysvar.Name] = sysvar.Address;
+            env.ConstWidths[sysvar.Name] = 4;
+        }
+    }
+
+    public static bool TrySysvar(uint address, out string name)
+    {
+        foreach ((uint Address, string Name) sysvar in Sysvars)
+        {
+            if (sysvar.Address == address)
+            {
+                name = sysvar.Name;
+                return true;
+            }
+        }
+
+        name = string.Empty;
+        return false;
     }
 
     public static bool TryDataName(uint address, out string name)

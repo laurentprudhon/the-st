@@ -531,7 +531,7 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 955 941 B, gzip 829 431 B since #622, regenerated
+  run the default emitter (`project.json` 3 960 792 B, gzip 831 624 B since #625, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
@@ -606,14 +606,33 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   sites from the owner's body and exits 1 on an unowned continuation. The signature reader also
   follows the closing ')' of a function-pointer declarator (`LONG (*f(params))(params)`), which
   only a `(*name(` form may take — for a plain call inside `if (f(x))` the skip would read the
-  call as a definition. EmuTOS after #622: 93 heads / 153 head params, 1 909 body slot locals =
-  1 361 named + 548 `arg_XX` (split 364 sub_ / 62 assembly / 53 continuation / 28 flag-named / 17
-  sub-word / 13 beyond / 11 other), 143 continuations named, 244 `sub_` + 2 `run_` generated names
-  left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
+  call as a definition. EmuTOS after #623/#624: 94 heads / 155 `out`/`inout` head params, 17 heads
+  / 19 read-only `in` byte-view params, 1 909 body slot locals = 1 577 named + 332 `arg_XX`
+  (196 sub_ / 62 assembly / 53 continuation / 13 beyond / 8 other), 143 continuations named, 165
+  `sub_` + 2 `run_` generated names left, 551 raw sp accesses; census unchanged. **#624 closed the
+  two notation gaps:** the bare flag letters `x`/`n`/`c`/`v`/`z` are ordinary identifiers (a flag
+  is `sr.c`, `sr.v`, `sr.z`, `sr.n`, `sr.x` — in a flag placement `out bool inside @ sr.c`, a flag
+  write `sr.c = 1;` and a condition; the machine block declares no `u8 n; … u8 x;`), and a byte
+  inside a stack parameter is a view named `<param>_b<k>` at its own offset and width with the
+  parameter declared in the head (`void _set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp
+  + 5;` …; a 1-byte parameter occupies a 2-byte promoted slot, `b_b1 @ sp + 5`). The compiler
+  (`Lowerer.ValidateByteView`) accepts that name only inside the parameter's bytes and refuses
+  it elsewhere (`does not fit its bytes`); the tail-call reuse and mixed-width rules are kept. Guide: `guide/schemas/` 22 SVG diagrams
   embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
   KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
   file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
-  `check-machine-vocabulary` 14 ok. A statement
+  `check-machine-vocabulary` 18 ok. **#625 names the TOS low-memory sysvars.** `EmutosSourceNames.Sysvars`
+  (generated from `roms/emutos-1.4/src/tosvars.ld`: 84 symbols over 83 addresses, the symbol
+  stripped of `_` and upper-cased, the ambiguous `0x400` left out so it keeps its raw number) and
+  the sixth EmuTOS enum `TosSysvar` (82 enumerators, collision-free with the other enums) are constants,
+  not declarations (the compiler refuses a declaration outside TEXT+DATA); the emitter spells an
+  absolute low address by its name through `Decompiler.TryRewriteSysvarAddresses` in the address
+  positions only — cast `*(u32*)0x042A` → `*(u32*)RESVECTOR`, `abs_l(0x…)`, `pea(0x…)`, `lea(0x…, aN)`,
+  `jsr`/`jmp` — never a value equal to the address (a movem mask `0x040C`); the candidate is kept
+  only through the same re-parse + `LowerMatchesV2` proof, so a form that flips abs.w/abs.l is
+  refused (bare `*(u32*)DSKBUFP` lowers `2838 04C6`, not `abs_l`'s `2839 000004C6`). 267 statements,
+  69 names, census unchanged; the Line-A block (`lineavars.S`, offsets from a block base) stays raw.
+  `check-reversec` section 13 (5 rows, 154 ok), `check-machine-vocabulary` +2 rows (18 ok). A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113

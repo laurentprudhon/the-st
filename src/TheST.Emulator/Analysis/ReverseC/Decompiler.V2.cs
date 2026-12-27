@@ -754,7 +754,7 @@ public static partial class Decompiler
         RPlacementKind.AddressRegister => place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture),
         RPlacementKind.StackSlot => (place.Register == 7 ? "sp" : "a" + place.Register.ToString(CultureInfo.InvariantCulture)) +
                                     (place.Offset >= 0 ? " + " : " - ") + Math.Abs(place.Offset).ToString(CultureInfo.InvariantCulture),
-        RPlacementKind.Flag => place.Flag ?? "flag",
+        RPlacementKind.Flag => "sr." + (place.Flag ?? "flag"),
         _ => "?"
     };
 
@@ -1726,6 +1726,7 @@ public static partial class Decompiler
             var builderSpSlots = new Dictionary<int, (string Name, int Width)>();
             var sourceSlotNames = new HashSet<string>(StringComparer.Ordinal);
             var sourceSlotRanges = new List<(int Start, int End)>();
+            var viewedParameters = new HashSet<string>(StringComparer.Ordinal);
             var parameters = ImmutableArray.CreateBuilder<RParam>();
             var localDecls = new List<(int Position, RDataDecl Declaration)>();
             foreach (int offset in slotWidths.Keys.OrderBy(value => value))
@@ -1795,6 +1796,30 @@ public static partial class Decompiler
                         {
                             name = sourceName;
                             sourceSlotRanges.Add((offset, offset + width));
+                        }
+                        else if (EmutosSourceNames.TryParameterView(head, entryOffset, out EmutosParameter viewed) &&
+                                 entryOffset + width <= viewed.Offset + (viewed.Width == 1 ? 2 : viewed.Width) &&
+                                 IsSafeSlotName(viewed.Name))
+                        {
+                            // A byte view inside a source parameter: declare the parameter at its own
+                            // offset and width in the head and name the byte slot <param>_b<k> (#624).
+                            string derivedName = viewed.Name + "_b" +
+                                (entryOffset - viewed.Offset).ToString(CultureInfo.InvariantCulture);
+                            bool knownParameter = viewedParameters.Contains(viewed.Name);
+                            if (IsSafeSlotName(derivedName) && !sourceSlotNames.Contains(derivedName) &&
+                                (knownParameter ||
+                                 (sourceSlotNames.Add(viewed.Name) && viewedParameters.Add(viewed.Name))))
+                            {
+                                sourceSlotNames.Add(derivedName);
+                                if (!knownParameter)
+                                {
+                                    int paramOffset = frameRegister >= 0 ? viewed.Offset + 4 : viewed.Offset;
+                                    parameters.Add(new RParam("in", viewed.Name, V2ScalarTypeValue(viewed.Width, false),
+                                        new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: paramOffset), 0));
+                                }
+
+                                name = derivedName;
+                            }
                         }
                     }
                 }
@@ -2132,7 +2157,76 @@ public static partial class Decompiler
 
             return match.Value;
         });
+
+        if (TryRewriteSysvarAddresses(rewritten, out string addressed))
+        {
+            rewritten = addressed;
+            changed = true;
+        }
+
         return changed;
+    }
+
+    /// <summary>
+    /// The TOS low-memory system variables (<c>tosvars.ld</c>, #625): an absolute low address spelled by its
+    /// source name in the address contexts the notation has — a cast dereference (<c>*(u32*)0x042A</c>),
+    /// <c>abs_l(0x…)</c>, <c>pea(0x…)</c>, <c>lea(0x…, aN)</c>, <c>jsr(0x…)</c> and <c>jmp(0x…)</c>. A hex
+    /// number in a value position (a movem mask, a comparison constant) is left alone: the name is an
+    /// address, not the number. The candidate is only proposed here; the caller re-parses it and keeps it
+    /// only when the compiler's lowering reproduces the instruction's exact words.
+    /// </summary>
+    internal static bool TryRewriteSysvarAddresses(string text, out string rewritten)
+    {
+        bool changed = false;
+
+        string result = Regex.Replace(text, @"\b(abs_l|pea|jsr|jmp)\(\s*0x([0-9A-Fa-f]+)\s*\)", match =>
+        {
+            if (SysvarName(match.Groups[2].Value, out string name))
+            {
+                changed = true;
+                return match.Groups[1].Value + "(" + name + ")";
+            }
+
+            return match.Value;
+        });
+
+        result = Regex.Replace(result, @"\blea\(\s*0x([0-9A-Fa-f]+)\s*,", match =>
+        {
+            if (SysvarName(match.Groups[1].Value, out string name))
+            {
+                changed = true;
+                return "lea(" + name + ",";
+            }
+
+            return match.Value;
+        });
+
+        result = Regex.Replace(result, @"(\*\(\s*u(?:8|16|32)\s*\*\s*\)\s*)0x([0-9A-Fa-f]+)\b", match =>
+        {
+            if (SysvarName(match.Groups[2].Value, out string name))
+            {
+                changed = true;
+                return match.Groups[1].Value + name;
+            }
+
+            return match.Value;
+        });
+
+        rewritten = result;
+        return changed;
+    }
+
+    static bool SysvarName(string hex, out string name)
+    {
+        if (uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint value) &&
+            EmutosSourceNames.TrySysvar(value, out string found))
+        {
+            name = found;
+            return true;
+        }
+
+        name = string.Empty;
+        return false;
     }
 
     static bool LowerMatchesV2(RStmt statement, Instruction instruction, LowerEnv env)
