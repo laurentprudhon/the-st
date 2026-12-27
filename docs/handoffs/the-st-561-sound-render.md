@@ -47,8 +47,8 @@ dotnet build TheST.sln -c Release -v q -nologo
 git -C /opt/data/the-st-software fetch -q origin
 git -C /opt/data/the-st-software worktree add -b 561-sound-render \
     /opt/data/the-st-wt/561-sound-render-software origin/main
-H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-CLI=tools/analysis-cli/bin/Release/net11.0/analysis-cli
+H=$PWD/tools/validation-harness/bin/Debug/net11.0/validation-harness
+CLI=$PWD/tools/analysis-cli/bin/Release/net11.0/analysis-cli    # absolute: ./verify runs from the-st-software
 SW=/opt/data/the-st-wt/561-sound-render-software/revivals/rick-dangerous
 DRV=$SW/project/body/assets/sound/sound_engine.bin
 $H check-assets | grep -cE '^ *ok '                 # 113 ok, 0 FAIL
