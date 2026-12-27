@@ -46,8 +46,8 @@
 <rect x="640" y="320" width="290" height="120" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
 <text x="650" y="340" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">project.json + project.json.gz</text>
 <text x="650" y="356" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">declarations + statements + census</text>
-<text x="650" y="370.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">3 967 055 B · gzip 835 158 B</text>
-<text x="650" y="385.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">54 171 statements, 1 283 functions</text>
+<text x="650" y="370.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">3 973 004 B · gzip 836 701 B</text>
+<text x="650" y="385.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">54 169 statements, 1 282 functions</text>
 <text x="650" y="399.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">21 enums / 505 enumerators</text>
 <text x="650" y="414.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">compile --verify: equal: true</text>
 <rect x="30" y="460" width="590" height="40" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>

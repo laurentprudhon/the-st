@@ -33,7 +33,7 @@ symbol table, and after it the start-up code and every module of the operating s
 BIOS, the XBIOS, GEMDOS, the VDI and the AES/desktop. The image is a flat block: there is no
 loader and no relocation table, because the ROM was linked at the address it runs at.
 
-After decompiling, the image holds **1 283 recovered functions and 54 171 statements** **(static)**.
+After decompiling, the image holds **1 282 recovered functions and 54 169 statements** **(static)**.
 The first function, at `0x00E00000`, is two bytes — a short branch — and `_main` at `0x00E00030`
 branches straight into the boot code **(static)**:
 

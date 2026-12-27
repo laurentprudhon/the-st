@@ -21,11 +21,12 @@ settled, what is not, and where a reader can check either.
   dispatch tables (`bconstat_init`, `bconin_init`, `bcostat_init`, `bconout_init`,
   `bios/chardev.c`), the three VDI blit tables (`solo_tab`, `frag_tab`, `log_op`,
   `vdi/vdi_blit.S`), the OS header words `reseth` and `os_magic` (`bios/startup.S`), the NatFeat
-  cookie pointers `natfeat_cookie_nfID` and `natfeat_cookie_nfCall` (`bios/natfeat.S`), and
-  EmuCON2's `struct Command cmdtable[22]` with its twenty-two `help_cat` … `help_wrap` arrays
-  (`cli/cmdint.c`). The placed data is 486 pieces over 84 226 bytes: 54 named (10 759 bytes) and
+  cookie record `struct NatFeatCookie _natfeat_cookie` (`bios/natfeat.S`, `bios/natfeat.h`:
+  magic `0x20021021`, `nfID`, `nfCall`; since #654 the `T` row is a typed record, not a function),
+  and EmuCON2's `struct Command cmdtable[22]` with its twenty-two `help_cat` … `help_wrap` arrays
+  (`cli/cmdint.c`). The placed data is 485 pieces over 84 230 bytes: 53 named (10 763 bytes) and
   432 `d_…` views (73 467 bytes), no overlap and no gap.
-- **The shape of the code.** 1 283 functions, 54 171 statements, 54 521 instructions; the trap
+- **The shape of the code.** 1 282 functions, 54 169 statements, 54 519 instructions; the trap
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
@@ -63,12 +64,13 @@ settled, what is not, and where a reader can check either.
 
 ## What is not settled
 
-- **The unknown bytes.** 82 962 bytes of the image are neither decoded as code nor referenced as
+- **The unknown bytes.** 82 966 bytes of the image are neither decoded as code nor referenced as
   data — the CFG's `unknownRanges` list them one by one (the `cfg` verb's own listing: 439 ranges,
-  82 934 bytes; the 28-byte difference is the four data symbols EmuTOS's linker spells `T`,
-  which the decompiler does not seed as code). "Unknown" is reachability, not an undeclared byte:
-  every one of the 84 226 non-code bytes sits in a placed declaration — 486 pieces, 54 named
-  (10 759 bytes) and 432 `d_…` views (73 467 bytes), no overlap and no gap. Grouped by the
+  82 934 bytes; the 32-byte difference is the five data records EmuTOS's linker spells `T` — the
+  three font headers, the version string and the NatFeat cookie — which the decompiler does not
+  seed as code). "Unknown" is reachability, not an undeclared byte:
+  every one of the 84 230 non-code bytes sits in a placed declaration — 485 pieces, 53 named
+  (10 763 bytes) and 432 `d_…` views (73 467 bytes), no overlap and no gap. Grouped by the
   nearest `.sym` object marker, 126 object files carry unknown bytes and the largest twelve hold
   48 027 of them (58 %): `desk_rsc.o` 13 754 bytes (the desktop's resource and message text),
   `cmdint.o` 8 258 (the CLI's strings and help), `gem_rsc.o` 4 264 (AES resource text after
