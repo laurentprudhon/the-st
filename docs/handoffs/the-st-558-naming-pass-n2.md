@@ -1,6 +1,6 @@
 # #558 — naming pass N2: graphics, levels, exits, collision, scroll
 
-> **Brief written 2026-12-27 on #557's merge (base `38134c4a`, `the-st-software` `db1c857`; host
+> **Brief written 2026-12-27 on #557's merge (base `38134c4a`, `the-st-software` `ca16534`; host
 > `7aecd6e9d21c`).** Ticket **#558** (map #549), open, unassigned. Design:
 > `design/analysis-toolchain.md` §5.5.8–§5.5.12 and §5.5.14's **Landed (#556)** note; the record
 > `docs/handoffs/the-st-557-after-naming-pass-n1.md` (the traps the N1 pass paid for).
@@ -66,7 +66,7 @@ bash scripts/check-layers.sh | tail -1 # layers PASS
 untouched). A compiler or CLI gap the pass hits is a finding to file, or the ticket's own slice
 with its check — say which in the record.
 
-## 1. What the tree hands you (on `the-st-software` `db1c857`, `the-st` `38134c4a`)
+## 1. What the tree hands you (on `the-st-software` `ca16534`, `the-st` `38134c4a`)
 
 The body is a v2 project whose shared records are typed and placed (#556) and whose boot, screen,
 input and sound names are landed (#557): `./verify` is `equal: true` on all four projects;
@@ -81,7 +81,7 @@ new), 3 enums; `src/statements.c` is 4 563 statements, 132 functions, 5 477 line
 | the 6 remaining `d_` declarations | `d_000388E6`, `d_0003890A`, `d_00038924`, `d_00038952`, `d_000389A8` (the five 0x0000 terminator words after `level_script_N_steps`, read by `level_script_step`: `cmpi.w #0,0(a1,d0.w)` — **yours**) and `d_00038C7E[1422]` (the motion scripts `ObjectTypeDef.handler_arg` points into — N3's) |
 | `Entity` placeholders left | N4 reads `field_08`, `field_0a` (player state); N3 reads `field_30`, `field_3a`, `field_47`, `field_48`, `field_49`, `field_4a`; **N2 reads none** (its fields — `home_x`, `home_y`, `rect_*`, `script_index`, `entry_frames` — are named) |
 | the N2 function set (20) | `level_load` (20 stmts, 1 local), `level_setup` (16, 1), `level_begin_play` (3), `level_init_draw` (3), `level_render_frame` (30), `scroll_left` (39), `scroll_right` (38), `refresh_frame` (26), `draw_tilemap` (23), `copy_screen_block` (38), `render_map_buffer` (28), `draw_tile` (42), `check_level_exit` (75, 2 locals: `struct SubScreen* sub`, `struct Exit* exit`), `tile_collision_test` (195), `rng_seed` (9), `rng_next` (11), `clear_level_tile_flags` (8, 1), `spawn_visible_objects` (19), `spawn_object` (65, 3), `init_object_from_type` (74, 3) |
-| register-offset casts left in the N2 set | 35 in `tile_collision_test`, 24 in `draw_tile`, 3 in `render_map_buffer` (`a1 + 0x20/0x40/0x60`, the macro-tile rows) — the body's total is 161 (8 with a literal offset) |
+| register-offset casts left in the N2 set | 35 in `tile_collision_test`, 24 in `draw_tile`, 3 in `render_map_buffer` (`a1 + 0x20/0x40/0x60`, the macro-tile rows) — the body's total is 163 (10 with a literal offset) |
 | what `Entity` / the level tables already say | `struct Exit exits_0..46[until 0x00FFw]`, `struct SubScreen level_sub_screens[47]` @ 0x3920C, `struct LevelDef level_defs[5]` @ 0x3D10E, `level_script_N_steps[2,3,2,4,8]` with `level_script_N_start_x/_start_y`, `struct SpawnRecord spawn_records[523]` @ 0x39DD0, `struct ObjectTypeDef object_type_defs[75]` @ 0x39920, `tile_collision_masks`/`_b[256]`, `tilemap_buffer[1408]` @ 0x3BD6A, `unused_data_3BD0A[96]`, `scroll_x`/`scroll_delta`/`scroll_active_flag`/`scroll_strip_step`, `level_map_ptr`/`map_tiles_ptr`/`tile_mask_ptr`/`level_data_ptr`/`object_list_ptr`, `rng_state_0/1` |
 
 ## 2. The asks, in order

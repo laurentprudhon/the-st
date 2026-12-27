@@ -16,7 +16,9 @@ SNAPSHOT `5a24e78`. Worktrees `/opt/data/the-st-wt/557-naming-pass-n1` and
 `/opt/data/the-st-wt/557-naming-pass-n1-software`, branch `557-naming-pass-n1` in both.
 **Landed as `7cfb6515`** (PR #607): the merge of `c3179c7b` (this record and #558's brief) into
 `38134c4a`; the merged tree is the branch's, every gate row above re-taken on `38134c4a` with the
-body at `db1c857`.
+body at `ca16534`. **Corrected at `ca16534`**: the third code commit (`db1c857`, the two channel
+reads by element) broke the body's round trip one byte low at 0x00036DD6 and was reverted — see
+the trap below and the re-taken rows.
 
 ## What landed
 
@@ -125,7 +127,10 @@ reason: the partition is exact and no statement reads it.
    and local names (#557)` — the signatures, the locals and the `strip_words` / `blocks` / `ticks`
    assignments.
 3. **`the-st-software` `db1c857`** `revivals: sound_update_channels reads channels[1] and
-   channels[2] by element (#557)` — the last two literal-offset casts of the sound engine.
+   channels[2] by element (#557)` — **reverted by `ca16534`** (`the two channel reads stay byte
+   casts — PsgChannel is 33 B at a 0x22 stride`): the element form folds by `sizeof(PsgChannel)` =
+   33 while the records sit at a 0x22 stride, so `channels[1].ended` lowers to 0x37 against the
+   original 0x38. The two reads are the casts again (`*(u8*)(a1 + 0x38)`, `*(u8*)(a1 + 0x5A)`).
    Pushed to `the-st-software` `main` over the SNAPSHOT `5a24e78`.
 4. the docs commit that adds this record and #558's brief; the PR closing #557 merges on top of it
    and the merge sha lands in the follow-up docs commit, as #556 did.
@@ -138,7 +143,7 @@ reason: the partition is exact and no statement reads it.
 | `unpacked` / `rickdat` / `rickprg` `./verify` | equal | equal, unchanged (diff empty) |
 | `decl/declarations.c` | 487 lines, 284 placed, 19 structs, 3 enums | 521 lines, 301 placed, **20 structs**, 3 enums |
 | `src/statements.c` | 4 563 statements, 132 functions, 5 455 lines | 4 563 statements, 132 functions, 5 477 lines |
-| `*(T*)(aN + …)` casts | 213 (43 with a literal offset) | **161 (8 literal)** |
+| `*(T*)(aN + …)` casts | 213 (43 with a literal offset) | **163 (10 literal)** (at `ca16534`) |
 | store names / sha256 | 381 / `183eb332…` | **540** / `0de5cb98…`, lint clean |
 | `check-reversec` | 138 ok | 138 ok (re-taken on `38134c4a`) |
 | `check-lowering-table` / `check-citations` | 17 / 15 | 17 / 15 |
@@ -148,11 +153,13 @@ reason: the partition is exact and no statement reads it.
 
 The ticket's sharpest proof is the round trip: every rename, split and field access is a text
 edit that must still compile to the same 226 120 bytes under `./verify` after each slice — a wrong
-offset, width or stride moves a word. Second is the 8 literal-offset casts left in the body: each
+offset, width or stride moves a word. Second is the 10 literal-offset casts left in the body: each
 is named as a known offset of a declared object (`sound_timer_isr` a1+0x400/0x800 = the two later
-PSG lanes of `sound_timer_psg_table`, `enter_high_score` a2+0x12/0x16/0x1A = the bubble shift's
-long views of `HighScoreEntry.name`, `render_map_buffer` a1+0x20/0x40/0x60 = the macro-tile rows
-of the map buffer); no `d_` literal remains in the N1 function set.
+PSG lanes of `sound_timer_psg_table`, `sound_update_channels` a1+0x38/0x5A = `psg_channel_1` and
+`psg_channel_2`'s ended bytes — casts because the 0x22 placement stride is larger than the
+33-byte struct, see the trap, `enter_high_score` a2+0x12/0x16/0x1A = the bubble shift's long views
+of `HighScoreEntry.name`, `render_map_buffer` a1+0x20/0x40/0x60 = the macro-tile rows of the map
+buffer); no `d_` literal remains in the N1 function set.
 
 **What is still `d_` in the body** (6 declarations, none of them N1's):
 
@@ -189,7 +196,7 @@ of the map buffer); no `d_` literal remains in the N1 function set.
   left as offsets (the lanes are reached by `a1 += d0` with `d0` a 2-byte index); N2 can name the
   map-buffer offsets when it types that buffer.
 - **`draw_glyph` keeps its 24 `*(u8*)(a1 + 2/4/6)` casts** — the screen column offsets of one
-  glyph row, not a struct; with `draw_tile`'s 24 they are the largest cast block left (48 of 161).
+  glyph row, not a struct; with `draw_tile`'s 24 they are the largest cast block left (48 of 163).
 
 ## Traps that turned out real
 
@@ -214,10 +221,18 @@ of the map buffer); no `d_` literal remains in the N1 function set.
    name (`d_000372A0`, `d_0003FA13`) before its `retype` fails by name with no side effect — order
    the splits first, the suffix renames after; two no-op failures in this pass were exactly that.
 7. **The player-slot row**: fixed as asked — slot 1 is at 0x3C33A, 0x3C338 is offset 0x4A of slot 0.
+8. **A placed struct array's element folds by `sizeof(struct)`, which is not the placement stride
+   when a struct is smaller than its stride.** `PsgChannel` is 33 bytes at a 0x22 (34-byte) stride
+   (the gap bytes `pad_36CA5` / `pad_36CC7`), so `channels[1].ended` lowers one byte low
+   (`or.b 55(a1),d0` against the original `or.b 56(a1),d0`) and `./verify` names it at 0x00036DD6.
+   The element spelling needs the struct to be the stride long (`pad_21` back as a field); until
+   then those reads stay casts. The pass's own slip (committed as `db1c857`, caught by the next
+   session's re-verify of the body against the merged tip, reverted at `ca16534`) — re-run
+   `./verify` on the four projects **after** the merge, not only before the push.
 
 ## The bar as it stands
 
-`the-st-software` `db1c857` on `the-st` `38134c4a`: four `./verify` equal; store 540 names
+`the-st-software` `ca16534` on `the-st` `38134c4a`: four `./verify` equal; store 540 names
 `0de5cb98…` lint clean; `check-reversec` 138 ok, `check-lowering-table` 17, `check-citations` 15,
 `check-emutos-reversible` 18, `check-emutos-step` 18, `check-layers.sh` PASS; docs-only proof
 `git ls-tree -r 38134c4a -- src tools tests '*.sln' | sha256sum` =
