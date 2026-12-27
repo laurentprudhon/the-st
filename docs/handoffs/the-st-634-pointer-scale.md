@@ -1,9 +1,9 @@
 # #634 — the pointer's scale: the Display rectangle over the picture (closing state)
 
-> **Closing state, written 2026-12-27; PR #649 (host `7aecd6e9d21c`)**. The program this file was
-> (written 2026-12-27 on `b2436f6d` by #603's sitting) is executed: **A1 and A2 landed**; the
-> graded tree is `481fb268` and the record is `docs/handoffs/the-st-634-after-pointer-scale.md`.
-> The merge sha lands in the follow-up docs commit after PR #649 merges.
+> **Closing state, written 2026-12-27; landed as `0c591690` (PR #649, host `7aecd6e9d21c`)**. The
+> program this file was (written 2026-12-27 on `b2436f6d` by #603's sitting) is executed: **A1 and
+> A2 landed**; the graded tree is `481fb268` and the record is
+> `docs/handoffs/the-st-634-after-pointer-scale.md`.
 
 ## Next ticket
 

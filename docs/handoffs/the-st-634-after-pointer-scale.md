@@ -1,14 +1,15 @@
 # #634 — after: the pointer's scale is the Display rectangle's (2 × 2.4215 colour, 1 × 1.108 mono)
 
-> **Executed and landed 2026-12-27** on `origin/main` `341da4e6` (host `7aecd6e9d21c`), **PR #649**.
-> Ticket **#634**, one sitting, host-only. Base `341da4e6`; branch `634-pointer-scale`, worktree
+> **Executed and landed 2026-12-27** on `origin/main` `341da4e6` (host `7aecd6e9d21c`), **PR #649,
+> merged as `0c591690`** (parents `43918e8a` + `d62c2de3`). Ticket **#634**, one sitting,
+> host-only. Base `341da4e6`; branch `634-pointer-scale`, worktree
 > `/opt/data/the-st-wt/634-pointer-scale`; commits `a30231c6` (the scale: fractional X/Y from the
 > Display rectangle), `dfdbedb2` (the docs: host-layer §5, ADR 0017 §3.4's dated amendment, ADR
 > 0020's dated correction), `beacf65a` (merge of `origin/main` `aab4fbb3` — #571's figure kit),
 > `481fb268` (merge of `origin/main` `43918e8a` — #564's stitched maps, the graded tree), then
-> this docs commit. The merge sha lands in the follow-up docs commit after PR #649 merges. The
-> graded tree's sources are the branch's post-docs tree byte for byte (`ls-tree -r 481fb268 --
-> src tools tests '*.sln' | sha256sum` = `d0bb983429c9…`).
+> `d62c2de3` (this record and the closing brief). The graded tree's sources are the branch's
+> post-docs tree byte for byte (`ls-tree -r 481fb268 -- src tools tests '*.sln' | sha256sum` =
+> `d0bb983429c9…`, the same on `d62c2de3` and on the merge `0c591690`).
 
 **Done is met.** A pointer count is one emulated pixel of displayed motion and the scale is that
 pixel's size on the face: the tube's Display rectangle (`design/beam-raster.md` §6.6) over the
