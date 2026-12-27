@@ -15,7 +15,16 @@ settled, what is not, and where a reader can check either.
   offset tables and the version string are declared as views at their addresses, not decoded as
   code. The same holds for the UK keyboard record: `struct KeyTbl _keytbl_uk` and its six tables
   (`bios/ikbd.h`), and for the two dispatch tables and their count words (`bios_vecs`,
-  `xbios_vecs`, `bios_ent`, `xbios_ent`).
+  `xbios_vecs`, `bios_ent`, `xbios_ent`). Since #622 the same table carries the data EmuTOS's
+  source names and the symbol table does not: the three font glyph tables (`fnt_st_6x6_dat_table`,
+  `fnt_st_8x8_dat_table`, `fnt_st_8x16_dat_table`, `bios/fnt_st_*.c`), the four character-handler
+  dispatch tables (`bconstat_init`, `bconin_init`, `bcostat_init`, `bconout_init`,
+  `bios/chardev.c`), the three VDI blit tables (`solo_tab`, `frag_tab`, `log_op`,
+  `vdi/vdi_blit.S`), the OS header words `reseth` and `os_magic` (`bios/startup.S`), the NatFeat
+  cookie pointers `natfeat_cookie_nfID` and `natfeat_cookie_nfCall` (`bios/natfeat.S`), and
+  EmuCON2's `struct Command cmdtable[22]` with its twenty-two `help_cat` … `help_wrap` arrays
+  (`cli/cmdint.c`). The placed data is 486 pieces over 84 226 bytes: 54 named (10 759 bytes) and
+  432 `d_…` views (73 467 bytes), no overlap and no gap.
 - **The shape of the code.** 1 283 functions, 54 171 statements, 54 521 instructions; the trap
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
@@ -56,18 +65,26 @@ settled, what is not, and where a reader can check either.
 
 - **The unknown bytes.** 82 962 bytes of the image are neither decoded as code nor referenced as
   data — the CFG's `unknownRanges` list them one by one (the `cfg` verb's own listing: 439 ranges,
-  82 934 bytes; the decompile counts 82 962 because its CFG run carries the source map). Grouped
-  by the nearest `.sym` object marker, 126 object files carry unknown bytes and the largest
-  twelve hold 48 027 of them (58 %): `desk_rsc.o` 13 754 bytes (the desktop's resource and message
-  text), `cmdint.o` 8 258 (the CLI's strings and help), `gem_rsc.o` 4 264 (AES resource text after
-  `_gem_rsc_fixit`), the two font glyph sets (`fnt_st_8x16.o` 4 180, `fnt_st_8x8.o` 2 132), `nova.o`
-  3 652 (NOVA graphics-card code for hardware the ST does not have), `deskins.o` 2 195, `icons.o`
-  2 192 (icon blocks), `gemsuper.o` 2 174 (AES dispatch tables), `deskmain.o` 1 910, `deskapp.o`
-  1 714, `vdi_gdp.o` 1 602. By content, 57 ranges (2 821 bytes) are printable strings, 9 (840
-  bytes) are pointer tables into the image, 71 (136 bytes) are zero fill and 302 (79 137 bytes)
-  are mixed code-like or index data. No byte is named: the seed a range would need (a computed
-  pointer, a resource reference) is not in the symbol table. Each range is a candidate for a
-  seed, a declaration or a reasoned note.
+  82 934 bytes; the 28-byte difference is the four data symbols EmuTOS's linker spells `T`,
+  which the decompiler does not seed as code). "Unknown" is reachability, not an undeclared byte:
+  every one of the 84 226 non-code bytes sits in a placed declaration — 486 pieces, 54 named
+  (10 759 bytes) and 432 `d_…` views (73 467 bytes), no overlap and no gap. Grouped by the
+  nearest `.sym` object marker, 126 object files carry unknown bytes and the largest twelve hold
+  48 027 of them (58 %): `desk_rsc.o` 13 754 bytes (the desktop's resource and message text),
+  `cmdint.o` 8 258 (the CLI's strings and help), `gem_rsc.o` 4 264 (AES resource text after
+  `_gem_rsc_fixit`), the two font glyph sets (`fnt_st_8x16.o` 4 180, `fnt_st_8x8.o` 2 132),
+  `nova.o` 3 652 (NOVA graphics-card code for hardware the ST does not have), `deskins.o` 2 195,
+  `icons.o` 2 192 (icon blocks), `gemsuper.o` 2 174 (AES dispatch tables), `deskmain.o` 1 910,
+  `deskapp.o` 1 714, `vdi_gdp.o` 1 602. By content, the `d_…` views are 297 pieces (69 450 bytes)
+  of unreached code, index data and resource blocks, 82 pieces (3 908 bytes) of printable string
+  literals and 53 pieces (109 bytes) of zero fill; no in-image pointer table is left, because the
+  tables the source names are named (chapter 11). The string literals carry no source name: of
+  the 587 printable runs of six bytes or more inside the unknown ranges (11 224 characters), 196
+  match nothing in the 406 EmuTOS source files and the rest resolve to a file, not to a symbol.
+  `scripts/census-emutos-unknown.py` states every predicate and prints the census; it exits 1
+  when a number moves. What remains of the residue is attributed, not named: the generated `.rsc`
+  resource blocks (`desk_rsc.o`, `gem_rsc.o`), the unreached code (`nova.o`, `vdi_gdp.o`, the
+  printer, serial, SCC and MIDI paths) and the unmatched literals.
 - **Unnamed functions.** 167 of the recovered function entries have generated names — 165
   sub_… entries and 2 run_… entries — rather than a symbol: they are code the CFG reached through
   an address in a data table, a jump or a branch, not through the `.sym`. 104 static C
