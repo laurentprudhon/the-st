@@ -5,7 +5,8 @@
 // count became: six legs, each one sentence of the ticket, and each with its own witness.
 //
 //   1. the mode — `$FF8260`'s low bits through the bus, three values not two, and the scale table
-//      they feed (2Z × 2Z low, Z × 2Z medium, Z × Z mono; ADR 0017 §3.4 amended 2026-12-10);
+//      they feed (the Display rectangle over the picture: 2 × 2.4215 low, 1 × 2.4215 medium on the
+//      colour tube, 1 × 1.108 mono, at Z 1; ADR 0017 §3.4 amended 2026-12-10, #634);
 //   2. the characters — a booted EmuTOS, `abc` posted as three key-down/key-up pairs through
 //      `SeamSession.Receive`, and the image's own characters read back out of TOS's ring
 //      (`_ikbdiorec`) at the image's own positions — G9's witness, through the seam instead of
@@ -159,22 +160,24 @@ internal static class InputPostChecks
     {
         Console.WriteLine("   the scale it feeds — one count an emulated pixel, per mode and axis");
 
-        (FrameMode Mode, int Zoom, int X, int Y)[] rows =
+        // The Display rectangle over the picture's own pixels (design/beam-raster.md §6.6):
+        // colour 640 × 484.3 over 320 × 200 (low) or 640 × 200 (medium); mono 640 × 443.2 over 640 × 400.
+        (FrameMode Mode, FrameMonitor Monitor, int Zoom, double X, double Y)[] rows =
         [
-            (FrameMode.Low, 1, 2, 2),
-            (FrameMode.Low, 2, 4, 4),
-            (FrameMode.Medium, 1, 1, 2),
-            (FrameMode.Medium, 2, 2, 4),
-            (FrameMode.Mono, 1, 1, 1),
-            (FrameMode.Mono, 3, 3, 3),
+            (FrameMode.Low, FrameMonitor.Colour, 1, 2, 2.4215),
+            (FrameMode.Low, FrameMonitor.Colour, 2, 4, 4.843),
+            (FrameMode.Medium, FrameMonitor.Colour, 1, 1, 2.4215),
+            (FrameMode.Medium, FrameMonitor.Colour, 2, 2, 4.843),
+            (FrameMode.Mono, FrameMonitor.Mono, 1, 1, 1.108),
+            (FrameMode.Mono, FrameMonitor.Mono, 3, 3, 3.324),
         ];
 
-        foreach ((FrameMode mode, int zoom, int x, int y) in rows)
+        foreach ((FrameMode mode, FrameMonitor monitor, int zoom, double x, double y) in rows)
         {
-            PointerScale scale = PointerScale.Of(mode, zoom);
-            Check(scale == new PointerScale(x, y),
-                $"{(mode == FrameMode.Low ? "low" : mode == FrameMode.Medium ? "medium" : "mono")} res at Z {zoom} divides by {x} × {y}",
-                $"{scale.X} × {scale.Y} host pixels an emulated pixel (medium's cell is not square, and the scale says so)");
+            PointerScale scale = PointerScale.Of(mode, monitor, zoom);
+            Check(Math.Abs(scale.X - x) < 1e-9 && Math.Abs(scale.Y - y) < 1e-9,
+                $"{(mode == FrameMode.Low ? "low" : mode == FrameMode.Medium ? "medium" : "mono")} res on the {(monitor == FrameMonitor.Mono ? "mono" : "colour")} tube at Z {zoom} divides by {Format(x)} × {Format(y)}",
+                $"{Format(scale.X)} × {Format(scale.Y)} host pixels an emulated pixel (the Display rectangle over the picture, times {zoom})");
         }
 
         Console.WriteLine();
@@ -311,7 +314,7 @@ internal static class InputPostChecks
         }
 
         Check(host.Mode == FrameMode.Low && projections.Window.Zoom == 1,
-            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for the 752 × 674 default window",
+            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for the 712 × 545 default window",
             $"mode {FrameModes.NameOf(host.Mode)}, Z {projections.Window.Zoom}");
 
         // The witness is the chip's own counter, because the scan is what spends the counts: `Move` queues
@@ -335,19 +338,20 @@ internal static class InputPostChecks
 
         before = machine.Controllers.CountsSpent;
 
-        // 100 host pixels each way at Z 1 low res: 50 counts an axis, 100 together.
+        // 100 host pixels each way at Z 1 low res: 50 counts across (640 / 320 = 2 host pixels a count)
+        // and floor(100 / 2.4215) = 41 down (484.3 / 200 = 2.4215), so 91 together.
         PostPointer(session, dx: 100, dy: 100, button: 0);
         host.Tick();
         long atZ1 = machine.Controllers.CountsSpent - before;
 
-        Check(atZ1 == 100,
-            "100 host pixels at Z 1 low res are 50 counts an axis, and the scan spends all hundred",
+        Check(atZ1 == 91,
+            "100 host pixels at Z 1 low res are 50 counts across and 41 down — 2 × 2.4215 host pixels a count, and the scan spends all 91",
             $"counts spent {atZ1}, pending {machine.Controllers.Pending(0)}/{machine.Controllers.Pending(1)} after the frame");
 
-        // The same motion in a bigger drawing area: Z 2 makes an emulated pixel 4 × 4 host pixels.
+        // The same motion in a bigger drawing area: Z 2 doubles both axes (4 × 4.843 host pixels).
         Send(session, new SeamText(SeamType.Hello, Id: 2, AudioRate: 48_000, Width: 1680, Height: 1376, Extensions: "permessage-deflate"));
         Check(projections.Window.Zoom == 2,
-            "a 1680 × 1376 area puts the 752 × 674 window at Z 2 — the same machine, drawn twice as large",
+            "a 1680 × 1376 area puts the 712 × 545 window at Z 2 — the same machine, drawn twice as large",
             $"Z {projections.Window.Zoom}, window {projections.Window.WindowWidth} × {projections.Window.WindowHeight}");
 
         before = machine.Controllers.CountsSpent;
@@ -355,10 +359,12 @@ internal static class InputPostChecks
         host.Tick();
         long atZ2 = machine.Controllers.CountsSpent - before;
 
-        Check(atZ2 == 50,
-            "the same 100 host pixels at Z 2 are 25 counts an axis — the machine's pointer keeps the speed the host's has on screen",
-            $"counts spent {atZ2} (scale {PointerScale.Of(host.Mode, projections.Window.Zoom).X} × " +
-            $"{PointerScale.Of(host.Mode, projections.Window.Zoom).Y} host pixels a count)");
+        // The zoom change resets the carried fraction (`PointerAccumulator.Reset`: a new scale is not a
+        // rounding debt), so Y is floor(100 / 4.843) = 20 and the total is 25 + 20 = 45.
+        PointerScale z2 = PointerScale.Of(host.Mode, projections.Window.Monitor, projections.Window.Zoom);
+        Check(atZ2 == 45,
+            "the same 100 host pixels at Z 2 are 25 counts across and 20 down — the machine's pointer keeps the speed the host's has on screen",
+            $"counts spent {atZ2} (scale {Format(z2.X)} × {Format(z2.Y)} host pixels a count)");
 
         // The buttons ride the same record: a press with no motion is a record of its own.
         before = machine.Controllers.CountsSpent;
@@ -713,6 +719,9 @@ internal static class InputPostChecks
             ? element.GetString()
             : null;
     }
+
+    /// <summary>A pointer scale printed to four decimals — `2`, `2.4215`, `4.843` — never with the thread's culture.</summary>
+    static string Format(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// TOS's own ring (`_ikbdiorec`, `bios/iorec.h`): `buf`, `size`, `head`, `tail`, four-byte records.

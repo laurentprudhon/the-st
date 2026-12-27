@@ -271,10 +271,15 @@ is hidden by the lock itself (the `cursor: none` of #263 is the fallback); captu
 `pointerdown` or `pointermove` over the canvas, never only on the transition into it, because a page that loads
 with the cursor already on the picture gets no entry event; `Escape` releases the lock and a lock lost any other
 way ends capture the same way, so the page never believes it has the pointer when the browser has taken it back.
-The scale follows the mode (`PointerScale.Of`): a low-res pixel is 2Z × 2Z host pixels, a medium one **Z × 2Z**,
-the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per axis (ADR 0017 §3.4,
-amended): a CSS pixel of pointer motion is `1 / displayScaleX` (or `Y`) host pixels, and the page carries that
-fraction before the seam's own `PointerAccumulator` divides by the mode's `scale`.
+The scale follows the mode, the tube and the zoom (`PointerScale.Of`): **a count is one emulated pixel of
+displayed motion, and its size on the face is the Display rectangle's cells over the picture's own pixels**
+(`design/beam-raster.md` §6.6, #634) — at Z 1 a low-res pixel is **2 × 2.4215** host pixels (the colour tube's
+640 × 484.3 Display cells over 320 × 200), a medium one **1 × 2.4215** (the same cells over 640 × 200), the mono
+picture **1 × 1.108** (the SM124's 640 × 443.2 over 640 × 400); at zoom Z each axis times Z. `counts += Δhost /
+scale` with the fraction carried, per axis (ADR 0017 §3.4, amended): a CSS pixel of pointer motion is
+`1 / displayScaleX` (or `Y`) host pixels, and the page carries that fraction before the seam's own
+`PointerAccumulator` divides by the mode's `scale`; a zoom or mode change starts the carry at zero, because a new
+scale is not a rounding debt.
 
 ## 6. Input
 
