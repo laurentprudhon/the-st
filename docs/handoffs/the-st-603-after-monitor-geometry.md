@@ -1,20 +1,28 @@
 # #603 — after: the monitor geometry — the Display rectangle is the monitor's display size (PAR 0.844 / 0.422 / 1.010)
 
-**Done on the branch; the merge is held on the G8 row.** A1, A2 and A3 are landed on
-`603-monitor-geometry` at `10d745ed` (PR #635); the owner's Q1 ruling of 2026-12-27 is implemented
-(colour: the SC1224's visible glass 240 × 180 mm → 712 × 545 cells at (76, 122); mono: the
-equal-border crop kept → 672 × 521 at (0, 34)). `check-geometry` **51 ok**, `check-seam` 23,
-`check-spool` 66, `check-layers.sh` 16; the folds are unmoved and no bless is owed. The gate
-(`runs/20261227T084011Z`, commit `045b7e9d`, clean tree) is **3 956 ok and one FAIL — G8** (12.86
-ms against the 11.50 ms budget), which the unchanged parent reads too (13.23 ms in the same
+**Landed as `58105a87` (PR #635).** A1, A2 and A3 landed on `603-monitor-geometry` (code at
+`10d745ed`, record at `4ece7b5d`, merged branch tip `62555ec6`) and the PR merged on 2026-12-27
+with the owner's word *"ok, merge (ignoring G8)"* — he read the red row and authorised it, so the
+row is **kept, not dropped as fixed**. The owner's Q1 ruling of 2026-12-27 is implemented (colour:
+the SC1224's visible glass 240 × 180 mm → 712 × 545 cells at (76, 122); mono: the equal-border
+crop kept → 672 × 521 at (0, 34)). `check-geometry` **51 ok**, `check-seam` 23, `check-spool` 66,
+`check-layers.sh` 16; the folds are unmoved and no bless is owed. The gate
+(`runs/20261227T084011Z`, commit `045b7e9d`, clean tree) was **3 956 ok and one FAIL — G8** (12.86
+ms against the 11.50 ms budget), which the unchanged parent read too (13.23 ms in the same
 window; 12.33 / 12.32 ms against the child's 12.55 / 12.59 ms in two interleaved pairs, pops
-68 251.5 on every run). No quiet-box reading was obtained: sibling sessions held the box all
-session. That, and nothing else, blocks the merge.
+68 251.5 on every run). On a quiet box later (loadavg 1.09–1.21) Release `boot --frames 1400` read
+child 11.35 / 11.29 ms against parent 11.45 / 11.52 ms, pops 68 251.5 throughout.
 
 Base `bd2cb6d9` (origin/main); branch `603-monitor-geometry`, worktree
 `/opt/data/the-st-wt/603-monitor-geometry`; commits `c8577856` (A1), `a29afb53` (A2), `045b7e9d`
-(A3), merges `33e7a0f5` (3a03696f), `4856b183` (13fda083), `c5499702` (624090da), `10d745ed`
-(b47d2694). Host `7aecd6e9d21c`, 2026-12-27.
+(A3), `4ece7b5d` (the record and the closing brief); merges `33e7a0f5` (3a03696f), `4856b183`
+(13fda083), `c5499702` (624090da), `10d745ed` (b47d2694), `62555ec6` (b51235ef); **landed as
+`58105a87`** (PR #635, first parent `b51235ef`, no inbound between `62555ec6` and the merge).
+The merged tree's proofs: `src/TheST.Machine` diff vs `b51235ef` empty; the ticket's paths diff
+`62555ec6..58105a87` empty; Debug `boot --frames 1400` on `62555ec6` and on `b51235ef` alone
+byte-identical (colour `82335cea… / 8c4f675e… / 1121`, pops 68 251.5, batches 58 633 305; mono
+`12c25539… / 7ab87ff8… / 1191`, pops 73 460.0, batches 65 016 066). Host `7aecd6e9d21c`,
+2026-12-27.
 
 ## Commits
 
@@ -81,8 +89,12 @@ Release pairs at load 2.3–2.5:
 
 At load 3–5 (later sibling boots and a decompile): parent 14.54 / 14.67 ms, child 14.34 / 14.55
 ms. The 11.50 ms budget is the owner's word of 2026-12-20 on #467, 0.19 ms above the 11.31 ms
-quiet median measured then; the box never read quiet in this sitting. No gate re-run was taken on
-a quiet box.
+quiet median measured then; the box never read quiet in the sitting that graded the tree. Later,
+on a quiet box (loadavg 1.09–1.21), Release `boot --frames 1400` read child **11.35 / 11.29 ms**
+against parent **11.45 / 11.52 ms** (desktop 10.50 / 10.18 and 10.16 / 10.69; pops 68 251.5
+throughout) — the child under the budget, the parent at it. No full gate re-run was taken on the
+quiet box: the owner read the red row and authorised the merge ("ok, merge (ignoring G8)"), so
+the red row is kept in this record.
 
 ## Beside the ticket
 

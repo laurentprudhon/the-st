@@ -1,10 +1,9 @@
 # #603 — the monitor geometry: the Display rectangle is the monitor's display size
 
-> **Closing state, written 2026-12-27 on the branch `603-monitor-geometry`'s tree `10d745ed`**
-> (PR #635, host `7aecd6e9d21c`). The program this file was (written 2026-12-26 on the batch tree
-> `5bdd144f`) is executed: **A1, A2 and A3 are landed on the branch; the merge is held on the G8
-> row** (the owner's condition, §2.1). The record is
-> `docs/handoffs/the-st-603-after-monitor-geometry.md`.
+> **Closing state, written 2026-12-27; landed as `58105a87` (PR #635, host `7aecd6e9d21c`)**.
+> The program this file was (written 2026-12-26 on the batch tree `5bdd144f`) is executed: **A1,
+> A2 and A3 landed**; the gate's G8 red row was read by the owner, who authorised the merge. The
+> record is `docs/handoffs/the-st-603-after-monitor-geometry.md`.
 
 ## Next ticket
 
@@ -43,17 +42,15 @@ Nothing is open in this ticket's area — its residue is #634 below.
 
 ## 2. What is left
 
-### 2.1 The merge (the owner's condition: the gate's G8 row on a quiet host)
+### 2.1 Nothing — landed
 
-PR #635 is open at `10d745ed`. `scripts/validate.sh` alone on the clean tree at `045b7e9d`
-(stamp `runs/20261227T084011Z`) is **3 956 ok and one FAIL — G8**: 12.86 ms a frame against the
-11.50 ms budget (68 251.5 pops a frame). The unchanged parent (`origin/main` 3a03696f) read
-13.23 ms while the gate ran and 12.33 / 12.32 ms against the child's 12.55 / 12.59 ms in two
-interleaved pairs (pops identical on every run) — inherited and the host's; the box never read
-quiet in the sitting (sibling gates/boots held it). **Do not re-run the gate on a contended box
-and do not merge on this reading**: re-run `scripts/validate.sh` alone on a quiet box (load under
-~1, no sibling harness); if G8 reads green the payload is ready; if the parent itself is over the
-budget, re-cutting the budget is the owner's ruling.
+Landed as `58105a87` (PR #635, merged 2026-12-27 with the owner's word "ok, merge (ignoring G8)").
+The gate on the clean tree at `045b7e9d` (stamp `runs/20261227T084011Z`) was 3 956 ok and one
+FAIL — G8: 12.86 ms a frame against the 11.50 ms budget (68 251.5 pops a frame); the unchanged
+parent read 13.23 ms in the same window, and on a quiet box (loadavg 1.09–1.21) Release
+`boot --frames 1400` read child 11.35 / 11.29 ms against parent 11.45 / 11.52 ms. The red row is
+kept in the record (`docs/handoffs/the-st-603-after-monitor-geometry.md`) — it is the host's and
+the parent's, not this ticket's.
 
 ### 2.2 #634 — `PointerScale`'s Y is still the 840 × 284 raster's
 
