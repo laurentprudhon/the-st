@@ -45,7 +45,8 @@ What this sitting settles for them:
   build figures in a one-chapter scratch guide (a `guide.json` + `01-x.md`, under a second)
   before touching the chapter. And #650: the `records` header overlaps a long record name and
   its total (`SpawnRecord6 B`) — cosmetic, a the-st tooling fix, not the guide's; do not
-  shorten a declaration's record name for it.
+  shorten a declaration's record name for it (fixed in `fa7c9943`; the page rebuilt in
+  `e691da0c`).
 - **The line count and the page move with every sibling landing.** Rebase, recount
   `cat guide/*.md | wc -l` for both README lines, rebuild with `guide build`, and quote the
   page's size/sha from the run after the last edit; the page's sidebar count (titled chapters)
@@ -77,7 +78,5 @@ What this sitting settles for them:
 - **#566** (C4 interactive maps, unblocked), **#567** (C5 overlays, after #566), **#568** (C6
   GIFs), **#570** (D2 external art), **#562** (B2 sound players), **#576** (E1 v2 excerpts,
   blocked by #562), **#577** (E2 closing sweep).
-- **#650** — the figure kit's `records` header overlap for record names longer than ~10
-  characters (found in 8·1's `SpawnRecord`; the-st tooling, not the guide).
 - Chapters 8 and 9 carry no `(measured)` sentence and none was added: no run was taken in this
   sitting.

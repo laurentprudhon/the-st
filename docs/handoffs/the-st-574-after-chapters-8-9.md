@@ -70,7 +70,8 @@ accepts `0 ≤ (y >> 3) + scroll_x − exit->x ≤ 2` (never above the entry's r
   3 022 (#573) → 3 258 (#572) → **3 437** (merged); the committed line quotes the merged count.
 - **Ticket #650 filed** — *guide figure kit: a records header's name collides with its byte
   total for long record names*: `SpawnRecord` (11 chars) overlaps its `6 B` total in the kit's
-  `GuideFigureSpans.cs` header (`Name.Length * 7.6`), a the-st tooling fix, not the guide's.
+  `GuideFigureSpans.cs` header (`Name.Length * 7.6`), a the-st tooling fix, not the guide's —
+  fixed and landed in `fa7c9943` (the-st PR #651), the page rebuilt in `e691da0c`.
 - **#572's docs sitting landed** (`bfc38ff4`/`64cd90de`) in the same window; its brief is a
   closing state now.
 - **The sibling chapter's two defects** (`06-boot-and-screens.md` ±2 rows and `mission text
@@ -127,4 +128,3 @@ and `banned-tokens.txt` untouched. No machine gate was run (guide and docs only)
 - **#570** (D2, external art) — unblocked once #572's docs sitting lands.
 - **#562** (B2, the sound players), **#576** (E1, the v2 excerpts, blocked by #562), **#577**
   (E2, the closing sweep).
-- **#650** — the figure kit's records header overlap (the-st tooling).
