@@ -613,7 +613,7 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
   KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
   file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
-  `check-machine-vocabulary` 16 ok. **#625 names the TOS low-memory sysvars.** `EmutosSourceNames.Sysvars`
+  `check-machine-vocabulary` 17 ok. **#625 names the TOS low-memory sysvars.** `EmutosSourceNames.Sysvars`
   (generated from `roms/emutos-1.4/src/tosvars.ld`: 84 symbols over 83 addresses, the symbol
   stripped of `_` and upper-cased, the ambiguous `0x400` left out so it keeps its raw number) and
   the sixth EmuTOS enum `TosSysvar` (82 enumerators, collision-free with the other enums) are constants,
@@ -624,7 +624,7 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   only through the same re-parse + `LowerMatchesV2` proof, so a form that flips abs.w/abs.l is
   refused (bare `*(u32*)DSKBUFP` lowers `2838 04C6`, not `abs_l`'s `2839 000004C6`). 267 statements,
   69 names, census unchanged; the Line-A block (`lineavars.S`, offsets from a block base) stays raw.
-  `check-reversec` section 13 (5 rows, 152 ok), `check-machine-vocabulary` +2 rows (16 ok). A statement
+  `check-reversec` section 13 (5 rows, 152 ok), `check-machine-vocabulary` +2 rows (17 ok). A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113

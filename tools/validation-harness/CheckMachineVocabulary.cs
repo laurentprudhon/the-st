@@ -158,16 +158,16 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1361 && argSlots <= 548 && namedSlots + argSlots >= 1909;
+                           namedSlots >= 1524 && argSlots <= 385 && namedSlots + argSlots >= 1909;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 361 source-named body stack slots (548 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 524 source-named body stack slots (385 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
         int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
-        bool residue = subHeads == 244 && runHeads == 2 && mchRefs >= 20 && outInout >= 153 &&
+        bool residue = subHeads == 165 && runHeads == 2 && mchRefs >= 20 && outInout >= 154 &&
                        statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
                        statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
@@ -175,10 +175,32 @@ internal static class MachineVocabularyChecks
                        EmutosSourceNames.TryFunctionName(0x00E259BA, out string justDraw) && justDraw == "_just_draw" &&
                        EmutosSourceNames.TryFunctionName(0x00E05952, out string flopCmd) && flopCmd == "_flopcmd" &&
                        EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
-                       EmutosSourceNames.Parameters.Length >= 1579;
+                       EmutosSourceNames.Parameters.Length >= 1757;
         Check(residue,
-            "the #618 pass: 25 static C functions carry their source names (244 sub_ + 2 run_ generated names left), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 153 out/inout parameters, 1 579 parameter rows",
+            "the #618 pass: 25 static C functions carry their source names (165 sub_ + 2 run_ generated names left after #623), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 154 out/inout parameters, 1 757 parameter rows",
             $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
+
+        string sourceXbios = File.Exists("roms/emutos-1.4/src/bios/xbios.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/xbios.c") : string.Empty;
+        string sourceStringH = File.Exists("roms/emutos-1.4/src/include/string.h") ? File.ReadAllText("roms/emutos-1.4/src/include/string.h") : string.Empty;
+        string flopio = string.Empty;
+        string strcpyCopy = string.Empty;
+        bool matcher = subHeads == 165 && runHeads == 2 &&
+                       statementsText.Contains("u32 _flopio()", StringComparison.Ordinal) &&
+                       statementsText.Contains("u32 _strcpy() @ 0x00E0F4A6", StringComparison.Ordinal) &&
+                       statementsText.Contains("void _conout()", StringComparison.Ordinal) &&
+                       EmutosSourceNames.TryFunctionName(0x00E05C44, out flopio) && flopio == "_flopio" &&
+                       EmutosSourceNames.TryFunctionName(0x00E27368, out strcpyCopy) && strcpyCopy == "_strcpy" &&
+                       EmutosSourceNames.TryFunctionName(0x00E0EACE, out string conout) && conout == "_conout" &&
+                       EmutosSourceNames.TryFunctionName(0x00E04200, out string okId) && okId == "_OK_id" &&
+                       EmutosSourceNames.TryParameter(0x00E05C44, 4, 4, out string userbuf) && userbuf == "userbuf" &&
+                       EmutosSourceNames.TryParameter(0x00E27368, 4, 4, out string destName) && destName == "dest" &&
+                       EmutosSourceNames.TryParameter(0x00E0EACE, 4, 2, out string conH) && conH == "h" &&
+                       sourceXbios.Contains("static LONG iorec(WORD devno)", StringComparison.Ordinal) &&
+                       sourceStringH.Contains("static __inline__ char *strcpy", StringComparison.Ordinal) &&
+                       (File.Exists("roms/emutos-1.4/src/bios/floppy.c") && File.ReadAllText("roms/emutos-1.4/src/bios/floppy.c").Contains("flopio(UBYTE *userbuf, WORD rw, WORD dev", StringComparison.Ordinal));
+        Check(matcher,
+            "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 165 sub_ + 2 run_ generated names; the source tree still carries flopio/iorec/strcpy",
+            $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, flopio {flopio}, strcpy {strcpyCopy}");
 
         int contHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?\w+_cont(?:_\d+)?\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         bool continuations = contHeads == 143 &&

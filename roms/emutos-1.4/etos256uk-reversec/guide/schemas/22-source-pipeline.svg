@@ -16,7 +16,7 @@
 <text x="40" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">the EmuTOS source tree</text>
 <text x="40" y="326" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">roms/emutos-1.4/src/</text>
 <text x="40" y="340.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">854 C signatures + 25 static</text>
-<text x="40" y="355.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">matches = 914 functions,</text>
+<text x="40" y="355.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">matches = 994 functions,</text>
 <text x="40" y="369.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">1 577 parameter rows</text>
 <text x="40" y="384.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">cookie.h, tosvars.ld,</text>
 <text x="40" y="398.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">vdi_asm.S, gemdosif.S,</text>
@@ -29,8 +29,8 @@
 <text x="320" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">  -&gt; EmutosSourceNames.cs</text>
 <text x="320" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">MachineVocabulary.cs</text>
 <text x="320" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosRomData.cs</text>
-<text x="320" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosSourceNames: 915 functions,</text>
-<text x="320" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">1 579 rows, 6 enums, 25 renames,</text>
+<text x="320" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosSourceNames: 994 functions,</text>
+<text x="320" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">1 757 rows, 6 enums, 105 renames,</text>
 <text x="320" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">19 cookie tags, 82 sysvars</text>
 <path d="M 580 195 L 640 195" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="640" y="120" width="290" height="150" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>

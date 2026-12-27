@@ -4,15 +4,15 @@
 <text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The residue, measured</text>
 <text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 12</text>
 <rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
-<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Body stack slot declarations: 1 909 = 1 361 source-named + 548 positional</text>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Body stack slot declarations: 1 909 = 1 524 source-named + 385 positional</text>
 <rect x="30" y="130" width="900" height="40" rx="6" fill="#e8e4da" stroke="#8a8172" stroke-width="1.4"/>
-<rect x="30" y="130" width="642" height="40" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
-<text x="350.0" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#2f6f4e" text-anchor="middle">1 361 named (71%)</text>
-<text x="800.0" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#a33c33" text-anchor="middle">548 arg_XX</text>
-<text x="30" y="205" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">What the 548 positional slots are</text>
+<rect x="30" y="130" width="718" height="40" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="389.0" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#2f6f4e" text-anchor="middle">1 524 named (80%)</text>
+<text x="800.0" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#a33c33" text-anchor="middle">385 arg_XX</text>
+<text x="30" y="205" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">What the 385 positional slots are</text>
 <rect x="30" y="220" width="900" height="30" rx="3" fill="#f6f4ee" stroke="#e0d8c8" stroke-width="1.4"/>
-<text x="42" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#a33c33" text-anchor="start">364</text>
-<text x="92" y="240" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">in 244 unnamed sub_ functions</text>
+<text x="42" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#a33c33" text-anchor="start">196</text>
+<text x="92" y="240" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">in 165 unnamed sub_ functions</text>
 <text x="400" y="240" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#6b655a" text-anchor="start">static C functions, assembly entries, or handlers with no symbol in the .sym</text>
 <rect x="30" y="252" width="900" height="30" rx="3" fill="#fcfaf4" stroke="#e0d8c8" stroke-width="1.4"/>
 <text x="42" y="272" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#a33c33" text-anchor="start">62</text>
@@ -35,11 +35,11 @@
 <text x="92" y="400" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">beyond the parameters</text>
 <text x="400" y="400" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#6b655a" text-anchor="start">variadic arguments, tail-call outgoing slots, locals of frameless code</text>
 <rect x="30" y="412" width="900" height="30" rx="3" fill="#f6f4ee" stroke="#e0d8c8" stroke-width="1.4"/>
-<text x="42" y="432" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#a33c33" text-anchor="start">11</text>
+<text x="42" y="432" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#a33c33" text-anchor="start">16</text>
 <text x="92" y="432" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">other</text>
-<text x="400" y="432" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#6b655a" text-anchor="start">7 libgcc helpers, 3 header inlines, 1 width mismatch</text>
-<text x="30" y="468" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Generated names: 246 left (244 sub_ + 2 run_) after 143 run_ heads took their owner&#39;s name</text>
-<text x="30" y="488" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">The 414 of #614: 25 mapped to their source name (_just_draw, _menu_select, _win_blt, _execute, _gr_stilldn …); #622 named 143 continuations, 246 still generated.</text>
+<text x="400" y="432" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#6b655a" text-anchor="start">7 libgcc helpers, 3 header inlines, 1 width mismatch, 5 residual in named bodies</text>
+<text x="30" y="468" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Generated names: 167 left (165 sub_ + 2 run_) after 143 run_ heads took their owner&#39;s name</text>
+<text x="30" y="488" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">#623 named 79 more sub_ heads (62 tree-unique on slots and calls, 3 through a matched caller, 14 strcpy inline copies); 165 still generated.</text>
 <text x="30" y="506" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">Generated names mark entries the ROM symbol table does not carry; they are real code, just unnamed by the build.</text>
 <text x="30" y="528" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">The 5 298 branch-target labels all miss a .sym address: no L_ label is a source-named loop or branch target, so they stay generated.</text>
 </svg>

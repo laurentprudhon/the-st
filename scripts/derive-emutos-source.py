@@ -351,6 +351,91 @@ STATIC_C_FUNCTIONS = [
     (0x00E327D2, 'desk/deskinf.c', 'count_ffs'),
     (0x00E3711A, 'desk/deskwin.c', 'win_blt'),
     (0x00E3B650, 'cli/cmdmain.c', 'execute'),
+    # #623 matcher pass: static C functions and static-inline copies that the shipped project left
+    # as sub_ heads, matched on the entry-relative stack slots the project observed, the named
+    # functions their body calls (transitively through same-file statics that were inlined, and
+    # through the source macros), referenced data symbols and string literals; every row is
+    # unique across the 1.4 tree at its evidence depth except the static-inline strcpy copies
+    # (one common header body, emitted into each object that did not inline it).
+    (0x00E01770, 'bios/xbios.c', 'iorec'),  # slots 4:2, data rs232iorecptr
+    (0x00E01A92, 'bios/acsi.c', 'acsi_begin'),  # calls stop_until_interrupt, data flock,hz_200
+    (0x00E021F4, 'bios/blkdev.c', 'blkdev_mediach'),  # slots 4:2, calls call_etv_critic,disk_mediach,flop_mediach
+    (0x00E02FA4, 'bios/clock.c', 'igetregs'),  # calls ikbdws, data hz_200
+    (0x00E0307C, 'bios/clock.c', 'isetdt'),  # slots 4:4, calls ikbdws
+    (0x00E040FC, 'bios/disk.c', 'natfeats_inquire'),  # slots 4:2;6:4;10:4;14:4;18:2, calls get_xhdi_nfid
+    (0x00E04200, 'bios/disk.c', 'OK_id'),  # slots 4:4, calls memcmp
+    (0x00E04626, 'bios/disk.c', 'disk_init_one'),  # slots 4:2;6:4, calls disk_get_capacity,get_shift,kprintf, string
+    (0x00E05774, 'bios/floppy.c', 'flop_init'),  # slots 4:2, data cookie_fdc,seekrate
+    (0x00E058A0, 'bios/floppy.c', 'floplock'),  # slots 4:2, data flock,has_modectl
+    (0x00E05C44, 'bios/floppy.c', 'flopio'),  # slots 4:4;8:2;10:2;12:2;14:2;16:2;18:2, calls flush_data_cache,invalidate_data_cache,memcpy,set_dma_addr, data dskbufp,phystop
+    (0x00E0624E, 'bios/floppy.c', 'flopio_ver'),  # slots 4:4;8:2;10:2;12:2;14:2;16:2;18:2, calls flopver, data dskbufp,fverify
+    (0x00E08280, 'bios/ikbd.c', 'push_ikbdiorec'),  # slots 4:4, data ikbdiorec
+    (0x00E08E00, 'bios/initinfo.c', 'cprint_devices'),  # slots 4:2, calls cprintf, data drvbits
+    (0x00E0BE9E, 'bios/vt52.c', 'cursor_off'),  # data disab_cnt,v_stat_0
+    (0x00E0D068, 'bios/nova.c', 'set_multiple_idxreg'),  # slots 4:2;7:1;9:1;10:4
+    (0x00E0EA26, 'bdos/console.c', 'conbrk'),  # slots 4:2, calls xterm
+    (0x00E0EACE, 'bdos/console.c', 'conout'),  # slots 4:2;6:2; calls conbrk (resolved through a matched caller)
+    (0x00E0F4A6, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E0F662, 'bdos/fsdir.c', 'makdnd'),  # slots 4:4;8:4, calls memcpy,xmfreblk,xmgetblk
+    (0x00E11226, 'bdos/fsio.c', 'xrw'),  # slots 4:2;6:4;10:4;14:4, calls getrec,memcpy,nextcl
+    (0x00E1178C, 'bdos/fsopnclo.c', 'opnfil'),  # slots 4:4;8:4;12:2, calls xmgetblk, data run,sft
+    (0x00E1265C, 'bdos/proc.c', 'reserve_blocks'),  # slots 4:4;8:4, calls xmfremd
+    (0x00E12698, 'bdos/proc.c', 'alloc_env'),  # slots 4:4;8:4, calls memcpy,xmxalloc, data run
+    (0x00E12702, 'bdos/proc.c', 'alloc_tpa'),  # slots 4:4;8:4;12:4, calls ffit, data has_alt_ram,pmd,pmdalt
+    (0x00E127A4, 'bdos/proc.c', 'init_pd_fields'),  # slots 4:4;8:4;12:4;16:4, calls bzero_nobuiltin
+    (0x00E127EC, 'bdos/proc.c', 'init_pd_files'),  # slots 4:4, calls ixforce, data run
+    (0x00E12E78, 'bdos/time.c', 'tikfrk'),  # slots 4:2, data current_date,current_time
+    (0x00E18C30, 'vdi/vdi_line.c', 'linea_color'),  # data COLBIT0,COLBIT1,COLBIT2
+    (0x00E18C5C, 'vdi/vdi_line.c', 'lineA2Attrib'),  # slots 4:4, data CLIP,PATMSK,PATPTR
+    (0x00E1987C, 'vdi/vdi_line.c', 'do_circ'),  # slots 4:4;8:2;10:2, calls arb_corner,clip_line,draw_rect, data num_qc_lines
+    (0x00E1ABF8, 'vdi/vdi_misc.c', 'tick_int'),  # slots 4:2, data tim_addr,tim_chain
+    (0x00E1AD4C, 'vdi/vdi_mouse.c', 'gloc_key'),  # data PTSIN,TERM_CH,cur_ms_stat
+    (0x00E1BECC, 'vdi/vdi_text.c', 'output_text'),  # slots 4:4;8:2;10:4;14:2;16:4, data CHUP,CLIP,DDAINC
+    (0x00E1F4DC, 'aes/gemctrl.c', 'perform_untop'),  # slots 4:2, calls ct_msgup,dsptch
+    (0x00E201B4, 'aes/gemfmalt.c', 'fm_strbrk'),  # slots 4:4;8:2;10:2;12:4;16:4;20:4
+    (0x00E205FC, 'aes/gemfmlib.c', 'find_obj'),  # slots 4:4;8:2;10:2, calls ob_fs
+    (0x00E20BE8, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E20CF0, 'aes/gemfslib.c', 'fs_back'),  # slots 4:4;8:4, calls ins_char,strlen
+    (0x00E20D52, 'aes/gemfslib.c', 'fs_pspec'),  # slots 4:4;8:4; calls fs_back (resolved through a matched caller)
+    (0x00E20D9A, 'aes/gemfslib.c', 'set_mask'),  # slots 4:4;8:4, calls set_all_files,strlcpy
+    (0x00E22F70, 'aes/gemgsxif.c', 'gsx_ncode'),  # slots 4:2;6:2;8:2, calls gsx2
+    (0x00E237AC, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E243AA, 'aes/geminput.c', 'post_mouse'),  # slots 4:4;8:2;10:2, calls evremove,inside
+    (0x00E244DE, 'aes/geminput.c', 'post_button'),  # slots 4:4;8:2;10:2, calls downorup,evremove
+    (0x00E249B2, 'aes/gemmnlib.c', 'menu_sr'),  # calls bb_restore,bb_save,gsx_sclip,ob_actxywh
+    (0x00E24F7C, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E24F8E, 'aes/gemobed.c', 'curfld'),  # slots 4:4;8:2;10:2;12:2, calls gr_just,gsx_attr,gsx_cline,gsx_gclip
+    (0x00E26740, 'aes/gemqueue.c', 'doq'),  # slots 4:2;6:4;10:4, calls memcpy,rc_union
+    (0x00E26BB2, 'aes/gemrslib.c', 'transform_cicon'),  # slots 4:4;8:4;12:2;14:2;16:2, calls gsx_fix,vrn_trnfm
+    (0x00E27288, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E27368, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E28F7C, 'aes/gemwmlib.c', 'w_cpwalk'),  # slots 4:2;6:2;8:2;10:2, calls do_walk,gsx_gclip,w_bldactive,w_getsize
+    (0x00E2966A, 'aes/gemwmlib.c', 'draw_change'),  # slots 4:2;6:4, calls bb_screen,everyobj,gsx_sclip,newrect
+    (0x00E2B3D0, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E2B4E0, 'desk/deskmain.c', 'cnx_put'),  # slots -; calls do_xyfix,strcpy (resolved through a matched caller)
+    (0x00E2B89E, 'desk/deskmain.c', 'hndl_menu'),  # slots 4:2;6:2, calls start_dialog
+    (0x00E2BBDA, 'desk/deskmain.c', 'men_list'),  # slots 4:4;8:4, calls menu_ienable
+    (0x00E2BC06, 'desk/deskmain.c', 'men_update'),  # calls can_shutdown,i_find,menu_icheck,menu_ienable
+    (0x00E2DA24, 'desk/deskact.c', 'gr_obfind'),  # slots 4:4;8:2;10:2;12:2, calls act_chkobj,objc_find
+    (0x00E2E448, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E2FBD0, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E2FD88, 'desk/deskdir.c', 'do_namecon'),  # calls desk_busy_off,desk_busy_on,draw_dial,form_center
+    (0x00E30F78, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E31CD0, 'desk/deskfun.c', 'fun_file2desk'),  # slots 4:4;8:2;10:4;14:2;16:2
+    (0x00E32438, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E324C0, 'desk/deskinf.c', 'init_conf_funkeys'),  # slots 4:4;8:4, calls inf_sset,sprintf,strlen
+    (0x00E32538, 'desk/deskinf.c', 'init_conf_shortcuts'),  # slots 4:4;8:2, calls inf_sset,memset,shortcut_mapping,strlen
+    (0x00E325EC, 'desk/deskinf.c', 'fmt_date'),  # slots 4:2;6:2;8:4, calls sprintf,strlen, string
+    (0x00E326AC, 'desk/deskinf.c', 'fmt_time'),  # slots 4:2;6:4;10:4, calls sprintf,strlen
+    (0x00E32BE8, 'desk/deskinf.c', 'inf_fifosz'),  # slots 4:4;8:2;12:2, calls inf_numset
+    (0x00E33828, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E34012, 'desk/deskins.c', 'install_desktop_icon'),  # slots 4:4, calls app_alloc,deselect_all,snap_icon
+    (0x00E34F38, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    (0x00E3509C, 'desk/desksupp.c', 'retry_format'),  # calls fun_alert,graf_mouse
+    (0x00E3B592, 'cli/cmdmain.c', 'change_res'),  # slots 4:2, calls escape,jmp_bios,jmp_xbios
+    (0x00E3BA5C, 'cli/cmdedit.c', 'delete_char'),  # slots 4:4;8:2;10:2;12:2, calls escape,jmp_bios
+    (0x00E3C118, 'cli/cmdexec.c', 'find_executable'),  # slots 4:4;8:4, calls jmp_gemdos,program_extension
+    (0x00E3C3D8, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
 ]
 
 
@@ -467,7 +552,11 @@ def build():
     w('    [')
     w('        new(0x00E1ECF8, "_aestrap", "aes/gemdosif.S:222 the TRAP #2 AES entry (cmpi.w #0xC8/#0xC9; vector installed by _set_aestrap)"),')
     for addr, file_, fname in STATIC_C_FUNCTIONS:
-        w('        new(0x%08X, "_%s", "%s static %s, matched by stack signature and the named functions it calls"),' % (addr, fname, file_, fname))
+        if fname == 'strcpy' and file_ == 'include/string.h':
+            why = '%s:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)' % file_
+        else:
+            why = '%s static %s, matched by stack signature and the named functions it calls' % (file_, fname)
+        w('        new(0x%08X, "_%s", "%s"),' % (addr, fname, why))
     w('    ];')
     w('')
     w('    /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>')
