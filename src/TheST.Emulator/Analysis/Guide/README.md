@@ -1,13 +1,15 @@
-# `guide build` and `guide check` — the self-contained book (#565)
+# `guide build`, `guide check` and `guide maps` — the self-contained book (#565) and its maps (#564)
 
 The book a revival guide becomes is one HTML file with no external request: every image, clip and
 download is a data URI, every link is an anchor into the page, the palette placeholders are painted
-from the guide's own data. These two verbs, in `analysis-cli`, are what build and grade it — no
-third-party renderer, no browser.
+from the guide's own data. These verbs, in `analysis-cli`, are what build and grade it — no
+third-party renderer, no browser — and what stitch its level maps out of a level-scenes JSON and the
+per-screen images.
 
 ```
 analysis-cli guide build <guide-dir> [--out <page.html>]
 analysis-cli guide check <guide-dir|page.html>
+analysis-cli guide maps <levels.json> --images <dir> --out <dir>
 ```
 
 `build` writes `<guide-dir>/<guide.json's output>` (or `--out`), prints the page's name, byte count
@@ -109,3 +111,58 @@ too. A `::name{…}` left in the page is a check failure.
 **No browser is on the host**, so the check decodes the data URIs structurally and says so in its
 `decode` row; it takes no network log and runs no `decodeAudioData`. One manual open of the page in
 a browser is the witness the check cannot take.
+
+## `guide maps` — the stitched level maps (#564)
+
+`guide maps <levels.json> --images <dir> --out <dir>` reads a level-scenes JSON
+(`the-st/<game>/levels/<version>`: `screens[]`, `exits[]`, `level_defs[]` — `Analysis/Guide/
+LevelMaps.cs`) and one screen image per screen, `map_NN.png` (the index printed at least two digits),
+and writes three files for every rendered level into `--out` (`--images` and `--out` must exist):
+
+| file | what it is |
+|---|---|
+| `level_<N>.png` | 8-bit RGB, 1:1, the level's bounds in pixels: the screen images pasted at their rects, a 1-px outline on every rect's own outermost pixels, a 7 × 7 marker glyph at every exit and entry point — no text |
+| `level_<N>.svg` | the same canvas self-contained: the PNG as `data:image/png;base64,…` in an `<image>`, over it the vector layer — the `<text>` labels (`level N` at the canvas's top-left, `screen N` at each rect's corner), the connector lines and their `side, row → target` labels; the only `http` is the SVG namespace, no external reference, no absolute path |
+| `level_<N>.json` | the layout for the interactive viewer and the overlays (schema `the-st/<game>/level-layout/1`, derived from the scene JSON's own `schema`; compact keys, two-space indented): `source` (`levels` sha256, `level`, `first_screen`, `screens`), `bounds` `{width, height}`, `screens[]` `{index, x, y, width: 256, height, tileset}`, `markers[]`, `connectors[]` |
+
+**Rendered levels** are the `level_defs[]` records whose `screens` is a number; a record with
+`screens: null` (the epilogue) is skipped. A level's screens are `[first_screen, first_screen +
+screens)`. `N` is the JSON's own `level` value.
+
+**Placement — the stitch rule.** Breadth-first from `first_screen` at (0, 0): an edge A→B (`next`
+not `"end"`, B inside the level) on `side` at row `x` with `entry_x` implies `x(B) = x(A) ± 256`
+(`right` → +, `left` → −) and `y(B) = y(A) + (x − entry_x) × 8` px (`x` is in 8-px rows). A screen
+is placed once; an edge whose implied position differs from the placed one is a **conflict** — a
+back edge (`kind: "back"`) or a self-edge (`kind: "self"`, `to_screen == from_screen`) — and becomes
+a labelled connector, never moving a screen. An edge that implies the placed position is neither
+(no connector). The canvas is normalised to min x = min y = 0, bounds `max(x + 256) × max(y +
+height_px)`.
+
+**Markers** (`markers[]`, level pixels): one `kind: "exit"` per exit row — `screen` the source,
+`side`/`row` the exit's, `x` the screen's own edge column (`x` for left, `x + 255` for right), `y` =
+`y + row × 8`, `next` the exit's target or `"end"`, `entry_x` the exit's — and one `kind: "entry"`
+per inter-screen edge, on the target's opposite side at row `entry_x`: `screen` the target, `side`
+its opposite side, `row` = `entry_x`, `x` that edge column, `y` = `y + entry_x × 8`, and `next` the
+**source** screen it comes from (the entry names the edge's other end). In the PNG a glyph is
+anchored inward from the edge column and clamped inside its screen; the layout's `x`/`y` is the
+edge point and is the glyph's own pixel.
+
+**Connectors** (`connectors[]`): `{from_screen, side, row, to_screen, entry_x, kind, label}` with
+`label` `"<side>, <row> → <to_screen>"`; the SVG draws a line from the exit point to the target's
+entry point (for a self-edge, across the screen from its exit side to its opposite side) and the
+label at the line's midpoint.
+
+**Colours**, chosen once in `LevelMaps.cs` and not game constants — the guide's maps use 16 colours
+and none of these three: the rectangle outline `#FF00FF` (magenta), the marker glyphs `#00FFFF`
+(cyan), the connector lines and labels in the SVG `#FFFF00` (yellow); the SVG's text labels are
+white with a black stroke.
+
+The envelope: `{"ok":true,"verb":"guide","command":"maps","levels":<rendered level count>,"files":
+<3 per level>,"reports":[{"level","png","bytes","width","height","screens","markers","connectors",
+"sha256"}]}` — `bytes` and `sha256` are the PNG's. Refusals (`ok:false`, exit 1): a levels file, an
+`--images` or an `--out` directory that does not exist; a levels JSON missing `schema`, `screens`,
+`exits` or `level_defs`; a screen image missing or unreadable, a PNG that is not 8-bit RGB (the
+indexed `Assets/Png.cs` codec's format is refused), a screen image whose size is not 256 ×
+`height_px`; an exit whose `next` is outside the level's screens; a level whose screens do not all
+place; an unknown option or a missing `--images`/`--out`. Nothing is written when any level refuses.
+Two runs of the same inputs are byte-identical: no timestamps, no host paths.
