@@ -30,6 +30,12 @@ public sealed record SpoolEntry(
     /// <summary>Whether the loader read this file as one of its five containers.</summary>
     public bool Readable => Format is not null && Error is null;
 
+    /// <summary>
+    /// Whether these bytes are a TOS 1.62 image (#334) — the operating-system selector's, never a disk
+    /// to mount: the store holds both kinds and the two menus read one format each.
+    /// </summary>
+    public bool IsTos => string.Equals(Format, SpoolStore.TosFormat, StringComparison.Ordinal);
+
     /// <summary>The name a verb takes: the hash with the format's own extension, never the upload's.</summary>
     public string Handle => Format is null ? Id : $"{Id}.{Format}";
 }
@@ -69,6 +75,13 @@ public sealed class SpoolStore
 
     /// <summary>The sidecar's own name: the display names, and nothing about a medium.</summary>
     const string NamesFile = "spool.json";
+
+    /// <summary>
+    /// The format word of a TOS 1.62 image in the store (#334) — the sixth thing a file's bytes can
+    /// name, after the loader's five containers. Its bytes are the signature's (<see cref="TosImage.Sniff"/>),
+    /// its handle is <c>&lt;hash&gt;.tos</c>, and it is the operating-system selector's entry, never a disk.
+    /// </summary>
+    public const string TosFormat = "tos";
 
     readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     readonly Dictionary<int, Upload> _uploads = new();
@@ -172,7 +185,7 @@ public sealed class SpoolStore
             string format;
             try
             {
-                format = DiskImageLoader.ExtensionOf(DiskImageLoader.Identify(bytes, path));
+                format = Classify(bytes, path);
                 string id = Hash(bytes);
 
                 // **A file whose name is a hash of other bytes is renamed to the hash it holds** (#304):
@@ -274,14 +287,18 @@ public sealed class SpoolStore
         // **The bound belongs to the format** (#267): the first chunk's own bytes name the container,
         // and each container's largest legal file is its own. A head that names none is a raw sector
         // image — a `.st` carries no magic — so it keeps the geometry table's bound. One number for
-        // all five is what refused a real 1.85 MB Pasti image.
+        // all five is what refused a real 1.85 MB Pasti image. A TOS 1.62 image is the sixth: its
+        // signature (`60 2E 01 62`) bounds it at 262 145 B, the 256 KiB image plus rule 3's 0xFF (#334).
         if (offset == 0)
         {
+            bool tos = TosImage.SniffHead(chunk);
             ImageFormat? named = DiskImageLoader.Sniff(chunk);
-            int bound = DiskImageLoader.MaxBytesFor(chunk);
+            int bound = tos ? TosImage.MaxBytes : DiskImageLoader.MaxBytesFor(chunk);
             if (total > bound)
             {
-                return UploadAnswer.Refuse(id, 0, DiskImageLoader.BoundSentence(named, total, bound));
+                return UploadAnswer.Refuse(id, 0, tos
+                    ? $"a TOS 1.62 image is {TosImage.MaxBytes - 1:N0} bytes, or {TosImage.MaxBytes:N0} with the one trailing 0xFF the trim rule strips; this upload is {total:N0}"
+                    : DiskImageLoader.BoundSentence(named, total, bound));
             }
         }
 
@@ -436,7 +453,7 @@ public sealed class SpoolStore
         string format;
         try
         {
-            format = DiskImageLoader.ExtensionOf(DiskImageLoader.Identify(bytes, displayName ?? ""));
+            format = Classify(bytes, displayName ?? "");
         }
         catch (ImageLoadException failure)
         {
@@ -465,6 +482,18 @@ public sealed class SpoolStore
 
         return new SpoolEntry(id, DisplayName(id, System.IO.Path.GetFileName(path)), bytes.Length, format, path, null);
     }
+
+    /// <summary>
+    /// What a file's bytes are, the store's one classification (#334): a TOS 1.62 image by its
+    /// signature (<see cref="TosImage.Sniff"/>), else one of the loader's five disk containers by its
+    /// structure (<see cref="DiskImageLoader.Identify"/>). A TOS image is spooled under the same
+    /// content hash, as <see cref="TosFormat"/>, and is listed in the operating-system selector,
+    /// never as a disk.
+    /// </summary>
+    static string Classify(ReadOnlySpan<byte> bytes, string path) =>
+        TosImage.Sniff(bytes)
+            ? TosFormat
+            : DiskImageLoader.ExtensionOf(DiskImageLoader.Identify(bytes, path));
 
     /// <summary>
     /// <para><b>A file the spool owns, whose name no longer names its content, is renamed to the hash it
