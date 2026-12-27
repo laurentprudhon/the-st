@@ -1,127 +1,65 @@
-# #588 — `CpuView.NextInstruction` (the seam's `debug-cpu` `next`) decodes at `Cpu.PC` = `_au`: the word after the opcode, not the instruction the CPU executes next
+# #588 — the next-instruction line formats at the instruction's own address (AT), not at the adder PC — closed
 
-> **Brief written 2026-12-26 on `origin/main` `9ba46ff1`** plus #531's landing (`34f6fcc2`, its
-> docs commit). Ticket **#588**, filed from #531's record; open, unassigned. One sitting: the
-> projection and its witness. **A machine surface decision comes first** (§2.1) — the fix needs
-> the instruction's own address (`_at`), which `ICpuView` does not carry.
+> **Executed and closed 2026-12-26/27.** Branch `588-debugger-next-instruction`, cut from
+> `origin/main` `d7b1246f` (Merge #585), merged with `a3cf8880` (#552–#554) as `83020d79`. Commits
+> `613b3fb9` (the accessor and the projection), `d1568165` (seam-debug's row), `c33f2401` (design
+> rows, record, this file), `83020d79` (merge), `b365462c` (fix #599, the inherited `check-volume`
+> crash) and the docs addendum; record `docs/handoffs/the-st-588-after-debugger-next-instruction.md`.
+> Quick readings on `b365462c` (the merged tree): `check-debugger` **38 `  ok  `, 0 FAIL**;
+> `check-seam-debug` **39 `   ok  `, 0 FAIL**; `check-volume` **64 `  ok  `, 0 FAIL**;
+> `scripts/validate.sh` **PASS — 3 926 `ok`, 0 FAIL** (`runs/20261227T004601Z`, G8 10.75 ms of
+> 20.03, budget 11.50, desktop 9.80); `scripts/cpu-shape-check.sh a3cf8880` →
+> `runs/20261227T012431Z/shape`: all five verdicts **PASS** (corpus 317 500 / 317 500, folds and
+> mono fold the blessed pairs, G8 delta +0.06 ms, interface `cpu-surface` PASS (frozen)). The
+> branch tree `d1568165` had its own PASS (`runs/20261226T220137Z`, 3 891 `ok`, G8 11.30 ms).
+> **`src/TheST.Machine` touched** — one read-only view member (`ICpuView.InstructionAddress`,
+> implemented explicitly on `M68000`; `cpu-surface` PASS); no fold moved, no bless owed.
+> **#599** (filed from the merge: `check-volume` aborted on `origin/main`) fixed in `b365462c`.
+>
+> **Do not re-execute #588.** This file is the state; the record carries the readings.
 
-## 0. Setup — and the precondition that makes the witness valid
+## What the tree now hands you
 
-```sh
-export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH \
-       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-export TMPDIR=/opt/data/cache/scratch-588; mkdir -p "$TMPDIR"
-git -C /opt/data/the-st fetch -q origin
-git -C /opt/data/the-st worktree add -b 588-debugger-next-instruction /opt/data/the-st-wt/588-debugger-next-instruction origin/main
-cd /opt/data/the-st-wt/588-debugger-next-instruction
-ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
-scripts/fetch-m68000-microcode.sh
-cp -a /opt/data/the-st/roms/. roms/
-dotnet build TheST.sln -c Debug -v q -nologo
-dotnet build TheST.sln -c Release -v q -nologo
-H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-$H check-debugger | grep -cE '^  ok '        # 36 on the #531 tree
-$H check-input-inject | grep -cE '^  ok '    # 44
-```
+- **`ICpuView.InstructionAddress`** (`src/TheST.Machine/CoreView.cs`, get-only) — the instruction's
+  own address, the decode's `AT` latch (`AtEqualsConsumed`), implemented explicitly on `M68000`
+  (`uint ICpuView.InstructionAddress => _at;`, `M68000.Debug.cs`): the frozen public surface is
+  unmoved. At an instruction boundary `_at = PC − 4` (`PC` is the adder, #531) and `IRD` is the word
+  at this address; inside an instruction it is the instruction in flight (an exception entry's is
+  the interrupted instruction); inside the shift/multiply/divide loops the part borrows `AT` for
+  the stream position it is about to spend (`AtEqualsAu`) — a sample there is not an instruction
+  address (the same limit as the `PC` sample, written on the member).
+- **`CpuView.InstructionAddress`** and **`CpuView.NextInstruction`** (`Debugger/CpuView.cs`): the
+  next-instruction line formats at `InstructionAddress` — at a boundary the instruction whose word
+  is `IRD` (`E03016: 60FE bra.s $E03016`), not the word at the adder (`E0301A: 4E71 nop`).
+  The seam's `debug-cpu` `next` carries that address, words and text; its `pc` stays the adder
+  beside `next.address`.
+- **`debug-emutos` with no argument** still resolves `Cpu.PC` (the adder) through
+  `EmutosProject.Containing` — the statement whose range contains it, not necessarily the executing
+  one; said in the §4.1 paragraph and the §8 row. `check-emutos-step` unchanged.
+- **The witness rows**: `check-debugger`'s desktop row against the machine's own latches
+  (`next.Address == view.Cpu.InstructionAddress`, first word `== IRD`); its §6 boots the #519
+  counter ROM to frame 2 and asserts the boundary's latches (`at $E03016`, `ird $60FE`,
+  `pc $E0301A`) and the projection (`bra.s $E03016`); `check-seam-debug`'s `debug-cpu` row against
+  `InstructionAddress`, `Ird` and `PC`. `CheckInputInject.BuildCounterRom` is `internal` for the
+  shared fixture.
+- **Design**: `design/analysis-toolchain.md` §4.1 (view table row, the landed paragraph — 38
+  assertions — and the "The PC a view reads" paragraph), §8 (`debug-cpu`, `debug-emutos`), §9
+  (`check-debugger` row); `design/machine-debugging.md` §4.1 and §4.5.
+- **#599** — `check-volume` section 10 cut the decompiled function's name at `(void)` and the v2
+  header is `void f(params) uses(...) @ 0xADDR` (`origin/main` `a3cf8880` aborted); fixed in
+  `b365462c` (cut at the first `(`), `check-volume` 64 ok. Closed.
+- **Unchanged on purpose**: `Cpu.PC`; `debug-cpu`'s `pc`; `debug-emutos`; `probe`/`keys`/`Breaks`
+  (the #531 record's reader table stands).
 
-**Precondition:** the literal fixture reproduces — the counter guest of
-`tools/validation-harness/CheckInputInject.cs` (`BuildCounterRom`, as #531 corrected it:
-`move.w #$2200,sr`), whose 256 KiB ROM is these words at `$E03000`:
+## Residue that is not this ticket's
 
-```python
-import struct
-words = [0x13FC,0x0000,0x00FF,0x820A, 0x23FC,0x00E0,0x3020,0x0000,0x0070,
-         0x46FC,0x2200, 0x60FE, 0x4E71,0x4E71,0x4E71,0x4E71,
-         0x3039,0x0000,0x0400, 0x0C40,0x0006, 0x6C06, 0x5279,0x0000,0x0400, 0x4E73]
-rom = bytearray(0x40000)
-rom[0:4] = struct.pack('>I', 0x0007F000); rom[4:8] = struct.pack('>I', 0x00E03000)
-for i, w in enumerate(words):
-    rom[0x3000+2*i] = w >> 8; rom[0x3000+2*i+1] = w & 0xFF
-open('/opt/data/cache/scratch-588/counter.rom', 'wb').write(rom)
-```
+- **#555** — the Rick Dangerous reversible-C projects migrated to v2 (map #549), its brief
+  `docs/handoffs/the-st-555-rick-dangerous-v2.md` on `main`; then #556 (shared structures and
+  tables), #595 (register-alias locals in the v2 emitter), #597 (the collision #554 found).
+- **#546** — `scripts/hatari-shots.py` drops armed breakpoints past ~40 rungs.
+- Frontier doors: #561, #563, #565, #569; #586 (Gods: BEGIN QUEST) is a sibling's.
 
-`tools/analysis-cli/bin/Debug/net11.0/analysis-cli probe --rom $TMPDIR/counter.rom --frames 2 --dir
-$TMPDIR/p --frames-csv --trace 0:1` answers `"pc":"e0301a"` (frames 1–2 `e0301a`); `trace.txt`
-shows `e03016 60fe` (`bra.s *` at `$E03016`) on every line. To see the projection, print
-`Cpu.NextInstruction` in `ReplayProbe.Run` right after `Engine.Run(frame * frameTicks)` (temporary;
-remove before the commit): it reads **`E0301A: 4E71 nop`** — the pad word after the branch, while
-the machine's next instruction is `bra.s $E03016` (`IRD = 60FE`, `_at = $E03016`, `_au = $E0301A`).
-If it does not show the `nop`, the projection has moved: rewrite this brief before answering.
+## Next ticket
 
-## 1. What the tree hands you
-
-| fact | value |
-|---|---|
-| where the projection is | `CpuView.NextInstruction => InstructionText.Format(_view, _view.Cpu.PC)` (`src/TheST.Emulator/Debugger/CpuView.cs:99`); the seam builds `debug-cpu`'s `next` from it (`Seam/DebugProjections.cs:129`) |
-| what `Cpu.PC` is | `M68000.PC` = `_au`, the 68000's address adder — at an instruction boundary the next word to fetch; the opcode is at `_au − 4` (`IRD` is that word, `M68000.cs:1531-1536`, `AtEqualsConsumed`) |
-| the instruction's own address | `_at` (the decode's latch; the corpus's `ir_addr` column; `#if DEBUG` `M68000.Emulator.LastFrameIrAddress` at the boundary) |
-| what the view carries | `ICpuView` (`src/TheST.Machine/CoreView.cs:24-63`): `D0–D7`, `A0–A7`, `USP`, `SSP`, `PC`, `SR`, `Ird`, `Ir`, `Irc`, `IrcValid`, `Instructions`, `Stopped`, `Halted`, `Cycle` — **no `_at`** |
-| why the witness row is green | `check-debugger` compares `NextInstruction` with `InstructionText.Format(machine.View, debugger.Cpu.PC)` (`tools/validation-harness/CheckDebugger.cs:358-361`) — the same call, a tautology; its printed line at the desktop breakpoint (`move.w 12(sp),$0C0000 at $E2D0FA`) is plausible by accident |
-| the frozen surface | `validation-harness cpu-surface` reflects `M68000`'s public members against ADR 0015 §1's allow-list (`SurfaceCommand.cs`); explicit interface implementations (`ushort ICpuView.Ird => _ird;`, `M68000.Debug.cs`) are **not** public members — an `ICpuView` addition implemented explicitly does not trip it, and must still be checked |
-| the same sample elsewhere | `debug-emutos` with no argument resolves `debugger.Cpu.PC` through `EmutosProject.Containing` (`DebugProjections.cs:53`, `EmutosProject.cs:59`) — containment, documented in `design/analysis-toolchain.md` §4.1; the #531 record's reader table |
-
-## 2. The questions, in order
-
-1. **What should `next` mean at a pause that is not an instruction boundary — the decision?**
-   The debugger can pause at any engine boundary (`debug-break pc:`/`mem:`/`time:`, `pause`,
-   `step-instruction`'s overshoot of up to 8 ticks). At an instruction boundary the next opcode is
-   at `PC − 4`; mid-instruction `_au` is the stream's read position (in the shift/multiply/divide
-   loops a counter — `AuEqualsDataRegister`), so no expression on the current view gives `_at`.
-   The owner's call among:
-   - **add the instruction's own address to `ICpuView`** (e.g. `uint InstructionAddress` /
-     `At`), implemented explicitly on `M68000` (`uint ICpuView.At => _at;`) — a
-     `src/TheST.Machine/CoreView.cs` + `M68000.Debug.cs` change; `cpu-surface` and the corpus
-     witness it does not move; `validate.sh` is the gate when the machine is touched;
-   - **boundary-only**: `NextInstruction` formats at `PC − 4` and the seam/host pause only at
-     instruction boundaries — its doc says so, and a mid-instruction pause shows the current
-     instruction's word (a documented limit);
-   - **rename the projection** to what it is ("the word at the PC adder").
-   Answer with the option taken and its sentence in `design/analysis-toolchain.md` §4.1 and
-   §8, and the code comment on `CpuView.NextInstruction`.
-2. **Make the check grade it.** `check-debugger`'s row must compare against the machine's own
-   answer (the instruction word `IRD` at the boundary, or the next executed instruction in a
-   trace) instead of the same formatter call, and a row on the literal fixture above asserts that
-   at a boundary whose next instruction is `bra.s *` at `$E03016` the projection names `$E03016` /
-   `60FE` — the row goes red on today's tree.
-3. **`debug-emutos` with no argument** — say in the same edit whether it stays containment (and
-   names the adder in its doc) or reads the same instruction address as `next`.
-
-## 3. The bar
-
-- The new/changed row on the literal fixture; `check-debugger` and `check-input-inject` re-run
-  and their counts quoted from the check's own run (the docs that quote them: `design/
-  analysis-toolchain.md` §9, `design/game-revival.md`, `.hermes/skills/the-st-game-revival/…`,
-  `the-st-analysis-toolchain/references/assets-and-inputs.md`).
-- If `src/TheST.Machine` moved: `scripts/validate.sh` PASS (clean `runs/`, bulk deleted, no
-  sibling harness), `cpu-surface` green, the folds unmoved (`EXPECT_DIGEST`/`EXPECT_STREAM`
-  read off `scripts/cpu-shape-check.sh` — a read-only accessor moves no wake; if they move,
-  measure the pair before asking a bless).
-- If only `TheST.Emulator` moved: the affected checks (`check-debugger`, `check-seam-debug`,
-  `check-probe`, `check-input-inject`), `scripts/check-layers.sh`, both builds, `src/TheST.Machine`
-  diff empty — the tooling-only ruling.
-
-## 4. Traps
-
-1. **The tautology.** `check-debugger`'s `NextInstruction` row compares the projection with the
-   expression it is made of; make it read the machine's answer.
-2. **`PC − 4` is the opcode address only at an instruction boundary** — mid-instruction the adder
-   has moved by two per fetched word (or is a loop count).
-3. **`_at` is internal** — `ICpuView` has no address latch; `LastFrameIrAddress` is `#if DEBUG`
-   and lives on `M68000.Emulator.Instruments` (reachable from the Machine side, not the view).
-4. **The frozen surface** — `cpu-surface` reflects public members of `M68000` against ADR 0015
-   §1; explicit interface implementations are not public members, but check rather than assume.
-5. **A pause can be mid-instruction** — `StepInstruction()` stops up to 8 ticks after the counter
-   moves (`MachineHost.cs:611-639`), and `Breaks` fire at every engine boundary (`Engine.cs:298`).
-6. **`debug-emutos` reads the same sample** — fix or document it beside `next`.
-
-## 5. Reading list
-
-- #588's body; #531's record (`docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md` §1, §4)
-  and its brief's closing state; `design/machine-debugging.md` §4.1 (the adder sample),
-  `design/analysis-toolchain.md` §3.4, §4.1, §8.
-- `src/TheST.Emulator/Debugger/CpuView.cs:96-102`; `Debugger/InstructionText.cs:37-44`;
-  `Seam/DebugProjections.cs:42-85,120-180`; `src/TheST.Machine/CoreView.cs:24-63`;
-  `Cpu/M68000.Debug.cs`; `Cpu/M68000.cs:1529-1537,1600-1606`.
-- `tools/validation-harness/CheckDebugger.cs:330-370`; `CheckInputInject.cs` (`BuildCounterRom`);
-  `SurfaceCommand.cs`; `the-st-handoffs` (landing, record shape).
+**#555** — the Rick Dangerous reversible-C projects migrated to v2; brief on `main`. (#552–#554
+landed while this sitting ran: the v2 compiler, the emitter, and the shipped EmuTOS v2 artifact.)
