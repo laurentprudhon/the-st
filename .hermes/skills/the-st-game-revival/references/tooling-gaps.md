@@ -28,7 +28,7 @@ is the map #549's book set — see "Open in the map #549" after the table.
 
 | tool | state | what it blocks | ticket |
 |---|---|---|---|
-| **all-bookings sound render** (9 songs, 17 effect bookings, 3 timer lanes → clips + a catalogue) | open — the tracker port renders songs (`RenderSong`), the effects' continuation needs `sound_timer_isr` ported; no PSG synthesizer yet | #562 (the book's players), chapter 13's full sound table | #561 |
+| **all-bookings sound render** (9 songs, 17 effect bookings, 3 timer lanes → clips + a catalogue) | **landed #561** — `TrackerEngine.TimerInterrupt` (the ISR is command 2's; effects continue in `sound_mix_update`), the body window for the timer streams, `PsgSynth`/`YmLevels` (the analysis synth), `TrackerBookings`, `analysis-cli assets sndh render <driver> --body <project> --wavs <dir> --catalogue <file>`; `check-sound-render` 24 `  ok  `; the 29 clips + `catalogue.json` + `render.py` in `the-st-software` `guide/audio/` | placing a player at every sound the book names (#562) | #561 (closed) |
 | **level scene data** (screens, exits, spawns, collision masks, animation lists) | open | stitched maps (#564), overlays (#566/#567), the walkthrough's data | #563 |
 | **`analysis-cli guide build` / `guide check`** (the self-contained book builder in the tree) | open — the HTML edition is the 2026-12-22 scratch build; `guide-schemas.md` (toolchain skill) is the ruled format | every chapter landing leaving the HTML stale | #565 |
 | **the standalone book** (remove the project/session traces, with a gate) | open | the reader-facing artefact | #569 |

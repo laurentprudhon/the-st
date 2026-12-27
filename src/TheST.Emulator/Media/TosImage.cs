@@ -62,6 +62,25 @@ public sealed class TosImage
     /// <summary>The trimmed image's size — every TOS 1.62 STE image is 256 KB.</summary>
     const int Size = 262144;
 
+    /// <summary>The largest legal TOS 1.62 file: the 256 KiB image plus the one trailing 0xFF rule 3 strips.</summary>
+    public const int MaxBytes = Size + 1;
+
+    /// <summary>
+    /// Whether a first chunk is long enough to carry the image's signature — the header's own
+    /// <c>60 2E 01 62</c> (a <c>bra.s</c> past the version word). The signature decides what a file
+    /// *is* (a TOS image in the store, #334); the accept-list still decides whether it may boot.
+    /// </summary>
+    public static bool SniffHead(ReadOnlySpan<byte> head) =>
+        head.Length >= 4 && head[0] == 0x60 && head[1] == 0x2E && head[2] == 0x01 && head[3] == 0x62;
+
+    /// <summary>
+    /// Whether these bytes are a TOS 1.62 image by signature: the header's four bytes and a size of
+    /// 262 144, or 262 145 ending in the 0xFF the trim rule strips. The structural pre-filter of
+    /// <see cref="TryLoad"/> — not a verdict, which is the accept-list's.
+    /// </summary>
+    public static bool Sniff(ReadOnlySpan<byte> bytes) =>
+        SniffHead(bytes) && (bytes.Length == Size || (bytes.Length == Size + 1 && bytes[^1] == 0xFF));
+
     /// <summary>
     /// Reads <paramref name="path"/>, applies the trim rule, and looks the hash up. A refusal is a
     /// sentence for the console (the owner's own screen shows the same three), never an exception:

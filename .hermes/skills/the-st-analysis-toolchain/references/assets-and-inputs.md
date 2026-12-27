@@ -148,6 +148,48 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   rule, log reading the machine's own `Sound.BlockCount` (compared frame by frame with a plain
   machine run), `--from-frame`, byte-identical re-run, refusals — prefix `^  ok  `, Debug only.
 
+## Rendering every booking to a clip (`assets sndh render`, #561)
+
+- `analysis-cli assets sndh render <driver> [--body <project-dir>] [--booking N] [--replay 0|1]
+  [--max-frames N] [--wav <file>] [--wavs <dir>] [--catalogue <file>]`. `<driver>` is the raw
+  8 070-byte region (never the SNDH wrapper). `--body` names the **ROM-kind** body project whose
+  manifest image holds the timer lanes' streams — they live outside the region at absolute body
+  addresses (`0x3FB72`, `0x418DE`, `0x42994` on Rick Dangerous) and are read through the engine's
+  body window (`TrackerEngine(driver, body, bodyBase)`); a timer lane with no `--body` is refused by
+  name at the pointer. `--wavs <dir>` writes `booking-NN.wav`; `--wav <file>` needs `--booking N`.
+- **What ends a booking is the engine's own word** (`TrackerBookings.RenderBooking`): a song with
+  replay 0 to the tick whose `sound_tick` calls `psg_reset` (`Mode` 0, writes R7=$FF), a song with
+  replay 1 one tick earlier at the loop point (`Finished`, the reload is not rendered), an effect
+  when `EffectSounding` goes false (flag bit 7 of the voice Play used: the release's end or
+  `sound_voice_mute`), a timer lane when its stream's zero byte stops the timer (`Mode` 0, shadow
+  TACR 0) — plus one quiet VBL (the next `sound_tick`'s mix update writes R7 = the muted shadow).
+- **The Timer A ISR is ported** (`TrackerEngine.TimerInterrupt`): one byte from the cell, a
+  non-zero byte indexes the three 1 024-byte lanes at `0x373B8 + byte×4`, and each lane's longword
+  is **one register write — the register in byte 0 and the data in byte 2** (the long at $FF8800
+  hits select+data on the even bytes; the odd bytes are the YM's void aliases). A zero byte stops
+  the timer with replay 0 or reloads the cell from `sound_timer_stream` with replay set. The rate
+  is the MFP's 2.4576 MHz over the TACR prescaler (/4,/10,/16,/50,/64,/100,/200) and TADR (0 = 256):
+  the real timer table's entry 0 (TACR 6, TADR 5) is 4 915.2 Hz, so the three lanes on Rick
+  Dangerous are 1.58 s / 0.92 s / 1.10 s. Step the ISR with an accumulator in MFP clocks over the
+  250 kHz grid — the events do not fall on the step lattice.
+- **Effects are continued by the mix update, not the ISR** (measured, #561): `Play` command 1
+  writes the record's initial channel into voice 2 (replay≠0) or the toggle, sets mode 0, and each
+  following `Tick` runs `sound_mix_update` — the voice's attack/decay/sustain/release ramp and its
+  duration countdown (the record's `level` at +12) until the mixer's mute bits return. The guide's
+  "the continuation is the Timer A ISR" is wrong for command 1; the ISR belongs to command 2.
+- **The synth is the analysis layer's own** (`PsgSynth` + `YmLevels`, `src/TheST.Emulator/Analysis/Sound/`):
+  the chip's 250 kHz counter grid (tone dividers, noise LFSR `0x12000`, envelope position/shapes),
+  the mixed level through the measured 16×3 table, box-averaged onto 44.1 kHz mono. `YmLevels` is a
+  transcription of the machine's internal `Ym2149Volume` (the analysis layer may not edit
+  `src/TheST.Machine`); `check-sound-render` asserts all 32 768 triples equal `Ym2149Volume.Sum`
+  and the four-to-five map equals `FiveBit`, and compares the synth's levels with a machine block
+  for one PSG tone (the block carries the LMC's 0 dB gain, `Sound.ChannelGain`). Unipolar, no DC
+  removal — the machine's `Sound.Block` scale.
+- `check-sound-render` is the witness (24 `  ok  `, Debug): the table equality, the synth against the
+  chip, a literal 29-booking driver + body (9/17/3, ended, non-silent, negative proof on an empty
+  stream, byte-identical second render, loop length, effect end, ISR rate/lanes/stop), and the
+  verb's envelope, WAVs, catalogue, re-run and named refusals.
+
 ## Tilemap renderer (`assets map`, #518)
 
 - `analysis-cli assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>]

@@ -72,9 +72,11 @@ def main(argv):
         server.settimeout(max(5.0, min(20.0, args.timeout)))
         connection, _ = server.accept()
         connection.setblocking(True)
-        send = lambda text: connection.sendall((text + "\n").encode())
 
-        for hit in hits:
+        def send(text):
+            connection.sendall((text + "\n").encode())
+
+        def command_for(hit):
             cmds = []
             shot = os.path.join(out, f"shot-h{hit}.bmp")
             cmds.append(f"screenshot {shot}")
@@ -84,8 +86,15 @@ def main(argv):
             cmds_path = os.path.join(out, f"cmds-{hit}.txt")
             with open(cmds_path, "w", encoding="ascii") as h:
                 h.write("\n".join(cmds) + "\n")
-            send(ho.breakpoint_command(break_pc, hit, cmds_path))
-            event("arm", hit=hit)
+            return ho.breakpoint_command(break_pc, hit, cmds_path)
+
+        # #546: one rung per debugger confirmation, never the whole ladder in one socket burst.
+        failure = ho.arm_ladder(hits, send, command_for, log_path,
+                                on_armed=lambda hit: event("arm", hit=hit))
+        if failure is not None:
+            event("arm-failed", error=failure)
+            print(f"hatari-shots: {failure}", file=sys.stderr)
+            return 4
         time.sleep(0.5)
 
         last_poll = 0.0; last_size = 0; last_count = 0; last_check = 0.0

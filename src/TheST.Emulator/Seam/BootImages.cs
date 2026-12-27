@@ -78,12 +78,21 @@ public sealed class BootImage
 /// </summary>
 public sealed class BootImageCatalogue
 {
-    readonly List<BootImage> _images;
+    readonly string _imagePath;
+    readonly string? _tosDirectory;
+    readonly string? _policyPath;
+    readonly SpoolStore? _spool;
+    List<BootImage> _images = [];
+    string? _matched;
+    string? _chosen;
 
-    BootImageCatalogue(List<BootImage> images, string? current)
+    BootImageCatalogue(string imagePath, string? tosDirectory, string? policyPath, SpoolStore? spool)
     {
-        _images = images;
-        Current = current is null ? null : images.Find(entry => entry.Id == current && entry.Available);
+        _imagePath = imagePath;
+        _tosDirectory = tosDirectory;
+        _policyPath = policyPath;
+        _spool = spool;
+        Refresh();
     }
 
     /// <summary>The entries, in the page's order: EmuTOS UK, EmuTOS FR, TOS 1.62 UK, TOS 1.62 FR.</summary>
@@ -94,14 +103,15 @@ public sealed class BootImageCatalogue
     public BootImage? Current { get; private set; }
 
     /// <summary>
-    /// The catalogue a shell builds from what it could read: <paramref name="current"/> is the id whose
-    /// file is the <c>--image</c> it was started with, so the page opens showing the machine's own image
-    /// rather than a list with nothing chosen.
+    /// The catalogue a shell builds from what it could read: <paramref name="imagePath"/> is the boot
+    /// image the shell started with — so the page opens showing the machine's own image rather than a
+    /// list with nothing chosen — <paramref name="tosDirectory"/> is the optional <c>--tos-dir</c>, and
+    /// <paramref name="spool"/> is the store whose uploaded TOS 1.62 images are the primary source
+    /// (#334): a file the page uploaded, recognised by its signature, listed here and never as a disk.
     /// </summary>
-    public static BootImageCatalogue Of(IEnumerable<BootImage> images, string? current = null)
-    {
-        return new BootImageCatalogue([.. images], current);
-    }
+    public static BootImageCatalogue Describe(
+        string imagePath, string? tosDirectory, string? policyPath = null, SpoolStore? spool = null) =>
+        new(imagePath, tosDirectory, policyPath, spool);
 
     /// <summary>
     /// Chooses the entry the next <c>power on</c> takes. A refusal is a sentence for the page's note line,
@@ -126,8 +136,175 @@ public sealed class BootImageCatalogue
             return false;
         }
 
+        _chosen = id;
         Current = image;
         return true;
+    }
+
+    /// <summary>
+    /// <para>Re-reads everything the four entries rest on — the EmuTOS manifest beside the boot image,
+    /// the store's directory, <c>--tos-dir</c> — and keeps <see cref="Current"/> where the page put it:
+    /// the chosen entry while it is still available, else the one the <c>--image</c> names.</para>
+    ///
+    /// <para><b>The <c>images</c> projection calls this at every ask</b>, because an upload arrives while
+    /// the shell runs (#334): the store's TOS half is a directory like the rest of the spool, so the
+    /// selector shows a TOS image the moment its upload completes and no restart is owed.</para>
+    /// </summary>
+    public void Refresh()
+    {
+        _spool?.Refresh();
+        (_images, _matched) = Enumerate();
+        BootImage? chosen = _chosen is null ? null : _images.Find(entry => entry.Id == _chosen && entry.Available);
+        Current = chosen
+            ?? (_matched is null ? null : _images.Find(entry => entry.Id == _matched && entry.Available));
+    }
+
+    /// <summary>
+    /// The four entries and the id the <c>--image</c> names (if any of the four is that file):
+    /// EmuTOS from the manifest beside <c>--image</c>, TOS 1.62 from the store's uploaded images and
+    /// from <c>--tos-dir</c>, each verified through <see cref="TosImage.TryLoad"/> against the
+    /// accept-list.
+    /// </summary>
+    (List<BootImage> Images, string? Matched) Enumerate()
+    {
+        var images = new List<BootImage>();
+        string wanted = Path.GetFullPath(_imagePath);
+        string? matched = null;
+
+        // EmuTOS: the manifest names every file and its hash, so the list and the identity are one
+        // document's (roms/README.md §2).
+        if (TryFindManifest(_imagePath, out string? directory, out JsonDocument? manifest, out string? release, out string? manifestName))
+        {
+            using (manifest)
+            {
+                JsonElement known = manifest!.RootElement.GetProperty("images");
+                foreach ((string id, string language) in new[] { ("emutos-uk", "uk"), ("emutos-fr", "fr") })
+                {
+                    if (!known.TryGetProperty(language, out JsonElement entry)
+                        || !entry.TryGetProperty("file", out JsonElement fileElement)
+                        || fileElement.GetString() is not { } file)
+                    {
+                        images.Add(BootImage.Unavailable(id, "EmuTOS", release ?? "—", language, "—",
+                            $"{manifestName} names no '{language}' image, so this entry has no file to boot"));
+                        continue;
+                    }
+
+                    string spoken = entry.TryGetProperty("language", out JsonElement said) ? said.GetString() ?? language : language;
+                    string path = Locate(directory!, file);
+                    string expected = entry.TryGetProperty("sha256", out JsonElement recorded) ? recorded.GetString() ?? "" : "";
+
+                    if (ReadVerified(path, expected, manifestName!, out byte[]? rom, out string? why))
+                    {
+                        images.Add(BootImage.Verified(id, "EmuTOS", release ?? "—", spoken, file, rom!));
+                        if (string.Equals(Path.GetFullPath(path), wanted, StringComparison.Ordinal))
+                        {
+                            matched = id;
+                        }
+                    }
+                    else
+                    {
+                        images.Add(BootImage.Unavailable(id, "EmuTOS", release ?? "—", spoken, file, why!));
+                    }
+                }
+            }
+        }
+        else
+        {
+            foreach ((string id, string language) in new[] { ("emutos-uk", "uk"), ("emutos-fr", "fr") })
+            {
+                images.Add(BootImage.Unavailable(id, "EmuTOS", "—", language, "etos256" + language + ".img",
+                    "no *-manifest.json beside the boot image names an EmuTOS image, so its bytes cannot be checked"));
+            }
+        }
+
+        // TOS 1.62: the owner's own files — in the store (uploaded through the page's one upload, #334)
+        // and in `--tos-dir` when a shell was started with one. The accept-list decides which language a
+        // file is — a name is a name — so the scan takes the first file per slot that verifies *for that
+        // slot's language*.
+        var candidates = new List<(string Path, string Name)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (_spool is not null)
+        {
+            foreach (SpoolEntry entry in _spool.Entries)
+            {
+                if (entry.IsTos && seen.Add(entry.Path))
+                {
+                    candidates.Add((entry.Path, entry.Name));
+                }
+            }
+        }
+
+        if (_tosDirectory is not null)
+        {
+            string at = Path.GetFullPath(_tosDirectory);
+            string[] files;
+            try
+            {
+                files = Directory.Exists(at)
+                    ? [.. Directory.GetFiles(at).Where(candidate => Path.GetExtension(candidate) is ".rom" or ".img" or ".bin").Order(StringComparer.Ordinal)]
+                    : [];
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                files = [];
+            }
+
+            foreach (string candidate in files)
+            {
+                if (seen.Add(candidate))
+                {
+                    candidates.Add((candidate, Path.GetFileName(candidate)));
+                }
+            }
+        }
+
+        foreach ((string id, string prefix, string language) in new[]
+                 {
+                     ("tos162-uk", "1.62-uk", "United Kingdom"),
+                     ("tos162-fr", "1.62-fr", "France")
+                 })
+        {
+            if (candidates.Count == 0)
+            {
+                images.Add(BootImage.Unavailable(id, "TOS", "1.62", language, "—",
+                    "no TOS 1.62 image is in the store — upload one with the page's image picker (or pass --tos-dir)"));
+                continue;
+            }
+
+            BootImage? found = null;
+            string firstRefusal = string.Empty;
+            foreach ((string path, string name) in candidates)
+            {
+                if (!TosImage.TryLoad(path, _policyPath ?? TosImage.DefaultPolicy, out TosImage? image, out string refusal))
+                {
+                    // The accept-list's sentence names the file's path; the projection says its name
+                    // instead — no answer carries a host path (ADR 0016).
+                    string said = refusal.Replace(path, name, StringComparison.Ordinal);
+                    firstRefusal = firstRefusal.Length == 0 ? said : firstRefusal;
+                    continue;
+                }
+
+                if (!image!.Id.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                found = BootImage.Verified(id, "TOS", "1.62", image.Language, name, image.Bytes);
+                if (string.Equals(Path.GetFullPath(path), wanted, StringComparison.Ordinal))
+                {
+                    matched = id;
+                }
+
+                break;
+            }
+
+            images.Add(found ?? BootImage.Unavailable(id, "TOS", "1.62", language, "—",
+                firstRefusal.Length > 0
+                    ? $"no TOS 1.62 image verified for {language}: {firstRefusal}"
+                    : $"no TOS 1.62 image for {language} verified against the accept-list"));
+        }
+
+        return (images, matched);
     }
 
     /// <summary>
@@ -224,129 +401,6 @@ public sealed class BootImageCatalogue
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// <para>The four images the page may start the machine on (#295): EmuTOS in the tree under its own
-    /// manifest, TOS 1.62 in <c>--tos-dir</c> under the accept-list. The shell reads the files — it is the
-    /// layer that may — and hands the catalogue verdicts, never a host path (ADR 0016).</para>
-    ///
-    /// <para><b>One rule: an entry that cannot be booted says why.</b> A missing EmuTOS file, a manifest
-    /// that does not hash, a missing <c>--tos-dir</c>, a TOS dump the accept-list refuses: each is an entry
-    /// with `available: false` and its own sentence, because the owner's question is "why can I not pick
-    /// this", never "where did the option go".</para>
-    /// </summary>
-    public static BootImageCatalogue Describe(string imagePath, string? tosDirectory, string? policyPath = null)
-    {
-        var images = new List<BootImage>();
-        string wanted = Path.GetFullPath(imagePath);
-        string? current = null;
-
-        // EmuTOS: the manifest names every file and its hash, so the list and the identity are one
-        // document's (roms/README.md §2).
-        if (TryFindManifest(imagePath, out string? directory, out JsonDocument? manifest, out string? release, out string? manifestName))
-        {
-            using (manifest)
-            {
-                JsonElement known = manifest!.RootElement.GetProperty("images");
-                foreach ((string id, string language) in new[] { ("emutos-uk", "uk"), ("emutos-fr", "fr") })
-                {
-                    if (!known.TryGetProperty(language, out JsonElement entry)
-                        || !entry.TryGetProperty("file", out JsonElement fileElement)
-                        || fileElement.GetString() is not { } file)
-                    {
-                        images.Add(BootImage.Unavailable(id, "EmuTOS", release ?? "—", language, "—",
-                            $"{manifestName} names no '{language}' image, so this entry has no file to boot"));
-                        continue;
-                    }
-
-                    string spoken = entry.TryGetProperty("language", out JsonElement said) ? said.GetString() ?? language : language;
-                    string path = Locate(directory!, file);
-                    string expected = entry.TryGetProperty("sha256", out JsonElement recorded) ? recorded.GetString() ?? "" : "";
-
-                    if (ReadVerified(path, expected, manifestName!, out byte[]? rom, out string? why))
-                    {
-                        images.Add(BootImage.Verified(id, "EmuTOS", release ?? "—", spoken, file, rom!));
-                        if (string.Equals(Path.GetFullPath(path), wanted, StringComparison.Ordinal))
-                        {
-                            current = id;
-                        }
-                    }
-                    else
-                    {
-                        images.Add(BootImage.Unavailable(id, "EmuTOS", release ?? "—", spoken, file, why!));
-                    }
-                }
-            }
-        }
-        else
-        {
-            foreach ((string id, string language) in new[] { ("emutos-uk", "uk"), ("emutos-fr", "fr") })
-            {
-                images.Add(BootImage.Unavailable(id, "EmuTOS", "—", language, "etos256" + language + ".img",
-                    "no *-manifest.json beside the boot image names an EmuTOS image, so its bytes cannot be checked"));
-            }
-        }
-
-        // TOS 1.62: the owner's own files. The accept-list decides which language a file is — a name is a
-        // name — so the scan takes the first file per slot that verifies *for that slot's language*.
-        foreach ((string id, string prefix, string language) in new[]
-                 {
-                     ("tos162-uk", "1.62-uk", "United Kingdom"),
-                     ("tos162-fr", "1.62-fr", "France")
-                 })
-        {
-            if (tosDirectory is null)
-            {
-                images.Add(BootImage.Unavailable(id, "TOS", "1.62", language, "—",
-                    "no --tos-dir was given, so the owner's TOS 1.62 images are not on this start-up"));
-                continue;
-            }
-
-            string at = Path.GetFullPath(tosDirectory);
-            string[] files;
-            try
-            {
-                files = Directory.Exists(at)
-                    ? [.. Directory.GetFiles(at).Where(candidate => Path.GetExtension(candidate) is ".rom" or ".img" or ".bin").Order(StringComparer.Ordinal)]
-                    : [];
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                files = [];
-            }
-
-            BootImage? found = null;
-            string firstRefusal = string.Empty;
-            foreach (string candidate in files)
-            {
-                if (!TosImage.TryLoad(candidate, policyPath ?? TosImage.DefaultPolicy, out TosImage? image, out string refusal))
-                {
-                    firstRefusal = firstRefusal.Length == 0 ? refusal : firstRefusal;
-                    continue;
-                }
-
-                if (!image!.Id.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                found = BootImage.Verified(id, "TOS", "1.62", image.Language, Path.GetFileName(candidate), image.Bytes);
-                if (string.Equals(Path.GetFullPath(candidate), wanted, StringComparison.Ordinal))
-                {
-                    current = id;
-                }
-
-                break;
-            }
-
-            images.Add(found ?? BootImage.Unavailable(id, "TOS", "1.62", language, "—",
-                files.Length == 0
-                    ? $"no .rom, .img or .bin file in {at} — the accept-list is what would identify one"
-                    : $"no file in {at} verified for {language}: {firstRefusal}"));
-        }
-
-        return BootImageCatalogue.Of(images, current);
     }
 
     /// <summary>
