@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `e55a3852377d5f78b51a2b0abb763f1a1d7e10fb730f4429ac4b8ff1f1c74d46` | 3 953 900 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `963f80b043b474363d4766a809d480c30803dbc5cb21198174cc168e14c455cc`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 829 469 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `4ce27757522e0f1ccf74c82e5533aca5a87092b0814e6d6821488ef1f77d39e7` | 3 955 941 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `e90994e3a8c9493f958f6400876eb7a931bf76e54e54d3b6effd66c6281cbd11`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 829 431 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -65,26 +65,33 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
   189 hardware-register operands and 41 vector-install slots are named by the vocabulary
   (`HW_*`, `VEC_*`).
-- Frameless functions (#604), source names (#614) and the third pass (#618): 93 function heads
+- Frameless functions (#604), source names (#614), the third pass (#618) and the fourth pass
+  (#622): 93 function heads
   carry 153 `out`/`inout` parameters at their entry-relative stack slots, and 1 909 read-only
   slot locals are declared at first use; 2 062 stack-slot declarations in all. The emitter tracks
   the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an
-  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 359 of the 1 909
+  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 361 of the 1 909
   slot locals (and 96 of the 153 head parameters) carry the parameter name of EmuTOS's own C
   signature (`_mfpint(inout u16 num @ sp + 4)`, its handler local `u32 vector @ sp + 6;`,
   `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and `pcrys_blk` at `a6 + 8`/`+ 10`): the
-  generator reads 914 C function signatures from the tracked tree (854 symbol-named functions
-  plus 25 static matches; 1 577 parameter rows). #618 fixed the signature reader (brace on the
+  generator reads 915 C function signatures from the tracked tree (890 symbol-named functions
+  plus 25 static matches; 1 579 parameter rows). #618 fixed the signature reader (brace on the
   next line, typedef'd types, variadic parameters, implicit `int`), names a source parameter
   whose width is one of two widths sharing a slot (`_disk_rw`'s `rw` and `count`), and leaves a
-  sub-word view or the other width raw (13 sub-word views, 13 beyond-parameter slots). 550 body
-  slots keep the positional `arg_XX` name: 364 in 244 unnamed `sub_` functions, 62 in assembly
-  functions, 53 in `run_` continuations, 28 where the source parameter is called `x`, `n`, `c`,
-  `v` or `z` (a condition-code flag in the notation), and 13 runtime/header/unparsed/mismatch
-  cases. 25 unnamed static C functions were matched to their source by stack signature and the
-  set of named functions they call (`_flopcmd`, `_vkprintf`, `_just_draw`, `_menu_select`,
-  `_win_blt`, `_execute`, …); with `_aestrap` that leaves 389 generated names (244 `sub_` + 145
-  `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
+  sub-word view or the other width raw (13 sub-word views, 13 beyond-parameter slots). #622 read
+  the last unread signature, the function-pointer return
+  `LONG (*lookup_builtin(WORD argc, char **argv))(WORD, char **)` (`cli/cmdint.c:168`), and named
+  its two arguments. 548 body slots keep the positional `arg_XX` name: 364 in 244 unnamed `sub_`
+  functions, 62 in assembly functions, 53 in continuation bodies (a run that starts after a gap
+  is named after the function that branches into it, `<owner>_cont`, a second continuation of
+  one function being `<owner>_cont_2`), 28 where the source parameter is called `x`, `n`, `c`,
+  `v` or `z` (a condition-code flag in the notation), and 11 runtime/header/mismatch cases. 25
+  unnamed static C functions were matched to their source by stack signature and the set of
+  named functions they call (`_flopcmd`, `_vkprintf`, `_just_draw`, `_menu_select`, `_win_blt`,
+  `_execute`, …). The 143 continuation heads take their owner's name (proven by the branch site
+  in the project; `scripts/check-emutos-continuations.py`); 2 `run_` heads remain, shared tails
+  reached from more than one function (`run_00E0BEFE`, `run_00E1B476`): with `_aestrap` that
+  leaves 246 generated names (244 `sub_` + 2 `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
   `bios/bios.c`, `bios/serport.c`, `bios/sound.c`, `bios/memory2.c`, `bios/floppy.c` and
   `cli/cmdmain.c`. 552 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
   statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`), down
@@ -105,6 +112,9 @@ and `check-machine-vocabulary` grades it against the source tree. The decompile 
 `--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
 §5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md`, `verify` and
 `guide/` (the 22 SVG diagrams in `guide/schemas/` included) are documentation and the gate, not generated.
+`scripts/check-emutos-continuations.py` is the continuation witness over `project.json`: it prints
+the 143 `<owner>_cont` heads with the branch sites that prove their owner and the 2 shared `run_`
+tails, exiting 1 on any unowned continuation.
 
 The debugger resolves a PC through this project with the seam's `debug-emutos` projection
 (`design/analysis-toolchain.md` §8): `{"function":…, "line":…, "address":…, "statement":…}` — one address per statement and one line per statement, the line in
