@@ -14,6 +14,9 @@ was cut from `cf2bf547` and fast-forwarded to `38134c4a` after #602 landed — t
 the five harness checks were re-taken on it), `the-st-software` `b38a32e` → rebased over the
 SNAPSHOT `5a24e78`. Worktrees `/opt/data/the-st-wt/557-naming-pass-n1` and
 `/opt/data/the-st-wt/557-naming-pass-n1-software`, branch `557-naming-pass-n1` in both.
+**Landed as `7cfb6515`** (PR #607): the merge of `c3179c7b` (this record and #558's brief) into
+`38134c4a`; the merged tree is the branch's, every gate row above re-taken on `38134c4a` with the
+body at `db1c857`.
 
 ## What landed
 

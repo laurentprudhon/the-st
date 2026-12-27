@@ -1,4 +1,4 @@
-# #558 — naming pass N2: levels, exits, collision, scroll
+# #558 — naming pass N2: graphics, levels, exits, collision, scroll
 
 > **Brief written 2026-12-27 on #557's merge (base `38134c4a`, `the-st-software` `db1c857`; host
 > `7aecd6e9d21c`).** Ticket **#558** (map #549), open, unassigned. Design:
@@ -7,11 +7,16 @@
 
 ## Next ticket
 
-**#558 — naming pass N2 (levels, exits, collision, scroll)**: the second of the four passes
+**#558 — naming pass N2 (graphics, levels, exits, collision, scroll)**: the second of the four passes
 **N1–N4 (#557–#560)** the structs of #556 unblocked; merge order N1 → N2 → N3 → N4. Its parallel
 alternative is **#595** (register-alias locals in the v2 emitter, a compiler slice touching no
 project). #557 landed the boot/screen/input/sound names and the `PsgVoice` struct — §1 below is
-the measured state it leaves.
+the measured state it leaves. The ticket's wording also names the screen flip, the palette load and
+fades and the glyph and text drawing: those functions (title and attract screens, `palette_upload`,
+`palette_fade_in`/`out`, `draw_glyph`, `draw_string_both`/`page`, `draw_text_at`, `flip_screen`)
+were named by N1 in #557 and are not in §2's set; what remains of the ticket's list is the tilesets
+and macro tiles, the map buffer and renderer, the camera scroll, the sub-screen setup, the exit
+test and level transition and the collision test with its flags.
 
 ## 0. Setup — the one thing first
 
