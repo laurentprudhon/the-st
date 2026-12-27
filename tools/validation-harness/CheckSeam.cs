@@ -201,11 +201,12 @@ internal static class SeamChecks
             int width = root.GetProperty("window").GetProperty("width").GetInt32();
             int height = root.GetProperty("window").GetProperty("height").GetInt32();
             int sourceWidth = root.GetProperty("source").GetProperty("width").GetInt32();
-            // #408 re-base: the window is the colour tube's Standard crop of the 1024 × 758 face —
-            // the default window: Display centred with 56 columns / 94.5 rows of border a side, rounded
-            // out to 752 × 674 cells at (56, 58) — the source crop the same at repeat 1 (design §6.6)
-            Check(width == 752 && height == 674 && sourceWidth == 752 && zoom == 1,
-                "the page's 1920 × 1080 hello answers the colour default window at Z 1 — 752 × 674 from the 1024 × 758 face",
+            // #408 re-base: the window is the colour tube's default crop of the 1024 × 758 face —
+            // since #603 the SC1224's visible glass 240 × 180 mm = 711.1 × 544.8 face cells
+            // (Display + 35.6 columns / 30.3 rows a side), rounded out to 712 × 545 cells at
+            // (76, 122) — the source crop the same at repeat 1 (design §6.6)
+            Check(width == 712 && height == 545 && sourceWidth == 712 && zoom == 1,
+                "the page's 1920 × 1080 hello answers the colour default window at Z 1 — 712 × 545 (the SC1224 glass) from the 1024 × 758 face",
                 $"{width} × {height}, source {sourceWidth}, Z {zoom}");
             // #279: the period rides the geometry, because the page's frame cell is a percentage of it and
             // the raster is what decides it — the answer used to omit the field, so the page's `?? 20.032`

@@ -223,6 +223,15 @@ public sealed partial class ProjectionSource
             WriteRect(writer, "standard", table.Standard);
             WriteRect(writer, "maximum", table.Maximum);
 
+            // #603: the Display rectangle is the monitor's display size, so a face cell is not
+            // square — the page draws the canvas non-uniformly at this ratio (mmPerColumn :
+            // mmPerRow; colour 0.3375 × 0.33037, mono 0.328125 × 0.29332) and fits it in mm.
+            writer.WriteStartObject("cell");
+            writer.WriteNumber("mmPerColumn", table.MmPerColumn);
+            writer.WriteNumber("mmPerRow", table.MmPerRow);
+            writer.WriteNumber("aspect", table.CellAspect);
+            writer.WriteEndObject();
+
             writer.WriteStartObject("device");
             writer.WriteNumber("width", window.DeviceWidth);
             writer.WriteNumber("height", window.DeviceHeight);

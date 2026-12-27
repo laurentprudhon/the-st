@@ -8,16 +8,21 @@ namespace TheST.Emulator.Host;
 /// integer zoom, in the drawing area the page has.</para>
 ///
 /// <para><b>One teachable rule: the face is the tube's whole raster, and the host chooses how much of
-/// it to show.</b> The default window is the Display rectangle <b>centred with equal borders</b> on
-/// each axis (design/host-layer.md §5's "fix the frame", in §6.6's face cells): the smaller border
-/// the Standard raster offers around Display on each axis, so the picture sits in the middle of the
-/// window and neither side carries the Standard crop's asymmetric extra (colour: 56 columns on one
-/// side against 144 on the other). <see cref="MonitorView.Minimum"/> (the no-border envelope),
-/// <see cref="MonitorView.Standard"/> (the standard raster, asymmetrically) and
+/// it to show — at the monitor's own cell shape.</b> The default window is the monitor's visible
+/// glass where its manual gives one — the SC1224's 240 × 180 mm (owner's manual V2 p.10, §6.6's
+/// Display-to-display-size rule at 0.3375 × 0.33037 mm a cell: 711.1 × 544.8 face cells, Display +
+/// 35.6 columns / 30.3 rows a side) — and, where the manual gives only the display area (the
+/// SM124), the Display rectangle <b>centred with equal borders</b> on each axis: the smaller
+/// border the Standard raster offers around Display on each axis (16 columns and 38.7 rows →
+/// 672 × 520.6 cells), so the picture sits in the middle of the window and neither side carries
+/// the Standard crop's asymmetric extra (colour: 56 columns on one side against 144 on the other).
+/// Owner's ruling of 2026-12-27 (#603 Q1). <see cref="MonitorView.Minimum"/> (the no-border
+/// envelope), <see cref="MonitorView.Standard"/> (the standard raster, asymmetrically) and
 /// <see cref="MonitorView.Maximum"/> (the whole face) are the table's named crops;
 /// <see cref="SourceX"/>/<see cref="SourceY"/>/<see cref="SourceWidth"/>/
 /// <see cref="SourceHeight"/> are that crop in face cells and the zoom is the largest integer both
-/// axes fit at, so no cell is ever resampled.</para>
+/// axes fit at, so no cell is ever resampled. The cells are drawn at the table's
+/// <see cref="MonitorGeometryTable.CellAspect"/> — the page scales the canvas non-uniformly.</para>
 /// </summary>
 public readonly record struct ScreenWindow(
     FrameRaster Raster,
@@ -71,19 +76,9 @@ public static class ScreenGeometry
     public const int MonoPictureColumns = 640;
     public const int MonoPictureRows = 400;
 
-    /// <summary>The colour tube's nominal raster name and area aspect, for the callers that ask.</summary>
-    public const double ColourAreaAspect = 216.0 / 160.0;
-
-    /// <summary>The SM124's area aspect, 210 × 130 mm.</summary>
-    public const double MonoAreaAspect = 210.0 / 130.0;
-
     /// <summary>The raster a monitor's tube family is — the face family, never a Shifter mode.</summary>
     public static FrameRaster RasterOf(FrameMonitor monitor) =>
         monitor == FrameMonitor.Mono ? FrameRaster.Mono : FrameRaster.Colour;
-
-    /// <summary>The monitor's area aspect.</summary>
-    public static double AreaAspect(FrameMonitor monitor) =>
-        monitor == FrameMonitor.Mono ? MonoAreaAspect : ColourAreaAspect;
 
     /// <summary>
     /// The typical field period in milliseconds of a tube family — 20.032 colour, 14.028 mono. The
@@ -103,14 +98,26 @@ public static class ScreenGeometry
         For(raster, monitor, availableWidth, availableHeight, DefaultCrop(MonitorGeometry.Of(monitor)));
 
     /// <summary>
-    /// <para><b>The host's default crop: §5's "fix the frame" in §6.6's face cells.</b> The Display
-    /// window centred on its own centre, grown by the smaller border the Standard raster offers on
-    /// each axis (<c>2 × that border + the picture</c>), clamped to the face. Colour: 56 columns and
-    /// 94.5 rows of border each side → 752 × 673.3 cells; mono: 16 columns and 38.7 rows → 672 ×
-    /// 520.6. Every border shown is equal, so the picture is centred — the Standard crop is not
-    /// (colour 56 columns left against 144 right, mono 16 against 80).</para>
+    /// <para><b>The host's default window (#603's owner ruling, 2026-12-27): the monitor's visible
+    /// glass where its manual gives one, else the Display rectangle centred with equal borders.</b>
+    /// Colour: the SC1224's 240 × 180 mm glass over the display's own per-axis scale (0.3375 ×
+    /// 0.33037 mm a cell) → 711.1 × 544.8 face cells, centred on <see cref="MonitorGeometryTable.Display"/>,
+    /// clamped to the face — Display + 35.6 columns / 30.3 rows a side. Mono: <see cref="EqualBorderCrop"/>
+    /// (the SM124's manual gives no glass size) → 672 × 520.6 cells, 16 columns / 38.7 rows a side.</para>
     /// </summary>
-    public static FaceRect DefaultCrop(MonitorGeometryTable table)
+    public static FaceRect DefaultCrop(MonitorGeometryTable table) =>
+        table.GlassWidthMm is double glassWidth && table.GlassHeightMm is double glassHeight
+            ? table.CropCentred(glassWidth / table.MmPerColumn, glassHeight / table.MmPerRow)
+            : EqualBorderCrop(table);
+
+    /// <summary>
+    /// The Display rectangle centred with equal borders in face cells: grown by the smaller border
+    /// the Standard raster offers on each axis (<c>2 × that border + the picture</c>), clamped to the
+    /// face. Colour: 56 columns and 94.5 rows of border each side → 752 × 673.3 cells; mono: 16
+    /// columns and 38.7 rows → 672 × 520.6. Every border shown is equal, so the picture is centred —
+    /// the Standard crop is not (colour 56 columns left against 144 right, mono 16 against 80).
+    /// </summary>
+    public static FaceRect EqualBorderCrop(MonitorGeometryTable table)
     {
         double borderX = Math.Max(0.0, Math.Min(table.Display.X - table.Standard.X, table.Standard.Right - table.Display.Right));
         double borderY = Math.Max(0.0, Math.Min(table.Display.Y - table.Standard.Y, table.Standard.Bottom - table.Display.Bottom));
