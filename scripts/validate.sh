@@ -632,7 +632,11 @@ fi
 # statement, each rule red on a broken copy (a .md href, a dead anchor, an external url, a truncated
 # data URI, a non-inline src, an empty palette, an unexpanded directive, a collapsed list, a banned
 # token and a malformed rule), a missing asset failing the build and an external link printed as
-# text. The check on the real guide lives in scripts/guide-check.sh: that guide is the-st-software's.
+# text; and `guide maps` (#564) over a two-level fixture scene and five 256 × 32 RGB screen images:
+# the counts (2 levels, 6 files, the epilogue skipped), the layout JSON (rects from the stitch
+# rule, markers, the self and back connectors), the PNG pixels, the SVG (embedded PNG, labels,
+# connectors), determinism, and the named refusals. The check on the real guide lives in
+# scripts/guide-check.sh: that guide is the-st-software's.
 step "guide — the self-contained book builder and its checker (#565)"
 if harness Debug check-guide | tee "$stampdir/check-guide.log"; then
     ok "guide: $(grep -c '^  ok  ' "$stampdir/check-guide.log") assertions"

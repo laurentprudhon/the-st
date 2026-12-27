@@ -29,7 +29,7 @@ public static partial class Cli
         var arguments = args[1..].ToList();
         string? outFile = null;
         // extract and depack own their --out: a directory for extract, the decoded PRG for depack;
-        // guide build's --out is the page it writes, not the CLI's payload file (#565).
+        // guide owns its --out too — build's page (#565), maps' output directory (#564).
         if (verb != "extract" && verb != "depack" && verb != "guide")
         {
             for (int i = 0; i < arguments.Count; i++)
