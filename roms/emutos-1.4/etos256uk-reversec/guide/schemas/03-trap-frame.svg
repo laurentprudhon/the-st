@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="600" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">A trap #13/#14 call and the BIOS save block</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 2 / 7</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">What the stack looks like at the entry of _biostrap / _xbiostrap</text>
+<rect x="70" y="120" width="290" height="380" rx="6" fill="#f2efe6" stroke="#8a8172" stroke-width="1.4"/>
+<text x="82" y="142" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="700" fill="#6b655a" text-anchor="start">supervisor stack (grows down ↓)</text>
+<rect x="90" y="160" width="250" height="46" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="100" y="178" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#1f5f8b" text-anchor="start">caller arguments</text>
+<text x="100" y="193" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#1e1b16" text-anchor="start">words pushed before the selector</text>
+<rect x="90" y="210" width="250" height="40" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="100" y="228" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#b3541e" text-anchor="start">selector word</text>
+<text x="100" y="243" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#1e1b16" text-anchor="start">which BIOS/XBIOS function to run</text>
+<rect x="90" y="252" width="250" height="40" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="100" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#a33c33" text-anchor="start">SR (word)</text>
+<text x="100" y="285" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#1e1b16" text-anchor="start">CPU exception frame: status register</text>
+<rect x="90" y="294" width="250" height="48" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="100" y="312" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#a33c33" text-anchor="start">return PC (long)</text>
+<text x="100" y="327" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#1e1b16" text-anchor="start">CPU exception frame: resume address</text>
+<text x="95" y="372" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="700" fill="#1e1b16" text-anchor="start">sp →</text>
+<text x="95" y="392" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">after the CPU</text>
+<text x="95" y="406" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">pushed the frame</text>
+<path d="M 360 270 L 420 250" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="372" y="300" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">the wrapper pops</text>
+<text x="372" y="314" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">the selector, saves</text>
+<text x="372" y="328" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">registers, looks the</text>
+<text x="372" y="342" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">handler up in a0</text>
+<rect x="440" y="120" width="270" height="160" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="450" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">_savptr save block ($4A2)</text>
+<text x="450" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">a pointer outside the stack; the</text>
+<text x="450" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">BIOS entry copies the caller's</text>
+<text x="450" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">d3-d7 and a3-a6 into it, marks</text>
+<text x="450" y="199.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the stack frame long or short by</text>
+<text x="450" y="214.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">_longframe ($59E), then calls the</text>
+<text x="450" y="228.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">handler found in the dispatch table.</text>
+<text x="450" y="243.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">On return it restores every register</text>
+<text x="450" y="257.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">and the stack pointer, rte returns.</text>
+<rect x="440" y="310" width="270" height="160" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="450" y="330" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">dispatch table looked up</text>
+<text x="450" y="346" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">a0 = bios_vecs or xbios_vecs</text>
+<text x="450" y="360.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">d1 = bios_ent or xbios_ent</text>
+<text x="450" y="375.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">d0 = selector</text>
+<text x="450" y="389.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">if d0 &gt;= d1 → unimplemented</text>
+<text x="450" y="404.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">else handler = (a0)[d0]</text>
+<text x="450" y="418.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the handler runs in supervisor mode</text>
+<text x="450" y="433.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">with the caller's registers intact</text>
+<rect x="740" y="120" width="190" height="350" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="750" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">Names</text>
+<text x="750" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">BIOS = trap #13</text>
+<text x="750" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">XBIOS = trap #14</text>
+<text x="750" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="750" y="199.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">Vectors:</text>
+<text x="750" y="214.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">VEC_TRAP_13_VECTOR</text>
+<text x="750" y="228.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">0x00B4;</text>
+<text x="750" y="243.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">VEC_TRAP_14_VECTOR</text>
+<text x="750" y="257.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">0x00B8;</text>
+<text x="750" y="272.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="750" y="286.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">The two entries differ</text>
+<text x="750" y="301.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">only in which count</text>
+<text x="750" y="315.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">word and table they</text>
+<text x="750" y="330.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">load before the</text>
+<text x="750" y="344.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">shared body.</text>
+</svg>

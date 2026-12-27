@@ -60,6 +60,11 @@ handlers read it from the stack (the caller pushes it there, right below its arg
 to index a table of function addresses. Chapter 7 walks that dispatch, and chapter 2's last
 excerpt is the BIOS entry itself.
 
+
+![A trap call and the BIOS save block](schemas/03-trap-frame.svg)
+
+*Figure 2.1 — what a trap #13/#14 call leaves on the supervisor stack, and the _savptr block the BIOS entry uses to save the caller's registers.*
+
 ## The register save block
 
 A trap handler must not destroy the caller's registers, but the ROM's own functions need all of

@@ -122,8 +122,10 @@ public static class EmutosSourceNames
         new(0x00E032B6, 4, 4, "time"),
         // 0x00E03638 _gettime  bios/clock.c:1267  LONG gettime(void) {
         // 0x00E03A7C _invert_cell  bios/conout.c:400  void invert_cell(int x, int y) {
+        new(0x00E03A7C, 4, 2, "x"),
         new(0x00E03A7C, 6, 2, "y"),
         // 0x00E03A90 _move_cursor  bios/conout.c:417  void move_cursor(int x, int y) {
+        new(0x00E03A90, 4, 2, "x"),
         new(0x00E03A90, 6, 2, "y"),
         // 0x00E03B68 _blank_out  bios/conout.c:599  void blank_out(int topx, int topy, int botx, int boty) {
         new(0x00E03B68, 4, 2, "topx"),
@@ -318,12 +320,21 @@ public static class EmutosSourceNames
         new(0x00E08BAA, 6, 4, "ptr"),
         // 0x00E08BCE _bconout4  bios/ikbd.c:935  LONG bconout4(WORD dev, WORD c) {
         new(0x00E08BCE, 4, 2, "dev"),
+        new(0x00E08BCE, 6, 2, "c"),
         // 0x00E08BE0 _ikbd_writew  bios/ikbd.c:973  void ikbd_writew(WORD w) {
         new(0x00E08BE0, 4, 2, "w"),
         // 0x00E08BFE _kbd_init  bios/ikbd.c:1063  void kbd_init(void) {
         // 0x00E08F84 _initinfo  bios/initinfo.c:268  WORD initinfo(ULONG *pshiftbits) {
         new(0x00E08F84, 4, 4, "pshiftbits"),
         // 0x00E092EC _display_startup_msg  bios/initinfo.c:477  void display_startup_msg(void) {
+        // 0x00E0943C _cprintf  bios/kprint.c:68  int cprintf(const char *RESTRICT fmt, ...) {
+        new(0x00E0943C, 4, 4, "fmt"),
+        // 0x00E0945A _kprintf  bios/kprint.c:254  int kprintf(const char *RESTRICT fmt, ...) {
+        new(0x00E0945A, 4, 4, "fmt"),
+        // 0x00E09486 _kcprintf  bios/kprint.c:272  int kcprintf(const char *RESTRICT fmt, ...) {
+        new(0x00E09486, 4, 4, "fmt"),
+        // 0x00E09694 _dopanic  bios/kprint.c:303  void dopanic(const char *fmt, ...) {
+        new(0x00E09694, 4, 4, "fmt"),
         // 0x00E09C3C _set_screen_shift  bios/lineainit.c:44  void set_screen_shift(void) {
         // 0x00E09C62 _linea_init  bios/lineainit.c:52  void linea_init(void) {
         // 0x00E09C90 _machine_detect  bios/machine.c:548  void machine_detect(void) {
@@ -356,10 +367,15 @@ public static class EmutosSourceNames
         // 0x00E0A366 _bcostat3  bios/midi.c:69  LONG bcostat3(void) {
         // 0x00E0A376 _bconout3  bios/midi.c:85  LONG bconout3(WORD dev, WORD c) {
         new(0x00E0A376, 4, 2, "dev"),
+        new(0x00E0A376, 6, 2, "c"),
         // 0x00E0A38E _midiws  bios/midi.c:105  void midiws(WORD cnt, const UBYTE *ptr) {
         new(0x00E0A38E, 4, 2, "cnt"),
         new(0x00E0A38E, 6, 4, "ptr"),
         // 0x00E0A3B6 _midi_init  bios/midi.c:121  void midi_init(void) {
+        // 0x00E0A3C4 _Initmous  bios/mouse.c:41  void Initmous(WORD type, struct param *param, PFVOID newvec) {
+        new(0x00E0A3C4, 4, 2, "type"),
+        new(0x00E0A3C4, 6, 4, "param"),
+        new(0x00E0A3C4, 10, 4, "newvec"),
         // 0x00E0A5B8 _natfeat_init  bios/natfeats.c:34  void natfeat_init(void) {
         // 0x00E0A65E _has_natfeats  bios/natfeats.c:57  BOOL has_natfeats(void) {
         // 0x00E0A666 _nfGetFullName  bios/natfeats.c:60  long nfGetFullName(char *buffer, long size) {
@@ -387,6 +403,7 @@ public static class EmutosSourceNames
         // 0x00E0A92A _bcostat0  bios/parport.c:134  LONG bcostat0(void) {
         // 0x00E0A93A _bconout0  bios/parport.c:145  LONG bconout0(WORD dev, WORD c) {
         new(0x00E0A93A, 4, 2, "dev"),
+        new(0x00E0A93A, 6, 2, "c"),
         // 0x00E0AA2C _initialise_palette_registers  bios/screen.c:432  void initialise_palette_registers(WORD rez,WORD mode) {
         new(0x00E0AA2C, 4, 2, "rez"),
         new(0x00E0AA2C, 6, 2, "mode"),
@@ -527,6 +544,14 @@ public static class EmutosSourceNames
         // 0x00E0F122 _bufl_init  bdos/fsbuf.c:57  void bufl_init(void) {
         // 0x00E0F180 _flush  bdos/fsbuf.c:86  void flush(BCB *b) {
         new(0x00E0F180, 4, 4, "b"),
+        // 0x00E0F29A _getbcb  bdos/fsbuf.c:115  BCB *getbcb(DMD *dmd,WORD buftype,RECNO recnum) {
+        new(0x00E0F29A, 4, 4, "dmd"),
+        new(0x00E0F29A, 8, 2, "buftype"),
+        new(0x00E0F29A, 10, 4, "recnum"),
+        // 0x00E0F412 _getrec  bdos/fsbuf.c:210  UBYTE *getrec(RECNO recn, OFD *of, int wrtflg) {
+        new(0x00E0F412, 4, 4, "recn"),
+        new(0x00E0F412, 8, 4, "of"),
+        new(0x00E0F412, 12, 2, "wrtflg"),
         // 0x00E0F7FE _xgsdtof  bdos/fsdir.c:685  long xgsdtof(DOSTIME *buf, int h, int wrt) {
         new(0x00E0F7FE, 4, 4, "buf"),
         new(0x00E0F7FE, 8, 2, "h"),
@@ -538,6 +563,7 @@ public static class EmutosSourceNames
         // 0x00E0FB2E _incr_curdir_usage  bdos/fsdir.c:1165  int incr_curdir_usage(DND *dnd) {
         new(0x00E0FB2E, 4, 4, "dnd"),
         // 0x00E0FB74 _decr_curdir_usage  bdos/fsdir.c:1195  void decr_curdir_usage(int n) {
+        new(0x00E0FB74, 4, 2, "n"),
         // 0x00E0FBAE _xgetdir  bdos/fsdir.c:1230  long xgetdir(char *buf, int drv) {
         new(0x00E0FBAE, 4, 4, "buf"),
         new(0x00E0FBAE, 8, 2, "drv"),
@@ -547,6 +573,7 @@ public static class EmutosSourceNames
         new(0x00E0FCB4, 4, 4, "p"),
         // 0x00E0FD1C _scan  bdos/fsdir.c:1526  FCB *scan(DND *dnd, const char *n, WORD att, LONG *posp) {
         new(0x00E0FD1C, 4, 4, "dnd"),
+        new(0x00E0FD1C, 8, 4, "n"),
         new(0x00E0FD1C, 12, 2, "att"),
         new(0x00E0FD1C, 14, 4, "posp"),
         // 0x00E0FE4E _findit  bdos/fsdir.c:1408  DND *findit(char *name, const char **sp, int dflag) {
@@ -562,6 +589,7 @@ public static class EmutosSourceNames
         new(0x00E1015C, 4, 4, "name"),
         new(0x00E1015C, 8, 2, "att"),
         // 0x00E101A2 _xrename  bdos/fsdir.c:896  long xrename(int n, char *p1, char *p2) {
+        new(0x00E101A2, 4, 2, "n"),
         new(0x00E101A2, 6, 4, "p1"),
         new(0x00E101A2, 10, 4, "p2"),
         // 0x00E10536 _xchmod  bdos/fsdir.c:403  long xchmod(char *p, int wrt, UBYTE mod) {
@@ -579,6 +607,19 @@ public static class EmutosSourceNames
         // 0x00E10A98 _ckdrv  bdos/fsdrive.c:78  WORD ckdrv(int d, BOOL checkrem) {
         new(0x00E10A98, 4, 2, "d"),
         new(0x00E10A98, 6, 2, "checkrem"),
+        // 0x00E10B98 _cl2rec  bdos/fsfat.c:25  RECNO cl2rec(CLNO cl, DMD *dm) {
+        new(0x00E10B98, 4, 2, "cl"),
+        new(0x00E10B98, 6, 4, "dm"),
+        // 0x00E10BB2 _clfix  bdos/fsfat.c:37  void clfix(CLNO cl, CLNO link, DMD *dm) {
+        new(0x00E10BB2, 4, 2, "cl"),
+        new(0x00E10BB2, 6, 2, "link"),
+        new(0x00E10BB2, 8, 4, "dm"),
+        // 0x00E10CCC _getrealcl  bdos/fsfat.c:108  CLNO getrealcl(CLNO cl, DMD *dm) {
+        new(0x00E10CCC, 4, 2, "cl"),
+        new(0x00E10CCC, 6, 4, "dm"),
+        // 0x00E10D7E _getclnum  bdos/fsfat.c:161  CLNO getclnum(CLNO cl, OFD *of) {
+        new(0x00E10D7E, 4, 2, "cl"),
+        new(0x00E10D7E, 6, 4, "of"),
         // 0x00E10D9E _nextcl  bdos/fsfat.c:248  int nextcl(OFD *p, int wrtflg) {
         new(0x00E10D9E, 4, 4, "p"),
         new(0x00E10D9E, 8, 2, "wrtflg"),
@@ -598,7 +639,9 @@ public static class EmutosSourceNames
         new(0x00E11484, 4, 2, "h"),
         // 0x00E114B0 _ixlseek  bdos/fsio.c:355  long ixlseek(OFD *p,long n) {
         new(0x00E114B0, 4, 4, "p"),
+        new(0x00E114B0, 8, 4, "n"),
         // 0x00E11582 _xlseek  bdos/fsio.c:322  long xlseek(long n, int h, int flg) {
+        new(0x00E11582, 4, 4, "n"),
         new(0x00E11582, 8, 2, "h"),
         new(0x00E11582, 10, 2, "flg"),
         // 0x00E115DC _ixgetfcb  bdos/fsio.c:463  FCB *ixgetfcb(OFD *p) {
@@ -659,6 +702,13 @@ public static class EmutosSourceNames
         new(0x00E12056, 4, 4, "m"),
         new(0x00E12056, 8, 4, "mp"),
         new(0x00E12056, 12, 4, "newlen"),
+        // 0x00E12104 _kpgmhdrld  bdos/kpgmld.c:41  LONG kpgmhdrld(FH h, PGMHDR01 *hd) {
+        new(0x00E12104, 4, 2, "h"),
+        new(0x00E12104, 6, 4, "hd"),
+        // 0x00E12164 _kpgmld  bdos/kpgmld.c:80  LONG kpgmld(PD *p, FH h, PGMHDR01 *hd) {
+        new(0x00E12164, 4, 4, "p"),
+        new(0x00E12164, 8, 2, "h"),
+        new(0x00E12164, 10, 4, "hd"),
         // 0x00E122DA _kpgm_relocate  bdos/kpgmld.c:280  LONG kpgm_relocate(PD *p, long length) {
         new(0x00E122DA, 4, 4, "p"),
         new(0x00E122DA, 8, 4, "length"),
@@ -691,6 +741,7 @@ public static class EmutosSourceNames
         // 0x00E13092 _xmfree  bdos/umem.c:136  long xmfree(void *addr) {
         new(0x00E13092, 4, 4, "addr"),
         // 0x00E130D2 _xsetblk  bdos/umem.c:171  long xsetblk(int n, void *blk, long len) {
+        new(0x00E130D2, 4, 2, "n"),
         new(0x00E130D2, 6, 4, "blk"),
         new(0x00E130D2, 10, 4, "len"),
         // 0x00E13168 _xmxalloc  bdos/umem.c:235  void *xmxalloc(long amount, int mode) {
@@ -717,8 +768,16 @@ public static class EmutosSourceNames
         // 0x00E1347A _get_frb_cookie  util/cookie.c:99  UBYTE *get_frb_cookie(void) {
         // 0x00E1349E _get_floppy_type  util/cookie.c:116  WORD get_floppy_type(void) {
         // 0x00E134C4 _nvdi_cookie_present  util/cookie.c:131  BOOL nvdi_cookie_present(void) {
+        // 0x00E13580 _doprintf  util/doprintf.c:79  int doprintf(void (*outc)(int), const char *RESTRICT fmt, va_list ap) {
+        new(0x00E13580, 4, 4, "outc"),
+        new(0x00E13580, 8, 4, "fmt"),
+        new(0x00E13580, 12, 4, "ap"),
         // 0x00E138A0 _Isqrt  util/intmath.c:19  ULONG Isqrt(ULONG a) {
         new(0x00E138A0, 4, 4, "a"),
+        // 0x00E13D7A _strlcpy  util/string.c:67  size_t strlcpy(char *RESTRICT dest,const char *RESTRICT src,size_t count) {
+        new(0x00E13D7A, 4, 4, "dest"),
+        new(0x00E13D7A, 8, 4, "src"),
+        new(0x00E13D7A, 12, 4, "count"),
         // 0x00E13DB2 _strlen  util/string.c:88  size_t strlen(const char *s) {
         new(0x00E13DB2, 4, 4, "s"),
         // 0x00E13DC2 _strcat  util/string.c:96  char *strcat(char *RESTRICT dest, const char *RESTRICT src) {
@@ -727,7 +786,23 @@ public static class EmutosSourceNames
         // 0x00E13DE0 _strcmp  util/string.c:107  int strcmp(const char *a, const char *b) {
         new(0x00E13DE0, 4, 4, "a"),
         new(0x00E13DE0, 8, 4, "b"),
+        // 0x00E13E04 _memcmp  util/string.c:123  int memcmp(const void * aa, const void * bb, size_t n) {
+        new(0x00E13E04, 4, 4, "aa"),
+        new(0x00E13E04, 8, 4, "bb"),
+        new(0x00E13E04, 12, 4, "n"),
+        // 0x00E13E34 _strncmp  util/string.c:139  int strncmp(const char *a, const char *b, size_t n) {
+        new(0x00E13E34, 4, 4, "a"),
+        new(0x00E13E34, 8, 4, "b"),
+        new(0x00E13E34, 12, 4, "n"),
         // 0x00E13E68 _toupper  util/string.c:171  int toupper(int c) {
+        new(0x00E13E68, 4, 2, "c"),
+        // 0x00E13E7E _strncasecmp  util/string.c:155  int strncasecmp(const char *a, const char *b, size_t n) {
+        new(0x00E13E7E, 4, 4, "a"),
+        new(0x00E13E7E, 8, 4, "b"),
+        new(0x00E13E7E, 12, 4, "n"),
+        // 0x00E13ECC _sprintf  util/string.c:194  int sprintf(char *RESTRICT str, const char *RESTRICT fmt, ...) {
+        new(0x00E13ECC, 4, 4, "str"),
+        new(0x00E13ECC, 8, 4, "fmt"),
         // 0x00E13F0C _build_root_path  util/miscutil.c:17  void build_root_path(char *path, char drive) {
         new(0x00E13F0C, 4, 4, "path"),
         new(0x00E13F0C, 8, 1, "drive"),
@@ -794,6 +869,7 @@ public static class EmutosSourceNames
         new(0x00E14360, 4, 4, "pattern"),
         new(0x00E14360, 8, 4, "filename"),
         // 0x00E14404 _inside  util/rectfunc.c:20  BOOL inside(WORD x, WORD y, const GRECT *pt) {
+        new(0x00E14404, 4, 2, "x"),
         new(0x00E14404, 6, 2, "y"),
         new(0x00E14404, 8, 4, "pt"),
         // 0x00E1443C _rc_constrain  util/rectfunc.c:33  void rc_constrain(const GRECT *pc, GRECT *pt) {
@@ -850,6 +926,8 @@ public static class EmutosSourceNames
         new(0x00E179C6, 4, 4, "vwk"),
         // 0x00E17A6A _vdi_vqf_attributes  vdi/vdi_fill.c:322  void vdi_vqf_attributes(Vwk * vwk) {
         new(0x00E17A6A, 4, 4, "vwk"),
+        // 0x00E17AAE _st_fl_ptr  vdi/vdi_fill.c:340  st_fl_ptr(Vwk * vwk) {
+        new(0x00E17AAE, 4, 4, "vwk"),
         // 0x00E17B48 _vdi_vsf_style  vdi/vdi_fill.c:187  void vdi_vsf_style(Vwk * vwk) {
         new(0x00E17B48, 4, 4, "vwk"),
         // 0x00E17B86 _vdi_vsf_interior  vdi/vdi_fill.c:174  void vdi_vsf_interior(Vwk * vwk) {
@@ -861,6 +939,10 @@ public static class EmutosSourceNames
         new(0x00E17BAC, 16, 2, "vectors"),
         new(0x00E17BAC, 18, 2, "start"),
         new(0x00E17BAC, 20, 2, "end"),
+        // 0x00E17CC2 _polygon  vdi/vdi_fill.c:561  polygon(Vwk * vwk, Point * ptsin, int count) {
+        new(0x00E17CC2, 4, 4, "vwk"),
+        new(0x00E17CC2, 8, 4, "ptsin"),
+        new(0x00E17CC2, 12, 2, "count"),
         // 0x00E17D96 _vdi_v_fillarea  vdi/vdi_fill.c:620  void vdi_v_fillarea(Vwk * vwk) {
         new(0x00E17D96, 4, 4, "vwk"),
         // 0x00E17DB4 _contourfill  vdi/vdi_fill.c:949  void contourfill(const VwkAttrib * attr, const VwkClip *clip) {
@@ -870,6 +952,8 @@ public static class EmutosSourceNames
         new(0x00E18026, 4, 4, "vwk"),
         // 0x00E18066 _vdi_v_get_pixel  vdi/vdi_fill.c:1096  void vdi_v_get_pixel(Vwk * vwk) {
         new(0x00E18066, 4, 4, "vwk"),
+        // 0x00E18096 _get_pix  vdi/vdi_fill.c:1132  get_pix(void) {
+        // 0x00E180AA _put_pix  vdi/vdi_fill.c:1159  put_pix(void) {
         // 0x00E18674 _vdi_v_gdp  vdi/vdi_gdp.c:427  void vdi_v_gdp(Vwk * vwk) {
         new(0x00E18674, 4, 4, "vwk"),
         // 0x00E18AA0 _vdi_v_choice  vdi/vdi_input.c:201  void vdi_v_choice(Vwk * vwk) {
@@ -954,6 +1038,7 @@ public static class EmutosSourceNames
         // 0x00E1ACBC _timer_init  vdi/vdi_misc.c:122  void timer_init(void) {
         // 0x00E1ACF8 _timer_exit  vdi/vdi_misc.c:145  void timer_exit(void) {
         // 0x00E1AD20 _get_start_addr  vdi/vdi_misc.c:169  UWORD * get_start_addr(const WORD x, const WORD y) {
+        new(0x00E1AD20, 4, 2, "x"),
         new(0x00E1AD20, 6, 2, "y"),
         // 0x00E1AF20 _vdi_vq_mouse  vdi/vdi_mouse.c:345  void vdi_vq_mouse(Vwk * vwk) {
         new(0x00E1AF20, 4, 4, "vwk"),
@@ -970,6 +1055,7 @@ public static class EmutosSourceNames
         // 0x00E1B10E _cur_display  vdi/vdi_mouse.c:878  void cur_display (Mcdb *sprite, MCS *mcs, WORD x, WORD y) {
         new(0x00E1B10E, 4, 4, "sprite"),
         new(0x00E1B10E, 8, 4, "mcs"),
+        new(0x00E1B10E, 12, 2, "x"),
         new(0x00E1B10E, 14, 2, "y"),
         // 0x00E1B3BA _cur_replace  vdi/vdi_mouse.c:1067  void cur_replace (MCS *mcs) {
         new(0x00E1B3BA, 4, 4, "mcs"),
@@ -986,6 +1072,10 @@ public static class EmutosSourceNames
         new(0x00E1B5F8, 4, 4, "vwk"),
         // 0x00E1BBB8 _vdi_vr_trnfm  vdi/vdi_raster.c:270  void vdi_vr_trnfm(Vwk * vwk) {
         new(0x00E1BBB8, 4, 4, "vwk"),
+        // 0x00E1BC8A _vdi_vro_cpyfm  vdi/vdi_raster.c:1472  vdi_vro_cpyfm(Vwk * vwk) {
+        new(0x00E1BC8A, 4, 4, "vwk"),
+        // 0x00E1BCC0 _vdi_vrt_cpyfm  vdi/vdi_raster.c:1494  vdi_vrt_cpyfm(Vwk * vwk) {
+        new(0x00E1BCC0, 4, 4, "vwk"),
         // 0x00E1BCF8 _linea_raster  vdi/vdi_raster.c:1509  void linea_raster(void) {
         // 0x00E1BD22 _linea_blit  vdi/vdi_raster.c:1522  void linea_blit(struct blit_frame *info) {
         new(0x00E1BD22, 4, 4, "info"),
@@ -1056,15 +1146,24 @@ public static class EmutosSourceNames
         // 0x00E1F224 _evinsert  aes/gemasync.c:82  void evinsert(EVB *e, EVB **root) {
         new(0x00E1F224, 4, 4, "e"),
         new(0x00E1F224, 8, 4, "root"),
+        // 0x00E1F24C _mwait  aes/gemasync.c:118  EVSPEC mwait(EVSPEC mask) {
+        new(0x00E1F24C, 4, 2, "mask"),
         // 0x00E1F290 _iasync  aes/gemasync.c:131  EVSPEC iasync(WORD afunc, LONG aparm) {
         new(0x00E1F290, 4, 2, "afunc"),
         new(0x00E1F290, 6, 4, "aparm"),
+        // 0x00E1F378 _apret  aes/gemasync.c:183  UWORD apret(EVSPEC mask) {
+        new(0x00E1F378, 4, 2, "mask"),
+        // 0x00E1F3DE _acancel  aes/gemasync.c:218  EVSPEC acancel(EVSPEC m) {
+        new(0x00E1F3DE, 4, 2, "m"),
         // 0x00E1F52E _ct_chgown  aes/gemctrl.c:393  void ct_chgown(AESPD *mpd, GRECT *pr) {
         new(0x00E1F52E, 4, 4, "mpd"),
         new(0x00E1F52E, 8, 4, "pr"),
         // 0x00E1F558 _ct_mouse  aes/gemctrl.c:402  void ct_mouse(WORD grabit) {
         new(0x00E1F558, 4, 2, "grabit"),
         // 0x00E1F5AE _ctlmgr  aes/gemctrl.c:428  void ctlmgr(void) {
+        // 0x00E1FA24 _forkq  aes/gemdisp.c:56  WORD forkq(FCODE fcode, LONG fdata) {
+        new(0x00E1FA24, 4, 4, "fcode"),
+        new(0x00E1FA24, 8, 4, "fdata"),
         // 0x00E1FA74 _forker  aes/gemdisp.c:102  void forker(void) {
         // 0x00E1FB7A _chkkbd  aes/gemdisp.c:159  void chkkbd(void) {
         // 0x00E1FBDE _disp  aes/gemdisp.c:222  void disp(void) {
@@ -1083,10 +1182,19 @@ public static class EmutosSourceNames
         new(0x00E1FDA2, 8, 4, "rets"),
         // 0x00E1FDCA _ev_timer  aes/gemevlib.c:136  void ev_timer(LONG count) {
         new(0x00E1FDCA, 4, 4, "count"),
+        // 0x00E1FDEC _ev_multi  aes/gemevlib.c:158  WORD ev_multi(WORD flags, MOBLK *pmo1, MOBLK *pmo2, LONG tmcount, LONG buparm, WORD *mebuff, WORD prets[]) {
+        new(0x00E1FDEC, 4, 2, "flags"),
+        new(0x00E1FDEC, 6, 4, "pmo1"),
+        new(0x00E1FDEC, 10, 4, "pmo2"),
+        new(0x00E1FDEC, 14, 4, "tmcount"),
+        new(0x00E1FDEC, 18, 4, "buparm"),
+        new(0x00E1FDEC, 22, 4, "mebuff"),
+        new(0x00E1FDEC, 26, 4, "prets"),
         // 0x00E20058 _ev_dclick  aes/gemevlib.c:301  WORD ev_dclick(WORD rate, WORD setit) {
         new(0x00E20058, 4, 2, "rate"),
         new(0x00E20058, 6, 2, "setit"),
         // 0x00E20094 _tchange  aes/gemflag.c:33  void tchange(LONG c) {
+        new(0x00E20094, 4, 4, "c"),
         // 0x00E200FC _tak_flag  aes/gemflag.c:72  WORD tak_flag(SPB *sy) {
         new(0x00E200FC, 4, 4, "sy"),
         // 0x00E20132 _amutex  aes/gemflag.c:90  void amutex(EVB *e, LONG ls) {
@@ -1121,8 +1229,10 @@ public static class EmutosSourceNames
         new(0x00E20AC8, 6, 4, "pwd"),
         new(0x00E20AC8, 10, 2, "level"),
         // 0x00E20B12 _eralert  aes/gemfmlib.c:417  WORD eralert(WORD n, WORD d) {
+        new(0x00E20B12, 4, 2, "n"),
         new(0x00E20B12, 6, 2, "d"),
         // 0x00E20B6E _fm_error  aes/gemfmlib.c:440  WORD fm_error(WORD n) {
+        new(0x00E20B6E, 4, 2, "n"),
         // 0x00E20E7C _fs_start  aes/gemfslib.c:60  void fs_start(void) {
         // 0x00E20ECA _fs_input  aes/gemfslib.c:610  WORD fs_input(char *pipath, char *pisel, WORD *pbutton, char *pilabel) {
         new(0x00E20ECA, 4, 4, "pipath"),
@@ -1186,6 +1296,7 @@ public static class EmutosSourceNames
         new(0x00E2212A, 16, 2, "hh"),
         // 0x00E221C4 _gsx_tblt  aes/gemgraf.c:501  void gsx_tblt(WORD tb_f, WORD x, WORD y, WORD tb_nc) {
         new(0x00E221C4, 4, 2, "tb_f"),
+        new(0x00E221C4, 6, 2, "x"),
         new(0x00E221C4, 8, 2, "y"),
         new(0x00E221C4, 10, 2, "tb_nc"),
         // 0x00E2229C _gr_inside  aes/gemgraf.c:536  void gr_inside(GRECT *pt, WORD th) {
@@ -1219,6 +1330,7 @@ public static class EmutosSourceNames
         new(0x00E2247A, 6, 4, "ib"),
         new(0x00E2247A, 10, 4, "cicon"),
         // 0x00E22706 _gr_box  aes/gemgraf.c:814  void gr_box(WORD x, WORD y, WORD w, WORD h, WORD th) {
+        new(0x00E22706, 4, 2, "x"),
         new(0x00E22706, 6, 2, "y"),
         new(0x00E22706, 8, 2, "w"),
         new(0x00E22706, 10, 2, "h"),
@@ -1321,6 +1433,7 @@ public static class EmutosSourceNames
         new(0x00E23148, 4, 4, "pmfnew"),
         // 0x00E231B2 _gsx_char  aes/gemgsxif.c:460  WORD gsx_char(void) {
         // 0x00E23208 _gsx_setmousexy  aes/gemgsxif.c:485  void gsx_setmousexy(WORD x, WORD y) {
+        new(0x00E23208, 4, 2, "x"),
         new(0x00E23208, 6, 2, "y"),
         // 0x00E2324E _gsx_nplanes  aes/gemgsxif.c:499  WORD gsx_nplanes(void) {
         // 0x00E23264 _gsx_textsize  aes/gemgsxif.c:507  void gsx_textsize(WORD *charw, WORD *charh, WORD *cellw, WORD *cellh) {
@@ -1371,6 +1484,9 @@ public static class EmutosSourceNames
         new(0x00E2364C, 8, 4, "pdesMFDB"),
         // 0x00E23666 _vsl_width  aes/gemgsxif.c:655  void vsl_width(WORD width) {
         new(0x00E23666, 4, 2, "width"),
+        // 0x00E23686 _vex_wheelv  aes/gemgsxif.c:665  void vex_wheelv(PFVOID new, PFVOID *old) {
+        new(0x00E23686, 4, 4, "new"),
+        new(0x00E23686, 8, 4, "old"),
         // 0x00E236A4 _gsx_init  aes/gemgsxif.c:268  void gsx_init(void) {
         // 0x00E23836 _size_theglo  aes/geminit.c:152  LONG size_theglo(void) {
         // 0x00E2383E _init_p0_stkptr  aes/geminit.c:165  LONG init_p0_stkptr(void) {
@@ -1399,6 +1515,7 @@ public static class EmutosSourceNames
         new(0x00E24378, 4, 4, "e"),
         new(0x00E24378, 8, 2, "ret"),
         // 0x00E24436 _post_keybd  aes/geminput.c:300  void post_keybd(CDA *c, UWORD ch) {
+        new(0x00E24436, 4, 4, "c"),
         new(0x00E24436, 8, 2, "ch"),
         // 0x00E24480 _kchange  aes/geminput.c:289  void kchange(LONG fdata) {
         new(0x00E24480, 4, 4, "fdata"),
@@ -1418,6 +1535,7 @@ public static class EmutosSourceNames
         new(0x00E24726, 4, 4, "e"),
         // 0x00E24766 _adelay  aes/geminput.c:497  void adelay(EVB *e, LONG c) {
         new(0x00E24766, 4, 4, "e"),
+        new(0x00E24766, 8, 4, "c"),
         // 0x00E247F2 _abutton  aes/geminput.c:546  void abutton(EVB *e, LONG p) {
         new(0x00E247F2, 4, 4, "e"),
         new(0x00E247F2, 8, 4, "p"),
@@ -1470,6 +1588,14 @@ public static class EmutosSourceNames
         new(0x00E25674, 22, 4, "pflags"),
         new(0x00E25674, 26, 4, "pt"),
         new(0x00E25674, 30, 4, "pth"),
+        // 0x00E2574C _everyobj  aes/gemobjop.c:78  void everyobj(OBJECT *tree, WORD this, WORD last, EVERYOBJ_CALLBACK routine, WORD startx, WORD starty, WORD maxdep) {
+        new(0x00E2574C, 4, 4, "tree"),
+        new(0x00E2574C, 8, 2, "this"),
+        new(0x00E2574C, 10, 2, "last"),
+        new(0x00E2574C, 12, 4, "routine"),
+        new(0x00E2574C, 16, 2, "startx"),
+        new(0x00E2574C, 18, 2, "starty"),
+        new(0x00E2574C, 20, 2, "maxdep"),
         // 0x00E2581C _get_par  aes/gemobjop.c:146  WORD get_par(OBJECT *tree, WORD obj) {
         new(0x00E2581C, 4, 4, "tree"),
         new(0x00E2581C, 8, 2, "obj"),
@@ -1536,6 +1662,10 @@ public static class EmutosSourceNames
         // 0x00E26690 _p_setappdir  aes/gempd.c:97  void p_setappdir(AESPD *pd, char *pfilespec) {
         new(0x00E26690, 4, 4, "pd"),
         new(0x00E26690, 8, 4, "pfilespec"),
+        // 0x00E266BA _pstart  aes/gempd.c:111  AESPD *pstart(PFVOID pcode, char *pfilespec, LONG ldaddr) {
+        new(0x00E266BA, 4, 4, "pcode"),
+        new(0x00E266BA, 8, 4, "pfilespec"),
+        new(0x00E266BA, 12, 4, "ldaddr"),
         // 0x00E2671E _insert_process  aes/gempd.c:135  void insert_process(AESPD *pi, AESPD **root) {
         new(0x00E2671E, 4, 4, "pi"),
         new(0x00E2671E, 8, 4, "root"),
@@ -1644,12 +1774,14 @@ public static class EmutosSourceNames
         new(0x00E293D6, 8, 4, "poutwds"),
         new(0x00E293D6, 12, 4, "pinwds"),
         // 0x00E29558 _wm_find  aes/gemwmlib.c:1756  WORD wm_find(WORD x, WORD y) {
+        new(0x00E29558, 4, 2, "x"),
         new(0x00E29558, 6, 2, "y"),
         // 0x00E29578 _wm_update  aes/gemwmlib.c:1766  void wm_update(WORD beg_update) {
         new(0x00E29578, 4, 2, "beg_update"),
         // 0x00E295CA _wm_calc  aes/gemwmlib.c:1796  void wm_calc(WORD wtype, UWORD kind, WORD x, WORD y, WORD w, WORD h, WORD *px, WORD *py, WORD *pw, WORD *ph) {
         new(0x00E295CA, 4, 2, "wtype"),
         new(0x00E295CA, 6, 2, "kind"),
+        new(0x00E295CA, 8, 2, "x"),
         new(0x00E295CA, 10, 2, "y"),
         new(0x00E295CA, 12, 2, "w"),
         new(0x00E295CA, 14, 2, "h"),
@@ -1771,6 +1903,7 @@ public static class EmutosSourceNames
         new(0x00E2D38A, 8, 2, "iy"),
         new(0x00E2D38A, 10, 2, "iw"),
         new(0x00E2D38A, 12, 2, "ih"),
+        new(0x00E2D38A, 14, 2, "x"),
         new(0x00E2D38A, 16, 2, "y"),
         new(0x00E2D38A, 18, 2, "w"),
         new(0x00E2D38A, 20, 2, "h"),
@@ -1837,6 +1970,9 @@ public static class EmutosSourceNames
         new(0x00E2D6BE, 4, 2, "w_handle"),
         new(0x00E2D6BE, 6, 2, "w_field"),
         new(0x00E2D6BE, 8, 4, "gr"),
+        // 0x00E2D6E2 _wind_set  desk/gembind.c:778  WORD wind_set(WORD w_handle, WORD w_field, ...) {
+        new(0x00E2D6E2, 4, 2, "w_handle"),
+        new(0x00E2D6E2, 6, 2, "w_field"),
         // 0x00E2D71E _wind_set_grect  desk/gembind.c:790  WORD wind_set_grect(WORD w_handle, WORD w_field, const GRECT *gr) {
         new(0x00E2D71E, 4, 2, "w_handle"),
         new(0x00E2D71E, 6, 2, "w_field"),
@@ -1974,6 +2110,9 @@ public static class EmutosSourceNames
         // 0x00E310AE _fun_alert  desk/deskfun.c:77  WORD fun_alert(WORD defbut, WORD stnum) {
         new(0x00E310AE, 4, 2, "defbut"),
         new(0x00E310AE, 6, 2, "stnum"),
+        // 0x00E310C8 _fun_alert_merge  desk/deskfun.c:89  WORD fun_alert_merge(WORD defbut, WORD stnum, ...) {
+        new(0x00E310C8, 4, 2, "defbut"),
+        new(0x00E310C8, 6, 2, "stnum"),
         // 0x00E31100 _fun_msg  desk/deskfun.c:104  void fun_msg(WORD type, WORD w3, WORD w4, WORD w5, WORD w6, WORD w7) {
         new(0x00E31100, 4, 2, "type"),
         new(0x00E31100, 6, 2, "w3"),
@@ -2051,6 +2190,7 @@ public static class EmutosSourceNames
         // 0x00E3398E _is_viewer  desk/deskins.c:88  BOOL is_viewer(ANODE *pa) {
         new(0x00E3398E, 4, 4, "pa"),
         // 0x00E33F6A _snap_icon  desk/deskins.c:147  void snap_icon(WORD x, WORD y, WORD *px, WORD *py, WORD sxoff, WORD syoff) {
+        new(0x00E33F6A, 4, 2, "x"),
         new(0x00E33F6A, 6, 2, "y"),
         new(0x00E33F6A, 8, 4, "px"),
         new(0x00E33F6A, 12, 4, "py"),
@@ -2070,16 +2210,19 @@ public static class EmutosSourceNames
         new(0x00E349D8, 8, 2, "my"),
         // 0x00E34B98 _obj_init  desk/deskobj.c:114  void obj_init(void) {
         // 0x00E34CD6 _obj_walloc  desk/deskobj.c:161  WORD obj_walloc(WORD x, WORD y, WORD w, WORD h) {
+        new(0x00E34CD6, 4, 2, "x"),
         new(0x00E34CD6, 6, 2, "y"),
         new(0x00E34CD6, 8, 2, "w"),
         new(0x00E34CD6, 10, 2, "h"),
         // 0x00E34D18 _obj_wfree  desk/deskobj.c:188  void obj_wfree(WORD obj, WORD x, WORD y, WORD w, WORD h) {
         new(0x00E34D18, 4, 2, "obj"),
+        new(0x00E34D18, 6, 2, "x"),
         new(0x00E34D18, 8, 2, "y"),
         new(0x00E34D18, 10, 2, "w"),
         new(0x00E34D18, 12, 2, "h"),
         // 0x00E34D86 _obj_ialloc  desk/deskobj.c:221  WORD obj_ialloc(WORD wparent, WORD x, WORD y, WORD w, WORD h) {
         new(0x00E34D86, 4, 2, "wparent"),
+        new(0x00E34D86, 6, 2, "x"),
         new(0x00E34D86, 8, 2, "y"),
         new(0x00E34D86, 10, 2, "w"),
         new(0x00E34D86, 12, 2, "h"),
@@ -2212,6 +2355,7 @@ public static class EmutosSourceNames
         new(0x00E3BB26, 4, 4, "line"),
         new(0x00E3BB26, 8, 2, "pos"),
         new(0x00E3BB26, 10, 2, "len"),
+        new(0x00E3BB26, 12, 1, "c"),
         // 0x00E3BB98 _read_line  cli/cmdedit.c:42  WORD read_line(char *line) {
         new(0x00E3BB98, 4, 4, "line"),
         // 0x00E3C01E _init_screen  cli/cmdedit.c:134  void init_screen(void) {
@@ -2230,6 +2374,7 @@ public static class EmutosSourceNames
         new(0x00E3E58C, 8, 4, "argv"),
         new(0x00E3E58C, 12, 4, "redir_name"),
         // 0x00E3E672 _escape  cli/cmdutil.c:27  void escape(char c) {
+        new(0x00E3E672, 4, 1, "c"),
         // 0x00E3E6A6 _message  cli/cmdutil.c:36  void message(const char *msg) {
         new(0x00E3E6A6, 4, 4, "msg"),
         // 0x00E3E6D6 _messagenl  cli/cmdutil.c:48  void messagenl(const char *msg) {
@@ -2259,6 +2404,121 @@ public static class EmutosSourceNames
         // 0x00E3EBE2 _getcookie  cli/cmdutil.c:324  WORD getcookie(LONG cookie,LONG *pvalue) {
         new(0x00E3EBE2, 4, 4, "cookie"),
         new(0x00E3EBE2, 8, 4, "pvalue"),
+        // 0x00E05952 _flopcmd  bios/floppy.c  static WORD flopcmd(WORD cmd) {
+        new(0x00E05952, 4, 2, "cmd"),
+        // 0x00E093B0 _vkprintf  bios/kprint.c  static int vkprintf(const char *fmt, va_list ap) {
+        new(0x00E093B0, 4, 4, "fmt"),
+        new(0x00E093B0, 8, 4, "ap"),
+        // 0x00E0C3EC _XHInqDev2  bios/xhdi.c  static long XHInqDev2(UWORD drv, UWORD *major, UWORD *minor, ULONG *start, BPB *bpb, ULONG *blocks, char *partid) {
+        new(0x00E0C3EC, 4, 2, "drv"),
+        new(0x00E0C3EC, 6, 4, "major"),
+        new(0x00E0C3EC, 10, 4, "minor"),
+        new(0x00E0C3EC, 14, 4, "start"),
+        new(0x00E0C3EC, 18, 4, "bpb"),
+        new(0x00E0C3EC, 22, 4, "blocks"),
+        new(0x00E0C3EC, 26, 4, "partid"),
+        // 0x00E0F7BC _update_fcb  bdos/fsdir.c  static WORD update_fcb(OFD *fd, LONG posp, LONG len, UBYTE *buf) {
+        new(0x00E0F7BC, 4, 4, "fd"),
+        new(0x00E0F7BC, 8, 4, "posp"),
+        new(0x00E0F7BC, 12, 4, "len"),
+        new(0x00E0F7BC, 16, 4, "buf"),
+        // 0x00E12868 _proc_go  bdos/proc.c  static void proc_go(PD *p) {
+        new(0x00E12868, 4, 4, "p"),
+        // 0x00E16EA4 _init_wk  vdi/vdi_control.c  static void init_wk(Vwk * vwk) {
+        new(0x00E16EA4, 4, 4, "vwk"),
+        // 0x00E1777A _end_pts  vdi/vdi_fill.c  static WORD end_pts(const VwkClip *clip, WORD x, WORD y, WORD *xleftout, WORD *xrightout) {
+        new(0x00E1777A, 4, 4, "clip"),
+        new(0x00E1777A, 8, 2, "x"),
+        new(0x00E1777A, 10, 2, "y"),
+        new(0x00E1777A, 12, 4, "xleftout"),
+        new(0x00E1777A, 16, 4, "xrightout"),
+        // 0x00E18C9E _quad_xform  vdi/vdi_line.c  static void quad_xform(WORD quad, WORD x, WORD y, WORD *tx, WORD *ty) {
+        new(0x00E18C9E, 4, 2, "quad"),
+        new(0x00E18C9E, 6, 2, "x"),
+        new(0x00E18C9E, 8, 2, "y"),
+        new(0x00E18C9E, 10, 4, "tx"),
+        new(0x00E18C9E, 14, 4, "ty"),
+        // 0x00E18CEE _draw_arrow  vdi/vdi_line.c  static void draw_arrow(Vwk * vwk, Point * point, int count, int inc) {
+        new(0x00E18CEE, 4, 4, "vwk"),
+        new(0x00E18CEE, 8, 4, "point"),
+        new(0x00E18CEE, 12, 2, "count"),
+        new(0x00E18CEE, 14, 2, "inc"),
+        // 0x00E18E6A _draw_rect_setup  vdi/vdi_line.c  static __inline__ void draw_rect_setup(BLITPARM *b, const VwkAttrib *attr, const Rect *rect) {
+        new(0x00E18E6A, 4, 4, "b"),
+        new(0x00E18E6A, 8, 4, "attr"),
+        new(0x00E18E6A, 12, 4, "rect"),
+        // 0x00E1F460 _ct_msgup  aes/gemctrl.c  static void ct_msgup(WORD message, AESPD *owner, WORD wh, WORD m1, WORD m2, WORD m3, WORD m4) {
+        new(0x00E1F460, 4, 2, "message"),
+        new(0x00E1F460, 6, 4, "owner"),
+        new(0x00E1F460, 10, 2, "wh"),
+        new(0x00E1F460, 12, 2, "m1"),
+        new(0x00E1F460, 14, 2, "m2"),
+        new(0x00E1F460, 16, 2, "m3"),
+        new(0x00E1F460, 18, 2, "m4"),
+        // 0x00E20BFA _fs_format  aes/gemfslib.c  static void fs_format(OBJECT *tree, WORD currtop, WORD count) {
+        new(0x00E20BFA, 4, 4, "tree"),
+        new(0x00E20BFA, 8, 2, "currtop"),
+        new(0x00E20BFA, 10, 2, "count"),
+        // 0x00E21E28 _gr_gblt  aes/gemgraf.c  static void gr_gblt(WORD *pimage, GRECT *pi, WORD col1, WORD col2) {
+        new(0x00E21E28, 4, 4, "pimage"),
+        new(0x00E21E28, 8, 4, "pi"),
+        new(0x00E21E28, 12, 2, "col1"),
+        new(0x00E21E28, 14, 2, "col2"),
+        // 0x00E22794 _gr_stilldn  aes/gemgrlib.c  static BOOL gr_stilldn(BOOL out, WORD x, WORD y, WORD w, WORD h) {
+        new(0x00E22794, 4, 2, "out"),
+        new(0x00E22794, 6, 2, "x"),
+        new(0x00E22794, 8, 2, "y"),
+        new(0x00E22794, 10, 2, "w"),
+        new(0x00E22794, 12, 2, "h"),
+        // 0x00E24A70 _menu_select  aes/gemmnlib.c  static BOOL menu_select(OBJECT *tree, WORD last_item, WORD cur_item, WORD setit) {
+        new(0x00E24A70, 4, 4, "tree"),
+        new(0x00E24A70, 8, 2, "last_item"),
+        new(0x00E24A70, 10, 2, "cur_item"),
+        new(0x00E24A70, 12, 2, "setit"),
+        // 0x00E259BA _just_draw  aes/gemoblib.c  static void just_draw(OBJECT *tree, WORD obj, WORD sx, WORD sy) {
+        new(0x00E259BA, 4, 4, "tree"),
+        new(0x00E259BA, 8, 2, "obj"),
+        new(0x00E259BA, 10, 2, "sx"),
+        new(0x00E259BA, 12, 2, "sy"),
+        // 0x00E26ACC _expand_cicondata  aes/gemrslib.c  static void expand_cicondata(WORD *src, WORD *dst, WORD *mask, WORD w, WORD h, WORD src_planes, WORD dst_planes) {
+        new(0x00E26ACC, 4, 4, "src"),
+        new(0x00E26ACC, 8, 4, "dst"),
+        new(0x00E26ACC, 12, 4, "mask"),
+        new(0x00E26ACC, 16, 2, "w"),
+        new(0x00E26ACC, 18, 2, "h"),
+        new(0x00E26ACC, 20, 2, "src_planes"),
+        new(0x00E26ACC, 22, 2, "dst_planes"),
+        // 0x00E2877E _do_walk  aes/gemwmlib.c  static void do_walk(WORD wh, OBJECT *tree, WORD obj, WORD depth, GRECT *pc) {
+        new(0x00E2877E, 4, 2, "wh"),
+        new(0x00E2877E, 6, 4, "tree"),
+        new(0x00E2877E, 10, 2, "obj"),
+        new(0x00E2877E, 12, 2, "depth"),
+        new(0x00E2877E, 14, 4, "pc"),
+        // 0x00E2B60A _do_filemenu  desk/deskmain.c  static WORD do_filemenu(WORD item) {
+        new(0x00E2B60A, 4, 2, "item"),
+        // 0x00E2B86C _desk_all  desk/deskmain.c  static void desk_all(WORD flags) {
+        new(0x00E2B86C, 4, 2, "flags"),
+        // 0x00E2D8FC _act_chkobj  desk/deskact.c  static WORD act_chkobj(OBJECT *tree, WORD root, WORD obj, WORD mx, WORD my, WORD w, WORD h) {
+        new(0x00E2D8FC, 4, 4, "tree"),
+        new(0x00E2D8FC, 8, 2, "root"),
+        new(0x00E2D8FC, 10, 2, "obj"),
+        new(0x00E2D8FC, 12, 2, "mx"),
+        new(0x00E2D8FC, 14, 2, "my"),
+        new(0x00E2D8FC, 16, 2, "w"),
+        new(0x00E2D8FC, 18, 2, "h"),
+        // 0x00E3103A _mark_matching_fnodes  desk/deskfun.c  static BOOL mark_matching_fnodes(WNODE *pw, char *searchwild) {
+        new(0x00E3103A, 4, 4, "pw"),
+        new(0x00E3103A, 8, 4, "searchwild"),
+        // 0x00E327D2 _count_ffs  desk/deskinf.c  static WORD count_ffs(char *path) {
+        new(0x00E327D2, 4, 4, "path"),
+        // 0x00E3711A _win_blt  desk/deskwin.c  static void win_blt(WNODE *pw, BOOL horizontal, WORD newcv) {
+        new(0x00E3711A, 4, 4, "pw"),
+        new(0x00E3711A, 8, 2, "horizontal"),
+        new(0x00E3711A, 10, 2, "newcv"),
+        // 0x00E3B650 _execute  cli/cmdmain.c  PRIVATE WORD execute(WORD argc,char **argv,char *redir) {
+        new(0x00E3B650, 4, 2, "argc"),
+        new(0x00E3B650, 6, 4, "argv"),
+        new(0x00E3B650, 10, 4, "redir"),
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -2281,6 +2541,31 @@ public static class EmutosSourceNames
     public static readonly ImmutableArray<EmutosFunctionName> FunctionRenames =
     [
         new(0x00E1ECF8, "_aestrap", "aes/gemdosif.S:222 the TRAP #2 AES entry (cmpi.w #0xC8/#0xC9; vector installed by _set_aestrap)"),
+        new(0x00E05952, "_flopcmd", "bios/floppy.c static flopcmd, matched by stack signature and the named functions it calls"),
+        new(0x00E093B0, "_vkprintf", "bios/kprint.c static vkprintf, matched by stack signature and the named functions it calls"),
+        new(0x00E0C3EC, "_XHInqDev2", "bios/xhdi.c static XHInqDev2, matched by stack signature and the named functions it calls"),
+        new(0x00E0F7BC, "_update_fcb", "bdos/fsdir.c static update_fcb, matched by stack signature and the named functions it calls"),
+        new(0x00E12868, "_proc_go", "bdos/proc.c static proc_go, matched by stack signature and the named functions it calls"),
+        new(0x00E16EA4, "_init_wk", "vdi/vdi_control.c static init_wk, matched by stack signature and the named functions it calls"),
+        new(0x00E1777A, "_end_pts", "vdi/vdi_fill.c static end_pts, matched by stack signature and the named functions it calls"),
+        new(0x00E18C9E, "_quad_xform", "vdi/vdi_line.c static quad_xform, matched by stack signature and the named functions it calls"),
+        new(0x00E18CEE, "_draw_arrow", "vdi/vdi_line.c static draw_arrow, matched by stack signature and the named functions it calls"),
+        new(0x00E18E6A, "_draw_rect_setup", "vdi/vdi_line.c static draw_rect_setup, matched by stack signature and the named functions it calls"),
+        new(0x00E1F460, "_ct_msgup", "aes/gemctrl.c static ct_msgup, matched by stack signature and the named functions it calls"),
+        new(0x00E20BFA, "_fs_format", "aes/gemfslib.c static fs_format, matched by stack signature and the named functions it calls"),
+        new(0x00E21E28, "_gr_gblt", "aes/gemgraf.c static gr_gblt, matched by stack signature and the named functions it calls"),
+        new(0x00E22794, "_gr_stilldn", "aes/gemgrlib.c static gr_stilldn, matched by stack signature and the named functions it calls"),
+        new(0x00E24A70, "_menu_select", "aes/gemmnlib.c static menu_select, matched by stack signature and the named functions it calls"),
+        new(0x00E259BA, "_just_draw", "aes/gemoblib.c static just_draw, matched by stack signature and the named functions it calls"),
+        new(0x00E26ACC, "_expand_cicondata", "aes/gemrslib.c static expand_cicondata, matched by stack signature and the named functions it calls"),
+        new(0x00E2877E, "_do_walk", "aes/gemwmlib.c static do_walk, matched by stack signature and the named functions it calls"),
+        new(0x00E2B60A, "_do_filemenu", "desk/deskmain.c static do_filemenu, matched by stack signature and the named functions it calls"),
+        new(0x00E2B86C, "_desk_all", "desk/deskmain.c static desk_all, matched by stack signature and the named functions it calls"),
+        new(0x00E2D8FC, "_act_chkobj", "desk/deskact.c static act_chkobj, matched by stack signature and the named functions it calls"),
+        new(0x00E3103A, "_mark_matching_fnodes", "desk/deskfun.c static mark_matching_fnodes, matched by stack signature and the named functions it calls"),
+        new(0x00E327D2, "_count_ffs", "desk/deskinf.c static count_ffs, matched by stack signature and the named functions it calls"),
+        new(0x00E3711A, "_win_blt", "desk/deskwin.c static win_blt, matched by stack signature and the named functions it calls"),
+        new(0x00E3B650, "_execute", "cli/cmdmain.c static execute, matched by stack signature and the named functions it calls"),
     ];
 
     /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>
@@ -2387,6 +2672,23 @@ public static class EmutosSourceNames
         new(0x00E09E4C, 0x00010000, 4, "VDO_STE"),            // bios/machine.c fill_cookie_jar: cookie_vdo = STE
         new(0x00E09E94, 0x00010010, 4, "MCH_MSTE"),           // bios/machine.c fill_cookie_jar: cookie_mch = MSTE
         new(0x00E09EA0, 0x00010000, 4, "MCH_STE"),            // bios/machine.c fill_cookie_jar: cookie_mch = STE
+        new(0x00E01218, 0x00010000, 4, "MCH_STE"),            // bios/bios.c:291 cookie_mch == MCH_STE
+        new(0x00E01220, 0x00010010, 4, "MCH_MSTE"),           // bios/bios.c:291 cookie_mch == MCH_MSTE
+        new(0x00E0A08C, 0x00010010, 4, "MCH_MSTE"),           // bios/machine.c:815 case MCH_MSTE in machine_name
+        new(0x00E0A0A0, 0x00010000, 4, "MCH_STE"),            // bios/machine.c:813 case MCH_STE
+        new(0x00E0A0B0, 0x00020000, 4, "MCH_TT"),             // bios/machine.c:817 case MCH_TT
+        new(0x00E0A0BE, 0x00030000, 4, "MCH_FALCON"),         // bios/machine.c:819 case MCH_FALCON
+        new(0x00E0B776, 0x00030000, 4, "MCH_FALCON"),         // bios/serport.c:966 cookie_mch == MCH_FALCON
+        new(0x00E0B7A2, 0x00030000, 4, "MCH_FALCON"),         // bios/serport.c:974 cookie_mch == MCH_FALCON
+        new(0x00E0B7AA, 0x00010010, 4, "MCH_MSTE"),           // bios/serport.c:974 cookie_mch == MCH_MSTE
+        new(0x00E0B7EE, 0x00020000, 4, "MCH_TT"),             // bios/serport.c:982 cookie_mch == MCH_TT
+        new(0x00E0BA6E, 0x00020000, 4, "MCH_TT"),             // bios/sound.c:64 HAS_LAN_PORT: cookie_mch == MCH_TT
+        new(0x00E0BA76, 0x00010010, 4, "MCH_MSTE"),           // bios/sound.c:64 HAS_LAN_PORT: cookie_mch == MCH_MSTE
+        new(0x00E0CF14, 0x00010010, 4, "MCH_MSTE"),           // bios/memory2.c:150 cookie_mch == MCH_MSTE
+        new(0x00E0CF84, 0x00010010, 4, "MCH_MSTE"),           // bios/memory2.c:192 cookie_mch == MCH_MSTE
+        new(0x00E0593C, 0x00030000, 4, "MCH_FALCON"),         // bios/floppy.c:1639 cookie_mch == MCH_FALCON
+        new(0x00E3B9DC, 0x00030000, 4, "VDO_FALCON"),         // cli/cmdmain.c:307 vdo_value == _VDO_VIDEL (0x30000)
+        new(0x00E3B9F6, 0x00020000, 4, "VDO_TT"),             // cli/cmdmain.c:315 vdo_value != _VDO_TT (0x20000)
     ];
 
     public static bool TryParameter(uint function, int offset, int width, out string name)

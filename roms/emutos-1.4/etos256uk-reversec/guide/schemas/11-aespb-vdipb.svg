@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="560" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The trap #2 parameter blocks: VDIPB and AESPB</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 10</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Trap #2 puts the entry opcode in d0.w and a block pointer in d1.l</text>
+<rect x="30" y="120" width="200" height="100" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#a33c33" text-anchor="start">d0.w — entry opcode</text>
+<text x="40" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TRAP2_VDI_OPCODE = 0x73</text>
+<text x="40" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TRAP2_AES_OPCODE = 0xC8</text>
+<text x="40" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TRAP2_AES_TRAP_OPCODE = 0xC9</text>
+<text x="40" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">_vditrap tests 0x73;</text>
+<text x="40" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">_aestrap tests 0xC8/0xC9</text>
+<rect x="30" y="250" width="200" height="70" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="40" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">d1.l — block pointer</text>
+<text x="40" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">VDIPB for VDI</text>
+<text x="40" y="300.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">AESPB for AES</text>
+<text x="40" y="315.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">the block is in RAM</text>
+<rect x="280" y="120" width="300" height="190" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="290" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">VDIPB — 5 pointers (20 bytes)</text>
+<text x="290" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x00  WORD *contrl   [0] function code</text>
+<text x="290" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [1] #intin</text>
+<text x="290" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [2] #pts in</text>
+<text x="290" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [3] #intout</text>
+<text x="290" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [4] #ptsout</text>
+<text x="290" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x04  WORD *intin </text>
+<text x="290" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x08  WORD *ptsin </text>
+<text x="290" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x0C  WORD *intout</text>
+<text x="290" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x10  WORD *ptsout</text>
+<rect x="280" y="330" width="300" height="190" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="290" y="350" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">AESPB — 6 pointers (24 bytes)</text>
+<text x="290" y="366" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x00  WORD *control  [0] function</text>
+<text x="290" y="380.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [1] #intin</text>
+<text x="290" y="395.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [2] #intout</text>
+<text x="290" y="409.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [3] #pts in</text>
+<text x="290" y="424.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">                       [4] #pts out</text>
+<text x="290" y="438.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x04  WORD *global   [version, …]</text>
+<text x="290" y="453.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x08  WORD *intin </text>
+<text x="290" y="467.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x0C  WORD *intout</text>
+<text x="290" y="482.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x10  LONG *addrin</text>
+<text x="290" y="496.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">+0x14  LONG *addrout</text>
+<rect x="630" y="120" width="300" height="150" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="640" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_vditrap -&gt; _GSX_ENTRY</text>
+<text x="640" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">if d0.w != TRAP2_VDI_OPCODE: return</text>
+<text x="640" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">jsr _GSX_ENTRY</text>
+<text x="640" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">GSX_ENTRY saves regs, reads</text>
+<text x="640" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">contrl[0] (the VDI function),</text>
+<text x="640" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">calls the VDI work function,</text>
+<text x="640" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">stores results through the arrays</text>
+<text x="640" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">rte returns to the application</text>
+<rect x="630" y="300" width="300" height="170" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="640" y="320" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_aestrap / _super</text>
+<text x="640" y="336" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">if d0.w == 0xC8 or 0xC9:</text>
+<text x="640" y="350.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  jsr _aestrap -&gt; super(cx, blk)</text>
+<text x="640" y="365.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">the C entry super(WORD cx,</text>
+<text x="640" y="379.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  AESPB *pcrys_blk) switches on cx</text>
+<text x="640" y="394.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">control[0] selects the AES function</text>
+<text x="640" y="408.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">control[1..4] count the int/point</text>
+<text x="640" y="423.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">arrays; results come back through</text>
+<text x="640" y="437.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">intout/ptsout/addrout</text>
+<path d="M 230 170 L 280 180" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 230 285 L 280 250" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 580 200 L 630 200" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 580 420 L 630 380" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+</svg>

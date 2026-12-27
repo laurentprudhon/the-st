@@ -22,6 +22,11 @@ the repeat rate); `_kbd_int` and `_Initmous` handle what comes back **(static)**
 Both ACIAs raise their interrupt through the MFP's GPIP4 pin — `GPIP4_ACIA_IRQ` in
 `MachineMfpGpip` — which is MFP source 6, vector 70 (`$118`). `_int_acia` is the shared handler.
 
+
+![The KeyTbl struct and the UK tables](schemas/08-keytbl.svg)
+
+*Figure 5.1 — the 30-byte UK keyboard record at 0x00E03F2E: seven pointers, the feature word, and the 128-byte scan-code tables behind them.*
+
 ## The PSG: tone, noise and envelope
 
 The sound chip is a YM2149, reached through two bytes: `HW_PSG_REGISTER_SELECT` (`$FF8800`) to

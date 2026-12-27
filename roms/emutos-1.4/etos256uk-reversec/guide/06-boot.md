@@ -36,6 +36,11 @@ Read it piece by piece **(static)**:
   `0x00E00088`, and both return the machine to a known state if the software is a cartridge.
 - The routine returns 0 in `d0`.
 
+
+![From reset to the desktop](schemas/02-boot-flow.svg)
+
+*Figure 6.1 — the boot sequence: reset vectors, _main, the boot body, meminit, machine detection, _cookie_init and _biosmain, ending in the desktop or the shell.*
+
 ## Memory and machine detection
 
 `meminit` (at `0x00E00158`) sizes the RAM: it writes and reads back patterns above the 512 KB
@@ -75,6 +80,11 @@ u32 _cookie_init() @ 0x00E133E4 {
 The jar is a zero-terminated list of (tag, value) longword pairs; `_cookie_add` and `_cookie_get`
 fill it with what the machine detected (the _MCH, _VDO, _SND, _FDC tags and the rest), so programs
 can ask the system directly instead of probing the hardware **(static)**.
+
+
+![The cookie jar](schemas/09-cookie-jar.svg)
+
+*Figure 6.2 — the cookie jar: _p_cookies points at a zero-terminated list of (tag, value) pairs; a tag is four ASCII bytes such as _CPU, _MCH or _VDO.*
 
 ## From the BIOS to the desktop
 

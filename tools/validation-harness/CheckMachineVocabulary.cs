@@ -157,10 +157,27 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1100 && namedSlots + argSlots >= 1900;
+                           namedSlots >= 1350 && argSlots <= 560 && namedSlots + argSlots >= 1900;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1200 source-named stack slots (710 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 359 source-named body stack slots (550 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
+
+        int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
+        int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
+        int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
+        int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
+        bool residue = subHeads == 244 && runHeads == 145 && mchRefs >= 20 && outInout >= 153 &&
+                       statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
+                       statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
+                       statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
+                       statementsText.Contains("u32 _disk_rw(inout u16 unit @ sp + 4, inout u16 rw @ sp + 6, inout u16 count @ sp + 12)", StringComparison.Ordinal) &&
+                       EmutosSourceNames.TryFunctionName(0x00E259BA, out string justDraw) && justDraw == "_just_draw" &&
+                       EmutosSourceNames.TryFunctionName(0x00E05952, out string flopCmd) && flopCmd == "_flopcmd" &&
+                       EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
+                       EmutosSourceNames.Parameters.Length >= 1570;
+        Check(residue,
+            "the #618 pass: 25 static C functions carry their source names (244 sub_ + 145 run_ generated names left), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 153 out/inout parameters, 1 577 parameter rows",
+            $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
 
         string sourceMfp = File.Exists("roms/emutos-1.4/src/bios/mfp.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/mfp.c") : string.Empty;
         string sourceUmem = File.Exists("roms/emutos-1.4/src/bdos/umem.c") ? File.ReadAllText("roms/emutos-1.4/src/bdos/umem.c") : string.Empty;
@@ -173,6 +190,8 @@ internal static class MachineVocabularyChecks
                             sourceCookie.Contains("COOKIE_CPU", StringComparison.Ordinal) &&
                             sourceCookie.Contains("0x5f435055L", StringComparison.Ordinal) &&
                             sourceIkbd.Contains("struct keytbl {", StringComparison.Ordinal) &&
+                            (File.Exists("roms/emutos-1.4/src/bios/floppy.c") && File.ReadAllText("roms/emutos-1.4/src/bios/floppy.c").Contains("flopcmd(WORD cmd)", StringComparison.Ordinal)) &&
+                            (File.Exists("roms/emutos-1.4/src/aes/gemoblib.c") && File.ReadAllText("roms/emutos-1.4/src/aes/gemoblib.c").Contains("just_draw(OBJECT *tree, WORD obj, WORD sx, WORD sy)", StringComparison.Ordinal)) &&
                             EmutosSourceNames.TryParameter(0x00E0A19E, 4, 2, out string mfpNum) && mfpNum == "num" &&
                             EmutosSourceNames.TryParameter(0x00E0A19E, 6, 4, out string mfpVector) && mfpVector == "vector" &&
                             EmutosSourceNames.TryParameter(0x00E1325C, 4, 4, out string mallocAmount) && mallocAmount == "amount" &&
