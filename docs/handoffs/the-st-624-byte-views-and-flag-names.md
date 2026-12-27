@@ -1,9 +1,9 @@
 # #624 — Reverse C: byte views of a parameter, and the flag spelling `sr.<bit>`
 
-> **Closing brief** — executed and closed 2026-12-27 on host `7aecd6e9d21c`. Branch
-> `624-byte-views-flag-names`: `9f278f52` (reversec, with the regenerated artifact), `041cc3d4`
-> (harness), `4a4fe86f` (docs), `a3dd4757` (the docs-only merge of `origin/main`). Numbers re-taken
-> on `a3dd4757`: artifact `project.json` **3 954 524 B** sha256
+> **Closing brief** — executed and closed 2026-12-27 on host `7aecd6e9d21c`; merged as **`a956edd1`**
+> (PR #632) on top of #623's artifact. Branch `624-byte-views-flag-names`: `9f278f52` (reversec, with
+> the regenerated artifact), `041cc3d4` (harness), `4a4fe86f` (docs), `a3dd4757` (the docs-only merge
+> of `origin/main`), `35fe4dc9` (this brief). Numbers re-taken on `a3dd4757`: artifact `project.json` **3 954 524 B** sha256
 > `2b32d3643e526fc5f929decd01314cf807684fcd489e0b876b0d0cd44b15bc04`, `project.json.gz`
 > **830 272 B** sha256 `042ad3377ffa9f5e726f281d8338c6a08932ee0288e5f351cd4b244fff2581e9`,
 > `compile --verify` `equal: true`; census unchanged: 54 521
@@ -34,7 +34,7 @@ Both owner rulings of 2026-12-27 are on `main`.
    bytes`); a local with another name may still reuse the parameter's storage (the tail-call slot
    of #614) and a slot inside a parameter named at its own width stays raw.
 3. **The sweep.** The Rick Dangerous `body` project reads `out bool blocked @ sr.c` and all four
-   projects' `decl/declarations.c` drop the flag declaration line (`the-st-software` `a065ae4` on
+   projects' `decl/declarations.c` drop the flag declaration line (`the-st-software` `68a920d` on
    `main`); `draw_text_at`'s `u16 x @ d0` stays `x` (now a legal variable; the body still reads the
    raw `d0w`/`d0l`). `CheckReverseC`'s `v2_flag` fixture reads `@ sr.c`; `design/analysis-toolchain.md`,
    the guide ch07/ch12, schemas 19/20, README, csproj comment, the repo skills and the profile
@@ -87,7 +87,7 @@ flag-named locals; census 54 521 / 54 171 / 1 283; artifact 3 954 524 B /
 | `check-lowering-table` | 17 ok, PASS |
 | `check-citations` | 15 ok, PASS |
 | `check-st-calls` | 48 ok, PASS |
-| four Rick Dangerous `./verify` (worktree `analysis-cli`) | `"equal":true` each (`the-st-software` `a065ae4`) |
+| four Rick Dangerous `./verify` (worktree `analysis-cli`) | `"equal":true` each (`the-st-software` `68a920d`) |
 | `scripts/check-layers.sh` | PASS |
 | `scripts/build-emutos-reversec.sh` twice | `REBUILD-IDENTICAL` (both files) |
 | `compile --verify project.json` | `equal: true` |
@@ -132,4 +132,4 @@ Tooling-only: `scripts/validate.sh` was **not** run end to end (machine untouche
 - `tools/validation-harness/{CheckReverseC.cs (section 12 fixtures and refusals),
   CheckEmutosReversible.cs, CheckMachineVocabulary.cs (#624 row)}`.
 - `roms/emutos-1.4/etos256uk-reversec/guide/12-open-questions.md` and `schemas/19,20`.
-- `/opt/data/the-st-software` `a065ae4`; the four `./verify` scripts.
+- `/opt/data/the-st-software` `68a920d`; the four `./verify` scripts.
