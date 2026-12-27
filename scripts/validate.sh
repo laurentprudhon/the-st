@@ -644,6 +644,19 @@ else
     bad "guide — see $stampdir/check-guide.log"
 fi
 
+# ---- the figure kit (#571) ----------------------------------------------------------------------
+# Literal fixtures only: a two-file fixture guide whose chapter carries one figure of every kind —
+# a block map, a chain, a flow with a back-edge, an address layout, a typed record, a bit plate, a
+# timing graph — each read back from the page's inline SVG, two builds byte-identical, the check
+# clean with seven <svg>, one tiny fixture per failure class (each failing the build for its own
+# reason and naming the line) and each check rule red on a broken copy of the page.
+step "guide figures — the figure kit: blocks, chains, flows, bands, records, bits and timing (#571)"
+if harness Debug check-guide-figures | tee "$stampdir/check-guide-figures.log"; then
+    ok "guide figures: $(grep -c '^  ok  ' "$stampdir/check-guide-figures.log") assertions"
+else
+    bad "guide figures — see $stampdir/check-guide-figures.log"
+fi
+
 # ---- the rebuild: FAT12 volume writer, .st encoder and the rebuild verb (#478) -----------------
 # Literal fixtures only: a 368 640-byte FAT12 .st at the owner image's geometry, a same-size replace
 # on a contiguous and on a fragmented chain (diff census, tail sentinel, untouched neighbours),
