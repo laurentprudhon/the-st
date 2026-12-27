@@ -503,9 +503,15 @@ place key is `(address, location, scope)`: two names at one place are flagged ag
 empty or non-hex address, an unknown kind, a missing evidence note, a location that is not a register,
 a stack slot or a field, and a field without its struct or hex offset are flagged by name; documents
 written before the fields existed parse unchanged and lint clean, and the writer omits an empty field
-so an old document re-serialises byte-identically. `session --store <dir> --lint` without an image
+so an old document re-serialises byte-identically. **A label row's address is the label's own address
+(#616)** — the address the compiler binds the label to (the next statement's address), never the
+function's entry: a global label carries its address with no scope, a local label its address with the
+function as its scope, so one function's two labels are two places (`00015A0A||rick_dat_unpack` and
+`00015A16||rick_dat_unpack`) and the place key is unchanged. `session --store <dir> --lint` without an image
 lints every document in the store (exit 1 while anything is flagged); the `rename` and `retype` verbs
-record their row with the evidence the caller passes (`--store <dir> --evidence <text>`).
+record their row with the evidence the caller passes (`--store <dir> --evidence <text>`), and the row is
+recorded before the project is written, so a store refusal (or a missing `--evidence`) leaves the C
+untouched (#616).
 
 `derived` **The document a project's names land in (#606).** A document lists the images derived
 from its image: `derived` rows `{id, sha256, bytes}` — each the derived file's own content handle,

@@ -192,7 +192,8 @@ name set.
    register where the register is reused as scratch later.
 9. **An `--store` rename that fails has already rewritten the C** (#559): the CLI writes the
    project then refuses the store row; check the file. A second label of one function cannot
-   carry a row (#616) — the place key is `(address, location, scope)`.
+   carry a row (#616) — the place key is `(address, location, scope)`. Both fixed by #616: the CLI
+   records the row before writing the C and a local-label row anchors at the label's own address.
 10. **The live store dir's stale `.show.json`** breaks `session --store <dir> --lint` — lint a
     copy; and the CLI's `--store` resolves the spool document through its `derived` rows (#606)
     — a stray `<projectId>.json` means the claim is gone.
