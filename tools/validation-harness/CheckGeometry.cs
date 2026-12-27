@@ -4,12 +4,16 @@
 // The tube's face is the whole raster (1024 × 758 colour, 896 × 555 mono); the host chooses which
 // rectangle of it to show from the table in FACE CELLS: Display (the DE window), Minimum (the
 // no-border envelope), Standard (the standard raster including its borders) and Maximum (the
-// whole face). The host's default window is the Display rectangle centred with equal borders —
-// design/host-layer.md §5's "fix the frame": the smaller border Standard offers on each axis
-// (colour 752 × 674, mono 672 × 521) — because the Standard crop itself is asymmetric (56 columns
-// left against 144 right, mono 16 against 80) and leaves the picture off-centre. The crops sit
-// inside the face, and the cells are square on the tube's area in millimetres. The window is the
-// crop rounded outwards to whole cells at the largest integer zoom that fits the painting area.
+// whole face). **The Display rectangle is the monitor's display size** (#603): the display size
+// the manuals give (216 × 160 mm colour, 210 × 130 mm mono) is the active picture, so the mm per
+// cell are per axis — 0.3375 × 0.33037 colour, 0.328125 × 0.29332 mono — and the PARs come out at
+// the monitors' own numbers: 0.844 low, 0.422 medium, 1.010 mono. The default window is the
+// monitor's visible glass where the manual gives one (SC1224 240 × 180 mm → 712 × 545 cells at
+// (76, 122)) and the Display centred with equal borders where it does not (SM124: 672 × 521 at
+// (0, 34), the smaller border Standard offers on each axis — the Standard crop itself is
+// asymmetric, 56 columns left against 144 right, mono 16 against 80). The crops sit inside the
+// face. The window is the crop rounded outwards to whole cells at the largest integer zoom that
+// fits the painting area.
 //
 // #408 re-base: this file asserted the old 840 × 284 / 736 × 501 buffer crops of
 // design/host-layer.md §5 (750 × 556 and 672 × 416 windows, the even-Z mono floor); the tube face
@@ -41,7 +45,7 @@ internal static class GeometryChecks
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "geometry PASS — the §6.6 table, default 752 × 674 colour / 672 × 521 mono (equal borders), integer zoom, centred crops"
+            ? "geometry PASS — the §6.6 table, default 712 × 545 colour (SC1224 glass) / 672 × 521 mono, Display = display size, PAR 0.844 / 0.422 / 1.010, integer zoom, centred crops"
             : $"geometry FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -56,14 +60,16 @@ internal static class GeometryChecks
         MonitorGeometryTable mono = MonitorGeometry.Mono;
 
         Check(colour.FaceWidth == 1024 && colour.FaceHeight == 758 && colour.ReferenceSweep == 2048
-              && colour.AreaWidthMm == 216 && colour.AreaHeightMm == 160,
-            "colour tube: 1024 × 758 face, 2048-tick reference sweep, 216 × 160 mm",
-            $"{colour.FaceWidth} × {colour.FaceHeight}, sweep {colour.ReferenceSweep}, {colour.AreaWidthMm} × {colour.AreaHeightMm} mm");
+              && colour.DisplayWidthMm == 216 && colour.DisplayHeightMm == 160
+              && colour.GlassWidthMm == 240 && colour.GlassHeightMm == 180,
+            "colour tube: 1024 × 758 face, 2048-tick reference sweep, display 216 × 160 mm, glass 240 × 180 mm",
+            $"{colour.FaceWidth} × {colour.FaceHeight}, sweep {colour.ReferenceSweep}, {colour.DisplayWidthMm} × {colour.DisplayHeightMm} mm display, {colour.GlassWidthMm} × {colour.GlassHeightMm} mm glass");
 
         Check(mono.FaceWidth == 896 && mono.FaceHeight == 555 && mono.ReferenceSweep == 896
-              && mono.AreaWidthMm == 210 && mono.AreaHeightMm == 130,
-            "SM124: 896 × 555 face, 896-tick reference sweep, 210 × 130 mm",
-            $"{mono.FaceWidth} × {mono.FaceHeight}, sweep {mono.ReferenceSweep}, {mono.AreaWidthMm} × {mono.AreaHeightMm} mm");
+              && mono.DisplayWidthMm == 210 && mono.DisplayHeightMm == 130
+              && mono.GlassWidthMm is null && mono.GlassHeightMm is null,
+            "SM124: 896 × 555 face, 896-tick reference sweep, display area 210 × 130 mm, no glass size in its manual",
+            $"{mono.FaceWidth} × {mono.FaceHeight}, sweep {mono.ReferenceSweep}, {mono.DisplayWidthMm} × {mono.DisplayHeightMm} mm display, glass {mono.GlassWidthMm?.ToString() ?? "none"}");
 
         Check(colour.Display == new FaceRect(112, 152.6, 640, 484.3)
               && colour.Minimum == new FaceRect(16, 82.3, 920, 663.6)
@@ -91,23 +97,23 @@ internal static class GeometryChecks
 
     static void TheWindows()
     {
-        Console.WriteLine("the default window — Display centred with equal borders (design/host-layer.md §5's fix the frame)");
+        Console.WriteLine("the default window — the visible glass (colour) and Display centred with equal borders (mono), per #603");
 
         ScreenWindow colour = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000);
         Check(colour.RowRepeat == 1 && colour.SourceColumns == 1024 && colour.SourceRows == 758,
             "colour source is the tube face — 1024 × 758 cells, no row repeat",
             $"repeat {colour.RowRepeat}, {colour.SourceColumns} × {colour.SourceRows} source");
 
-        Check(colour.WindowWidth == 752 && colour.WindowHeight == 674 && colour.WindowX == 56 && colour.WindowY == 58,
-            "colour window is 752 × 674 at (56, 58) — Display (640 × 484.3 at 112, 152.6) grown by 56 columns and 94.5 rows of border a side",
+        Check(colour.WindowWidth == 712 && colour.WindowHeight == 545 && colour.WindowX == 76 && colour.WindowY == 122,
+            "colour window is the SC1224's visible glass — 712 × 545 at (76, 122): Display (640 × 484.3 at 112, 152.6) + 35.6 columns / 30.3 rows a side",
             $"{colour.WindowWidth} × {colour.WindowHeight} at ({colour.WindowX}, {colour.WindowY})");
 
-        Check(colour.SourceX == 56 && colour.SourceY == 58 && colour.SourceWidth == 752 && colour.SourceHeight == 674,
+        Check(colour.SourceX == 76 && colour.SourceY == 122 && colour.SourceWidth == 712 && colour.SourceHeight == 545,
             "the page samples that crop itself — source equals window at repeat 1",
             $"source ({colour.SourceX}, {colour.SourceY}) {colour.SourceWidth} × {colour.SourceHeight}");
 
-        Check(colour.BorderX == 56 && colour.BorderY == 94,
-            "the borders shown are equal both sides — 56 columns, 94 rows (the smaller border of Standard around Display)",
+        Check(colour.BorderX == 36 && colour.BorderY == 30,
+            "the colour borders shown are the SC1224 glass's — 36 columns, 30 rows a side (35.6 / 30.3 rounded)",
             $"{colour.BorderX} / {colour.BorderY}");
 
         Check(colour.WindowX + (colour.WindowWidth / 2.0) == MonitorGeometry.Colour.Display.CenterX
@@ -116,7 +122,7 @@ internal static class GeometryChecks
             $"window centre ({colour.WindowX + (colour.WindowWidth / 2.0)}, {colour.WindowY + (colour.WindowHeight / 2.0)}) vs Display ({MonitorGeometry.Colour.Display.CenterX}, {MonitorGeometry.Colour.Display.CenterY})");
 
         Check(colour.Zoom == 1,
-            "in 1500 × 1000 the colour zoom is 1 — 2 × 674 does not fit",
+            "in 1500 × 1000 the colour zoom is 1 — 2 × 545 does not fit",
             $"{colour.DeviceWidth} × {colour.DeviceHeight} of {colour.AvailableWidth} × {colour.AvailableHeight}");
 
         ScreenWindow mono = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
@@ -289,7 +295,7 @@ internal static class GeometryChecks
 
     static void TheInvariants()
     {
-        Console.WriteLine("the invariants — square cells on the tube's mm area, crops centred, borders equal on each axis");
+        Console.WriteLine("the invariants — Display is the monitor's display size, the PARs, crops centred, borders per the ruling");
 
         foreach ((MonitorGeometryTable table, FrameMonitor monitor) in new[]
                  {
@@ -297,11 +303,12 @@ internal static class GeometryChecks
                      (MonitorGeometry.Mono, FrameMonitor.Mono),
                  })
         {
-            double cellW = table.AreaWidthMm / table.FaceWidth;
-            double cellH = table.AreaHeightMm / table.FaceHeight;
-            Check(Math.Abs(cellW - cellH) / cellW < 0.005,
-                $"{monitor}: the face's cells are square on the tube's area ({table.AreaWidthMm} × {table.AreaHeightMm} mm)",
-                $"{cellW:F4} mm a column, {cellH:F4} mm a row");
+            double cellW = table.MmPerColumn;
+            double cellH = table.MmPerRow;
+            Check(Math.Abs((table.Display.Width * cellW) - table.DisplayWidthMm) < 1e-9
+                  && Math.Abs((table.Display.Height * cellH) - table.DisplayHeightMm) < 1e-9,
+                $"{monitor}: the Display rectangle maps to the monitor's display size ({table.DisplayWidthMm} × {table.DisplayHeightMm} mm) — {cellW:F5} × {cellH:F5} mm a cell, {table.CellAspect:F4} : 1",
+                $"{table.Display.Width} × {table.Display.Height:F1} cells → {table.Display.Width * cellW:F2} × {table.Display.Height * cellH:F2} mm");
 
             Check(table.Standard.Contains(table.Display) && table.Minimum.Contains(table.Display),
                 $"{monitor}: Standard and Minimum both frame the Display window",
@@ -309,17 +316,52 @@ internal static class GeometryChecks
 
             ScreenWindow window = ScreenGeometry.For(
                 monitor == FrameMonitor.Mono ? FrameRaster.Mono : FrameRaster.Colour, monitor, 2000, 1200);
-            int expectX = (int)Math.Round(Math.Min(table.Display.X - table.Standard.X, table.Standard.Right - table.Display.Right));
-            int expectY = (int)Math.Round(Math.Min(table.Display.Y - table.Standard.Y, table.Standard.Bottom - table.Display.Bottom));
+            // the default window's border: the SC1224's glass where the table carries one (240 × 180
+            // mm over the display's per-axis scale: 35.6 columns / 30.3 rows a side), else the
+            // smaller side of Standard around Display (the SM124's 16 columns / 38.7 rows)
+            int expectX;
+            int expectY;
+            string rule;
+            if (table.GlassWidthMm is double glassWidth && table.GlassHeightMm is double glassHeight)
+            {
+                expectX = (int)Math.Round(((glassWidth / table.MmPerColumn) - table.Display.Width) / 2.0);
+                expectY = (int)Math.Round(((glassHeight / table.MmPerRow) - table.Display.Height) / 2.0);
+                rule = "the visible glass around Display";
+            }
+            else
+            {
+                expectX = (int)Math.Round(Math.Min(table.Display.X - table.Standard.X, table.Standard.Right - table.Display.Right));
+                expectY = (int)Math.Round(Math.Min(table.Display.Y - table.Standard.Y, table.Standard.Bottom - table.Display.Bottom));
+                rule = "the smaller side of Standard around Display";
+            }
+
             Check(window.BorderX == Math.Max(0, expectX) && window.BorderY == Math.Max(0, expectY),
-                $"{monitor}: the borders shown are the smaller side of Standard around Display",
-                $"{window.BorderX} / {window.BorderY} (expected {expectX} / {expectY})");
+                $"{monitor}: the default window's border is {rule}",
+                $"{window.BorderX} / {window.BorderY} (expected {Math.Max(0, expectX)} / {expectY})");
 
             Check(window.SourceX >= 0 && window.SourceY >= 0
                   && window.SourceX + window.SourceWidth <= window.SourceColumns
                   && window.SourceY + window.SourceHeight <= window.SourceRows,
                 $"{monitor}: the crop is inside the face the tube commits",
                 $"({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight} in {window.SourceColumns} × {window.SourceRows}");
+        }
+
+        // #603: the pixel aspect ratios the monitors' own manuals give — the SC1224's 640 × 200
+        // picture on 216 × 160 mm (low 320 × 200, medium 640 × 200) and the SM124's 640 × 400 on
+        // 210 × 130 mm (hatariB's table: 0.844 colour, 1.010 mono)
+        (MonitorGeometryTable Table, string Mode, int Columns, int Rows, double Par)[] pars =
+        [
+            (MonitorGeometry.Colour, "colour low", 320, 200, 0.844),
+            (MonitorGeometry.Colour, "colour medium", 640, 200, 0.422),
+            (MonitorGeometry.Mono, "mono", 640, 400, 1.010),
+        ];
+
+        foreach ((MonitorGeometryTable table, string mode, int columns, int rows, double par) in pars)
+        {
+            double measured = table.PixelAspect(columns, rows);
+            Check(Math.Abs(measured - par) <= 0.001,
+                $"{mode}: a {columns} × {rows} picture fills the Display rectangle at PAR {par:F3}",
+                $"{measured:F4} — cell {table.MmPerColumn:F5} × {table.MmPerRow:F5} mm");
         }
 
         Console.WriteLine();

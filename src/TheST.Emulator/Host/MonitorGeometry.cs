@@ -30,24 +30,36 @@ public readonly record struct FaceRect(double X, double Y, double Width, double 
 }
 
 /// <summary>
-/// The monitor geometry table for one simulated tube (design/beam-raster.md §6.6): the standard
-/// <see cref="Display"/> rectangle and the three border crops, all in <b>face cells</b> — columns
-/// are <c>(x + 0.5) × ReferenceSweep / Width</c> ticks; rows are the tube's vertical normalisation
-/// over the standard field (313 lines colour, 501 mono).
+/// <para>The monitor geometry table for one simulated tube (design/beam-raster.md §6.6): the
+/// standard <see cref="Display"/> rectangle and the three border crops, all in <b>face cells</b> —
+/// columns are <c>(x + 0.5) × ReferenceSweep / Width</c> ticks; rows are the tube's vertical
+/// normalisation over the standard field (313 lines colour, 501 mono).</para>
+///
+/// <para><b>One teachable rule: the Display rectangle is the monitor's display size.</b> The
+/// display size the monitors' own manuals give (SC1224 216 × 160 mm, SM124 210 × 130 mm) is the
+/// <b>active picture</b>, not the whole raster with its blanking, so the millimetres per face cell
+/// are per axis — <see cref="MmPerColumn"/> is the display width over the Display rectangle's
+/// columns (0.3375 colour, 0.328125 mono) and <see cref="MmPerRow"/> the display height over its
+/// rows (0.33037 colour, 0.29332 mono). The cells are not square (2.15 % wider than tall on the
+/// colour tube, 11.86 % on the SM124); the page draws them at <see cref="CellAspect"/>
+/// (design/beam-raster.md §6.2, #603).</para>
 /// </summary>
 public sealed class MonitorGeometryTable
 {
     internal MonitorGeometryTable(
         FrameMonitor monitor, int faceWidth, int faceHeight, int referenceSweep,
-        double areaWidthMm, double areaHeightMm,
+        double displayWidthMm, double displayHeightMm,
+        double? glassWidthMm, double? glassHeightMm,
         FaceRect display, FaceRect minimum, FaceRect standard, FaceRect maximum)
     {
         Monitor = monitor;
         FaceWidth = faceWidth;
         FaceHeight = faceHeight;
         ReferenceSweep = referenceSweep;
-        AreaWidthMm = areaWidthMm;
-        AreaHeightMm = areaHeightMm;
+        DisplayWidthMm = displayWidthMm;
+        DisplayHeightMm = displayHeightMm;
+        GlassWidthMm = glassWidthMm;
+        GlassHeightMm = glassHeightMm;
         Display = display;
         Minimum = minimum;
         Standard = standard;
@@ -59,12 +71,37 @@ public sealed class MonitorGeometryTable
     public int FaceHeight { get; }
     public int ReferenceSweep { get; }
 
-    /// <summary>The tube's visible area in millimetres (216 × 160 colour, 210 × 130 mono).</summary>
-    public double AreaWidthMm { get; }
-    public double AreaHeightMm { get; }
+    /// <summary>The monitor's display size in millimetres — the active picture (216 × 160 colour, 210 × 130 mono).</summary>
+    public double DisplayWidthMm { get; }
+    public double DisplayHeightMm { get; }
 
-    /// <summary>The tube's area aspect — square cells on that area.</summary>
-    public double AreaAspect => AreaWidthMm / AreaHeightMm;
+    /// <summary>
+    /// The monitor's visible glass in millimetres where its manual gives one (the SC1224's
+    /// 240 × 180 mm, owner's manual V2 p.10); null where it gives only the display area (the SM124,
+    /// whose 640 × 400 picture sits in an observed black surround of about 0.5 in or more).
+    /// </summary>
+    public double? GlassWidthMm { get; }
+    public double? GlassHeightMm { get; }
+
+    /// <summary>Millimetres per face column: the display width over the Display rectangle's columns.</summary>
+    public double MmPerColumn => DisplayWidthMm / Display.Width;
+
+    /// <summary>Millimetres per face row: the display height over the Display rectangle's rows.</summary>
+    public double MmPerRow => DisplayHeightMm / Display.Height;
+
+    /// <summary>The face cell's width : height in millimetres — the ratio the page draws at.</summary>
+    public double CellAspect => MmPerColumn / MmPerRow;
+
+    /// <summary>The display's aspect ratio (216 : 160 colour, 210 : 130 mono).</summary>
+    public double DisplayAspect => DisplayWidthMm / DisplayHeightMm;
+
+    /// <summary>
+    /// A picture's pixel aspect ratio (width : height) when its
+    /// <paramref name="pictureColumns"/> × <paramref name="pictureRows"/> pixels fill the Display
+    /// rectangle: colour low 320 × 200 → 0.844, medium 640 × 200 → 0.422, mono 640 × 400 → 1.010.
+    /// </summary>
+    public double PixelAspect(int pictureColumns, int pictureRows) =>
+        (DisplayWidthMm / pictureColumns) / (DisplayHeightMm / pictureRows);
 
     /// <summary>The standard <c>DE</c> window: the centring key (design §6.6).</summary>
     public FaceRect Display { get; }
@@ -114,32 +151,37 @@ public sealed class MonitorGeometryTable
 
 /// <summary>
 /// The Emulator's monitor geometry table — design/beam-raster.md §6.6 verbatim, per simulated tube
-/// in face cells: the colour tube's 1024 × 758 face (2 ticks a column, 216 × 160 mm) and the SM124's
-/// 896 × 555 one (1 tick a column, 210 × 130 mm).
+/// in face cells: the colour tube's 1024 × 758 face (2 ticks a column) whose Display rectangle is
+/// the SC1224's 216 × 160 mm display size and glass 240 × 180 mm, and the SM124's 896 × 555 one
+/// (1 tick a column) whose Display rectangle is its 210 × 130 mm display area.
 /// </summary>
 public static class MonitorGeometry
 {
-    /// <summary>The colour tube (SC1224 class): 1024 × 758 face, 2 ticks/column, 216 × 160 mm.</summary>
+    /// <summary>The colour tube (SC1224 class): 1024 × 758 face, 2 ticks/column, display 216 × 160 mm, glass 240 × 180 mm.</summary>
     public static readonly MonitorGeometryTable Colour = new(
         FrameMonitor.Colour,
         faceWidth: 1024,
         faceHeight: 758,
         referenceSweep: 2048,
-        areaWidthMm: 216,
-        areaHeightMm: 160,
+        displayWidthMm: 216,
+        displayHeightMm: 160,
+        glassWidthMm: 240,
+        glassHeightMm: 180,
         display: new FaceRect(112, 152.6, 640, 484.3),
         minimum: new FaceRect(16, 82.3, 920, 663.6),
         standard: new FaceRect(56, 58.1, 840, 687.8),
         maximum: new FaceRect(0, 0, 1024, 758));
 
-    /// <summary>The SM124: 896 × 555 face, 1 tick/column, 210 × 130 mm.</summary>
+    /// <summary>The SM124: 896 × 555 face, 1 tick/column, display area 210 × 130 mm, no glass size given by its manual.</summary>
     public static readonly MonitorGeometryTable Mono = new(
         FrameMonitor.Mono,
         faceWidth: 896,
         faceHeight: 555,
         referenceSweep: 896,
-        areaWidthMm: 210,
-        areaHeightMm: 130,
+        displayWidthMm: 210,
+        displayHeightMm: 130,
+        glassWidthMm: null,
+        glassHeightMm: null,
         display: new FaceRect(16, 73.1, 640, 443.2),
         minimum: new FaceRect(16, 73.1, 640, 443.2),
         standard: new FaceRect(0, 0, 736, 555),
