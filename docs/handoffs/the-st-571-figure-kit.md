@@ -1,6 +1,6 @@
 # #571 — the figure kit: closing state (executed and landed)
 
-> **Executed and closed 2026-12-27** on `origin/main` `341da4e6`, slice `994f789e`, PR #646. Ticket
+> **Executed and closed 2026-12-27** on `origin/main` `341da4e6`, slice `994f789e`, PR #646, merged as `c88518d4`. Ticket
 > **#571** (map #549, handle D3) is done; the record is `the-st-571-after-figure-kit.md`. The
 > numbers below were re-taken on `341da4e6` and `994f789e` (host `7aecd6e9d21c`); the guide is
 > `the-st-software` `main` `26901c7`.
