@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="560" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">struct KeyTbl — the UK keyboard layout record</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 5 / 11</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">_get_keytbl returns the address of _keytbl_uk @ 0x00E03F2E (30 bytes)</text>
+<rect x="30" y="120" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="137" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x00</text>
+<text x="90" y="137" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 norm</text>
+<text x="212" y="137" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E03F4C</text>
+<rect x="30" y="150" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="167" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x04</text>
+<text x="90" y="167" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 shft</text>
+<text x="212" y="167" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E03FCC</text>
+<rect x="30" y="180" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="197" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x08</text>
+<text x="90" y="197" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 caps</text>
+<text x="212" y="197" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E0404C</text>
+<rect x="30" y="210" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="227" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x0C</text>
+<text x="90" y="227" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 altnorm</text>
+<text x="212" y="227" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E040CC</text>
+<rect x="30" y="240" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="257" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x10</text>
+<text x="90" y="257" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 altshft</text>
+<text x="212" y="257" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E040CD</text>
+<rect x="30" y="270" width="300" height="25" rx="3" fill="#f8f0e2" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="287" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x14</text>
+<text x="90" y="287" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 altcaps</text>
+<text x="212" y="287" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">-&gt; 0x00E040CE</text>
+<rect x="30" y="300" width="300" height="25" rx="3" fill="#f5f2ea" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="317" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x18</text>
+<text x="90" y="317" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 dead</text>
+<text x="212" y="317" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">0 (null)</text>
+<rect x="30" y="330" width="300" height="25" rx="3" fill="#f5f2ea" stroke="#c9b99e" stroke-width="1.4"/>
+<text x="40" y="347" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x1C</text>
+<text x="90" y="347" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 features</text>
+<text x="212" y="347" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">0</text>
+<rect x="460" y="120" width="250" height="62" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="470" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">_keytbl_uk_norm</text>
+<text x="470" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">u8[128] @ 0x00E03F4C</text>
+<text x="470" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">scancode -&gt; ASCII byte</text>
+<path d="M 330 132 L 460 151" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="460" y="200" width="250" height="62" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="470" y="220" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">_keytbl_uk_shft</text>
+<text x="470" y="236" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">u8[128] @ 0x00E03FCC</text>
+<text x="470" y="250.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">scancode -&gt; ASCII byte</text>
+<path d="M 330 162 L 460 231" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="460" y="280" width="250" height="62" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="470" y="300" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">_keytbl_uk_caps</text>
+<text x="470" y="316" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">u8[128] @ 0x00E0404C</text>
+<text x="470" y="330.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">scancode -&gt; ASCII byte</text>
+<path d="M 330 192 L 460 311" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="730" y="120" width="200" height="130" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="740" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="740" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">6 tables behind the</text>
+<text x="740" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">7 pointers:</text>
+<text x="740" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">norm, shft, caps are</text>
+<text x="740" y="199.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">128 entries each;</text>
+<text x="740" y="214.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the three alternates</text>
+<text x="740" y="228.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">are one zero byte in</text>
+<text x="740" y="243.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the UK layout; dead</text>
+<text x="740" y="257.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">is null.</text>
+<rect x="460" y="372" width="470" height="100" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="470" y="392" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">how EmuTOS uses it</text>
+<text x="470" y="408" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.4" font-weight="400" fill="#1e1b16" text-anchor="start">_get_keytbl() returns &amp;_keytbl_uk (0x00E03F2E);</text>
+<text x="470" y="422.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.4" font-weight="400" fill="#1e1b16" text-anchor="start">_bioskeys() does current_keytbl = *get_keytbl();</text>
+<text x="470" y="437.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.4" font-weight="400" fill="#1e1b16" text-anchor="start">the keyboard handler maps a scancode through norm/shft/caps</text>
+<text x="470" y="451.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.4" font-weight="400" fill="#1e1b16" text-anchor="start">and a dead-key table (null here) in RAM.</text>
+</svg>

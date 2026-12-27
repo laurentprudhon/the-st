@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="640" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The ST address map</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 1 / 11</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="40" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">From the 68000's point of view (32-bit addresses)</text>
+<rect x="40" y="120" width="150" height="66" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="142" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$000000</text>
+<text x="115" y="162" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="middle">$0003FF</text>
+<rect x="210" y="120" width="600" height="66" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="222" y="142" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">exception &amp; interrupt vector table — 256 longwords: reset SP/PC, bus error,</text>
+<text x="222" y="158" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">illegal, traps #0-#15, VBL, MFP sources</text>
+<rect x="40" y="196" width="150" height="66" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="218" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$000400</text>
+<text x="115" y="238" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="middle">$0005FF</text>
+<rect x="210" y="196" width="600" height="66" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="222" y="218" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">low system variables &amp; cookie pointer: _savptr $4A2, _frclock $466, _p_cookies</text>
+<text x="222" y="234" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">$5A0, _memvalid $420, …</text>
+<rect x="40" y="272" width="150" height="72" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="294" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$001000</text>
+<rect x="210" y="272" width="600" height="72" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="222" y="294" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">low ST RAM / TPA: the free memory a GEMDOS program is given (starts at</text>
+<text x="222" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">_membot, ends at _memtop)</text>
+<rect x="40" y="354" width="150" height="72" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="376" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$00E00000</text>
+<text x="115" y="396" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="middle">$00E3FFFF</text>
+<rect x="210" y="354" width="600" height="72" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="222" y="376" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">EmuTOS ROM — 256 KB at 0x00E00000: code, FontHead/fonts, dispatch tables,</text>
+<text x="222" y="392" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">KeyTbl, cookie constants</text>
+<rect x="40" y="436" width="150" height="72" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="458" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$00FF8000</text>
+<text x="115" y="478" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="middle">$00FFBFFF</text>
+<rect x="210" y="436" width="600" height="72" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="222" y="458" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">hardware registers: SCU ($FF8001), Shifter ($FF8200/$FF8240), DMA/FDC</text>
+<text x="222" y="474" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">($FF8604/$FF8606), PSG ($FF8800), ACIA ($FFFC00)</text>
+<rect x="40" y="518" width="150" height="62" rx="6" fill="#efe9dc" stroke="#8a8172" stroke-width="1.4"/>
+<text x="115" y="540" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="middle">$FFFF0000</text>
+<text x="115" y="560" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="middle">$FFFFFFFF</text>
+<rect x="210" y="518" width="600" height="62" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="222" y="540" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">the same hardware through the sign-extended short addressing: abs.w $FF8800</text>
+<text x="222" y="556" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="400" fill="#1e1b16" text-anchor="start">reads/writes the PSG data register</text>
+<rect x="830" y="120" width="110" height="390" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="840" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">Why two forms?</text>
+<text x="840" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">abs.w $FF8800:</text>
+<text x="840" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">sign-extends</text>
+<text x="840" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">to $FFFF8800;</text>
+<text x="840" y="199.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the chip decodes</text>
+<text x="840" y="214.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">low 24 bits.</text>
+<text x="840" y="228.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="840" y="243.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">ROM is read-only;</text>
+<text x="840" y="257.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">everything else</text>
+<text x="840" y="272.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">is RAM or I/O.</text>
+</svg>

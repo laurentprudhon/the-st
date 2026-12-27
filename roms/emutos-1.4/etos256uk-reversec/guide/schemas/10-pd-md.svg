@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="600" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">GEMDOS memory: the PD and its memory descriptors</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 9</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">A process descriptor (PD) is 0x80 bytes; memory blocks are traced by MDs</text>
+<rect x="30" y="120" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="136" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x00</text>
+<text x="92" y="136" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_lowtpa</text>
+<text x="240" y="136" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">start of the TPA</text>
+<rect x="30" y="147" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="163" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x04</text>
+<text x="92" y="163" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_hitpa</text>
+<text x="240" y="163" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">end of TPA + 1</text>
+<rect x="30" y="174" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="190" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x08</text>
+<text x="92" y="190" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_tbase</text>
+<text x="240" y="190" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">text base</text>
+<rect x="30" y="201" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="217" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x0C</text>
+<text x="92" y="217" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_tlen</text>
+<text x="240" y="217" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">text length</text>
+<rect x="30" y="228" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="244" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x10</text>
+<text x="92" y="244" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_dbase</text>
+<text x="240" y="244" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">data base</text>
+<rect x="30" y="255" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="271" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x14</text>
+<text x="92" y="271" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_dlen</text>
+<text x="240" y="271" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">data length</text>
+<rect x="30" y="282" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="298" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x18</text>
+<text x="92" y="298" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_bbase</text>
+<text x="240" y="298" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">bss base</text>
+<rect x="30" y="309" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="325" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x1C</text>
+<text x="92" y="325" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_blen</text>
+<text x="240" y="325" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">bss length</text>
+<rect x="30" y="336" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="352" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x20</text>
+<text x="92" y="352" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_xdta</text>
+<text x="240" y="352" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">current DTA</text>
+<rect x="30" y="363" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="379" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x24</text>
+<text x="92" y="379" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_parent</text>
+<text x="240" y="379" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">parent PD</text>
+<rect x="30" y="390" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="406" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x28</text>
+<text x="92" y="406" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_flags</text>
+<text x="240" y="406" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">PF_FASTLOAD 0x01 …</text>
+<rect x="30" y="417" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="433" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x2C</text>
+<text x="92" y="433" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_env</text>
+<text x="240" y="433" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">environment</text>
+<rect x="30" y="444" width="390" height="23" rx="2" fill="#eef4f8" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="460" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x30</text>
+<text x="92" y="460" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_uft[NUMSTD]</text>
+<text x="240" y="460" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">std file handles</text>
+<rect x="30" y="471" width="390" height="23" rx="2" fill="#fafcfd" stroke="#c9d6e0" stroke-width="1.4"/>
+<text x="38" y="487" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">+0x80</text>
+<text x="92" y="487" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#1e1b16" text-anchor="start">p_cmdlin[]</text>
+<text x="240" y="487" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">command tail</text>
+<rect x="30" y="512" width="390" height="58" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="40" y="532" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="40" y="548" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">p_flags at 0x28 is big-endian: its low byte is at 0x2B, the byte _xmalloc tests</text>
+<text x="40" y="562.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">with bit 2 (0x04 = PF_TTRAMMEM), selecting mode 0 (any RAM) or mode 3 (ST RAM).</text>
+<rect x="470" y="120" width="240" height="170" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="480" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">MD — memory descriptor</text>
+<text x="480" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">+0x00  MD *m_link</text>
+<text x="480" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">+0x04  UBYTE *m_start</text>
+<text x="480" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">+0x08  LONG m_length</text>
+<text x="480" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">+0x0C  PD *m_own</text>
+<text x="480" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="480" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">one MD per allocated block in</text>
+<text x="480" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">the free/used list; the list</text>
+<text x="480" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">starts at _memfree (free) and</text>
+<text x="480" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">reaches the TPA edges</text>
+<rect x="740" y="120" width="190" height="170" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="750" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_xmalloc(amount)</text>
+<text x="750" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">d0 = amount</text>
+<text x="750" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">a0 = _xmxalloc</text>
+<text x="750" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">a1 = _run (current PD)</text>
+<text x="750" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">btst #2, 0x2B(a1)</text>
+<text x="750" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">if set:  mode 3</text>
+<text x="750" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">else:    mode 0</text>
+<text x="750" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">push mode, push d0,</text>
+<text x="750" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">jsr (a0), return LONG</text>
+<path d="M 430 300 L 470 240" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 710 200 L 740 200" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="470" y="320" width="460" height="130" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="480" y="340" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">The three regions a PD names</text>
+<text x="480" y="356" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">PD:  [text p_tbase..+p_tlen][data p_dbase..+p_dlen][bss p_bbase..+p_blen]</text>
+<text x="480" y="370.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">     [stack grows down from p_hitpa][heap: TPA free memory][MD chain]</text>
+<text x="480" y="385.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">TPA: _membot (first free byte) … _memtop (first byte above memory)</text>
+<text x="480" y="399.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">GEMDOS allocates from the free MD list; the process's own block starts at p_lowtpa.</text>
+<text x="480" y="414.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">An MD's m_own points back to the PD that owns the block.</text>
+</svg>

@@ -79,6 +79,11 @@ sixteen words it points at into the Shifter's registers starting at `HW_SHIFTER_
 palette request XBIOS programs use instead of writing the hardware mid-frame **(static)**. Then
 it walks the queue of VBL routines and returns.
 
+
+![The vertical blank path](schemas/14-vbl-chain.svg)
+
+*Figure 4.1 — the VBL interrupt: vector 0x70, _int_vbl's frame counters and semaphore, and the queue of handlers it walks.*
+
 ## The horizontal blank and the other levels
 
 Level 2 is the horizontal blank, `_int_hbl`; the STE's sound frame end and the MFP's own timer C

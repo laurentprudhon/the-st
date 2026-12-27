@@ -39,6 +39,11 @@ dispatches on it to the `_vdi_v_…` functions **(static)**:
 The coordinates the VDI works in are the screen's pixels; the screen is the Shifter's framebuffer
 of chapter 3, and the palette is the sixteen words at `HW_SHIFTER_PALETTE_0`.
 
+
+![The trap #2 parameter blocks](schemas/11-aespb-vdipb.svg)
+
+*Figure 10.1 — trap #2 puts the entry opcode in d0.w and a block pointer in d1.l: VDIPB has five array pointers, AESPB six.*
+
 ## The AES and the desktop
 
 The AES sits above the VDI and manages the application's objects **(static)**:
@@ -57,6 +62,11 @@ is its main loop; it opens the desktop window, enumerates the drives and icons (
 `_win_start`, `_app_blddesk`), and reacts to the messages `_hndl_msg` dispatches. The command
 shell is `_cmdmain`, with the parser `_parse_line` and the built-ins `_exec_program`,
 `_lookup_builtin`. Between them they are the two applications every Atari ST user sees first.
+
+
+![Two worlds behind trap #2](schemas/18-vdi-aes-call.svg)
+
+*Figure 10.2 — the VDI path (_vditrap -> _GSX_ENTRY) and the AES path (_aestrap -> super), selected by the opcode in d0.w.*
 
 ## The call shape in reverse
 

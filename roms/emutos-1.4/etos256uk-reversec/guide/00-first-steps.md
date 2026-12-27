@@ -65,6 +65,11 @@ Two kinds of claim appear in the prose, and each paragraph says which it is:
 - **(static)** — read from the code, the declarations or the tables they point at;
 - **(measured)** — read from a live run of the machine or from the emulator's records.
 
+
+![Where the names come from](schemas/22-source-pipeline.svg)
+
+*Figure 0 — the names in the reversible C: the image and its tables, the hardware catalogue, and EmuTOS's own source signatures feed the generator and the v2 emitter; every name is checked by a witness before it ships.*
+
 ## Reading one line of the reversible C
 
 Here is a real statement from chapter 8, and how to read it:

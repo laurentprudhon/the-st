@@ -20,17 +20,29 @@ settled, what is not, and where a reader can check either.
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
-  at their entry-relative positions: 72 function heads carry 125 `out`/`inout` parameters and
-  1 785 read-only slots are declared as `@ sp + k` locals at first use. Since #614, 1 200 of the
-  1 910 stack slots carry the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num
-  @ sp + 4)`, `_xmalloc`'s `u32 amount @ sp + 4;`), and 710 keep the positional `arg_XX` form.
+  at their entry-relative positions: 93 function heads carry 153 `out`/`inout` parameters and
+  1 909 read-only slot locals are declared at first use. Since #614, 1 359 of those slots carry
+  the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
+  `u32 amount @ sp + 4;`), and 550 keep the positional `arg_XX` form. #618 raised the count from
+  1 200 by fixing the signature reader (35 functions whose brace is on the next line, typedef'd
+  types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
+  two widths sharing the slot, and matching 25 static C functions to their source by stack
+  signature and named calls (`_just_draw`, `_menu_select`, `_win_blt`, `_execute`, …).
 - **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic` and
   `Trap2Opcode` are enums in the declarations, derived from `include/cookie.h`, `tosvars.ld` and
   the trap entries; the statements spell the cookie writes, the memory-validity checks and the
-  `TRAP #2` opcode tests with those names. One unnamed entry got its source name: `sub_00E1ECF8`
-  is `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`.
+  `TRAP #2` opcode tests with those names, and 20 `MCH_`/`VDO_` comparisons spell the machine and
+  video type tests (`MCH_STE`, `MCH_MSTE`, `MCH_TT`, `MCH_FALCON`, `VDO_STE`, …). The unnamed entry
+  at `0x00E1ECF8` is `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`; 25 static C
+  functions matched by signature and calls took their source names too (`_flopcmd`, `_just_draw`,
+  `_menu_select`, `_win_blt`, `_execute`, …).
 - **The book's citations.** Every name and address quoted here exists in the project: the guide is
   checked by `analysis-cli check-citations`, zero unresolved rows.
+
+
+![The residue, measured](schemas/20-residue-census.svg)
+
+*Figure 12.1 — the body stack-slot declarations and what the 550 positional slots are; the 389 generated function names beside them.*
 
 ## What is not settled
 
@@ -39,9 +51,12 @@ settled, what is not, and where a reader can check either.
   are tables reachable only through computed pointers (the VDI's device tables, the AES's resource
   data), some may be real code the symbol table does not seed. Each is a
   candidate for a seed, a declaration or a reasoned note.
-- **Unnamed functions.** 414 of the recovered function entries have generated names (`sub_…` or
-  `run_…`) rather than a symbol: they are code the CFG reached through an address in a data table
-  or a jump, not through the `.sym`. They work, but we do not yet know what to call them.
+- **Unnamed functions.** 389 of the recovered function entries have generated names — 244
+  sub_… entries and 145 run_… entries — rather than a symbol: they are code the CFG reached through an
+  address in a data table, a jump or a branch, not through the `.sym`. The 25 functions matched
+  in #618 took their source names (`_just_draw`, `_win_blt`, `_execute`, …); the rest are static
+  C functions or assembly local entries with no symbol the build carries, or continuation spans
+  of a function split at a branch target. They work, but the build gives them no name.
 - **Generated labels.** 5 298 branch targets keep the emitter's `L_…` names. Naming them is a
   reading of the surrounding code, not a machine fact; none of them is claimed here.
 - **Stack slots the machine code does not settle.** 559 raw `(sp + 0x…)` accesses remain in the
@@ -49,11 +64,13 @@ settled, what is not, and where a reader can check either.
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The 710 remaining `arg_XX` slots are positions, not meanings:
-  they belong to functions whose source is assembly (no C signature to read a name from) or
-  whose observed slot is a sub-word view of a larger argument (a byte of a promoted `char` or a
-  byte of a pointer), which cannot carry the whole argument's name. Reading each body may still
-  suggest a name; that is a later pass, not a machine fact.
+- **The names of the arguments.** The 550 remaining `arg_XX` slots are positions, not meanings:
+  364 belong to the 244 unnamed sub_ functions, 62 to assembly functions, 53 to run_
+  continuations; 28 had a source parameter called `x`, `n`, `c`, `v` or `z` (a condition-code flag
+  name in the notation); 17 are sub-word views inside one parameter; 13 lie beyond the
+  parameters (variadics, outgoing tail-call slots, frameless locals); the last 13 are runtime
+  helpers, header inlines, two unparsed signatures and one width mismatch. Reading each body may
+  still suggest a name; that is a later pass, not a machine fact.
 - **The low memory variables.** They have names in the code's annotations (`_frclock`, `_vblsem`,
   `_savptr`, `_colorptr` …) and appear as raw addresses in the statements; they are not declared
   objects of the project, because they are not part of the image. A program that wants the names
