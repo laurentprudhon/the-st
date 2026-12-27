@@ -42,7 +42,9 @@ the two wake chains and G8 stay exactly where they are.
 
 Build `src/TheST.Host` in Release and run it from the tree root on port 8080 with
 `--store /opt/data/the-st/store`; the server prints the one URL that carries its token (a request
-without the token answers 403). Run from the tree root: the default TOS image, the keyboard layout
+without the token answers 403). **The token is a credential:** read it from the server's own output
+when you need the page URL, and never repeat it in a reply, a saved note or a commit — name the port
+("the host on 8080"), not the URL. Run from the tree root: the default TOS image, the keyboard layout
 and the store are cwd-relative, and `ui/` must sit beside the binary (the csproj copies it). Keep
 the process alive across turns; when the owner says stop, kill its pid and check the port is free
 before answering. The block is `references/process.md` §0; the store's images are the same files
@@ -168,6 +170,66 @@ oracle.
    the demo (crash gone, lag-4 digest repeat gone, RAM agreement with Hatari at the ladder hits),
    then folds/wake chains/G8 and the landing rules (`the-st-handoffs`).
 
+## The owner's input report: the ladder
+
+An "I press X and nothing happens" sentence is four questions in order, each with one instrument;
+each answer eliminates every layer above it. Do not start in the guest's code (recipe in
+`references/tools.md`):
+
+1. **Did the page post it?** Wrap `WebSocket.prototype.send` in the page and press — the page emits
+   `{"type":"post","events":[{"kind":"stick","port":1,"levels":128,…}]}` (levels: bit 0 up, 1 down,
+   2 left, 3 right, bit 7 trigger). The poller runs on `requestAnimationFrame`: a hidden tab
+   (`document.hidden` true) posts nothing, so zero posts is the tab — `cdp('Page.bringToFront')`.
+2. **Did the seam take it?** `post-ack` carries `accepted/acted/ignored`; `acted 0` is the seam
+   refusing (a socket the seam does not call `joystick` has no pad — send `port1 joystick` first).
+3. **Did the IKBD put a byte on the wire?** A throwaway second `WebSocket('/seam?token=…')` from
+   the page's JS takes `hello` then `{"type":"projection","kind":"debug-input"}`: the answer's
+   `bytesReceived` and the last bytes with `receivedAt`/`readingPc` are the keyboard ACIA's ledger.
+   A frozen `bytesReceived` (no new `receivedAt`) means the machine's transmitter sends nothing —
+   keyboard, mouse and pad share the one ring, so *nothing* reaches the guest, and the cause is a
+   guest command that pauses output (or a mode the model did not enter), not the fire button. A
+   `$FF`/`$FE` header plus its data byte, or a make/break pair, with a guest `readingPc` means the
+   bytes arrived *and a guest instruction read them*; the question is then inside the guest.
+4. **What did the guest do with it?** `readingPc` names the ISR that drained the ACIA. Read its code
+   live over the seam — `{"type":"command","name":"debug-disasm","arg":"1E630:40"}`
+   (`<addr>:<instruction count>`) and `debug-mem <addr>:<len>` (≤ 256 bytes) answer from the running
+   machine with no probe run. A game's IKBD ISR usually dispatches the header through a table of
+   (byte count, buffer offset) and appends the data bytes to a buffer its main loop polls: the same
+   `readingPc` for the header and the data proves delivery, never that the main loop acted.
+5. **What does the guest's own code read?** When the bytes arrive and the guest still does nothing,
+   leave the ISR and find the cell's readers in a RAM dump (`--ram-at F` at the screen in question):
+   grep the 1 MiB image for the cell's long absolute address (`00 01 E5 E9` for `$1E5E9`) and for
+   every bit test against it. The set of bits the guest tests IS the answer: a byte tested for bits
+   0–3 only is a direction-only reader — a fire bit delivered and never tested anywhere is the
+   finding, and the start must come from another path: the keyboard table, another record slot, a
+   duplicated ISR's tables, or a **header** cell — a record-completion path can copy the header's low
+   two bits (the `$F8`–`$FB` mouse header's `& 3`) into a cell the main loop tests as its fire, and on
+   the hardware a joystick's trigger closes the same DR2 line a mouse button does (see the fourth fact
+   below). Recipe and disassembly pitfalls in `references/tools.md`.
+
+Machine facts this ladder turned up — all four have **landed**; the rows named beside them now grade
+it, so a red one is a regression, not a discovery: the 6301's command handlers all tail-jump into
+`$F91B`, the `$11` resume epilogue, so `$14`, `$15`, `$17`, `$19`, `$12`, `$1A`, `$16`, `$1B`, `$1C`,
+`$07`–`$10` clear the pause (`$CB` bit 3) too — only `$13` itself sets it, and the handlers that exit
+through `$F929` without the epilogue (`$13`, `$20`, `$80`, the status family `$87`–`$9A`, the silent
+paths of `$0D` and `$16`) leave it as they found it, with `$16` answered only in the Events and
+Interrogation modes (`check-controllers` row 30); `$17`'s monitoring first byte is `%000000xy` with
+joystick 0's fire in bit 1 (`$02`) and joystick 1's in bit 0 (`$01`) (`$F778–$F793`, Hatari's
+`IKBD_SendAutoJoysticksMonitoring` agrees; `check-controllers` `TheInterrogation`'s `$17` clauses and
+`check-controllers-cpu` row 10); and for "the border goes black only on the lines whose palette 0 is
+rewritten" the tube keeps a per-line border-edge table whose slot 0 at tick 0 is the carried colour —
+a new edge dedupes on `base + count − 1` and appends at `base + count`, because written at `count − 1`
+it overwrote the base slot, left slot 1 as `at = 0, colour = 0`, and the line's unpainted cells read
+black for the whole line (`check-beam` row 15); and a joystick's trigger is the mouse's button line —
+the firmware's Read Mouse reads `DR2 & $06` into `$C0` at `$FB9E` (`$FB8E`'s routine) and `$F568`/`$F581`
+shift it into the `$F8` record's header, so a pad's fire reports **twice in the same pass**: the mouse
+record (`$F9` for port 1, `$FA` for port 0 — bit 0 the right button or port 1's trigger, bit 1 the left
+button or port 0's trigger, the model's `Controllers.ButtonState`) ahead of the stick's own
+`$FF`/`$FE` bit 7. A program that reads its fire off the mouse header (its completion path copies
+`header & 3` into a cell, the main loop tests bit 0) therefore sees a pad only through that record
+(`check-controllers` 15b; rows that press a trigger with the mouse on read the leading mouse record —
+`check-controllers` 21/22/22b, `check-controllers-cpu`, `check-input-view`, `check-input-inject`).
+
 ## The bar
 
 - an instrument ticket: `src/TheST.Machine` diff empty; `scripts/check-layers.sh` PASS; Debug,
@@ -227,7 +289,8 @@ oracle.
 | `runs/` bulk | prune `run.digest`/`run.stream`/`run.batches`/`run.tail` before grading | `process.md` |
 | `--out`/`--failures` | always a file path; `boot --frames 300` fails its settle cut — use 1400 | `process.md` |
 | line geometry ±4 | `LineGeometryAt` can differ by ±4 for the same clock; trace frame boundaries are not raster line 0 | `braindamage-map.md` |
-| `M68000.PC` prefetch | a `bra.s *` parked at `$31A` reports `$31E` | `braindamage-map.md` |
+| `M68000.PC` is the adder | a `bra.s *` parked at `$31A` reports `$31E` (the opcode is at `pc − 4`); at a tick boundary the sample is the adder — the instruction stream's read position mid-instruction (a loop count in the shifts/MUL/DIV) and the faulting instruction's leftover inside an exception entry (a vector-4 entry of an interrupt storm read `000008`), never an executing address; the instruction's own address is `_at` (the corpus's `ir_addr`) | `braindamage-map.md`, `the-st-analysis-toolchain` pitfall 11 |
+| a fixture guest that unmasks every interrupt level with only `$70` installed storms | the SCU raises the horizontal blank (level 2, autovector `$68`) on all 313 lines (`design/crossings.md`); a guest with no `$68` handler vectors through the unset cell (ROM long 0) to `$000000` and loops through vector 4 (the reset-vector words run as `ORI.B` + an illegal word), pushing a six-byte frame per pass; the level-4 handler still runs from the storm (mask 2 < 4), so a counter row says nothing — mask level 2 (`move.w #$2200,sr`) or install `$68` | `tools.md` |
 | inertia | a probe must not alter boot digest, folds, wake chains or G8; `check-probe`'s neutrality section is the local witness | `tools.md` |
 | literal fixture | a fake ROM plus direct guest hardware access boots without EmuTOS; a `h = 1` FDC read before the drive's 480 ms spin returns RNF; poll BUSY rise then fall; assert the guest's bytes in RAM, not only file existence | `tools.md` |
 | working directory | `boot`, `probe` and `run` default the TOS image to the cwd-relative `roms/emutos-1.4/etos256uk.img`; from any other cwd they abort (DirectoryNotFoundException) — run from the worktree root or pass `--rom`/`--tos` | `tools.md` |

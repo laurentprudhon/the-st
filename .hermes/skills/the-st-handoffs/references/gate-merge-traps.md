@@ -205,6 +205,16 @@ scripts/validate.sh > <scratch>/gate.log 2>&1; echo EXIT:$? >> <scratch>/gate.lo
   Keep the red stamp with its sampled `loadavg` and the green re-run beside it.
 - **A shape-check absolute that the parent shares is the host's even when it is only a few hundredths over.** A child median 7.55 ms against a 7.50 budget with the parent's own median 7.54 ms in the same stamp, deltas inside the slack and `pops_per_frame` identical, while `validate.sh`'s single Release boot on the same tree read 7.24 ms minutes earlier: quote the whole series (both sides, both instruments, each stamp) rather than treating the absolute red as the branch's, and let a quiet re-run be the next reading — never a loop until green.
 
+- **`MSB4223` / `MSB4014` on both build rows in `0.00 s` is the environment, not the tree.** A `TMPDIR`
+  that does not exist is one cause; a stale MSBuild node-reuse worker (left by a sibling session,
+  holding a dead temp path) prints the same "a node of the required type InProc could not be created"
+  even when the directory exists — the tree builds by hand while the gate's two build rows red. Run
+  `dotnet build-server shutdown`, put `MSBUILDDISABLENODEREUSE=1` in the gate's own environment beside
+  `TMPDIR` (same command string), and re-run; a passing hand build is the tell. And check `ps` for a
+  sibling's `validate.sh`/harness before blaming the box for G8: a sibling gate's boots and the
+  sibling's own MSBuild workers both hold cores, and a gate that shared the box quotes the parent series
+  with its `loadavg`.
+
 ## 10. An inherited red still blocks the landing, and a refused call leaves the payload unbuilt
 
 - **An inherited red row still leaves the gate red.** When `scripts/cpu-shape-check.sh <parent>` reds a row
@@ -294,3 +304,19 @@ believing the file list; amend those rows in the same branch, moving the command
 (at the sector's IDAM instant, so the drive rule under test still fires) while keeping every
 assertion and the check's `ok` count; and have the record name the real delta and say the brief's
 file list was a forecast.
+
+## 14. A fresh worktree's §0 copy can carry the shared clone's stale tracked files over the worktree's
+
+The §0 block's `cp -a /opt/data/the-st/roms/. roms/` exists for the files a fresh worktree lacks (the
+untracked TOS image and its `.sym`), and `/opt/data/the-st` is where siblings commit: its checkout can sit
+on an older branch. The copy is recursive over the whole `roms/` tree, so it also replaces *tracked* files
+— the shipped EmuTOS reversible-C artifact among them — with whatever the shared clone holds, and the
+check that pins them reds on a tree that is fine (`check-emutos-reversible` reports the older
+`project.json` sha256 and a regeneration that no longer matches the shipped bytes: 3 907 561 regenerated
+against 4 382 721 shipped).
+
+- Follow the copy with `git checkout -- roms/emutos-1.4/etos256uk-reversec/` (restores the tracked files
+  from the worktree's own HEAD, keeps the untracked image and `.sym`), and write that line into every §0
+  block that copies `roms/`.
+- The same rule for any `cp -a dir/. worktree/dir/` from a sibling-shared checkout: `git -C worktree
+  status --short` before the first build — a `M` under a tracked directory is that copy, not your change.

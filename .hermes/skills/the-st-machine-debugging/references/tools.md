@@ -244,6 +244,92 @@ images whose sector payloads differ make `--insert-at` swap observable in guest 
   4–6 GB and OOM'd with a sibling boot in flight. Prune `runs/` bulk, run the folds alone, and quote
   the parent's own reading on the same host beside G8 (a sibling gate voids it).
 
+### Harness bench rows that read the IKBD wire (`CheckControllers`, `CheckInputView`, `ControllersCpuChecks`)
+
+- **A command byte written to `Kbd+2` reaches the IKBD one character later.** `Char` is 40 960 ticks at
+  ÷64: a bench that writes a second command 1 000 ticks after the first loses the earlier one (the ACIA
+  overruns and the whole command is abandoned), and a press scheduled before `write + Char` is pressed
+  while the IKBD is still in its old mode. Space command writes by at least one `Char`
+  (`SendCommand(bench, 2_000 + Char, [0x12])`) and put every press/sample after `write + Char` (a write
+  at `2_000 + Char` acts at ~84 000, so a press at 100 000 is safe and one at 50 000 is not).
+- **`Reply`/`Await` read one byte per slot at `Char`-spaced instants, so a record queued ahead of the
+  expected reply shifts every byte.** When a model change makes a new record lead — the pad's trigger
+  now queues the `$F9`/`$FA` mouse record ahead of the stick `$FF`/`$FE` record and ahead of any reply
+  — fix the row by **reading and asserting the lead record** (`Await` its header and two zero deltas,
+  then the expected bytes), not by loosening the expectation; where the row is about the stick and not
+  about the mouse line, send `$12` first (mouse off) so the trigger is only a stick record.
+- **The mouse block precedes the stick block in the same `PortPass`.** One trigger press puts the mouse
+  record first on the wire (`$F9 00 00` for port 1, `$FA 00 00` for port 0) and the stick record second
+  (`$FF $80` / `$FE $80`); both are in the same pass, so a bench that reads two bytes and expects the
+  stick header reads the mouse header instead.
+- **A bench's own `Chip` reference is the model it grades**: after changing a chip, run the whole check
+  (not one row) — rows that inject a trigger with the mouse on (`check-controllers` 21/22/22b, the four
+  `check-controllers-cpu` benches, `check-input-view` TheStick, `check-input-inject`'s ledger) all
+  depend on the record order and must be re-read and re-asserted together.
+
+## The live probe shell as an instrument (no replay needed)
+
+A second `TheST.Host` on another port (`--port 8081 --store <a copy of the store>`) is a live machine
+you may drive: bind a browser page to it, script it over its own `/seam`, and read machine state
+through the debug seam. Copy the store first and keep the owner's 8080 shell alone
+(`the-st-host-layer`).
+
+- **Fake a pad in the page**: override `navigator.getGamepads` to return one
+  `{id:'Fake Pad', index:0, connected:true, mapping:'standard', axes:[0,0,0,0], buttons:Array.from({length:17},()=>({pressed:false,value:0}))}`
+  and dispatch a plain `new Event('gamepadconnected')`. The page binds a fresh index to port 1 by
+  itself and sends `port1 joystick`; then drive it by assigning `axes[1] = ±1` and
+  `buttons[0].pressed = true` (the poller reads the object every rAF). Re-install after every
+  navigation — the binding lives in the page, and the port device lives in the socket's session.
+- **Hidden tab**: `document.hidden` true means no rAF, so the stick poller posts nothing while the
+  projection queue still arrives and `window.theStCanvas()` frame counts stall — which reads like a
+  dead poller. `cdp('Page.bringToFront')` and re-check `window.__raf`/`__sent`.
+- **A second WebSocket for projections and commands**: open
+  `new WebSocket('ws://127.0.0.1:8081/seam?token=…')` in the page's JS (ignore binary frames, they
+  are the picture), send on open
+  `{"type":"hello","id":1,"audioRate":48000,"width":800,"height":600,"extensions":""}`, then
+  `{"type":"projection","id":2,"kind":"debug-input"}` or
+  `{"type":"command","id":3,"name":"debug-disasm","arg":"1E630:40"}`, and read the
+  `projection-answer` / `command-answer` text frames. `debug-input` is the input triage instrument
+  (`bytesReceived`, `bytes[]` with `receivedAt`/`readAt`/`readingPc`, ACIA control/divisor);
+  `debug-disasm <addr>:<instruction count>` and `debug-mem <addr>:<len>` (max 256) read and
+  disassemble live RAM — the way to read a game's ISR or menu code without a probe run or a RAM
+  dump. **`debug-disasm`'s text truncates long absolute operands** (`13F4 0000 0001 E5F5` renders as
+  `move.b 0(a4,d0.w),$000001`): read the bytes back with `debug-mem` and decode them from a RAM dump
+  before trusting an operand address. Post inputs on that socket directly
+  (`{"type":"post","id":N,"events":[{"kind":"stick","port":1,"levels":128,"at":1}]}`,
+  `{"kind":"key-down","character":" ","block":0,"held":0}` / `key-up`) when you want the seam
+  tested without the page's layout resolver — a space come back as `$39`/`$B9` proves that path.
+- **Static route: a cell's readers out of a `--ram-at` dump.** One probe run to the screen in
+  question (`--ram-at F`), then search the 1 MiB image for the cell's address: above `$7FFF` it is a
+  32-bit big-endian literal (`00 01 E5 E9` → `$1E5E9`), while low RAM uses abs.w (`$0507` inside the
+  instruction, not `00 00 05 07`); count the hits, and expect a duplicated ISR to double each one.
+  Find the sort of reader by its bit tests: `btst #n,abs.l` is `08 39 00 nn <addr4>`, `btst #n,abs.w`
+  is `08 39 00 nn <addr2>`, a register test after a load is `08 0N 00 07`. To disassemble a window,
+  cut a slice and run `analysis-cli disasm slice.bin --base <hex> --entry <hex> --text` (flags are
+  space-separated — `--base=0x…` is refused): the CFG refuses an entry that is not an instruction
+  boundary (`"not a 68000 instruction"`, empty rows), so **sweep the entry** — `cfg` on each even
+  offset in a 0x30-byte window before the target, keep the one with the largest
+  `coverage.codeBytes`, then `disasm --text` from it. That turned a raw dump into a game's input
+  routine (`$13E12`: cursor in `$050C`, `$1E5E9` bits 0–3 only) and the record copier at `$3B0E`.
+- **Logging the guest → IKBD commands**: `Controllers.Transmit` is in no projection. Add a temporary
+  `Console.Error.WriteLine($"cmd v={value:X2} frame={Engine.MachineTime / 641024}")` there, build
+  **only** `analysis-cli` into a separate output dir
+  (`dotnet build tools/analysis-cli -c Release -o /opt/data/cache/scratch/acli-tmp`) so a probe
+  already running out of `tools/analysis-cli/bin` keeps its loaded DLLs, run
+  `probe … 2> cmd.log`, then `git checkout -- <model file>` at once. The same guard trick on
+  `Tube.BorderEdge` / `Tube.EndLine` (`if (instant >= F*641024 && instant < (F+1)*641024)` print
+  the line, tick, rgb, count and `BorderAt` samples) shows one frame's border table and fill
+  decisions; a frame-8 000 probe is ~2.5 min, the 19 000-frame corridor ~6 min, so instrument the
+  earliest section that shows the symptom.
+- **Reading a scanline/picture question off `picture-F.ppm`**: P6, 1024 × 758, colour face maps
+  2 ticks to a column (`tick = 2x + 1`) and rows are sampled at ~2.42 per scanline (a 313-line
+  field over 758 rows). Face columns 0–55 fall outside the default crop; the crop starts at x=56
+  and for low-res the view's left border is columns 56–111 (DE opens at column 112). Tally one
+  column's colour across the rows (`Counter(px(70, y))`) to count how many scanlines carry another
+  border tint — the counts are multiples of affected lines × 2.42 (82 palette lines → 201 of 758).
+- **`capture_screenshot()` in `browser_exec` writes the same path on every call** — copy the file
+  right after each capture (`shutil.copy(shot, unique)`), or every copy holds the last screenshot.
+
 ## The scratch raw material (rescue these — outside the tree)
 
 | tool | where | what it does |

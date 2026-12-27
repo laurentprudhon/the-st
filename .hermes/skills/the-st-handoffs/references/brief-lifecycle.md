@@ -68,6 +68,48 @@ no carriage, so there is nothing to hear, however true the sentence is about a r
 - **The same goes for a monitor reading the owner reports.** Reproduce it at *his* rate and settings before
   theorising: a defect seen at 10 fps with a Debug build and dropped frames is not the same measurement as the
   same scenario at 50 fps, and a candidate refuted at one rate is not refuted at the other.
+- **The witness fixture's guest is a hypothesis too.** A row showing the guest's handler ran (a counter
+  advanced) says nothing about what the CPU was doing at the instant a boundary sample was taken — the
+  counter can advance from inside an exception-entry storm reached through an unset vector cell (a guest
+  that unmasks every level needs a handler or a mask at each level the machine raises every line; the
+  horizontal blank is level 2, autovector `$68`). Dump the CPU's own latches (`_au`, `_at`, `IRD`, `SR`,
+  the entry state) and hook the exception entries before reading a boundary sample as "the handler's"; a
+  fixture whose comment claims a clean guest while it is actually crashing is a finding to fix in the
+  same branch, not a detail.
+
+## A brief's count and its byte extent are readings too — re-derive both before quoting them
+
+The brief's §1 table is a measurement like any other, and two of its shapes go wrong without looking wrong:
+
+- **A statement count is not the file's line count.** `wc -l statements.c` counts labels, function heads,
+  closing braces, blank lines and the header comment as well; the statements are the lines carrying the
+  emitted marker (`grep -c '  // 0x'` while comments are end-of-line). Verify the breakdown sums — statements +
+  labels + heads + braces + blanks + header lines = total — and quote the statement count a census/check
+  prints as the authority (`census.instructions`), not a line count. A brief that says "5 391 statement
+  lines" over a 4 563-statement file has been read as a line count by every session that inherited it.
+- **An extent is arithmetic the image settles.** For a blob declaration, `address + declared length` must
+  equal the next declaration's address (or the image end); the named pieces plus the residue must sum to
+  the length exactly; and a sentinel array's extent ends at the terminator's own width, not at the element
+  boundary. Decode `manifest.original` from the project document in python (PRG: `text` + `data` at
+  `ImageStart`; `kind: "rom"`: the whole `image` at `LoadBase`; a decompiled flat body can be that shape)
+  and read the actual terminator bytes — `0x00FF` and `0xFFFF` words, `0xFFFFFFFF` longs and `0xFF` bytes
+  all occur in the game's data, so a brief's "the 0xFFFFFFFF sentinel" can be one field's abbreviating
+  memory. A brief's end address can be off by the code run that follows the blob: locate the next
+  declaration/function entry and check it equals the computed end.
+- **Correct the figures in the header and the commit when they move**, quote the sum and the boundary
+  addresses in the table the design rests on, and say in the commit which of the brief's figures were
+  wrong and why — the next session will otherwise re-inherit the brief's number.
+
+## A design ticket's home may have been taken since the brief was written
+
+A design brief offers "a new `design/<x>.md` or a dated section of `<doc>`" based on the tree on filing
+day. Before writing into the named file, `ls design/` and check whether it now exists and is **generated or
+graded** (a generated block between markers, a `check-*` row, a `scripts/derive-*.sh` that rewrites it): a
+hand-written proposal inside a generated block corrupts the generator's authority, and a graded document's
+prose is not the place for an open proposal. Pick the other home the brief offers, add a one-line pointer
+from the file the brief named (so the two authorities agree), and say in the header, the commit and the
+PR which home was chosen and why. Also check the document you extend does not already carry a section
+number for the same material from a sibling landing — grep the headings before picking `§5.5`.
 
 ## A boot that fails may be the image, not the machine
 
@@ -100,6 +142,14 @@ proves nothing either way.
   census, a frame time, a dropped count — can be a state of the machine rather than a defect: the same census
   was measured on a clean boot with no fault at all. Reproduce the premise first; when it is a state, correct
   the ticket in its comment with the numbers, because the next session reads the ticket first.
+- **A study's precondition is a literal table, and a value that does not reproduce verbatim is not yet "the
+  question has moved".** When the ticket's table gives one value per frame and the tip gives a different
+  pattern, separate the phenomenon from the literal figure: re-run the fixture at the landing the ticket was
+  filed from and at the parent of any timing landing since (detached worktrees, one analysis build each),
+  and sweep the sample's phases — a per-line or per-tick sweep of one frame for a boundary reading (the same
+  cell rotates through a few small values when a storm or a loop is running). Say which moved and why
+  before answering: a timing landing shifts the phase a boundary sample lands in, so the figure moves with
+  no defect changing. Rewrite the brief's table to the tip's readings in the same edit.
 
 ## The range brief — one file for several tickets, ending at the owner's ask
 
@@ -238,9 +288,18 @@ the API — and then stops with the ticket **open** and assigned to self:
 - **No successor work the verdict gates, and no successor brief**, until he answers; the hand-back says
   what awaits his verdict and names the blocked ticket, never that the merge or the next step is his.
 - **When he rules**: revise the document in place (never append a second document), regenerate its
-  blocks, re-run the check, and PATCH the same comment with the API (`gh api --method PATCH
-  …/issues/comments/<id> -F body=@<file>`) — one current plan on the ticket — then land the change and
-  close the ticket with the graded table.
+  blocks, re-run the check, and close the ticket with the graded table. A ruling that amends the artefact
+  rather than accepting it is still a validation: rewrite the ruled section's heading and body as ruled,
+  convert the numbered-questions section into a **rulings section** that records each answer in one line
+  with the section it changed, and carry every addition into its section with a worked example and its
+  lowering. If sections were inserted, renumber and grep every `§` reference inside the section. Then
+  close the ticket, file and assign the successor's brief, and make that brief's traps say the **design
+  document outranks the downstream ticket bodies**, which were drafted before the rulings and still name
+  the superseded rule (comment placement, scope, parameter modes, array syntax). A merge or PR body that
+  says `Closes #<n>` auto-closes the ticket the instant it returns — post the closing comment after the
+  merge and verify it landed; never retry `gh issue close` as a failure. If a comment had been posted on
+  the open ticket earlier in the exchange, one closing comment that maps each answer to its section is
+  enough; do not rewrite the earlier thread, the rulings section in the doc is the record.
 - **A contested spelling the ticket's own sketch gets wrong is a question, not a silent correction**:
   the table records what the tree does today (`x = 0` being a move rather than `clr` is the type case)
   and the question says which ruling it would take to change that, and what the change costs.
@@ -251,3 +310,7 @@ the API — and then stops with the ticket **open** and assigned to self:
 - **A flag the ask names twice cannot share one name.** A grid's row count and a text file's path both spelled `--rows` parse into a dictionary keyed by option name, so the later value overwrites the earlier: give the second its own flag (`--rows-out`) and record the ruling in the brief, the design row and the commit.
 - **A flag the ask borrows for a data output is the CLI's own payload file.** `--out` is consumed by the generic pre-parse for every verb but `extract`; when the ask writes `--out out.wav`, the data path needs its own option (`--wav`) and the brief's §1 says which flag is which.
 - **A batch brief whose first ticket landed and whose second is refiled as its own single-ticket brief (`the-st-<n>-<slug>.md`) is rewritten in place as the landed ticket's closing state pointing at the new file — delete the old A2 program in the same edit.** Two files programming one ticket are two authorities; the new file is the program, the old one keeps only what the tree now hands you and the residue pointer.
+
+## A successor brief runs the successor's own witness before it is written
+
+The ticket body's witness is a claim about the tree like any other, and it can already be red on a row the closing session did not cause. Run it — a project's `./verify`, a check's count — before writing the successor's brief: the green-and-red result goes in the brief's §0 with the exact failure line and the ticket that owns the red (`expected … actual …`, inherited because the owning code is identical on `origin/main`), so the next session does not spend its first hour debugging the tree it was handed or read an inherited red as its own regression. A red that is a ruling question (a notation collision, a budget he sets) is filed as a ticket in the same turn and named as the brief's first trap; a red that is a plain defect in the other tree is named in §2 as not this ticket's own.

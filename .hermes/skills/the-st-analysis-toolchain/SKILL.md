@@ -23,7 +23,9 @@ and the CLI project references the Emulator only.
 Read the handoff brief and `design/analysis-toolchain.md` first; load `the-st-handoffs` before a
 gate, merge or record. Depth tables (PRG, DRI, FAT12, annotation shapes) are in
 `references/format-facts.md`; the S5 asset and input formats (palette, planar screen, sprites, PNG,
-PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
+PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`; the naming passes
+(rename/retype at scale on a v2 project: order of work, CLI facts, v2 spelling limits, store
+hygiene) are in `references/naming-passes.md`.
 
 ## When to Use
 
@@ -275,7 +277,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   the gate — otherwise two rows red on names while every new check is green.
 - Build literal fixtures in C# in `tools/validation-harness/Check*.cs` — no committed disk image or
   game binary. Print `  ok  ` rows and verify the exact count in the check output; mutate one
-  expected value, observe the FAIL rows, restore, then record the green run.
+  expected value, observe the FAIL rows, restore, then record the green run. The harness's
+  `RunCli` splits its argument string on spaces, so a CLI fixture's `--evidence` text (and any
+  other option value) must be a single token.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
   check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-input-inject/check-citations/check-rebuild, `   ok ` for the
@@ -528,14 +532,7 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
   run the default emitter (`project.json` 3 953 940 B, gzip 822 222 B since #604, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
-  since #555. **#604 names frameless stack parameters**: the v2 emitter simulates the running sp
-  offset per instruction (`Lowerer.StackDeltaChange`; push/pop/addq/lea/pea/link/movem change it,
-  jsr/trap/branch are 0, unlk/computed adjusters make it unknown) and maps every `(d16,sp)` access
-  to its entry-relative slot (`out`/`inout` in the head, read-only `@ sp + k` locals at first use);
-  the compiler (`LowerEnv.StackDelta`, `Lowerer.AdvanceStackDelta`) lowers an `@ sp + k` binding to
-  `(k - delta, sp)` per statement, refuses slots at sp + 0..3 and refuses uses after an unknown
-  delta. EmuTOS: 72 frameless heads with 125 `out`/`inout` parameters, 1 638 read-only
-  `@ sp + k` locals, raw sp accesses 1 863 -> 559; `check-reversec` section 11 (143 ok). **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
+  since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
   `MachineObjects.Header()` — every `HardwareRegisters` row at its 68000 address (`HW_*`), the 16
   palette + 16 blitter halftone words, every vector slot (`VEC_*`), PSG/MFP tables and the value
@@ -547,7 +544,27 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   matched on base/length/bytes). `check-machine-vocabulary` grades the catalogue against the
   vocabulary, the header and the shipped project, and the EmuTOS guide's citations. The EmuTOS
   book lives at `roms/emutos-1.4/etos256uk-reversec/guide/` (13 files: Part I the machine,
-  Part II the functions; `analysis-cli check-citations guide --project …` clean). A statement
+  Part II the functions; `analysis-cli check-citations guide --project …` clean). **#604 names
+  frameless stack parameters.** `@ sp + k` is entry-relative (the offset from `sp` on the
+  function's first instruction): `LowerEnv.StackDelta`/`StackDeltaKnown` (reset in
+  `BindFunctionScope`, cloned with the env) is advanced after every lowered statement by
+  `Lowerer.AdvanceStackDelta` (decodes the statement's words back through `InstructionReader`),
+  and `ResolveBindingLocation`/`ResolveAddress` lower a slot at entry offset k to `(k − delta, sp)`.
+  `Lowerer.StackDeltaChange` is the one per-instruction rule: push/`move.l …,-(sp)`/`pea`/`link` −4,
+  word/byte push −2 (the stack stays even), pop +4/+2, constant `addq`/`subq`/`addi`/`subi` on sp ±
+  value, `lea d(sp),sp` +d, `movem` ± count × 2/4 (a7 in a `movem …,(sp)+` list → unknown),
+  calls/traps/branches/`rts` 0, `unlk`/load-into-sp/computed adjuster → unknown (null: any later
+  sp-slot use is refused at its line). A slot at `sp + 0..3` is refused (return-address frame).
+  `BuildProjectV2` simulates `spDeltaBefore[]`/`spDeltaKnown[]` per frameless run, maps every
+  `(d16,sp)` operand to entry offset `d + delta` (≥ 4), emits written slots as `out`/`inout`
+  parameters in the head and read-only ones as `@ sp + k` locals at first use; `V2Builder.SpSlots`
+  is keyed by entry offset and `TryMemoryName` looks up `Displacement + SpDelta` (set per statement
+  on builder and env). Naming stops after an unknown change and the access stays raw. EmuTOS:
+  72 frameless heads / 125 `out`/`inout` parameters, 1 638 read-only `@ sp + k` locals, raw
+  `(sp + 0x…)` accesses 1 863 → 559; tier 1/2 move to 25 594 / 28 442 while instructions,
+  statements and functions do not; `check-reversec` 143 ok (section 11: the delta rule on literal
+  encodings, a compiler fixture lowering to hand words, the `sp + 2` and after-`unlk` refusals, a
+  literal-ROM emitter fixture, the unknown-delta raw fallback). A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
@@ -683,3 +700,15 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
     `analysis-cli` has no `--help` verb (`unknown verb '--help'`), and a raw RAM/boot-sector dump
     that begins `$601A` is taken for a PRG by the `--base`/`--entry` path's `looksPrg` sniff —
     pass `--base 0 --entry <hex>`, or disassemble linearly instead.
+15. Replacing a check's expected emitted statements by global string replace can hit the same
+    literal in the compiler-input sample of the same check file: scope the edit to the output
+    expectations — a sample rewritten to a vocabulary name (`VEC_…`) fails `compile` with "needs
+    a constant here", not a diff.
+16. After an emitter change, re-take every function quoted in a guide: `check-citations` grades
+    names and addresses, not whether a fenced block still matches the project — stale excerpts
+    keep passing. Re-run `analysis-cli excerpt <project> <fn>` for each quoted head and update
+    the prose that describes the old syntax (parameter counts, "no named parameters").
+17. A harness check's literal ROM/PRG words for a new shape must be decoded first (or let the
+    round-trip fail): 68000 has no memory-to-memory `move`, and `move.l d3,-(sp)` = `2F03`,
+    `move.w d0,12(sp)` = `3F40 000C`, `addq.l #2,sp` = `548F` (`508F` is #8), `unlk a6` = `4E5E`,
+    `lea -4(sp),sp` = `4FEF FFFC`, `movem.l d0-d7/a0-a6,-(sp)` = `48E7 7FFF`.
