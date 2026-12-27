@@ -131,10 +131,12 @@ with the unpacker quoted verbatim from the reversible C.
 4. **`test()` has no width for a named parameter**: `u16 active @ d0` with `sr = test(active)` →
    `test's operand has no width`; so the box-test locals stop at `point_x`/`point_y` and d0 stays
    raw `test(d0w)`.
-5. **Filed #616**: a function's second label cannot carry a store row — the place key is
-   `address|location|scope` and a label row anchors at the function address with no location;
-   `unpack_read_bits` is named in the C (rickdat) and rides in `unpack_refill_word`'s row. The
-   `--store` rename also rewrites the project before the store refuses.
+5. **Filed #616** (fixed there): a function's second label could not carry a store row — the place
+   key is `address|location|scope` and a label row anchored at the function address with no location;
+   `unpack_read_bits` is named in the C (rickdat) and rode in `unpack_refill_word`'s row. The
+   `--store` rename also rewrote the project before the store refused. #616 anchors a local-label
+   row at the label's own address (scope = the function), corrects `unpack_refill_word`'s row to
+   `00015A0A`, records `unpack_read_bits` at `00015A16`, and records the row before writing the C.
 6. **`entity_update_all`'s name and evidence did not match the body** (the erase, see above); the
    evidence is corrected, the name kept and the misfit recorded.
 7. **The #558 mirrored-skill edits never reached `main`**: `.hermes/skills/the-st-analysis-toolchain/references/naming-passes.md`
@@ -155,7 +157,8 @@ Recorded in `the-st-analysis-toolchain`'s `references/naming-passes.md` (this co
 4. `test()` takes a sized operand (`test(active)` fails); a named parameter may be mixed with
    the raw register where it is later reused as scratch; `cmp_b(2, phase)` on a `u8` parameter works.
 5. An `--store` rename that fails has already rewritten the C; the second label of one function
-   cannot carry a row (#616).
+   cannot carry a row (both fixed by #616: the row is recorded before the write, and a local-label
+   row anchors at the label's own address with the function as scope).
 6. After the pass, sweep the guide (`analysis-cli check-citations`) and replace stale excerpts
    with `analysis-cli excerpt`; the guide's HTML has no builder.
 

@@ -31,9 +31,10 @@ Its brief is `the-st-616-second-label-row.md` (written by this sitting), re-meas
   rick_dat_unpack --store <copy> --evidence probe` → `{"ok":false,"error":"store: the store already
   names 00015956 'unpack_refill_word'","where":"rename"}` exit 1, with the C already rewritten
   (`unpack_read_bits_probe` at lines 132, 153, 159, 169, 184) and no row added;
-- the store's two label rows are `rick_message` @ `0001C078` (a global label at its own address) and
+- the store's two label rows were `rick_message` @ `0001C078` (a global label at its own address) and
   `unpack_refill_word` @ `00015956` (a local label anchored at its function's address, no location,
-  scope `rick_dat_unpack`);
+  scope `rick_dat_unpack`); #616 fixes the anchor to the label's own address and records
+  `unpack_read_bits` @ `00015A16`;
 - the lint on a document carrying both local labels at `00015956`/`""`/`rick_dat_unpack` flags
   `address already named 'unpack_refill_word'` (`clean: false`).
 

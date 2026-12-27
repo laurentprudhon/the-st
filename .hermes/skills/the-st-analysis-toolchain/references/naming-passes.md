@@ -147,12 +147,11 @@ second witness. This file is the procedure and the traps, measured on the Rick D
   fails "test's operand has no width" — keep `sr = test(d0w)`.  A named parameter may be mixed
   with the raw register name where the register is reused as scratch later in the body
   (measured equal); a byte compare of a `u8` parameter works (`cmp_b(2, phase)`).
-- **An `--store` rename that fails has already rewritten the C**: the CLI writes the project
-  after `compile --verify` and then the store refuses — check the file before re-running.  The
-  refusal to expect on a second label of one function is the **place key**: `(address, location,
-  scope)` is function-address + empty location + function scope for a label row, so only one
-  label per function can carry a row; put the second label's evidence in the first one's row and
-  record the limit.
+- **A local label's store row anchors at the label's own address, with the function as its scope**
+  (#616): `rename` reports the address the compiler binds the label to (the next statement's
+  address), so a function's two labels are two places (`(address, "", function)`) and each carries
+  its own row. An `--store` op records the row **before** writing the C — a refused store or a
+  missing `--evidence` leaves the project untouched (fixed in #616; older trees wrote the C first).
 - **`retype`/`rename` do not rewrite literal addresses** (`lea(0x0003FAAE, a0)`): those are a
   separate, small sweep over the pass's function set, mapping each literal to the declared object
   it starts (or `obj + k`) and leaving only the offsets that are not object starts, each named in
