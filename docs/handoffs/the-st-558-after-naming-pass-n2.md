@@ -16,6 +16,9 @@ Host `7aecd6e9d21c`, 2026-12-27. Base: `the-st` `716529ad` (the worktree was cut
 `716529ad` when #604 landed — every reading below was re-taken on the tip), `the-st-software`
 `ca16534` → `ba41dbb`. Worktrees `/opt/data/the-st-wt/558-naming-pass-n2` and
 `/opt/data/the-st-wt/558-naming-pass-n2-software`, branch `558-naming-pass-n2` in both.
+**Landed as `3c716dc7`** (PR #613): the merge of `9051e17d` into `716529ad`; the merged tree's
+`git ls-tree -r 3c716dc7 -- src tools tests '*.sln' | sha256sum` is the same
+`008ceb67012b59aa1b3d69b2f4165b0bb86d5c681ff411a67ff8c24bd745126a` (sources unchanged).
 
 ## Commits by slice
 
