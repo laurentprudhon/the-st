@@ -2545,6 +2545,69 @@ internal static class ReverseCChecks
               RoundTrip.Verify(globalLabelRename.Project).Equal,
             "rename global label dispatch_target -> dispatch_entry: declaration and goto rewritten, equal");
 
+        // ---- #616: a function's second label is a second place — a label row anchors at the label's
+        // own address (the compiler's binding, read here from the layout's statement lines), never at
+        // the function's entry; the function stays the row's scope.
+        static uint LabelPlaceFromLayout(CompileResult compiledResult, string source, string function, string label)
+        {
+            string[] sourceLines = source.Split('\n');
+            int line = 0;
+            for (int index = 0; index < sourceLines.Length; index++)
+            {
+                if (sourceLines[index].TrimEnd('\r') == label + ":")
+                {
+                    line = index + 1;
+                }
+            }
+
+            if (line == 0)
+            {
+                throw new InvalidOperationException($"label '{label}' is not in the fixture source");
+            }
+
+            StatementLayout[] laid = compiledResult.Statements.Where(item => item.Function == function)
+                .OrderBy(item => item.Address).ToArray();
+            StatementLayout? next = laid.FirstOrDefault(item => item.Line > line);
+            return next?.Address ?? unchecked(laid[^1].Address + (uint)(laid[^1].Words.Length * 2));
+        }
+
+        uint loopTopAddress = LabelPlaceFromLayout(compiled!, statements, "v2_branch", "loop_top");
+        uint pxOnAddress = LabelPlaceFromLayout(compiled!, statements, "v2_branch", "px_on");
+        uint skipAddress = LabelPlaceFromLayout(compiled!, statements, "v2_branch", "skip");
+        RenameOutcome secondLabelRename = RenamePass.Rename(globalLabelRename.Project, "px_on", "px_loop", "v2_branch");
+        Check(labelRename.Kind == "label" && labelRename.AnchorAddress == loopTopAddress && labelRename.Scope == "v2_branch" &&
+              secondLabelRename.Kind == "label" && secondLabelRename.AnchorAddress == pxOnAddress && secondLabelRename.Scope == "v2_branch" &&
+              loopTopAddress != pxOnAddress && loopTopAddress != branchAddress && pxOnAddress != branchAddress &&
+              secondLabelRename.Project.Statements.Contains("px_loop:", StringComparison.Ordinal) &&
+              RoundTrip.Verify(secondLabelRename.Project).Equal,
+            "a local label's row anchors at the label's own address, not the function's (#616): loop_top and px_on of v2_branch are two places, both scope v2_branch",
+            $"loop_top {Hex8(labelRename.AnchorAddress)} px_on {Hex8(secondLabelRename.AnchorAddress)} branch {Hex8(branchAddress)}");
+
+        var labelRows = new List<SessionName>
+        {
+            new(labelRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), labelRename.NewName, labelRename.Kind, "the loop label at its own address", labelRename.Location, labelRename.Scope, labelRename.Offset),
+            new(secondLabelRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), secondLabelRename.NewName, secondLabelRename.Kind, "the second label of the same function", secondLabelRename.Location, secondLabelRename.Scope, secondLabelRename.Offset)
+        };
+        var labelStore = SessionDocument.Empty(SessionStore.IdOf(prg.ToArray()), SessionStore.Sha256Of(prg.ToArray()), "prg") with
+        {
+            Names = labelRows.ToImmutableArray()
+        };
+        SessionLint labelLint = SessionStore.Lint(labelStore);
+        Check(labelLint.Clean && labelRows.All(row => row.Kind == "label" && row.Scope == "v2_branch" && row.Location.Length == 0) &&
+              labelRows[0].Address != labelRows[1].Address,
+            "two label rows of one function (scan_loop and px_loop at their own addresses, scope v2_branch) lint clean",
+            string.Join(" | ", labelLint.Flagged.Select(flag => flag.Name + ": " + flag.Reason)));
+
+        var labelClashStore = labelStore with
+        {
+            Names = [.. labelStore.Names,
+                new SessionName(labelRename.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), "scan_loop_alias", "label", "a second name for the same label place", "", "v2_branch")]
+        };
+        SessionLint labelClashLint = SessionStore.Lint(labelClashStore);
+        Check(!labelClashLint.Clean && labelClashLint.Flagged.Any(flag => flag.Reason.Contains("address already named 'scan_loop'", StringComparison.Ordinal)),
+            "a second label name at the same label place is still flagged against the first: the place key is not widened",
+            string.Join(" | ", labelClashLint.Flagged.Select(flag => flag.Name + ": " + flag.Reason)));
+
         var renameFailures = new List<string>();
         foreach ((string old, string fresh, string? renameScope, string fragment) in new (string, string, string?, string)[]
                  {
@@ -2736,6 +2799,49 @@ internal static class ReverseCChecks
               File.ReadAllText(Path.Combine(projectDirectory, "src", "statements.c")).Contains("void v2_unknown(TBD)", StringComparison.Ordinal),
             "CLI rename then retype in a project directory keep compile --verify equal true, and session --store --lint is clean (exit 0)",
             $"rename {renameExit}: {renameOutput} | retype {retypeExit}: {retypeOutput} | verify {verifyExit}: {verifyOutput[..Math.Min(120, verifyOutput.Length)]} | lint {lintExit}: {lintOutput}");
+
+        // ---- #616: the CLI's second --store rename of one function records its own row at the label's address,
+        // and a refused store (or a missing --evidence) leaves the project byte-identical ----
+        byte[] cliStoreBytes = [.. manifest.HeaderBytes, .. manifest.OriginalText, .. manifest.OriginalData, .. manifest.OriginalSymbols, .. manifest.OriginalRelocations];
+        string cliStoreDocumentPath = SessionStore.PathOf(storePath, SessionStore.IdOf(cliStoreBytes));
+        string loopKey = loopTopAddress.ToString("X8", CultureInfo.InvariantCulture);
+        string pxKey = pxOnAddress.ToString("X8", CultureInfo.InvariantCulture);
+        string loopLabelOutput = RunCli($"rename {projectDirectory} loop_top scan_loop --scope v2_branch --store {storePath} --evidence loop-label", out int loopLabelExit);
+        string pxLabelOutput = RunCli($"rename {projectDirectory} px_on px_loop --scope v2_branch --store {storePath} --evidence branch-label", out int pxLabelExit);
+        string labelStoreLintOutput = RunCli($"session --store {storePath} --lint", out int labelStoreLintExit);
+        string cliDocumentText = File.ReadAllText(cliStoreDocumentPath);
+        Check(loopLabelExit == 0 && pxLabelExit == 0 && labelStoreLintExit == 0 &&
+              loopLabelOutput.Contains("\"store\":\"saved\"", StringComparison.Ordinal) &&
+              pxLabelOutput.Contains("\"store\":\"saved\"", StringComparison.Ordinal) &&
+              loopLabelOutput.Contains("\"address\":\"" + Hex8(loopTopAddress) + "\"", StringComparison.Ordinal) &&
+              pxLabelOutput.Contains("\"address\":\"" + Hex8(pxOnAddress) + "\"", StringComparison.Ordinal) &&
+              cliDocumentText.Contains("\"address\":\"" + loopKey + "\",\"name\":\"scan_loop\"", StringComparison.Ordinal) &&
+              cliDocumentText.Contains("\"address\":\"" + pxKey + "\",\"name\":\"px_loop\"", StringComparison.Ordinal) &&
+              labelStoreLintOutput.Contains("\"clean\":true", StringComparison.Ordinal),
+            "CLI rename --store records a function's second label row at its own address and prints store saved; the store lints clean with both label rows",
+            $"loop {loopLabelExit}: {loopLabelOutput} | px {pxLabelExit}: {pxLabelOutput} | lint {labelStoreLintExit}: {labelStoreLintOutput}");
+
+        SessionDocument cliDocument = SessionStore.Parse(cliDocumentText);
+        SessionStore.Save(storePath, cliDocument with
+        {
+            Names = [.. cliDocument.Names,
+                new SessionName(skipAddress.ToString("X8", CultureInfo.InvariantCulture), "skip_placeholder", "label", "a name that already holds this label place", "", "v2_branch")]
+        });
+        string beforeRefusal = File.ReadAllText(Path.Combine(projectDirectory, "src", "statements.c"));
+        string refusedStore = RunCli($"rename {projectDirectory} skip skip_again --scope v2_branch --store {storePath} --evidence clash", out int refusedStoreExit);
+        string afterRefusal = File.ReadAllText(Path.Combine(projectDirectory, "src", "statements.c"));
+        Check(refusedStoreExit == 1 && refusedStore.Contains("\"ok\":false", StringComparison.Ordinal) &&
+              refusedStore.Contains("the store already names " + skipAddress.ToString("X8", CultureInfo.InvariantCulture) + " 'skip_placeholder'", StringComparison.Ordinal) &&
+              beforeRefusal == afterRefusal && beforeRefusal.Contains("skip:", StringComparison.Ordinal) &&
+              !afterRefusal.Contains("skip_again", StringComparison.Ordinal),
+            "a CLI rename whose --store refuses exits 1 and leaves the project byte-identical: the row is recorded before the project is written (#616)",
+            refusedStore + " | changed=" + (beforeRefusal != afterRefusal));
+
+        string refusedEvidence = RunCli($"rename {projectDirectory} skip skip_again --scope v2_branch --store {storePath}", out int refusedEvidenceExit);
+        string afterEvidence = File.ReadAllText(Path.Combine(projectDirectory, "src", "statements.c"));
+        Check(refusedEvidenceExit == 1 && refusedEvidence.Contains("needs its evidence", StringComparison.Ordinal) && afterEvidence == beforeRefusal,
+            "a CLI rename --store without --evidence exits 1 and leaves the project byte-identical",
+            refusedEvidence + " | changed=" + (afterEvidence != beforeRefusal));
 
         string unknownRename = RunCli($"rename {projectDirectory} no_such_name whatever", out int unknownExit);
         string ambiguousRename = RunCli($"rename {projectDirectory} x pos_z", out int ambiguousExit);
