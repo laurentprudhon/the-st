@@ -2,7 +2,9 @@
 
 State on `b169eac5` (the S5 code landing) and above `7ba0288c` (S6) / above `73dc7ebd` (S7) /
 above `19734c74` (S8), all docs-only; S1's `0d98cd1e`, S2's `dfe5d75a`, S3's `0a04619e`, S4's `179ffb67` rows unchanged unless
-marked landed); update the state cell when a ticket lands.
+marked landed); update the state cell when a ticket lands. **On the #560 tip (2026-12-27) every row
+below is landed** (#479, #478, #485, #486, #487, #490, #516, #517, #518, #519) and the open tooling
+is the map #549's book set — see "Open in the map #549" after the table.
 
 | tool | state today | what it blocks | ticket / route |
 |---|---|---|---|
@@ -22,16 +24,27 @@ marked landed); update the state cell when a ticket lands.
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
 | the **process** (was one record `analysis/report.md` of #431) | landed in S1: `design/game-revival.md` + this skill | — | #477 |
 
+## Open in the map #549 (the book's tooling, 2026-12-27)
+
+| tool | state | what it blocks | ticket |
+|---|---|---|---|
+| **all-bookings sound render** (9 songs, 17 effect bookings, 3 timer lanes → clips + a catalogue) | open — the tracker port renders songs (`RenderSong`), the effects' continuation needs `sound_timer_isr` ported; no PSG synthesizer yet | #562 (the book's players), chapter 13's full sound table | #561 |
+| **level scene data** (screens, exits, spawns, collision masks, animation lists) | open | stitched maps (#564), overlays (#566/#567), the walkthrough's data | #563 |
+| **`analysis-cli guide build` / `guide check`** (the self-contained book builder in the tree) | open — the HTML edition is the 2026-12-22 scratch build; `guide-schemas.md` (toolchain skill) is the ruled format | every chapter landing leaving the HTML stale | #565 |
+| **the standalone book** (remove the project/session traces, with a gate) | open | the reader-facing artefact | #569 |
+| **the compiler residue** | open — #612 (a data symbol as an operand value), #616 (a second label of a function cannot carry a store row), #620 (a field plus a constant is not an address term) | the last literal addresses of the body (6 × `0x3C341`, 2 sprite-frame pointers) | #612, #616, #620 |
+
 ## Workarounds available today
 
-- Inputs (S4): the landed `analysis-cli keys <rom> --floppy <image> --frames N [--scancode …]
-  [--stick …]` (#490) is the instrument; the scratch driver
-  `/opt/data/the-st-analysis/rick-dangerous/work/s4-injector/` still holds what the verb does not —
+- Inputs: the landed `analysis-cli keys <rom> --floppy <image> --frames N [--scancode …]
+  [--stick …] [--expect …] [--stop-when …] [--peek …]` (#490, #519) is the instrument; the scratch
+  driver `/opt/data/the-st-analysis/rick-dangerous/work/s4-injector/` still holds what the verb does not —
   `sites` (read-site counters), `peeks` and the per-frame log (`scripts/<script>.json` → `results/`).
-- Assets (S3): the four screens round-trip with `assets screen` and the sound engine wraps with
-  `assets sndh` (`process.md` §4.2). The font/tilesets/entity frames have no decoder yet (#485/#486):
-  the raw slices are in `work/body-project/assets/raw/` and their layout is in `formats.md` §5.2/§5.4;
-  a scratch decode is for checking the layout, never a PNG witness.
+- Assets: the four screens round-trip with `assets screen`, the sound engine wraps with `assets
+  sndh` (`process.md` §4.2), and the font/tilesets/entity frames decode with `assets tile --layout
+  plane-byte-rows` (#485) and `assets sprite --layout longword-row` (#486); `assets map` (#518)
+  renders a tileset + cell grid. The raw slices are in the projects' `assets/raw/` and their
+  layouts are in `formats.md` §5.2/§5.4.
 - Unpack: `analysis-cli depack <packed PRG> [--out <out.prg>]` (#479, the tree's own decoder; the
   external witness `RICK.DAT` → sha256 `3401459f…`, header `601A`/tlen 227 246/0 fixups), or the
   S1 reference script `python3 /opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py <RICK.DAT>
@@ -54,15 +67,16 @@ marked landed); update the state cell when a ticket lands.
   (`decodeAudioData`), never by a headless `<audio>` probe — `readyState 0` for `data:`, `blob:`
   and `http:` alike. The game's own sound id and state byte are peeked per frame (this title's two
   words: `process.md` §4.9, `formats.md` §5.6).
-- Injection (S8): a schedule must reproduce every press of the title's measured start flow
+- Injection: a schedule must reproduce every press of the title's measured start flow
   (`formats.md` §5.6) before it measures anything — a missing press leaves the machine on the
-  title screen and reports no error. Ticket **#519** adds conditions and a reached-play report.
-- Guide (S6): the citation checker is a scratch script
-  `/opt/data/the-st-analysis/rick-dangerous/work/guide-citations.py [guide-dir]` printing
-  `address tokens / name+address pairs / symbol mentions / unresolved`; the guide itself is
-  `/opt/data/the-st-analysis/rick-dangerous/guide/` (README + 10 chapters, plus its
-  self-contained `rick-dangerous-guide.html` edition — `process.md` §4.6; the checker reads the
-  11 markdown files, not the HTML). `process.md` §4.5 has the citation rules and the
+  title screen and reports no error. The run conditions are `--expect`/`--stop-when`/`--peek-diff`
+  (#519, landed).
+- Guide: the citation checker is the tree's `analysis-cli check-citations <guide-dir> --project <p>…
+  --store <analysis.json>` (#517; the scratch `work/guide-citations.py` was its first version);
+  `analysis-cli excerpt <project> <function>` quotes a block verbatim. The guide lives in
+  `the-st-software` `revivals/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), and its
+  self-contained `rick-dangerous-guide.html` is the 2026-12-22 scratch build (`process.md` §4.6)
+  until #565 lands the builder. `process.md` §4.5 has the citation rules and the
   driver-with-peeks recipe that settled the P-pause question.
 
 ## Notes for the tickets

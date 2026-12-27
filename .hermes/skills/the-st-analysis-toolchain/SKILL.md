@@ -25,7 +25,8 @@ gate, merge or record. Depth tables (PRG, DRI, FAT12, annotation shapes) are in
 `references/format-facts.md`; the S5 asset and input formats (palette, planar screen, sprites, PNG,
 PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`; the naming passes
 (rename/retype at scale on a v2 project: order of work, CLI facts, v2 spelling limits, store
-hygiene) are in `references/naming-passes.md`.
+hygiene) are in `references/naming-passes.md` (its step-4 probe loop is `scripts/apply-v2-edits.py`: a
+function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on anything but EQUAL); the guide's SVG schemas (facts to draw, helper, embedding, citation traps, preview loop) are in `references/guide-schemas.md`; the generated EmuTOS source-name table and its matcher (signature parsing, width-conflict slots, static-function matching, regeneration pins) are in `references/emutos-source-names.md`.
 
 ## When to Use
 
@@ -760,3 +761,21 @@ hygiene) are in `references/naming-passes.md`.
     round-trip fail): 68000 has no memory-to-memory `move`, and `move.l d3,-(sp)` = `2F03`,
     `move.w d0,12(sp)` = `3F40 000C`, `addq.l #2,sp` = `548F` (`508F` is #8), `unlk a6` = `4E5E`,
     `lea -4(sp),sp` = `4FEF FFFC`, `movem.l d0-d7/a0-a6,-(sp)` = `48E7 7FFF`.
+18. **`project.json` is one line of JSON — never read it raw with a line-based tool.** The whole
+    4 MB document (manifest + declarations + statements) returns in one match; parse it with
+    `json.load` in Python (or the CLI verbs) and inspect `declarations` / `statements` /
+    `census` separately.
+19. **Do not map unnamed function entries to source functions by address order.** The compiler
+    does not keep source order within a translation unit (many files show non-monotonic global
+    addresses) and `.sym` object markers can share a function's address; a gap between two
+    globals is therefore not filled in source order. Match a candidate static C function only
+    by its stack parameter layout (entry offsets and widths) **and** the set of named functions
+    its body calls, accept only a unique candidate across the whole tree, and keep the match
+    list explicit in the generator so the generator fails loudly if a source signature
+    disappears.
+20. **Count body slot locals and head parameters separately.** The emitter's stack-slot census
+    has two streams: head parameters (`out`/`inout` in the signature, no semicolon) and body
+    slot locals (`type name @ sp|a6 + k;`). A regex ending in `;` sees only the body locals; a
+    count like "named of total" mixes them if it also scans signatures. Quote the two counts
+    with their denominators (`N body slot locals = X named + Y arg_XX; H heads carry P out/inout
+    parameters`) so a check assertion and the prose agree.
