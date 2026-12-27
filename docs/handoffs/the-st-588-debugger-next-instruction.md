@@ -56,13 +56,14 @@
 
 ## Residue that is not this ticket's
 
-- **#555** — the Rick Dangerous reversible-C projects migrated to v2 (map #549), its brief
-  `docs/handoffs/the-st-555-rick-dangerous-v2.md` on `main`; then #556 (shared structures and
-  tables), #595 (register-alias locals in the v2 emitter), #597 (the collision #554 found).
+- **#558** — naming pass N2 (graphics, levels, exits, collision, scroll; map #549), its brief
+  `docs/handoffs/the-st-558-naming-pass-n2.md` on `main`; then #559/#560 (N3/N4), #595
+  (register-alias locals in the v2 emitter), #597 (the collision #554 found). #555, #556 and #557
+  landed while this sitting ran.
 - **#546** — `scripts/hatari-shots.py` drops armed breakpoints past ~40 rungs.
 - Frontier doors: #561, #563, #565, #569; #586 (Gods: BEGIN QUEST) is a sibling's.
 
 ## Next ticket
 
-**#555** — the Rick Dangerous reversible-C projects migrated to v2; brief on `main`. (#552–#554
-landed while this sitting ran: the v2 compiler, the emitter, and the shipped EmuTOS v2 artifact.)
+**#558** — naming pass N2, brief on `main`. (#552–#557 landed while this sitting ran: the v2
+compiler, the emitter, the shipped EmuTOS v2 artifact, the shared structures, and N1.)
