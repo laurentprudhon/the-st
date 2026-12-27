@@ -13,14 +13,22 @@ settled, what is not, and where a reader can check either.
   operands and 41 vector slots through those names.
 - **The ROM's typed data.** `struct FontHead` and the three placed system fonts, the two 258-word
   offset tables and the version string are declared as views at their addresses, not decoded as
-  code.
+  code. The same holds for the UK keyboard record: `struct KeyTbl _keytbl_uk` and its six tables
+  (`bios/ikbd.h`), and for the two dispatch tables and their count words (`bios_vecs`,
+  `xbios_vecs`, `bios_ent`, `xbios_ent`).
 - **The shape of the code.** 1 283 functions, 54 171 statements, 54 521 instructions; the trap
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
-- **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and since #604 the
-  emitter tracks the stack pointer's offset through each function and names the argument slots
-  it recognises at their entry-relative positions: 72 function heads carry 125 `out`/`inout`
-  parameters (`_mfpint(inout u16 arg_04 @ sp + 4)`) and 1 638 read-only argument slots are
-  declared as `@ sp + k` locals at first use (`_xmalloc`'s `u32 arg_04 @ sp + 4;`).
+- **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
+  the stack pointer's offset through each function and names the argument slots it recognises
+  at their entry-relative positions: 72 function heads carry 125 `out`/`inout` parameters and
+  1 785 read-only slots are declared as `@ sp + k` locals at first use. Since #614, 1 200 of the
+  1 910 stack slots carry the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num
+  @ sp + 4)`, `_xmalloc`'s `u32 amount @ sp + 4;`), and 710 keep the positional `arg_XX` form.
+- **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic` and
+  `Trap2Opcode` are enums in the declarations, derived from `include/cookie.h`, `tosvars.ld` and
+  the trap entries; the statements spell the cookie writes, the memory-validity checks and the
+  `TRAP #2` opcode tests with those names. One unnamed entry got its source name: `sub_00E1ECF8`
+  is `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`.
 - **The book's citations.** Every name and address quoted here exists in the project: the guide is
   checked by `analysis-cli check-citations`, zero unresolved rows.
 
@@ -29,9 +37,9 @@ settled, what is not, and where a reader can check either.
 - **The unknown bytes.** 82 962 bytes of the image are neither decoded as code nor referenced as
   data — the CFG's `unknownRanges` list them one by one. Some are padding between routines, some
   are tables reachable only through computed pointers (the VDI's device tables, the AES's resource
-  data, the keyboard tables), some may be real code the symbol table does not seed. Each is a
+  data), some may be real code the symbol table does not seed. Each is a
   candidate for a seed, a declaration or a reasoned note.
-- **Unnamed functions.** 415 of the recovered function entries have generated names (`sub_…` or
+- **Unnamed functions.** 414 of the recovered function entries have generated names (`sub_…` or
   `run_…`) rather than a symbol: they are code the CFG reached through an address in a data table
   or a jump, not through the `.sym`. They work, but we do not yet know what to call them.
 - **Generated labels.** 5 298 branch targets keep the emitter's `L_…` names. Naming them is a
@@ -41,10 +49,11 @@ settled, what is not, and where a reader can check either.
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The named slots are positions, not meanings: `arg_04` is the
-  first argument, `arg_06` the next. Reading each function's body (or EmuTOS's own source)
-  suggests what they are — the handler in `_mfpint`, the byte count in `_xmalloc` — and renaming
-  them is a hand pass, not a machine fact.
+- **The names of the arguments.** The 710 remaining `arg_XX` slots are positions, not meanings:
+  they belong to functions whose source is assembly (no C signature to read a name from) or
+  whose observed slot is a sub-word view of a larger argument (a byte of a promoted `char` or a
+  byte of a pointer), which cannot carry the whole argument's name. Reading each body may still
+  suggest a name; that is a later pass, not a machine fact.
 - **The low memory variables.** They have names in the code's annotations (`_frclock`, `_vblsem`,
   `_savptr`, `_colorptr` …) and appear as raw addresses in the statements; they are not declared
   objects of the project, because they are not part of the image. A program that wants the names

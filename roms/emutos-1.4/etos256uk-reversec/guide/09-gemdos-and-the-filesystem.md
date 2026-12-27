@@ -28,8 +28,8 @@ looks at the current process's flag byte and calls `_xmxalloc` with the mode **(
 
 ```c
 void _xmalloc() uses(_xmxalloc) @ 0x00E1325C {
-  u32 arg_04 @ sp + 4;
-  d0 = arg_04;  // 0x00E1325C  move.l 4(sp),d0
+  u32 amount @ sp + 4;
+  d0 = amount;  // 0x00E1325C  move.l 4(sp),d0
   lea(pc + _xmxalloc, a0);  // 0x00E13260  lea $00E13168(pc),a0  ; _xmxalloc (bdos/umem.c:235 void *xmxalloc(long amount, int mode) {)
   a1 = *(u32*)abs_l(0x649C);  // 0x00E13264  movea.l $0000649C,a1  ; _run (~bdos/proc.c:52 PD      *run;           /* ptr to PD for current process */)  ; proc.o (-)
   btst(2, *(u8*)(a1 + 0x2B));  // 0x00E1326A  btst.b #2,43(a1)
@@ -51,7 +51,8 @@ L_00E1327E:
 Bit 2 of the byte at offset `$2B` of the process descriptor selects mode 3 (allocate in the ST's
 low RAM) or mode 0 (anywhere); the amount to allocate arrived on the stack at `4(sp)` — the
 function is frameless, so the reversible C names that entry-relative argument slot
-`arg_04 @ sp + 4` and reads it as `d0 = arg_04` **(static)**.
+`amount @ sp + 4` — EmuTOS's own name in `bdos/umem.c`, `void *xmalloc(long amount)` — and reads
+it as `d0 = amount` **(static)**.
 
 ## The filesystem
 

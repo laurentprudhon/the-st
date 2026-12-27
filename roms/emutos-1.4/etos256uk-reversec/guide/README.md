@@ -11,6 +11,12 @@ translated back into readable C, statement by statement, and every function you 
 pages is one of those statements. The translation is not a paraphrase: the C compiles back to the
 original bytes, bit for bit.
 
+## Start here
+
+If you have not met the Atari ST before, start with [First steps](00-first-steps.md): the machine
+and the operating system in five minutes, the words you will meet, and how to read one line of
+the reversible C.
+
 ## Two parts
 
 **Part I — the machine.** For the reader who wants to know what the operating system is talking to.
@@ -54,8 +60,9 @@ prose uses the *names* — `_mfp_init`, `_physbase`, `_trap1` — and leaves the
 
 Names in this font (`_vblqueue`) are the names of EmuTOS's own routines, variables and symbols, or
 of the machine's registers and vectors as the reversible C declares them (`HW_FDC_DMA_MFD_DMA_CONTROL_STATUS`,
-`VEC_VBL_INTERRUPT_VECTOR`). Addresses in this font (`0x00E0075E`) appear in chapter 11 and in the
-code excerpts only.
+`VEC_VBL_INTERRUPT_VECTOR`), or the operating system's own constants and data as the source names
+them (`COOKIE_MCH`, `MEMVALID_MAGIC`, `bios_vecs`, `_keytbl_uk`). Addresses in this font
+(`0x00E0075E`) appear in chapter 11 and in the code excerpts only.
 
 ## Where the sources are
 
@@ -74,4 +81,4 @@ quoted in these pages exists in the project.
 The citations were checked from the tree — `analysis-cli check-citations guide --project
 roms/emutos-1.4/etos256uk-reversec/project.json` — with zero unresolved rows.
 
-Rendered 2026-12-26 — for the sitting that shipped #602.
+Rendered 2026-12-27 — for the sitting that shipped #614.

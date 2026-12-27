@@ -26,14 +26,14 @@ selector, trap, and adjust the stack.
 ## The BIOS and XBIOS entry
 
 The two entries are nearly identical. `_biostrap` (at `0x00E00BB2`) takes the selector from
-`d_00E0173E` and the table pointer from `d_00E01740`; `_xbiostrap` (at `0x00E00BC0`) takes its
-selector and its table from `d_00E0183A` and `d_00E0183C`. Both jump into the same body, which
+`bios_ent` and the table pointer from `bios_vecs`; `_xbiostrap` (at `0x00E00BC0`) takes its
+selector and its table from `xbios_ent` and `xbios_vecs`. Both jump into the same body, which
 saves the caller's registers and dispatches **(static)**:
 
 ```c
-void _xbiostrap() uses(d_00E0183A, d_00E0183C) @ 0x00E00BC0 {
-  d1 = d_00E0183A;  // 0x00E00BC0  move.w $FFE0183A,d1
-  lea(d_00E0183C, a0);  // 0x00E00BC6  lea $FFE0183C,a0
+void _xbiostrap() uses(xbios_ent, xbios_vecs) @ 0x00E00BC0 {
+  d1 = *(u16*)xbios_ent;  // 0x00E00BC0  move.w $FFE0183A,d1
+  lea(xbios_vecs, a0);  // 0x00E00BC6  lea $FFE0183C,a0
 L_00E00BCC:
   a1 = *(u32*)0x04A2;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
   pop(d0w);  // 0x00E00BD0  move.w (sp)+,d0
@@ -105,10 +105,11 @@ void _trap1() @ 0x00E13C34 {
 }
 ```
 
-The two dispatch tables sit in the ROM image beside the start-up code: `d_00E01740` is the BIOS
-table the boot built and `d_00E0183C` the XBIOS table. Their entries are 32-bit function addresses;
-the BIOS table begins with the selector word's count in `d_00E0173E` (and the XBIOS count in
-`d_00E0183A`) **(static)**. The tables are also why `_biostrap` and `_xbiostrap` each carry the
+The two dispatch tables sit in the ROM image beside the start-up code: `bios_vecs` is the BIOS
+table the boot built and `xbios_vecs` the XBIOS table. Their entries are 32-bit function addresses;
+the BIOS table begins with the selector word's count in `bios_ent` (and the XBIOS count in
+`xbios_ent`) **(static)**. The names are the ones EmuTOS's own `bios/bios.c` and `bios/xbios.c`
+use for these arrays (`bios_vecs[]`, `bios_ent`, `xbios_vecs[]`, `xbios_ent`). The tables are also why `_biostrap` and `_xbiostrap` each carry the
 table pointer in `a0` and share the rest of their body: the dispatcher does not know which table
 it is walking.
 
@@ -119,10 +120,13 @@ A function called from the operating system's C code takes its arguments on the 
 names them at their **entry-relative** slot: `sp + 4` is the first argument, `sp + 6` the next
 long or word, and so on. When the function pushes registers first, the same argument is further
 up the stack in the machine code (`12(sp)` after two long pushes) but the declaration keeps the
-entry offset (`arg_04 @ sp + 4`), and the compiler rebases each use as the stack pointer moves.
+entry offset (`num @ sp + 4`), and the compiler rebases each use as the stack pointer moves.
 A function that writes an argument back lists it `out` or `inout` in its head; a read-only
 argument is declared as a local at its first use (chapter 8's `_mfpint` and chapter 9's
-`_xmalloc` are the worked cases). The trap entries themselves are the exception: `_biostrap`,
+`_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
+slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
+`_xmalloc`; 1 200 of the 1 910 stack slots now carry such a name, and the remaining 710 keep the
+positional `arg_XX` form (assembly entries and sub-word views of a larger argument) **(static)**. The trap entries themselves are the exception: `_biostrap`,
 `_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
 processor's, not the C calling convention's **(static)**.
 

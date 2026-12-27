@@ -73,12 +73,12 @@ The XBIOS exposes the MFP directly **(static)**:
 - `_mfpint` installs a handler for a source — the function of chapter 2 and 4 **(static)**:
 
 ```c
-void _mfpint(inout u16 arg_04 @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
+void _mfpint(inout u16 num @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
   push(d3l);  // 0x00E0A19E  move.l d3,-(sp)
   push(d2l);  // 0x00E0A1A0  move.l d2,-(sp)
-  u32 arg_06 @ sp + 6;
-  d3 = arg_06;  // 0x00E0A1A2  move.l 14(sp),d3
-  d2 = arg_04;  // 0x00E0A1A6  move.w 12(sp),d2
+  u32 vector @ sp + 6;
+  d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
+  d2 = num;  // 0x00E0A1A6  move.w 12(sp),d2
   d2w &= 0x0F;  // 0x00E0A1AA  andi.w #$000F,d2
   push(d2w);  // 0x00E0A1AE  move.w d2,-(sp)
   jsr(pc + _jdisint);  // 0x00E0A1B0  jsr $00E0A102(pc)  ; _jdisint (bios/mfp.c:43 num &= 0x0F;)
@@ -87,7 +87,7 @@ void _mfpint(inout u16 arg_04 @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
   adda_l(a0, a0);  // 0x00E0A1BA  adda.l a0,a0
   *(u32*)(a0 + a0l) = d3;  // 0x00E0A1BC  move.l d3,0(a0,a0.l)
   sp += 2;  // 0x00E0A1C0  addq.l #2,sp
-  arg_04 = d2;  // 0x00E0A1C2  move.w d2,12(sp)
+  num = d2;  // 0x00E0A1C2  move.w d2,12(sp)
   pop(d2l);  // 0x00E0A1C6  move.l (sp)+,d2
   pop(d3l);  // 0x00E0A1C8  move.l (sp)+,d3
   goto.s _jenabint;  // 0x00E0A1CA  bra.s $00E0A156  ; _jenabint (bios/mfp.c:63 num &= 0x0F;)
@@ -95,9 +95,11 @@ void _mfpint(inout u16 arg_04 @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
 ```
 
 The head shows EmuTOS 1.4's frameless calling convention as the reversible C now reads it:
-`_mfpint` takes a word argument at entry offset `sp + 4` and writes it back (`inout u16 arg_04`),
+`_mfpint` takes a word argument at entry offset `sp + 4` and writes it back (`inout u16 num`),
 and the handler — the long at entry offset `sp + 6` — is read-only, so it is declared as a local
-`u32 arg_06 @ sp + 6;` at its first use. After the two pushes the same slots are `12(sp)` and
+`u32 vector @ sp + 6;` at its first use. The names are EmuTOS's own (`bios/mfp.c`: `void
+mfpint(WORD num, LONG vector)`), which is why the head calls the source `num` and the handler
+`vector` **(static)**. After the two pushes the same slots are `12(sp)` and
 `14(sp)`; the compiler rebases each use to the entry offset and the bytes are the original ones
 **(static)**.
 

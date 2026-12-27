@@ -993,7 +993,9 @@ public static partial class Decompiler
             bool isFunction = functionEntries.Contains(head);
             string desired = isFunction && symbolFunctionNames.TryGetValue(head, out string? symbolName)
                 ? symbolName
-                : (isFunction ? "sub_" : "run_") + Hex8(head);
+                : isFunction && romData && EmutosSourceNames.TryFunctionName(head, out string? sourceFunction)
+                    ? sourceFunction
+                    : (isFunction ? "sub_" : "run_") + Hex8(head);
             DeclareName(head, desired);
         }
 
@@ -1003,7 +1005,9 @@ public static partial class Decompiler
             {
                 DeclareName(entry, symbolFunctionNames.TryGetValue(entry, out string? symbolName)
                     ? symbolName
-                    : "sub_" + Hex8(entry));
+                    : romData && EmutosSourceNames.TryFunctionName(entry, out string? sourceEntryName)
+                        ? sourceEntryName
+                        : "sub_" + Hex8(entry));
             }
         }
 
@@ -1325,6 +1329,7 @@ public static partial class Decompiler
         if (romData)
         {
             declarationsText.Append(EmutosRomData.StructText);
+            declarationsText.Append(EmutosSourceNames.VocabularyText);
         }
 
         declarationsText.Append("// placed data — a declaration without '=' is a view (the image's bytes at its extent);\n");
@@ -1365,8 +1370,12 @@ public static partial class Decompiler
         MachineVocabulary.ApplyConstants(env);
         if (romData)
         {
-            env.StructSizes[EmutosRomData.FontHeadName] = 90;
-            env.Structs[EmutosRomData.FontHeadName] = new RStruct(EmutosRomData.FontHeadName, ImmutableArray<RField>.Empty);
+            EmutosSourceNames.ApplyConstants(env);
+            foreach ((string structName, int structSize) in EmutosRomData.Structs)
+            {
+                env.StructSizes[structName] = structSize;
+                env.Structs[structName] = new RStruct(structName, ImmutableArray<RField>.Empty);
+            }
         }
 
         foreach (V2DataDecl declaration in dataDecls)
@@ -1403,6 +1412,11 @@ public static partial class Decompiler
 
         env.IsKnownName = name => names.Address(name) is not null || useableNames.Contains(name);
         env.Symbols = name => names.Address(name);
+
+        bool IsSafeSlotName(string candidate) =>
+            candidate.Length > 0 && !usedNames.Contains(candidate) && !useableNames.Contains(candidate) &&
+            names.Address(candidate) is null && !MachineObjects.IsFlag(candidate) &&
+            !MachineObjects.TryParseRegister(candidate, out _, out _, out _, out _);
 
         // ---- the statements ---------------------------------------------------------------------
         var statementsText = new StringBuilder();
@@ -1593,6 +1607,7 @@ public static partial class Decompiler
 
             var stackNames = new Dictionary<(int Register, int Offset), (string Name, int Width)>();
             var builderSpSlots = new Dictionary<int, (string Name, int Width)>();
+            var sourceSlotNames = new HashSet<string>(StringComparer.Ordinal);
             var parameters = ImmutableArray.CreateBuilder<RParam>();
             var localDecls = new List<(int Position, RDataDecl Declaration)>();
             foreach (int offset in slotWidths.Keys.OrderBy(value => value))
@@ -1618,6 +1633,16 @@ public static partial class Decompiler
                 }
 
                 string name = "arg_" + offset.ToString("x2", CultureInfo.InvariantCulture);
+                if (romData && frameRegister >= 0 || romData && frameRegister < 0)
+                {
+                    int entryOffset = frameRegister >= 0 ? offset - 4 : offset;
+                    if (EmutosSourceNames.TryParameter(head, entryOffset, width, out string sourceName) &&
+                        IsSafeSlotName(sourceName) && sourceSlotNames.Add(sourceName))
+                    {
+                        name = sourceName;
+                    }
+                }
+
                 var place = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
                 if (frameRegister >= 0)
                 {
@@ -1731,6 +1756,21 @@ public static partial class Decompiler
                             chosen = Renderer.Render(candidate);
                             chosenTier = candidateTier;
                             break;
+                        }
+                    }
+
+                    if (chosen is not null && romData && TryRewriteLiterals(instruction.Address, chosen, out string rewritten))
+                    {
+                        try
+                        {
+                            RStmt parsed = Parser.ParseSingleStatement(rewritten);
+                            if (LowerMatchesV2(parsed, instruction, env))
+                            {
+                                chosen = rewritten;
+                            }
+                        }
+                        catch (ReverseCException)
+                        {
                         }
                     }
 
@@ -1899,6 +1939,42 @@ public static partial class Decompiler
         }
 
         return "0x" + Hex8(value);
+    }
+
+    static bool TryRewriteLiterals(uint address, string text, out string rewritten)
+    {
+        bool changed = false;
+        rewritten = Regex.Replace(text, @"\b0x([0-9A-Fa-f]+)([bwl]?)\b", match =>
+        {
+            string suffix = match.Groups[2].Value;
+            int width = suffix.Length == 0 ? 0 : suffix[0] switch { 'b' => 1, 'w' => 2, _ => 4 };
+            if (width == 0 ||
+                !uint.TryParse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint value))
+            {
+                return match.Value;
+            }
+
+            foreach (EmutosLiteral literal in EmutosSourceNames.Literals)
+            {
+                if (literal.Value == value && literal.Width == width)
+                {
+                    changed = true;
+                    return literal.Identifier;
+                }
+            }
+
+            foreach (EmutosLiteral literal in EmutosSourceNames.AddressLiterals)
+            {
+                if (literal.Address == address && literal.Value == value && literal.Width == width)
+                {
+                    changed = true;
+                    return literal.Identifier;
+                }
+            }
+
+            return match.Value;
+        });
+        return changed;
     }
 
     static bool LowerMatchesV2(RStmt statement, Instruction instruction, LowerEnv env)
