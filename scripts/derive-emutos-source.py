@@ -12,10 +12,12 @@ emitter consults:
     LONG/ULONG/pointers 32 bits, char/UBYTE promoted to a 2-byte slot);
   * EmutosSourceNames.VocabularyText - the EmuTOS domain enums (cookie tags and values from
     include/cookie.h, the memory-validity magic numbers from tosvars.ld/bios/memory.S, the
-    TRAP #2 opcodes from vdi/vdi_asm.S, aes/gemdosif.S and aes/gsx2.c) and the KeyTbl struct
-    (bios/ikbd.h);
+    TRAP #2 opcodes from vdi/vdi_asm.S, aes/gemdosif.S and aes/gsx2.c, the TOS low-memory
+    system variables from tosvars.ld) and the KeyTbl struct (bios/ikbd.h);
   * EmutosSourceNames.Literals / AddressLiterals - the constants the emitter may write by
     name, and the instruction addresses where an opcode literal is unambiguous;
+  * EmutosSourceNames.Sysvars - the low-memory addresses tosvars.ld names, for the address
+    spelling (a cast, abs_l(...), pea(...), lea(...) at one of those addresses);
   * EmutosSourceNames.FunctionRenames - the one unnamed entry the source identifies
     (0x00E1ECF8 = _aestrap, aes/gemdosif.S:222).
 
@@ -291,6 +293,36 @@ def parse_cookie_header():
     return cookies, machine, video
 
 
+def parse_tosvars():
+    """The TOS low-memory system variables: the linker symbols in tosvars.ld at their fixed addresses.
+
+    The identifier is the symbol without its leading underscores, upper-cased (_memvalid -> MEMVALID,
+    resvalid -> RESVALID); C keywords and the other EmuTOS domains are refused. An address that two
+    symbols share (0x400: sysvars_start and _etv_timer) is ambiguous and keeps its raw number in the
+    statements (the owner's ruling, #625): no name is chosen for it.
+    """
+    path = os.path.join(SRCROOT, 'tosvars.ld')
+    text = strip_comments(open(path, errors='replace').read())
+    by_address = {}
+    for no, line in enumerate(text.splitlines(), 1):
+        m = re.match(r'\s*([A-Za-z_]\w*)\s*=\s*(0x[0-9A-Fa-f]+)\s*;', line)
+        if not m:
+            continue
+        symbol, address = m.group(1), int(m.group(2), 16)
+        name = symbol.lstrip('_').upper()
+        if not re.match(r'^[A-Z][A-Z0-9_]*$', name) or name.lower() in RESERVED_NAMES or name in RESERVED_NAMES:
+            continue
+        by_address.setdefault(address, []).append((name, symbol, no))
+    rows = []
+    for address, symbols in sorted(by_address.items()):
+        names = {name for name, _, _ in symbols}
+        if len(names) != 1:
+            continue
+        name, symbol, no = symbols[0]
+        rows.append((address, name, symbol, no))
+    return rows
+
+
 STATIC_C_FUNCTIONS = [
     # Unnamed C function entries whose source function matches uniquely on both the stack
     # signature and the set of named functions the body calls (compared over the whole 1.4 tree).
@@ -451,6 +483,14 @@ def build():
         functions.append((addr, '_' + fname, file_, 0, decl, rows))
 
     cookies, machine, video = parse_cookie_header()
+    sysvars = parse_tosvars()
+    taken = {macro for macro, *_ in cookies} | {macro for macro, *_ in machine} | {macro for macro, *_ in video}
+    taken |= {'MEMVALID_MAGIC', 'RESVALID_MAGIC', 'MEMVAL2_MAGIC', 'MEMVAL3_MAGIC',
+              'TRAP2_VDI_OPCODE', 'TRAP2_AES_OPCODE', 'TRAP2_AES_TRAP_OPCODE'}
+    for address, name, symbol, no in sysvars:
+        if name in taken or name.startswith(('HW_', 'VEC_')):
+            raise SystemExit('tosvars.ld:%d %s: the name %s collides with the vocabulary' % (no, symbol, name))
+        taken.add(name)
 
     lines = []
     w = lines.append
@@ -557,6 +597,12 @@ def build():
     v('  TRAP2_AES_TRAP_OPCODE = 0x00C9, // AES trap call (201)')
     v('};')
     v('')
+    v('// TOS low-memory system variables: the fixed addresses tosvars.ld names (supervisor mode only).')
+    v('enum TosSysvar : u32 {')
+    for address, name, symbol, no in sysvars:
+        v('  %s = 0x%08X,  // tosvars.ld:%d %s' % (name, address, no, symbol))
+    v('};')
+    v('')
     w('    public static readonly string VocabularyText =')
     for idx, line in enumerate(vocab):
         esc = line.replace('\\', '\\\\').replace('"', '\\"')
@@ -604,6 +650,13 @@ def build():
     w('        new(0x00E0593C, 0x00030000, 4, "MCH_FALCON"),         // bios/floppy.c:1639 cookie_mch == MCH_FALCON')
     w('        new(0x00E3B9DC, 0x00030000, 4, "VDO_FALCON"),         // cli/cmdmain.c:307 vdo_value == _VDO_VIDEL (0x30000)')
     w('        new(0x00E3B9F6, 0x00020000, 4, "VDO_TT"),             // cli/cmdmain.c:315 vdo_value != _VDO_TT (0x20000)')
+    w('    ];')
+    w('')
+    w('    /// <summary>The TOS low-memory system variables: the addresses tosvars.ld names, from the source.</summary>')
+    w('    public static readonly ImmutableArray<(uint Address, string Name)> Sysvars =')
+    w('    [')
+    for address, name, symbol, no in sysvars:
+        w('        (0x%08X, "%s"),  // tosvars.ld:%d %s' % (address, name, no, symbol))
     w('    ];')
     w('')
     w('    public static bool TryParameter(uint function, int offset, int width, out string name)')
@@ -667,6 +720,27 @@ def build():
     w('            env.Consts[literal.Identifier] = literal.Value;')
     w('            env.ConstWidths[literal.Identifier] = literal.Width;')
     w('        }')
+    w('')
+    w('        foreach ((uint Address, string Name) sysvar in Sysvars)')
+    w('        {')
+    w('            env.Consts[sysvar.Name] = sysvar.Address;')
+    w('            env.ConstWidths[sysvar.Name] = 4;')
+    w('        }')
+    w('    }')
+    w('')
+    w('    public static bool TrySysvar(uint address, out string name)')
+    w('    {')
+    w('        foreach ((uint Address, string Name) sysvar in Sysvars)')
+    w('        {')
+    w('            if (sysvar.Address == address)')
+    w('            {')
+    w('                name = sysvar.Name;')
+    w('                return true;')
+    w('            }')
+    w('        }')
+    w('')
+    w('        name = string.Empty;')
+    w('        return false;')
     w('    }')
     w('')
     w('    public static bool TryDataName(uint address, out string name)')
@@ -689,8 +763,8 @@ def build():
     text = '\n'.join(lines)
     with open(OUTFILE, 'w') as handle:
         handle.write(text)
-    print('wrote %s: %d functions, %d parameter rows, %d cookie tags'
-          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies)))
+    print('wrote %s: %d functions, %d parameter rows, %d cookie tags, %d sysvars'
+          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies), len(sysvars)))
 
 
 if __name__ == '__main__':

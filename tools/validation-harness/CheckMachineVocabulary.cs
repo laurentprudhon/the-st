@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 // carries the block and uses it in its statements.
 // ============================================================================================
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using TheST.Emulator.Analysis.Annotations;
@@ -123,7 +124,7 @@ internal static class MachineVocabularyChecks
         }
 
         int declaredEnums = Regex.Matches(declarationsText, "^enum Machine(?:Register|Vector|PsgRegister|MfpSource|MfpRegister|ShifterMode|VideoSync|MfpTimer|DmaRate|AciaControl|MfpGpip|BlitterControl|MfpVr|TrapNumber) :", RegexOptions.Multiline).Count;
-        int emutosEnums = Regex.Matches(declarationsText, "^enum (CookieTag|MachineId|VideoId|MemoryValidityMagic|Trap2Opcode) :", RegexOptions.Multiline).Count;
+        int emutosEnums = Regex.Matches(declarationsText, "^enum (CookieTag|MachineId|VideoId|MemoryValidityMagic|Trap2Opcode|TosSysvar) :", RegexOptions.Multiline).Count;
         int enumerators = Regex.Matches(declarationsText, "^  [A-Z][A-Z0-9_]+ = 0x", RegexOptions.Multiline).Count;
         int usedRegisters = Regex.Matches(statementsText, @"\bHW_[A-Z0-9_]+").Count;
         int usedVectors = Regex.Matches(statementsText, @"\bVEC_[A-Z0-9_]+").Count;
@@ -131,8 +132,8 @@ internal static class MachineVocabularyChecks
                              declarationsText.Contains("struct FontHead _fnt_st_6x6 @ 0x00E149C0;", StringComparison.Ordinal) &&
                              declarationsText.Contains("u16 _off_6x6_table[258] @ 0x00E145B8;", StringComparison.Ordinal) &&
                              declarationsText.Contains("u8 _version[4] @ 0x00E16754;", StringComparison.Ordinal);
-        Check(declaredEnums == 14 && emutosEnums == 5 && enumerators == 311 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
-            "the shipped EmuTOS project carries the 14 machine enums and the 5 EmuTOS domain enums (311 enumerators), names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
+        Check(declaredEnums == 14 && emutosEnums == 6 && enumerators == 393 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
+            "the shipped EmuTOS project carries the 14 machine enums and the 6 EmuTOS domain enums (393 enumerators), names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
             $"machine enums {declaredEnums}, EmuTOS enums {emutosEnums}, enumerators {enumerators}, HW_ refs {usedRegisters}, VEC_ refs {usedVectors}, FontHead/tables {structPresent}");
 
         bool sourceTypes = declarationsText.Contains("struct KeyTbl {", StringComparison.Ordinal) &&
@@ -224,6 +225,65 @@ internal static class MachineVocabularyChecks
         Check(continuations,
             "the #622 pass: 143 run_ heads carry their owner's name (<owner>_cont, a second continuation <owner>_cont_2), leaving 2 run_ heads (shared tails reached from more than one function); _lookup_builtin's function-pointer signature names argc/argv",
             $"continuations {contHeads}, run {runHeads}");
+
+        string tosvarsPath = Path.Combine("roms", "emutos-1.4", "src", "tosvars.ld");
+        string tosvarsText = File.Exists(tosvarsPath) ? File.ReadAllText(tosvarsPath) : string.Empty;
+        string tosvarsStripped = Regex.Replace(tosvarsText, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        var expectedSysvars = new SortedDictionary<uint, (string Name, string Symbol)>();
+        foreach (Match match in Regex.Matches(tosvarsStripped, @"^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(0x[0-9A-Fa-f]+)[ \t]*;", RegexOptions.Multiline))
+        {
+            string symbol = match.Groups[1].Value;
+            uint address = uint.Parse(match.Groups[2].Value[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            string name = symbol.TrimStart('_').ToUpperInvariant();
+            if (!Regex.IsMatch(name, @"^[A-Z][A-Z0-9_]*$"))
+            {
+                continue;
+            }
+
+            if (!expectedSysvars.TryGetValue(address, out (string Name, string Symbol) previous) ||
+                (symbol.StartsWith('_') && !previous.Symbol.StartsWith('_')))
+            {
+                expectedSysvars[address] = (name, symbol);
+            }
+        }
+
+        bool sysvarTableAgrees = expectedSysvars.Count == 83 &&
+                                 EmutosSourceNames.Sysvars.Length == 82 &&
+                                 EmutosSourceNames.Sysvars.All(row =>
+                                     expectedSysvars.TryGetValue(row.Address, out (string Name, string Symbol) expected) &&
+                                     expected.Name == row.Name);
+        var vocabularyNames = new HashSet<string>(entries.Select(entry => entry.Name), StringComparer.Ordinal);
+        int sysvarCollisions = EmutosSourceNames.Sysvars.Count(row => vocabularyNames.Contains(row.Name));
+        bool trySysvar = EmutosSourceNames.TrySysvar(0x00000426, out string resvalidName) && resvalidName == "RESVALID" &&
+                         EmutosSourceNames.TrySysvar(0x0000042A, out string resvectorName) && resvectorName == "RESVECTOR" &&
+                         !EmutosSourceNames.TrySysvar(0x00000400, out _) &&
+                         !EmutosSourceNames.TrySysvar(0x00000421, out _);
+        Check(tosvarsStripped.Length > 0 && sysvarTableAgrees && sysvarCollisions == 0 && trySysvar,
+            "the TOS low-memory sysvars are tosvars.ld's 83 addresses minus the ambiguous 0x400 (82 names, underscore dropped, upper-cased, collision-free with the machine vocabulary)",
+            $"tosvars.ld {expectedSysvars.Count} addresses, table {EmutosSourceNames.Sysvars.Length} rows, collisions {sysvarCollisions}, lookups {trySysvar}");
+
+        int sysvarEnum = Regex.Matches(declarationsText, @"^enum TosSysvar : u32 \{$", RegexOptions.Multiline).Count;
+        int sysvarEnumerators = Regex.Matches(declarationsText, @"^  [A-Z][A-Z0-9_]+ = 0x00000[0-9A-F]{3},  // tosvars\.ld:\d+", RegexOptions.Multiline).Count;
+        var sysvarNames = new HashSet<string>(EmutosSourceNames.Sysvars.Select(row => row.Name), StringComparer.Ordinal);
+        string statementsCode = string.Join("\n", statementsText.Split('\n').Select(line =>
+        {
+            int cut = line.IndexOf("  // ", StringComparison.Ordinal);
+            return cut < 0 ? line : line[..cut];
+        }));
+        int sysvarsUsed = Regex.Matches(statementsCode, @"\b[A-Z][A-Z0-9_]+\b")
+            .Select(match => match.Value)
+            .Where(sysvarNames.Contains)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        bool sysvarSpelling = sysvarEnum == 1 && sysvarEnumerators == 82 && sysvarsUsed >= 69 &&
+                              statementsText.Contains("d0 = *(u32*)RESVECTOR;", StringComparison.Ordinal) &&
+                              statementsText.Contains("sr = *(u32*)RESVALID != RESVALID_MAGIC;", StringComparison.Ordinal) &&
+                              statementsText.Contains("d4 = *(u32*)abs_l(DSKBUFP);", StringComparison.Ordinal) &&
+                              statementsText.Contains("pea(PROC_LIVES);", StringComparison.Ordinal) &&
+                              statementsText.Contains("pea(0x0400);", StringComparison.Ordinal);
+        Check(sysvarSpelling,
+            "the shipped EmuTOS project declares enum TosSysvar (82 names from tosvars.ld; 0x400 stays raw) and spells the sysvar addresses by name in its statements (RESVECTOR, RESVALID, DSKBUFP, PROC_LIVES)",
+            $"enum {sysvarEnum}, enumerators {sysvarEnumerators}, names used {sysvarsUsed} of {EmutosSourceNames.Sysvars.Length}");
 
         string sourceMfp = File.Exists("roms/emutos-1.4/src/bios/mfp.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/mfp.c") : string.Empty;
         string sourceUmem = File.Exists("roms/emutos-1.4/src/bdos/umem.c") ? File.ReadAllText("roms/emutos-1.4/src/bdos/umem.c") : string.Empty;
