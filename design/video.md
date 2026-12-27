@@ -304,20 +304,24 @@ public static readonly MonitorSize ColourMonitor     = new(WidthMm: 216, HeightM
 public static readonly MonitorSize MonochromeMonitor = new(WidthMm: 210, HeightMm: 130); // SM124
 ```
 
-What they mean, and the numbers the host derives from them (`derived`):
+What they mean, and the numbers the host derives from them (`derived`, #603): the display size is the
+**active picture's** — border and blanking are overscan outside it (design/beam-raster.md §6.2, §6.6) —
+so the host maps the **Display rectangle** onto 216 × 160 mm / 210 × 130 mm and the face cells come out
+per axis (colour 0.3375 × 0.33037 mm, mono 0.328125 × 0.29332 mm):
 
-| | mm per buffer column | mm per buffer row | Pixel aspect (w × h) | Area aspect |
+| | picture in the Display rectangle | mm per face column × row | Pixel aspect (w : h) | Picture aspect |
 |---|---|---|---|---|
-| colour, low res | 216 ÷ 840 = 0.2571 | 160 ÷ 284 = 0.5634 | 2 cols × 1 row = **0.514 × 0.563 → 0.91** | **1.35 : 1** |
-| colour, medium | same | same | 1 col × 1 row = **0.257 × 0.563 → 0.46** | 1.35 : 1 |
-| mono | 210 ÷ 640 = 0.3281 | 130 ÷ 400 = 0.3250 | **0.328 × 0.325 → 1.01** | **1.615 : 1** |
+| colour, low res | 320 × 200 (in 640 × 484.3 face cells) | 0.3375 × 0.33037 | 2 cols × 2.42 rows = **0.675 × 0.800 → 0.844** | **1.35 : 1** |
+| colour, medium | 640 × 200 | same | 1 col × 2.42 rows = **0.3375 × 0.800 → 0.422** | 1.35 : 1 |
+| mono | 640 × 400 (in 640 × 443.2 face cells) | 0.328125 × 0.29332 | 1 col × 1.108 rows = **0.328 × 0.325 → 1.010** | **1.615 : 1** |
 
-- **The buffer maps onto the area, borders included**: the whole visible signal fills the monitor's
-  raster, so a host that scales the 840 × 284 buffer to 1.35 : 1 reproduces the original picture's
-  proportions — square-pixel output would stretch it by 2.2× in width.
-- The mono area is 1.615 : 1 against the **picture** — 640 × 400, not the 736 × 501 buffer it sits in.
-  The host maps the picture's area, so the border is not part of the 210 × 130 mm: that is why the SM124
-  is the one monitor whose pixels are square, and why mono text looks correct there and squat elsewhere.
+- **The Display rectangle maps onto the display area; borders and blanking are outside it**: the picture
+  fills 216 × 160 mm (colour) / 210 × 130 mm (mono), and the host draws face cells at the per-axis ratio —
+  square-pixel output would make the 320 × 200 picture 1.6 : 1 and stretch it 18.5 % wider than the
+  SC1224's 1.35 : 1 (and the medium picture 3.2 : 1, 2.37× wider).
+- The SM124's 210 × 130 mm is 1.615 : 1 against the **picture** — 640 × 400, not the 896 × 555 face it sits
+  in; its cells are 11.86 % wider than tall (PAR 1.010), and its border is the raster's blanking plus
+  unscanned glass.
 - Both monitors are 12-inch, 305 mm diagonal; the alternatives of the era (SC1435 14", SM144/SM147) are
   listed in §10 as not modelled.
 
