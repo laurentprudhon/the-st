@@ -84,25 +84,35 @@ The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the o
 | `0x00E145B8` | `_off_6x6_table`, the 258-word 6×6 character offset table |
 | `0x00E147BC` | `_off_8x8_table`, the 258-word 8×8 character offset table |
 | `0x00E149C0` | `struct FontHead _fnt_st_6x6` |
+| `0x00E14A1A` | `fnt_st_6x6_dat_table`, the 6×6 font's 576-word glyph table (a two-byte view separates it from the next header) |
 | `0x00E14E9C` | `struct FontHead _fnt_st_8x8` |
+| `0x00E14EF6` | `fnt_st_8x8_dat_table`, the 8×8 font's 1 024-word glyph table |
 | `0x00E156F8` | `struct FontHead _fnt_st_8x16` |
+| `0x00E15752` | `fnt_st_8x16_dat_table`, the 8×16 font's 2 048-word glyph table |
 | `0x00E16754` | `_version`, the four bytes `"1.4\0"` |
 | `0x00E167F4` | `_GSX_ENTRY`, the VDI entry |
 | `0x00E2C1B6` | `_deskmain`, the desktop |
 | `0x00E3B7B8` | `_cmdmain`, the command shell |
+| `0x00E3DC1A` | `cmdtable`, EmuCON2's 22-row command table (`struct Command`, 20 bytes a row) and its twenty-two `help_*` arrays from `0x00E3DE5A` |
 
-Between those named landmarks the image is 84 226 data bytes (strings, tables, the fonts'
-bitmaps) and 177 918 code bytes; the rest of the 262 144 is unknown to the recovery, 82 962 bytes
-in the CFG's list **(static)**. The data declarations name every piece; where the ROM's own
-symbols give a name the declaration uses it (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), the
-names EmuTOS's own source gives an object are used where the image confirms them (`bios_vecs`,
-`xbios_vecs`, `_keytbl_uk`), and where the bytes were only reached as an operand the declaration
-is a `d_…` view at its address.
+Between those named landmarks the image is 84 226 data bytes and 177 918 code bytes, and every
+data byte sits in a placed declaration: 486 pieces, no overlap and no gap — **54 named** (10 759
+bytes) and **432 `d_…` views** (73 467 bytes) **(static)**. The names come from the ROM's own
+symbols (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), from EmuTOS's own source where the image
+confirms it (`bios_vecs`, `xbios_vecs`, `_keytbl_uk`, the three font glyph tables
+`fnt_st_6x6_dat_table`, `fnt_st_8x8_dat_table` and `fnt_st_8x16_dat_table`, the character-handler
+dispatch tables `bconstat_init`, `bconin_init`, `bcostat_init` and `bconout_init`, the VDI blit
+tables `solo_tab`, `frag_tab` and `log_op`, the OS header words `reseth` and `os_magic`, the
+NatFeat cookie pointers `natfeat_cookie_nfID` and `natfeat_cookie_nfCall`, EmuCON2's `cmdtable`
+and its twenty-two `help_cat` … `help_wrap` arrays), and where the bytes carry no source name the
+declaration is a `d_…` view at its address. What the CFG's own list calls unknown — 82 934 bytes
+in 439 ranges — is reachability, never an undeclared byte: the `d_…` views cover every one of
+them **(static)**.
 
 
 ![What the 256 KB image is made of](schemas/21-rom-partition.svg)
 
-*Figure 11.1 — the image partition: 177 918 code bytes and 84 226 data bytes, of which 82 962 are unknown bytes listed by the CFG and 1 264 are named data.*
+*Figure 11.1 — the image partition: 177 918 code bytes and 84 226 data bytes, declared as 54 named pieces (10 759 bytes) and 432 `d_…` views (73 467 bytes); the CFG's 82 934 unknown bytes are bytes no code path reaches, not undeclared ones.*
 
 ## The machine's registers
 
