@@ -47,10 +47,19 @@ settled, what is not, and where a reader can check either.
 ## What is not settled
 
 - **The unknown bytes.** 82 962 bytes of the image are neither decoded as code nor referenced as
-  data — the CFG's `unknownRanges` list them one by one. Some are padding between routines, some
-  are tables reachable only through computed pointers (the VDI's device tables, the AES's resource
-  data), some may be real code the symbol table does not seed. Each is a
-  candidate for a seed, a declaration or a reasoned note.
+  data — the CFG's `unknownRanges` list them one by one (the `cfg` verb's own listing: 439 ranges,
+  82 934 bytes; the decompile counts 82 962 because its CFG run carries the source map). Grouped
+  by the nearest `.sym` object marker, 126 object files carry unknown bytes and the largest
+  twelve hold 48 027 of them (58 %): `desk_rsc.o` 13 754 bytes (the desktop's resource and message
+  text), `cmdint.o` 8 258 (the CLI's strings and help), `gem_rsc.o` 4 264 (AES resource text after
+  `_gem_rsc_fixit`), the two font glyph sets (`fnt_st_8x16.o` 4 180, `fnt_st_8x8.o` 2 132), `nova.o`
+  3 652 (NOVA graphics-card code for hardware the ST does not have), `deskins.o` 2 195, `icons.o`
+  2 192 (icon blocks), `gemsuper.o` 2 174 (AES dispatch tables), `deskmain.o` 1 910, `deskapp.o`
+  1 714, `vdi_gdp.o` 1 602. By content, 57 ranges (2 821 bytes) are printable strings, 9 (840
+  bytes) are pointer tables into the image, 71 (136 bytes) are zero fill and 302 (79 137 bytes)
+  are mixed code-like or index data. No byte is named: the seed a range would need (a computed
+  pointer, a resource reference) is not in the symbol table. Each range is a candidate for a
+  seed, a declaration or a reasoned note.
 - **Unnamed functions.** 246 of the recovered function entries have generated names — 244
   sub_… entries and 2 run_… entries — rather than a symbol: they are code the CFG reached through
   an address in a data table, a jump or a branch, not through the `.sym`. The 25 functions matched
@@ -63,8 +72,10 @@ settled, what is not, and where a reader can check either.
   are shared tails reached from more than one function — `run_00E0BEFE` from `_vt52_init`'s
   continuation and `sub_00E0BE9E`, `run_00E1B476` from `_cur_replace`, `_linea_hide_mouse`,
   `_vdi_v_hide_c` and `_vdi_v_locator` — so they have no single owner and no owner name.
-- **Generated labels.** 5 298 branch targets keep the emitter's `L_…` names. Naming them is a
-  reading of the surrounding code, not a machine fact; none of them is claimed here.
+- **Generated labels.** 5 298 branch targets keep the emitter's `L_…` names; none of them sits
+  at a `.sym` address (a `T` row there would have named the entry), so no label is a
+  source-named loop or branch target. Naming them is a reading of the surrounding code, not a
+  machine fact; none of them is claimed here.
 - **Stack slots the machine code does not settle.** 559 raw `(sp + 0x…)` accesses remain in the
   statements: a slot addressed after a stack pointer change the analysis cannot know statically
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return

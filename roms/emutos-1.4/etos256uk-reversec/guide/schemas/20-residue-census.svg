@@ -41,4 +41,5 @@
 <text x="30" y="468" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Generated names: 246 left (244 sub_ + 2 run_) after 143 run_ heads took their owner&#39;s name</text>
 <text x="30" y="488" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">The 414 of #614: 25 mapped to their source name (_just_draw, _menu_select, _win_blt, _execute, _gr_stilldn …); #622 named 143 continuations, 246 still generated.</text>
 <text x="30" y="506" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">Generated names mark entries the ROM symbol table does not carry; they are real code, just unnamed by the build.</text>
+<text x="30" y="528" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#6b655a" text-anchor="start">The 5 298 branch-target labels all miss a .sym address: no L_ label is a source-named loop or branch target, so they stay generated.</text>
 </svg>
