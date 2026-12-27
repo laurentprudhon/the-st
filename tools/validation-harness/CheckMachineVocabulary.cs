@@ -491,7 +491,7 @@ internal static class MachineVocabularyChecks
         var dataSizes = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["u8"] = 1, ["s8"] = 1, ["u16"] = 2, ["s16"] = 2, ["u32"] = 4, ["s32"] = 4,
-            ["FontHead"] = 90, ["KeyTbl"] = 30, ["Command"] = 20,
+            ["FontHead"] = 90, ["KeyTbl"] = 30, ["Command"] = 20, ["NatFeatCookie"] = 12,
         };
         int pieceCount = 0, namedPieceCount = 0, namedPieceBytes = 0, viewPieceCount = 0, viewPieceBytes = 0;
         foreach (Match pieceMatch in Regex.Matches(declarationsText,
@@ -532,9 +532,14 @@ internal static class MachineVocabularyChecks
         string sourceChardev = File.Exists("roms/emutos-1.4/src/bios/chardev.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/chardev.c") : string.Empty;
         string sourceBlit = File.Exists("roms/emutos-1.4/src/vdi/vdi_blit.S") ? File.ReadAllText("roms/emutos-1.4/src/vdi/vdi_blit.S") : string.Empty;
         string sourceFont = File.Exists("roms/emutos-1.4/src/bios/fnt_st_6x6.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/fnt_st_6x6.c") : string.Empty;
-        bool namedData = pieceCount == 486 && namedPieceCount == 54 && namedPieceBytes == 10759 &&
+        bool namedData = pieceCount == 485 && namedPieceCount == 53 && namedPieceBytes == 10763 &&
                          viewPieceCount == 432 && viewPieceBytes == 73467 &&
                          declarationsText.Contains("struct Command {", StringComparison.Ordinal) &&
+                         declarationsText.Contains("struct NatFeatCookie {", StringComparison.Ordinal) &&
+                         declarationsText.Contains("struct NatFeatCookie _natfeat_cookie @ 0x00E0A552;", StringComparison.Ordinal) &&
+                         !declarationsText.Contains("natfeat_cookie_nfID", StringComparison.Ordinal) &&
+                         !statementsText.Contains("u8 _natfeat_cookie()", StringComparison.Ordinal) &&
+                         statementsText.Contains("pea(_natfeat_cookie)", StringComparison.Ordinal) &&
                          declarationsText.Contains("u16 fnt_st_6x6_dat_table[576] @ 0x00E14A1A;", StringComparison.Ordinal) &&
                          declarationsText.Contains("u16 fnt_st_8x8_dat_table[1024] @ 0x00E14EF6;", StringComparison.Ordinal) &&
                          declarationsText.Contains("u16 fnt_st_8x16_dat_table[2048] @ 0x00E15752;", StringComparison.Ordinal) &&
@@ -548,15 +553,12 @@ internal static class MachineVocabularyChecks
                          declarationsText.Contains("u32 help_wrap[3] @ 0x00E3E532;", StringComparison.Ordinal) &&
                          declarationsText.Contains("u32 reseth @ 0x00E00004;", StringComparison.Ordinal) &&
                          declarationsText.Contains("u32 os_magic @ 0x00E00014;", StringComparison.Ordinal) &&
-                         declarationsText.Contains("u32 natfeat_cookie_nfID @ 0x00E0A556;", StringComparison.Ordinal) &&
-                         declarationsText.Contains("u32 natfeat_cookie_nfCall @ 0x00E0A55A;", StringComparison.Ordinal) &&
-                         statementsText.Contains("natfeat_cookie_nfCall", StringComparison.Ordinal) &&
                          sourceFont.Contains("static const UWORD dat_table[576]", StringComparison.Ordinal) &&
                          sourceChardev.Contains("static LONG (* const bconstat_init[NUM_CHAR_VECS])(void)", StringComparison.Ordinal) &&
                          sourceBlit.Contains("solo_tab:", StringComparison.Ordinal) &&
                          sourceCmdint.Contains("LOCAL const COMMAND cmdtable[] = {", StringComparison.Ordinal);
         Check(namedData,
-            "the #622 sixth pass: the source-named data pieces the symbol table does not carry replace their d_ views (3 font glyph tables, 4 chardev dispatch tables, 3 VDI blit tables, the OS header words, the NatFeat cookie pointers, EmuCON2's cmdtable and 22 help arrays); 54 named pieces / 10 759 bytes, 432 d_ views / 73 467 bytes",
+            "the #622 sixth pass + #654: the source-named data pieces the symbol table does not carry replace their d_ views (3 font glyph tables, 4 chardev dispatch tables, 3 VDI blit tables, the OS header words, the NatFeat cookie record, EmuCON2's cmdtable and 22 help arrays); 53 named pieces / 10 763 bytes, 432 d_ views / 73 467 bytes",
             $"pieces {pieceCount}, named {namedPieceCount} / {namedPieceBytes} B, d_ views {viewPieceCount} / {viewPieceBytes} B");
 
         string guideDirectory = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "guide");

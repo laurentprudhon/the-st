@@ -82,10 +82,21 @@ public static class EmutosRomData
         (FontHeadName, 90),
         (KeyTblName, 30),
         (CommandName, 20),
+        (NatFeatCookieName, 12),
     ];
 
     public const string KeyTblName = "KeyTbl";
     public const string CommandName = "Command";
+    public const string NatFeatCookieName = "NatFeatCookie";
+
+    /// <summary>EmuTOS's native-feature cookie (<c>bios/natfeat.h:16</c>), 12 bytes packed.</summary>
+    public const string NatFeatCookieStructText =
+        "// EmuTOS's native-feature cookie (roms/emutos-1.4/src/bios/natfeat.h:16 NatFeatCookie), 12 bytes\n" +
+        "struct NatFeatCookie {\n" +
+        "  u32 magic;              // +0x00  0x20021021 (bios/natfeat.S:73-76)\n" +
+        "  u32 nfID;               // +0x04  long (*nfID)(const char *): the 0x7300 rts stub\n" +
+        "  u32 nfCall;             // +0x08  long (*nfCall)(long, ...): the 0x7301 rts stub\n" +
+        "};\n";
 
     /// <summary>EmuCON2's command table row (<c>cli/cmdint.c:15</c> <c>COMMAND</c>), 20 bytes packed.</summary>
     public const string CommandStructText =
@@ -149,10 +160,8 @@ public static class EmutosRomData
             "the eight bcostat() handlers by device number: bcostat0, bcostat1, bcostat2, bcostat4, bcostat3, char_dummy x3 (bios/chardev.c:38)"),
         new(0x00E02CD0, 32, "bconout_init", "u32", ReverseCType.U32, 8,
             "the eight bconout() handlers by device number: bconout0..bconout5, charout_dummy x2 (bios/chardev.c:43)"),
-        new(0x00E0A556, 4, "natfeat_cookie_nfID", "u32", ReverseCType.U32, 0,
-            "the nfID word of natfeat_cookie (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l nfID; struct NatFeatCookie, bios/natfeat.h:16)"),
-        new(0x00E0A55A, 4, "natfeat_cookie_nfCall", "u32", ReverseCType.U32, 0,
-            "the nfCall word of natfeat_cookie (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l nfCall; struct NatFeatCookie, bios/natfeat.h:16)"),
+        new(0x00E0A552, 12, "_natfeat_cookie", "struct NatFeatCookie", ReverseCType.StructOf(NatFeatCookieName), 0,
+            "the NatFeat cookie record: magic 0x20021021, nfID and nfCall (the 0x7300 / 0x7301 rts stubs) (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l 0x20021021 / nfID / nfCall; bios/natfeat.h:16 NatFeatCookie)"),
         new(0x00E14A1A, 1152, "fnt_st_6x6_dat_table", "u16", ReverseCType.U16, 576,
             "the 6x6 font's glyph raster: 576 words equal bios/fnt_st_6x6.c:14 static const UWORD dat_table[576]; the 2 bytes after it are the next object's first word"),
         new(0x00E14EF6, 2048, "fnt_st_8x8_dat_table", "u16", ReverseCType.U16, 1024,

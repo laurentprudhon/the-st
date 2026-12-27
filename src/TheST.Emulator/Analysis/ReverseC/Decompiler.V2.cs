@@ -1447,6 +1447,7 @@ public static partial class Decompiler
         {
             declarationsText.Append(EmutosRomData.StructText);
             declarationsText.Append(EmutosRomData.CommandStructText);
+            declarationsText.Append(EmutosRomData.NatFeatCookieStructText);
             declarationsText.Append(EmutosSourceNames.VocabularyText);
         }
 

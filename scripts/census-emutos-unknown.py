@@ -23,8 +23,8 @@ the 256 KB image (`etos256uk.img`), its symbol table (`etos256uk.sym`) and the `
  5. the source-named pieces, each re-verified from the EmuTOS 1.4 source tree: the three font
     glyph tables (`bios/fnt_st_*.c` `dat_table[]`), the four character-handler dispatch tables
     (`bios/chardev.c`), the three VDI blit tables (`vdi/vdi_blit.S`), the two OS header words
-    (`bios/startup.S`), the two NatFeat cookie pointers (`bios/natfeat.S`) and EmuCON2's command
-    table and twenty-two `help_*` arrays (`cli/cmdint.c`);
+    (`bios/startup.S`), the NatFeat cookie record (`bios/natfeat.S`, `bios/natfeat.h`) and
+    EmuCON2's command table and twenty-two `help_*` arrays (`cli/cmdint.c`);
  6. the CFG unknown ranges attributed to their object file (the nearest preceding `<file>.o` row
     of the `.sym`), with the top twelve;
  7. the printable runs of the unknown ranges matched against the source tree (a run is a maximal
@@ -58,7 +58,7 @@ CLI = ROOT / "tools" / "analysis-cli" / "bin" / "Debug" / "net11.0" / "analysis-
 BASE = 0x00E00000
 IMAGE_END = BASE + 262144
 STRUCT_SIZES = {"u8": 1, "u16": 2, "u32": 4, "s8": 1, "s16": 2, "s32": 4,
-                "FontHead": 90, "KeyTbl": 30, "Command": 20}
+                "FontHead": 90, "KeyTbl": 30, "Command": 20, "NatFeatCookie": 12}
 AUTO = re.compile(r"d_[0-9A-F]{8}")
 
 PINNED = {
@@ -67,9 +67,9 @@ PINNED = {
             "reasons": {"not a 68000 instruction": 252,
                         "decodes but is not reached from the entry or a seed": 149,
                         "not an aligned instruction": 38}},
-    "census": {"instructions": 54521, "statements": 54171, "functions": 1283,
-               "codeBytes": 177918, "dataBytes": 84226, "unknownBytes": 82962},
-    "pieces": {"pieces": 486, "extent": 84226, "named": 54, "namedBytes": 10759,
+    "census": {"instructions": 54519, "statements": 54169, "functions": 1282,
+               "codeBytes": 177914, "dataBytes": 84230, "unknownBytes": 82966},
+    "pieces": {"pieces": 485, "extent": 84230, "named": 53, "namedBytes": 10763,
                "views": 432, "viewBytes": 73467, "overlaps": 0},
     "classes": {"other": [297, 69450], "printable": [82, 3908], "zero": [53, 109],
                 "pointer table": [0, 0]},
@@ -78,7 +78,7 @@ PINNED = {
                 "withUnknown": 126, "top12Bytes": 48027},
     "runs": {"runs": 587, "chars": 11224, "unmatched": 196, "sourceFiles": 406},
     "named": {"fontGlyphTables": 3, "fontGlyphBytes": 7296, "fontTails": 3,
-              "chardevTables": 4, "vdiTables": 3, "headerWords": 2, "natfeatWords": 2,
+              "chardevTables": 4, "vdiTables": 3, "headerWords": 2, "natfeatCookies": 1,
               "cmdintHelpArrays": 22, "cmdtableRows": 22, "cmdintBytes": 768},
 }
 
@@ -173,7 +173,7 @@ def main() -> int:
     expect("named data (chardev)", named_checks["chardevTables"], PINNED["named"]["chardevTables"])
     expect("named data (vdi_blit)", named_checks["vdiTables"], PINNED["named"]["vdiTables"])
     expect("named data (header words)", named_checks["headerWords"], PINNED["named"]["headerWords"])
-    expect("named data (natfeat)", named_checks["natfeatWords"], PINNED["named"]["natfeatWords"])
+    expect("named data (natfeat)", named_checks["natfeatCookies"], PINNED["named"]["natfeatCookies"])
     expect("named data (cmdint)", (named_checks["cmdintHelpArrays"], named_checks["cmdtableRows"],
                                    named_checks["cmdintBytes"]),
            (PINNED["named"]["cmdintHelpArrays"], PINNED["named"]["cmdtableRows"],
@@ -183,7 +183,7 @@ def main() -> int:
     print(f"   font glyph tables {named_checks['fontGlyphTables']} "
           f"({named_checks['fontGlyphBytes']} bytes) + {named_checks['fontTails']} two-byte tails; "
           f"chardev {named_checks['chardevTables']} tables; vdi_blit {named_checks['vdiTables']}; "
-          f"header words {named_checks['headerWords']}; natfeat words {named_checks['natfeatWords']}; "
+          f"header words {named_checks['headerWords']}; natfeat cookies {named_checks['natfeatCookies']}; "
           f"cmdint {named_checks['cmdintHelpArrays']} help arrays + cmdtable "
           f"{named_checks['cmdtableRows']} rows ({named_checks['cmdintBytes']} bytes)")
 
@@ -345,7 +345,7 @@ def verify_named_data(image: bytes, symbols) -> dict:
     word = lambda address: struct.unpack(">I", image[address - BASE:address - BASE + 4])[0]
     symbol_at = {name: address for address, _, name in symbols}
     result = {"verified": True, "fontGlyphTables": 0, "fontGlyphBytes": 0, "fontTails": 0,
-              "chardevTables": 0, "vdiTables": 0, "headerWords": 0, "natfeatWords": 0,
+              "chardevTables": 0, "vdiTables": 0, "headerWords": 0, "natfeatCookies": 0,
               "cmdintHelpArrays": 0, "cmdtableRows": 0, "cmdintBytes": 0}
 
     def fail(message: str):
@@ -421,17 +421,25 @@ def verify_named_data(image: bytes, symbols) -> dict:
             continue
         result["vdiTables"] += 1
 
-    # the OS header words (bios/startup.S) and the NatFeat cookie pointers (bios/natfeat.S)
+    # the OS header words (bios/startup.S) and the NatFeat cookie record (bios/natfeat.S, bios/natfeat.h)
     if word(0x00E00004) == symbol_at.get("_main") and word(0x00E00014) == symbol_at.get("_ui_mupb"):
         result["headerWords"] = 2
     else:
         fail("the OS header words reseth/os_magic do not equal _main/_ui_mupb")
+    natfeat_header = (SOURCE / "bios" / "natfeat.h").read_text()
+    cookie_source = re.search(
+        r"long\s+magic;\s*long\s*\(\s*\*\s*nfID\s*\)\s*\(const char \*\);\s*"
+        r"long\s*\(\s*\*\s*nfCall\s*\)\s*\(long ID, \.\.\.\);\s*\}\s*NatFeatCookie;",
+        natfeat_header)
+    cookie_decl = piece_struct_matches(0x00E0A552, "NatFeatCookie", "_natfeat_cookie")
     if word(0x00E0A552) == 0x20021021 and word(0x00E0A556) and word(0x00E0A55A) and \
             image[word(0x00E0A556) - BASE:word(0x00E0A556) - BASE + 4] == bytes.fromhex("73004e75") and \
-            image[word(0x00E0A55A) - BASE:word(0x00E0A55A) - BASE + 4] == bytes.fromhex("73014e75"):
-        result["natfeatWords"] = 2
+            image[word(0x00E0A55A) - BASE:word(0x00E0A55A) - BASE + 4] == bytes.fromhex("73014e75") and \
+            cookie_source and cookie_decl:
+        result["natfeatCookies"] = 1
     else:
-        fail("the NatFeat cookie (0x20021021, nfID 0x7300 rts, nfCall 0x7301 rts) does not match")
+        fail("the NatFeat cookie (struct NatFeatCookie _natfeat_cookie @ 0x00E0A552: magic 0x20021021, "
+             "nfID 0x7300 rts, nfCall 0x7301 rts; bios/natfeat.h NatFeatCookie) does not match")
 
     # EmuCON2's command table and help arrays (cli/cmdint.c)
     cmdint = (SOURCE / "cli" / "cmdint.c").read_text()
@@ -498,6 +506,13 @@ def piece_extent_matches(address: int, extent: int) -> bool:
     """Whether a piece declaration starts at this address with this extent (a two-byte d_ tail)."""
     declarations = json.loads(PROJECT.read_text())["declarations"]
     pattern = re.compile(rf"^u8 d_{address:08X}\[{extent}\] @ 0x{address:08X};$", re.M)
+    return bool(pattern.search(declarations))
+
+
+def piece_struct_matches(address: int, struct_name: str, name: str) -> bool:
+    """Whether the declarations carry `struct <struct_name> <name> @ 0x<address>;` (a 12-byte struct piece)."""
+    declarations = json.loads(PROJECT.read_text())["declarations"]
+    pattern = re.compile(rf"^struct {re.escape(struct_name)} {re.escape(name)} @ 0x{address:08X};", re.M)
     return bool(pattern.search(declarations))
 
 
