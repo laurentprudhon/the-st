@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `10fdda776879fe00cbc5e9bdd473d524c8a7b59748067f3009c51e6f5cc0c8ad` | 3 973 319 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `7b7d3ec1f8a688b9118d4da5e7aff6e2d212606bcae83f8ee32ac860e035aaa1`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 836 683 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `623711c656066ff42a0a8c471295b44b53fc8d32e5425ec3eb926b49ab158d09` | 3 973 004 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `48c9918ddbede64fd59c7f80569f88c1c246d09dd27b819f8bf1f36514124a20`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 836 701 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -84,19 +84,21 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   pointers equal the `.sym` addresses of the handlers in source order), the three VDI blit tables
   `solo_tab[4]`/`frag_tab[32]`/`log_op[16]` (`vdi/vdi_blit.S:1019`, `1031`, `1127`; the pointer
   order follows the labels' definition order), the OS header words `u32 reseth` and `u32 os_magic`
-  (`bios/startup.S:82`, `94`: `_main`, `_ui_mupb`) and the NatFeat cookie pointers
-  `u32 natfeat_cookie_nfID` / `natfeat_cookie_nfCall` (`bios/natfeat.S:73-76`, `0x7300 rts` /
-  `0x7301 rts`), and EmuCON2's `struct Command cmdtable[22]` (`cli/cmdint.c:140`: 21 commands and
+  (`bios/startup.S:82`, `94`: `_main`, `_ui_mupb`) and the NatFeat cookie record
+  `struct NatFeatCookie _natfeat_cookie` (`bios/natfeat.S:73-76`, `bios/natfeat.h:16`: magic
+  `0x20021021` and the two stub pointers `nfID`/`nfCall`; #654 replaced the two `u32` words with
+  the 12-byte struct and stopped the `T` row seeding a bogus two-statement function), and
+  EmuCON2's `struct Command cmdtable[22]` (`cli/cmdint.c:140`: 21 commands and
   the end marker, 20 bytes a row) with its twenty-two `u32 help_*[N]` arrays (`cli/cmdint.c:72-131`:
-  the string addresses and the NULL terminator). The piece census: 486 placed pieces, extent
-  84 226 (= 262 144 − 177 918, 0 overlap, 0 gap) = **54 named** (10 759 B) + **432 `d_` views**
+  the string addresses and the NULL terminator). The piece census: 485 placed pieces, extent
+  84 230 (= 262 144 − 177 914, 0 overlap, 0 gap) = **53 named** (10 763 B) + **432 `d_` views**
   (73 467 B). The `d_` views by content: 297 pieces / 69 450 B mixed code-like or index data,
   82 pieces / 3 908 B printable, 53 pieces / 109 B zero fill, and no in-image pointer table is
   left. 5 298 `L_` branch-target labels stay generated: none sits at a `.sym` address.
   `scripts/census-emutos-unknown.py` prints the census and exits 1 when a pinned number moves.
-- Census: 54 521 instructions (tier 1 25 594, tier 2 28 442, tier 3 485: 90 OS-call sugars over
-  440 instructions and 45 machine idioms over 45) in 54 171 statements and 1 283 recovered function
-  entries; data 84 226 bytes (the complement of the 177 918 code bytes); 82 962 CFG bytes unknown
+- Census: 54 519 instructions (tier 1 25 592, tier 2 28 442, tier 3 485: 90 OS-call sugars over
+  440 instructions and 45 machine idioms over 45) in 54 169 statements and 1 282 recovered function
+  entries; data 84 230 bytes (the complement of the 177 914 code bytes); 82 966 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
   `analysis-cli cfg roms/emutos-1.4/etos256uk.img --base 0x00e00000 --symbols
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).

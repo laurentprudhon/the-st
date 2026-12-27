@@ -332,10 +332,10 @@ internal static class EmutosReversibleChecks
         bool license = filesExist && File.ReadAllBytes(licensePath).AsSpan().SequenceEqual(File.ReadAllBytes("roms/emutos-1.4/LICENSE.txt"));
         bool notice = filesExist && File.ReadAllText(readmePath).Contains("GNU GPL v2", StringComparison.Ordinal) &&
                       File.ReadAllText(readmePath).Contains("EmuTOS", StringComparison.Ordinal);
-        Check(filesExist && projectBytes == 3973319 && gzipBytes == 836683 && license && notice &&
-              projectSha == "10fdda776879fe00cbc5e9bdd473d524c8a7b59748067f3009c51e6f5cc0c8ad" &&
-              gzipSha == "7b7d3ec1f8a688b9118d4da5e7aff6e2d212606bcae83f8ee32ac860e035aaa1",
-            "the shipped artifact exists (project.json 3 973 319 B in the v2 notation, its gzip 836 683 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
+        Check(filesExist && projectBytes == 3973004 && gzipBytes == 836701 && license && notice &&
+              projectSha == "623711c656066ff42a0a8c471295b44b53fc8d32e5425ec3eb926b49ab158d09" &&
+              gzipSha == "48c9918ddbede64fd59c7f80569f88c1c246d09dd27b819f8bf1f36514124a20",
+            "the shipped artifact exists (project.json 3 973 004 B in the v2 notation, its gzip 836 701 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
             $"project.json sha256 {projectSha}, project.json.gz sha256 {gzipSha}, license {license}, notice {notice}");
 
         string verifyOut = RunCli($"compile --verify {projectPath}", out int verifyExit);
@@ -356,7 +356,7 @@ internal static class EmutosReversibleChecks
 
         EmutosProject? shipped = EmutosShipped.ShippedProject;
         Check(shipped is not null && EmutosShipped.LoadError is null && shipped.SourceSha256 == romSha &&
-              shipped.Statements.Length == 54171 && shipped.IsBijection,
+              shipped.Statements.Length == 54169 && shipped.IsBijection,
             "the Emulator assembly carries the compressed project embedded: it loads lazily and matches the ROM's sha256",
             shipped is null ? EmutosShipped.LoadError ?? "no embedded resource" : $"{shipped.Statements.Length} statements, source sha256 {shipped.SourceSha256}");
     }
