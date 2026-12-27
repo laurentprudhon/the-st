@@ -2,8 +2,9 @@
 
 > **Executed and closed 2026-12-27** on `the-st` `origin/main` **`a4381279`** (the merge of PR
 > **#661**, commit `a6e0751f`; parents `cba2dd5e` + `a6e0751f`). Every count below was re-taken on
-> `a4381279` (sources identical to `a6e0751f`), host `7aecd6e9d21c`. This file was the brief for
-> #616 and is now the closing state; the record is `the-st-616-after-second-label-row.md`.
+> `a4381279` (sources identical to `a6e0751f`), host `7aecd6e9d21c`. This file landed as docs merge
+> **`74580a27`** (PR **#663**), above the concurrent #566 merge `31550001`. This file was the brief
+> for #616 and is now the closing state; the record is `the-st-616-after-second-label-row.md`.
 > **#616 is done.**
 
 **In one paragraph.** A label row's store address is the label's own address: the
@@ -27,12 +28,11 @@ directory at the tip (`ls docs/handoffs/the-st-595* docs/handoffs/the-st-597*`) 
 the #595 worktree `/opt/data/the-st-wt/595-register-alias-locals` was already cut off `cba2dd5e`.
 **#597 is a ruling brief** — its first ask is the owner's word on the typed-literal suffix.
 
-The newly filed candidate without a brief yet is **#660** — `guide build` embeds a repeated asset at
-every mention (57 audio URIs over 29 clips, 4 776 672 base64 chars against 2 073 332 for the 29
-unique clips; `GuideBuilder.cs`'s `Asset` cache returns the same resolved string) — guide tooling,
-no machine row. Parallel docs-only alternative: **#475** (this repo's `book/`, 5 stale bus
-sentences). The book chain is the batch `the-st-562-570-the-books-media.md` (#562, #566, #568,
-#570, landed at `b02706c0`), then #567, #576, #577.
+**#566 landed while this sitting worked** (merge `31550001`, commit `73be35d6`): the interactive
+level maps, and with them **#660 is closed** (one data URI per asset: `GuideBuilder.DedupeAssets` +
+`check-guide`'s `asset-unbound` rule). Parallel docs-only alternative: **#475** (this repo's
+`book/`, 5 stale bus sentences). The book chain is the batch `the-st-562-570-the-books-media.md`
+(#562, #568, #570 after #566; landed at `b02706c0`), then #567, #576, #577.
 
 ## 1. what the tree hands you (re-taken on `a4381279` / `the-st-software` `b9c0509`)
 
@@ -59,11 +59,13 @@ the place already holds another name.
   sibling (`the-st-595-register-alias-locals.md`).
 - **#597** — the owner's ruling on the typed-literal suffix (`0x6b` read as 0x06); brief in flight
   (`the-st-597-typed-literal-suffix.md`).
-- **#660** — `guide build` embeds a repeated asset at every mention; newly filed, no brief yet.
+- **#660** — closed by the #566 landing (`31550001`): `GuideBuilder.DedupeAssets` writes a repeated
+  asset's data URI once and `guide check` grades `asset-unbound`.
 - **#475** — `book/` 5 stale bus sentences, docs-only.
-- The book chain: `the-st-562-570-the-books-media.md` (#562, #566, #568, #570), then #567, #576,
-  #577; the #622 item 5 residue (the generated `.rsc` blocks, the unreached code, the 196 unmatched
-  printable runs and the 1 751 in-image longwords in unknown ranges).
+- The book chain: `the-st-562-570-the-books-media.md` (#562, #566, #568, #570; #566 landed at
+  `31550001`), then #567, #576, #577; the #622 item 5 residue (the generated `.rsc` blocks, the
+  unreached code, the 196 unmatched printable runs and the 1 751 in-image longwords in unknown
+  ranges).
 
 ## 3. reading list
 
