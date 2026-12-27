@@ -7,8 +7,9 @@
 > `#588`'s `#599` fix, `#606`, `#604`, `#558`, `#614`, `#559`, `#618`). Graded by `scripts/validate.sh`
 > (`runs/20261227T090358Z`: **3147 ok, 1 FAIL** — `G8` at 12.56 ms of 20.03 against the 11.50 budget,
 > the box's reading at load 2–3; the `volume` row is green, `check-volume` 64 ok). This record and the
-> closing brief are the docs commit above the graded tree; the merge sha lands as a post-merge docs
-> follow-up. `src/TheST.Machine` moves 13 lines on `5bdd144f` (`#588`: `CpuView.cs` 10,
+> closing brief were the docs commit above the graded tree; the merge is `e5dce9c0` (PR #608, on
+> `823979c1`), where the fold pair and `check-volume` 64 ok were re-proved (colour `82335cea… /
+> 8c4f675e… / 1121`, mono `12c25539… / 7ab87ff8… / 1191`). `src/TheST.Machine` moves 13 lines on `5bdd144f` (`#588`: `CpuView.cs` 10,
 > `M68000.Debug.cs` 3 — the debugger's next-instruction view, not the boot): the folds were re-proved
 > on `5bdd144f` (below).
 

@@ -3,7 +3,7 @@
 > **Closing state written 2026-12-26 on the batch branch `334-546-loose-ends` `5bdd144f` (PR #608,
 > host `7aecd6e9d21c`)**: all four tickets are done. The record is
 > `docs/handoffs/the-st-334-546-after-loose-ends.md`. The next ticket is **#603**, briefed in
-> `docs/handoffs/the-st-603-monitor-geometry.md`. The merge sha lands as a post-merge docs follow-up.
+> `docs/handoffs/the-st-603-monitor-geometry.md`. Merged as `e5dce9c0` (PR #608) on `823979c1`; the merged tree's fold pair and `check-volume` 64 ok were re-proved on it.
 
 | ticket | outcome on `5bdd144f` |
 |---|---|
