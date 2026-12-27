@@ -1446,6 +1446,7 @@ public static partial class Decompiler
         if (romData)
         {
             declarationsText.Append(EmutosRomData.StructText);
+            declarationsText.Append(EmutosRomData.CommandStructText);
             declarationsText.Append(EmutosSourceNames.VocabularyText);
         }
 

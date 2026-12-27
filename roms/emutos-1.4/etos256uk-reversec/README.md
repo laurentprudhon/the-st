@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `0eb003f267f6df4515b66a6d921412ba0a0570e761c85ae7d6a479c0bb95616c` | 3 967 055 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `f74034e6b19a00e261dc8c22c62240a2e4bfdf5405bb5b558ea87a558f5c960d`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 835 158 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `10fdda776879fe00cbc5e9bdd473d524c8a7b59748067f3009c51e6f5cc0c8ad` | 3 973 319 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `7b7d3ec1f8a688b9118d4da5e7aff6e2d212606bcae83f8ee32ac860e035aaa1`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 836 683 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -74,6 +74,26 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   `u16 xbios_ent` (142), `u32 xbios_vecs[142]`, and the UK keyboard record `struct KeyTbl
   _keytbl_uk @ 0x00E03F2E` (30 bytes, `bios/ikbd.h`) with its three 128-byte scan-code tables
   `_keytbl_uk_norm`/`_shft`/`_caps` and three 1-byte alternates.
+- The data the source names that the symbol table does not (#622 item 5). `EmutosRomData` carries
+  the objects the EmuTOS 1.4 source defines and the `.sym` has no row for, each verified against
+  the source tree by `scripts/census-emutos-unknown.py`: the three font glyph tables
+  `u16 fnt_st_6x6_dat_table[576]` / `fnt_st_8x8_dat_table[1024]` / `fnt_st_8x16_dat_table[2048]`
+  (`bios/fnt_st_*.c:14 static const UWORD dat_table[]`, word for word; each followed by a two-byte
+  `d_` tail that is the next object's first word), the four character-handler dispatch tables
+  `bconstat_init`/`bconin_init`/`bcostat_init`/`bconout_init[8]` (`bios/chardev.c:30`, the
+  pointers equal the `.sym` addresses of the handlers in source order), the three VDI blit tables
+  `solo_tab[4]`/`frag_tab[32]`/`log_op[16]` (`vdi/vdi_blit.S:1019`, `1031`, `1127`; the pointer
+  order follows the labels' definition order), the OS header words `u32 reseth` and `u32 os_magic`
+  (`bios/startup.S:82`, `94`: `_main`, `_ui_mupb`) and the NatFeat cookie pointers
+  `u32 natfeat_cookie_nfID` / `natfeat_cookie_nfCall` (`bios/natfeat.S:73-76`, `0x7300 rts` /
+  `0x7301 rts`), and EmuCON2's `struct Command cmdtable[22]` (`cli/cmdint.c:140`: 21 commands and
+  the end marker, 20 bytes a row) with its twenty-two `u32 help_*[N]` arrays (`cli/cmdint.c:72-131`:
+  the string addresses and the NULL terminator). The piece census: 486 placed pieces, extent
+  84 226 (= 262 144 − 177 918, 0 overlap, 0 gap) = **54 named** (10 759 B) + **432 `d_` views**
+  (73 467 B). The `d_` views by content: 297 pieces / 69 450 B mixed code-like or index data,
+  82 pieces / 3 908 B printable, 53 pieces / 109 B zero fill, and no in-image pointer table is
+  left. 5 298 `L_` branch-target labels stay generated: none sits at a `.sym` address.
+  `scripts/census-emutos-unknown.py` prints the census and exits 1 when a pinned number moves.
 - Census: 54 521 instructions (tier 1 25 594, tier 2 28 442, tier 3 485: 90 OS-call sugars over
   440 instructions and 45 machine idioms over 45) in 54 171 statements and 1 283 recovered function
   entries; data 84 226 bytes (the complement of the 177 918 code bytes); 82 962 CFG bytes unknown
@@ -142,7 +162,12 @@ and `check-machine-vocabulary` grades it against the source tree. The decompile 
 `guide/` (the 22 SVG diagrams in `guide/schemas/` included) are documentation and the gate, not generated.
 `scripts/check-emutos-continuations.py` is the continuation witness over `project.json`: it prints
 the 143 `<owner>_cont` heads with the branch sites that prove their owner and the 2 shared `run_`
-tails, exiting 1 on any unowned continuation.
+tails, exiting 1 on any unowned continuation. `scripts/census-emutos-unknown.py` is the residue
+census: the CFG's unknown ranges by reason, the piece census and the content classes of the `d_`
+views, the source-named pieces re-read from the EmuTOS source tree, the ranges attributed to their
+object file, the printable runs matched against the source (587 runs of >= 6 printable bytes in the
+unknown ranges, 196 matching nothing in the 406 `.c`/`.h`/`.S`/`.rsc` files) and the label counts —
+each number pinned, exit 1 on drift.
 
 The debugger resolves a PC through this project with the seam's `debug-emutos` projection
 (`design/analysis-toolchain.md` §8): `{"function":…, "line":…, "address":…, "statement":…}` — one address per statement and one line per statement, the line in

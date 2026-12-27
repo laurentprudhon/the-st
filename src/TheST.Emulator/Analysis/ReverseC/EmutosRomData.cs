@@ -81,9 +81,23 @@ public static class EmutosRomData
     [
         (FontHeadName, 90),
         (KeyTblName, 30),
+        (CommandName, 20),
     ];
 
     public const string KeyTblName = "KeyTbl";
+    public const string CommandName = "Command";
+
+    /// <summary>EmuCON2's command table row (<c>cli/cmdint.c:15</c> <c>COMMAND</c>), 20 bytes packed.</summary>
+    public const string CommandStructText =
+        "// EmuCON2's builtin command table row (cli/cmdint.c:15 typedef struct { ... } COMMAND), 20 bytes\n" +
+        "struct Command {\n" +
+        "  u32 name;               // +0x00  const char *name\n" +
+        "  u32 synonym;            // +0x04  const char *synonym\n" +
+        "  u16 minargs;            // +0x08  WORD minargs\n" +
+        "  u16 maxargs;            // +0x0A  WORD maxargs\n" +
+        "  u32 func;               // +0x0C  FUNC *func\n" +
+        "  u32 help;               // +0x10  const char * const *help\n" +
+        "};\n";
 
     public static readonly ImmutableArray<EmutosRomDataObject> Objects =
     [
@@ -121,6 +135,82 @@ public static class EmutosRomData
             "alternate layout table, empty in the UK layout (bios/keyb_uk.h:76)"),
         new(0x00E040CE, 1, "_keytbl_uk_altcaps", "u8", ReverseCType.U8, 1,
             "alternate layout table, empty in the UK layout (bios/keyb_uk.h:80)"),
+        // #622 item 5: the data the EmuTOS 1.4 source names that the symbol table does not
+        // (static arrays, header words, dispatch and help tables), each verified against the source.
+        new(0x00E00004, 4, "reseth", "u32", ReverseCType.U32, 0,
+            "the OS header's reset handler word, _main (bios/startup.S:82 reseth: .dc.l _main)"),
+        new(0x00E00014, 4, "os_magic", "u32", ReverseCType.U32, 0,
+            "the OS header's GEM_MUPB word, _ui_mupb (bios/startup.S:94 os_magic: .dc.l _ui_mupb)"),
+        new(0x00E02C70, 32, "bconstat_init", "u32", ReverseCType.U32, 8,
+            "the eight bconstat() handlers by device number: char_dummy, bconstat1, bconstat2, bconstat3, char_dummy x4 (bios/chardev.c:30 static LONG (* const bconstat_init[8])(void))"),
+        new(0x00E02C90, 32, "bconin_init", "u32", ReverseCType.U32, 8,
+            "the eight bconin() handlers by device number: bconin0, bconin1, bconin2, bconin3, char_dummy x4 (bios/chardev.c:34)"),
+        new(0x00E02CB0, 32, "bcostat_init", "u32", ReverseCType.U32, 8,
+            "the eight bcostat() handlers by device number: bcostat0, bcostat1, bcostat2, bcostat4, bcostat3, char_dummy x3 (bios/chardev.c:38)"),
+        new(0x00E02CD0, 32, "bconout_init", "u32", ReverseCType.U32, 8,
+            "the eight bconout() handlers by device number: bconout0..bconout5, charout_dummy x2 (bios/chardev.c:43)"),
+        new(0x00E0A556, 4, "natfeat_cookie_nfID", "u32", ReverseCType.U32, 0,
+            "the nfID word of natfeat_cookie (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l nfID; struct NatFeatCookie, bios/natfeat.h:16)"),
+        new(0x00E0A55A, 4, "natfeat_cookie_nfCall", "u32", ReverseCType.U32, 0,
+            "the nfCall word of natfeat_cookie (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l nfCall; struct NatFeatCookie, bios/natfeat.h:16)"),
+        new(0x00E14A1A, 1152, "fnt_st_6x6_dat_table", "u16", ReverseCType.U16, 576,
+            "the 6x6 font's glyph raster: 576 words equal bios/fnt_st_6x6.c:14 static const UWORD dat_table[576]; the 2 bytes after it are the next object's first word"),
+        new(0x00E14EF6, 2048, "fnt_st_8x8_dat_table", "u16", ReverseCType.U16, 1024,
+            "the 8x8 font's glyph raster: 1 024 words equal bios/fnt_st_8x8.c:14 dat_table[]; the 2 bytes after it are the next object's first word"),
+        new(0x00E15752, 4096, "fnt_st_8x16_dat_table", "u16", ReverseCType.U16, 2048,
+            "the 8x16 font's glyph raster: 2 048 words equal bios/fnt_st_8x16.c:14 dat_table[]; the 2 bytes after it are the next object's first word"),
+        new(0x00E1DF7C, 16, "solo_tab", "u32", ReverseCType.U32, 4,
+            "the four solo-fringe routines: f0_left, f0_right, f0_right, f0_left (vdi/vdi_blit.S:1019-1024 solo_tab)"),
+        new(0x00E1DF8C, 128, "frag_tab", "u32", ReverseCType.U32, 32,
+            "the sixteen fringe/fill routine pairs (vdi/vdi_blit.S:1031-1052 frag_tab: 16 .dc.l pairs)"),
+        new(0x00E1E09A, 64, "log_op", "u32", ReverseCType.U32, 16,
+            "the sixteen logical-operation routines mode_00..mode_15 (vdi/vdi_blit.S:1127-1129 log_op)"),
+        new(0x00E3DC1A, 440, "cmdtable", "struct Command", ReverseCType.StructOf(CommandName), 22,
+            "the EmuCON2 builtin command table: 21 commands and the end marker, 22 x 20 bytes (cli/cmdint.c:140 LOCAL const COMMAND cmdtable[])"),
+        new(0x00E3DE5A, 16, "help_edit", "u32", ReverseCType.U32, 4,
+            "help_edit[]: 3 string addresses and the NULL terminator (cli/cmdint.c:131)"),
+        new(0x00E3DEA0, 12, "help_cat", "u32", ReverseCType.U32, 3,
+            "help_cat[]: 2 string addresses and the NULL terminator (cli/cmdint.c:72)"),
+        new(0x00E3DEF4, 16, "help_cd", "u32", ReverseCType.U32, 4,
+            "help_cd[]: 3 string addresses and the NULL terminator (cli/cmdint.c:74)"),
+        new(0x00E3DF86, 20, "help_chmod", "u32", ReverseCType.U32, 5,
+            "help_chmod[]: 4 string addresses and the NULL terminator (cli/cmdint.c:77)"),
+        new(0x00E3DFA8, 12, "help_cls", "u32", ReverseCType.U32, 3,
+            "help_cls[]: 2 string addresses and the NULL terminator (cli/cmdint.c:81)"),
+        new(0x00E3E030, 20, "help_cp", "u32", ReverseCType.U32, 5,
+            "help_cp[]: 4 string addresses and the NULL terminator (cli/cmdint.c:83)"),
+        new(0x00E3E096, 16, "help_echo", "u32", ReverseCType.U32, 4,
+            "help_echo[]: 3 string addresses and the NULL terminator (cli/cmdint.c:87)"),
+        new(0x00E3E0B4, 12, "help_exit", "u32", ReverseCType.U32, 3,
+            "help_exit[]: 2 string addresses and the NULL terminator (cli/cmdint.c:90)"),
+        new(0x00E3E146, 20, "help_help", "u32", ReverseCType.U32, 5,
+            "help_help[]: 4 string addresses and the NULL terminator (cli/cmdint.c:92)"),
+        new(0x00E3E1AA, 16, "help_ls", "u32", ReverseCType.U32, 4,
+            "help_ls[]: 3 string addresses and the NULL terminator (cli/cmdint.c:96)"),
+        new(0x00E3E1D2, 12, "help_mkdir", "u32", ReverseCType.U32, 3,
+            "help_mkdir[]: 2 string addresses and the NULL terminator (cli/cmdint.c:99)"),
+        new(0x00E3E278, 20, "help_mode", "u32", ReverseCType.U32, 5,
+            "help_mode[]: 4 string addresses and the NULL terminator (cli/cmdint.c:101)"),
+        new(0x00E3E2D4, 16, "help_more", "u32", ReverseCType.U32, 4,
+            "help_more[]: 3 string addresses and the NULL terminator (cli/cmdint.c:105)"),
+        new(0x00E3E336, 16, "help_mv", "u32", ReverseCType.U32, 4,
+            "help_mv[]: 3 string addresses and the NULL terminator (cli/cmdint.c:108)"),
+        new(0x00E3E39A, 16, "help_path", "u32", ReverseCType.U32, 4,
+            "help_path[]: 3 string addresses and the NULL terminator (cli/cmdint.c:111)"),
+        new(0x00E3E3CE, 12, "help_pwd", "u32", ReverseCType.U32, 3,
+            "help_pwd[]: 2 string addresses and the NULL terminator (cli/cmdint.c:114)"),
+        new(0x00E3E40C, 12, "help_ren", "u32", ReverseCType.U32, 3,
+            "help_ren[]: 2 string addresses and the NULL terminator (cli/cmdint.c:116)"),
+        new(0x00E3E46E, 16, "help_rm", "u32", ReverseCType.U32, 4,
+            "help_rm[]: 3 string addresses and the NULL terminator (cli/cmdint.c:118)"),
+        new(0x00E3E496, 12, "help_rmdir", "u32", ReverseCType.U32, 3,
+            "help_rmdir[]: 2 string addresses and the NULL terminator (cli/cmdint.c:121)"),
+        new(0x00E3E4D4, 12, "help_show", "u32", ReverseCType.U32, 3,
+            "help_show[]: 2 string addresses and the NULL terminator (cli/cmdint.c:123)"),
+        new(0x00E3E4F8, 12, "help_version", "u32", ReverseCType.U32, 3,
+            "help_version[]: 2 string addresses and the NULL terminator (cli/cmdint.c:125)"),
+        new(0x00E3E532, 12, "help_wrap", "u32", ReverseCType.U32, 3,
+            "help_wrap[]: 2 string addresses and the NULL terminator (cli/cmdint.c:127)"),
     ];
 
     static readonly HashSet<uint> DataSymbolAddresses = Objects.Select(item => item.Address).ToHashSet();

@@ -487,6 +487,78 @@ internal static class MachineVocabularyChecks
             "the source-derived table agrees with the EmuTOS 1.4 source tree (mfp.c mfpint(WORD num, LONG vector), umem.c xmalloc(long amount), gemsuper.c super(WORD cx, AESPB *pcrys_blk), cookie.h COOKIE_CPU, ikbd.h struct keytbl)",
             $"mfp {sourceMfp.Length} B, umem {sourceUmem.Length} B, gemsuper {sourceSuper.Length} B, cookie {sourceCookie.Length} B, ikbd {sourceIkbd.Length} B, parameter rows {EmutosSourceNames.Parameters.Length}");
 
+        // #622 item 5: the source-named data pieces the symbol table does not carry (the sixth pass)
+        var dataSizes = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["u8"] = 1, ["s8"] = 1, ["u16"] = 2, ["s16"] = 2, ["u32"] = 4, ["s32"] = 4,
+            ["FontHead"] = 90, ["KeyTbl"] = 30, ["Command"] = 20,
+        };
+        int pieceCount = 0, namedPieceCount = 0, namedPieceBytes = 0, viewPieceCount = 0, viewPieceBytes = 0;
+        foreach (Match pieceMatch in Regex.Matches(declarationsText,
+                     @"^(?:struct (?<struct>\w+)|(?<plain>\w+))\s+(?<name>\w+)(?:\[(?<count>\d+)\])?\s*@\s*0x(?<address>[0-9A-F]{8});",
+                     RegexOptions.Multiline))
+        {
+            string typeName = pieceMatch.Groups["struct"].Success
+                ? pieceMatch.Groups["struct"].Value
+                : pieceMatch.Groups["plain"].Value;
+            if (!dataSizes.TryGetValue(typeName, out int elementSize))
+            {
+                continue;
+            }
+            uint address = uint.Parse(pieceMatch.Groups["address"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            if (address < 0x00E00000 || address >= 0x00E40000)
+            {
+                continue;
+            }
+            int count = pieceMatch.Groups["count"].Success
+                ? int.Parse(pieceMatch.Groups["count"].Value, CultureInfo.InvariantCulture)
+                : 1;
+            int extent = elementSize * count;
+            pieceCount++;
+            string pieceName = pieceMatch.Groups["name"].Value;
+            if (pieceName.StartsWith("d_", StringComparison.Ordinal) && pieceName.Length == 10)
+            {
+                viewPieceCount++;
+                viewPieceBytes += extent;
+            }
+            else
+            {
+                namedPieceCount++;
+                namedPieceBytes += extent;
+            }
+        }
+
+        string sourceCmdint = File.Exists("roms/emutos-1.4/src/cli/cmdint.c") ? File.ReadAllText("roms/emutos-1.4/src/cli/cmdint.c") : string.Empty;
+        string sourceChardev = File.Exists("roms/emutos-1.4/src/bios/chardev.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/chardev.c") : string.Empty;
+        string sourceBlit = File.Exists("roms/emutos-1.4/src/vdi/vdi_blit.S") ? File.ReadAllText("roms/emutos-1.4/src/vdi/vdi_blit.S") : string.Empty;
+        string sourceFont = File.Exists("roms/emutos-1.4/src/bios/fnt_st_6x6.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/fnt_st_6x6.c") : string.Empty;
+        bool namedData = pieceCount == 486 && namedPieceCount == 54 && namedPieceBytes == 10759 &&
+                         viewPieceCount == 432 && viewPieceBytes == 73467 &&
+                         declarationsText.Contains("struct Command {", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u16 fnt_st_6x6_dat_table[576] @ 0x00E14A1A;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u16 fnt_st_8x8_dat_table[1024] @ 0x00E14EF6;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u16 fnt_st_8x16_dat_table[2048] @ 0x00E15752;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 bconstat_init[8] @ 0x00E02C70;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 bconout_init[8] @ 0x00E02CD0;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 solo_tab[4] @ 0x00E1DF7C;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 frag_tab[32] @ 0x00E1DF8C;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 log_op[16] @ 0x00E1E09A;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("struct Command cmdtable[22] @ 0x00E3DC1A;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 help_cat[3] @ 0x00E3DEA0;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 help_wrap[3] @ 0x00E3E532;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 reseth @ 0x00E00004;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 os_magic @ 0x00E00014;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 natfeat_cookie_nfID @ 0x00E0A556;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("u32 natfeat_cookie_nfCall @ 0x00E0A55A;", StringComparison.Ordinal) &&
+                         statementsText.Contains("natfeat_cookie_nfCall", StringComparison.Ordinal) &&
+                         sourceFont.Contains("static const UWORD dat_table[576]", StringComparison.Ordinal) &&
+                         sourceChardev.Contains("static LONG (* const bconstat_init[NUM_CHAR_VECS])(void)", StringComparison.Ordinal) &&
+                         sourceBlit.Contains("solo_tab:", StringComparison.Ordinal) &&
+                         sourceCmdint.Contains("LOCAL const COMMAND cmdtable[] = {", StringComparison.Ordinal);
+        Check(namedData,
+            "the #622 sixth pass: the source-named data pieces the symbol table does not carry replace their d_ views (3 font glyph tables, 4 chardev dispatch tables, 3 VDI blit tables, the OS header words, the NatFeat cookie pointers, EmuCON2's cmdtable and 22 help arrays); 54 named pieces / 10 759 bytes, 432 d_ views / 73 467 bytes",
+            $"pieces {pieceCount}, named {namedPieceCount} / {namedPieceBytes} B, d_ views {viewPieceCount} / {viewPieceBytes} B");
+
         string guideDirectory = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "guide");
         CitationReport guide = Directory.Exists(guideDirectory)
             ? GuideCitations.Check(guideDirectory, new[] { projectPath }, null, Array.Empty<string>())
