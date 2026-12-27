@@ -1,0 +1,112 @@
+# #620 — after: a field or element plus a constant displacement is an address term
+
+> **Executed and closed 2026-12-27** on `origin/main` **`2c329aba`** (the merge of PR **#656**; parents
+> `1513fe77` + `c013eea5`), host `7aecd6e9d21c`. Ticket **#620**, one sitting, tooling-only. Base
+> `1513fe77` (the #654 closing brief and #620's brief); branch `620-field-plus-constant`, worktree
+> `/opt/data/the-st-wt/620-field-plus-constant`; code commit **`c013eea5`** and the merge `2c329aba`.
+> The `the-st-software` half is its own PR **#34**, merged as **`1371f3ce`** (commit `f3e63eb`, branch
+> `620-field-plus-constant` in `/opt/data/the-st-wt/620-field-plus-constant-software`). This record,
+> the closing brief and #612's brief land in the docs commit above the merge. The graded sources are
+> `c013eea5`'s (`git diff c013eea5 2c329aba --stat` empty: the merge brought no other file).
+
+**Verdict: met.** `Lowerer.ResolveAddress`'s sum loop now accepts a struct field, arrow field or array
+element as an address term beside a constant displacement: `*(u8*)(entity_array[1].y + 1)` lowers to
+the flat form's own words (`1839 0003 C341` read for d4, `13C4 0003 C341` write; the fixture's d0b
+forms are `1039` / `13C0`), a pointer in an address register takes the displacement in `d16(An)`
+(`p->b + 1` is `3(a0)`), an array element folds the same way, and a negative displacement is the same
+arithmetic (`things[1].c - 1` equals `things[1].b + 1`). The six body sites in `the-st-software` spell
+the field and `./verify` is `equal: true`. The emitter is untouched and the EmuTOS artifact is unmoved.
+
+## Commits
+
+- **`c013eea5` — reverse-c: accept a field or element plus a constant displacement in an address term
+  (#620).** `Lowerer.cs` `ResolveAddress`: the sum loop resolves an `RMember`/`RArrow`/`RIndex` term
+  through the same `ResolveFieldOperand`/`ResolveIndexedOperand` the top-level path uses and folds
+  the rest of the sum's constant into the operand through `AddOffset` (so the mode is the flat form's:
+  `abs.l`, `d16(An)`, `d8(An,Xn)`). A second field/element term, a minus sign on it, or a base
+  register, index or `pc` beside it is refused by name
+  (`a field or element address term takes only a constant displacement (no base register, index or pc)`).
+  `CheckReverseC.cs` section 12: the `fieldOffsetReport` fixture and six refusal rows.
+- **`2c329aba` — Merge #620** (PR #656); `git diff --stat c013eea5 2c329aba` empty.
+- **`f3e63eb` / `1371f3ce` — `the-st-software`**: `revivals/rick-dangerous/project/body/src/statements.c`
+  lines 3296, 3299, 3336, 3339, 3346, 3349 (0x3DDE8, 0x3DE88, 0x3DEBA writes; 0x3DDDA, 0x3DE7A,
+  0x3DEAC reads) rewritten from `*(u8*)0x0003C341` to `*(u8*)(entity_array[1].y + 1)`.
+
+## Witnesses
+
+| witness | before | after |
+|---|---|---|
+| `check-reversec` | 155 `ok` | **156 `ok`**, PASS (one fixture row; the refusal rows live in the one refusal check) |
+| red proof: `git stash push -- src/.../Lowerer.cs`, rebuild harness, `check-reversec` | — | 154 `ok`, `FAIL  a field or element plus a constant is an address term (#620)` with `unsupported term in an address expression`; `git stash pop`, rebuild → 156 `ok` PASS |
+| the flat form's words, measured on the body (`compile --verify`) | `d4 = *(u8*)0x0003C341;` → `expected 1839 0003 C341` | `d4 = *(u8*)(entity_array[1].y + 1);` → `equal: true` (same `1839 0003 C341`; probe with `- 1` read `1839 0003 C33F`) |
+| the body's six sites | `*(u8*)0x0003C341` ×6 | `*(u8*)(entity_array[1].y + 1)` ×6; `./verify` `equal: true` |
+| `the-st-software` other projects with the #620 CLI | — | body, unpacked, rickdat, rickprg all `./verify` `equal: true`, exit 0 |
+| `check-lowering-table` / `check-citations` | 17 / 15 `ok` | 17 / 15 `ok` |
+| `check-emutos-reversible` / `check-emutos-step` | 18 / 18 `ok` | 18 / 18 `ok` |
+| `check-machine-vocabulary` / `check-st-calls` | 21 / 48 `ok` | 21 / 48 `ok` |
+| `scripts/census-emutos-unknown.py` / `check-emutos-continuations.py` / `check-layers.sh` | PASS / PASS / PASS | PASS / PASS / PASS |
+| EmuTOS artifact | `project.json` 3 973 004 B `623711c6…`, `.gz` 836 701 B `48c9918d…` | unmoved: `git diff --exit-code roms/emutos-1.4/etos256uk-reversec` empty (check-emutos-reversible regenerated it byte-identical) |
+| `src/TheST.Machine` | — | `git diff --exit-code --stat 1513fe77 2c329aba -- src/TheST.Machine` empty |
+| builds | — | Debug and Release, solution + harness project: 0 errors |
+
+**The sharpest proof** is the fixture's hand-encoded words: the field form and the flat form lower to
+the same six bytes per statement (`1039`/`13C0` for the fixture's d0b; `1839`/`13C4` in the body),
+verified by `RoundTrip.Verify` byte for byte, and the same row is red when the grammar change is
+reverted. Refs are quoted from `c013eea5`'s runs; the merge's tree is identical.
+
+No bless is owed: the pair does not move — this is a compiler-only change (`src/TheST.Machine`
+untouched, the EmuTOS artifact regenerated byte-identical). Tooling-only, so `scripts/validate.sh`
+was not run end to end (owner's ruling: work that only adds tooling does not re-execute the machine's
+gates).
+
+## Beside the ticket
+
+- **Fixed in `c013eea5`**: the two mixed-term refusals are named (`a field or element address term
+  takes only a constant displacement (no base register, index or pc)`; a second field/element term
+  `an address expression takes one field or element term, with a plus sign`), so a sum cannot silently
+  drop a base.
+- **Recorded, not a code change**: the displacement is a **byte** offset whatever the literal's own
+  width suffix (`things[1].b + 1w` still adds one byte), the rule pointer arithmetic already uses
+  (`p + 0x50`).
+- **Swept the ticket's filing-day messages**: they are stale — `map_tiles_ptr = tiles_level_a;` now
+  refuses with `array 'tiles_level_a' needs an index` where #612 quoted `'tiles_level_a' is not a
+  register, a constant or a non-constant expression` (see #612's brief, re-taken).
+- **Not touched**: `Decompiler*.cs` (no emitter change), `design/analysis-toolchain.md` (§5.5 needs no
+  new spelling — the form is an instance of the address-term grammar), `scripts/validate.sh`.
+- **Observed, no action**: #597's witness (`rickprg/verify` red) does not reproduce on `1371f3ce`
+  (`equal: true`); its last comment already records that the collision no longer bites any shipped
+  project and leaves the suffix spelling to the owner's ruling.
+- Nothing filed: no defect found outside the ticket.
+
+## Traps that turned out to be real
+
+1. **The refusal fragments in the list must be the tree's current messages, not the ticket's prose.**
+   `d0b = *(u8*)(d0w.y + 1)` refuses with `a field access needs a struct, found 'u16'`;
+   `struct Empty { };` is a *parse* refusal `struct 'Empty' has no fields` (not the placement's
+   `has no size`). Read them from a run before writing the expected string.
+2. **`abs.l` has no range refusal.** On an absolute base, `things[1].y + 40000` compiles — it is just
+   another 32-bit address. The `d16` and `d8` range refusals belong to register-based operands:
+   `e->y + 40000` → `the displacement 40002 is outside -32768..32767`; `p->data[i] + 200` →
+   `the indexed displacement 200 is outside -128..127`. Pin the ranges on register forms.
+3. **The fixture's arithmetic is the struct's own offsets**: `Thing { u16 a; u16 b; u16 c; u16 d; }`
+   has `b` at +2 and `c` at +4, so in element 1 (8 bytes each) `things[1].b + 1` and
+   `things[1].c - 1` both land at `base + 11`, not `base + 9`. `Mini`'s data follows the text
+   directly: 17 words = 34 bytes of text, so the placed array starts at `V2Base + 28 + 34` and the
+   second piece after its 16 bytes.
+
+## Bar as it now stands
+
+`check-reversec` **156** `ok`, `check-lowering-table` 17, `check-citations` 15,
+`check-emutos-reversible` 18, `check-emutos-step` 18, `check-machine-vocabulary` 21,
+`check-st-calls` 48; `scripts/census-emutos-unknown.py` PASS, `scripts/check-emutos-continuations.py`
+PASS, `scripts/check-layers.sh` PASS; Debug and Release build 0 errors; `src/TheST.Machine` untouched;
+EmuTOS artifact `project.json` 3 973 004 B `623711c6…` / `.gz` 836 701 B `48c9918d…`, unmoved;
+`scripts/validate.sh` not run end to end (tooling-only).
+
+## Files
+
+- `src/TheST.Emulator/Analysis/ReverseC/Lowerer.cs` (`ResolveAddress`)
+- `tools/validation-harness/CheckReverseC.cs` (section 12: `fieldOffsetReport`, six refusal rows)
+- `the-st-software`: `revivals/rick-dangerous/project/body/src/statements.c` (six sites)
+- this record, `docs/handoffs/the-st-620-field-plus-constant.md` (rewritten as the closing state),
+  `docs/handoffs/the-st-612-data-symbol-operand.md` (#612's brief)

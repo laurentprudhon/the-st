@@ -1,138 +1,82 @@
-# #620 — a struct field plus a constant in an address term (the low byte of a word field)
+# #620 — closing state: a field or element plus a constant displacement is an address term
 
-> **Brief for the next sitting.** Written 2026-12-27 on host `7aecd6e9d21c`; every number below was
-> re-taken on `origin/main` `4d4804de` (the merge of #654's PR #655; this file lands above it with
-> #654's record and closing brief). Ticket **#620** is open, filed from the N4 naming pass (`#560`);
-> its body carries the measurement. The `the-st-software` tree referenced below is at `e691da0` (its
-> own `origin/main`). #654 and the EmuTOS sixth pass are already in.
+> **Executed and closed 2026-12-27** on `the-st` `origin/main` **`2c329aba`** (the merge of PR **#656**,
+> commit `c013eea5`; parents `1513fe77` + `c013eea5`). The `the-st-software` half is PR **#34**, merged
+> as **`1371f3ce`** (commit `f3e63eb`). Every count below was re-taken on `2c329aba` (sources identical
+> to `c013eea5`), host `7aecd6e9d21c`. This file was the brief for #620 and is now the closing state;
+> the record is `the-st-620-after-field-plus-constant.md`. **#620 is done.**
+
+**In one paragraph.** `Lowerer.ResolveAddress`'s sum loop accepts a struct field, arrow field or array
+element as an address term beside a constant displacement: the term resolves through the same
+`ResolveFieldOperand`/`ResolveIndexedOperand` the bare form uses and the constant folds into the
+operand through `AddOffset`. So `*(u8*)(entity_array[1].y + 1)` lowers to the flat form's own words
+(`1839 0003 C341` read for d4, `13C4 0003 C341` write; `1039`/`13C0` for d0b), `p->b + 1` to
+`3(a0)` (`1028 0003`/`1140 0003`), `bytes[1] + 1` to `abs.l`, and `things[1].c - 1` to the same byte
+as `things[1].b + 1`. The six body sites in `the-st-software` spell the field and `./verify` is
+`equal: true`. No emitter change; the EmuTOS artifact is unmoved and `src/TheST.Machine` untouched.
 
 ## Next ticket
 
-**#620 — the address-term grammar has no "field plus a constant" form.** `*(u8*)0x0003C341` (the low
-byte of `Entity.y`) stands at six statements in `player_update_handler` because the v2 notation
-accepts a struct field as an address (`*(u8*)entity_array[1].y_fraction`) and a symbol plus a
-constant (`*(u16*)(score_digits + 2)`) but refuses the two together:
-`d4 = *(u8*)(entity_array[1].y + 1);` → `statements.c:3296: unsupported term in an address
-expression`. Re-proved on `4d4804de` (see §0).
+**#612 — three spellings that name a declared object in a value or address position.** Its brief is
+`the-st-612-data-symbol-operand.md` (written by this sitting). Re-proved on `2c329aba` against the
+body project (`the-st-software` `1371f3ce`):
 
-## 0. the one thing first
+- `map_tiles_ptr = tiles_level_a;` (and `(u32)tiles_level_a`) → `statements.c:1528: array
+  'tiles_level_a' needs an index`; the four literal stores stand at statements.c 1528, 1529, 1532,
+  1533 (`0x0000EC0A`, `0x0003BB0A`, `0x00010C0A`, `0x0003BC0A`);
+- `sr = a1 >= entity_array[9].type;` → compiles and lowers **wrong words**: `expected B3FC 0003 C59A,
+  actual B2F9 0003 C59A` (memory compare instead of `cmpa.l #imm`); `sr = a1 >= entity_array[9];` →
+  `element type 'struct Entity' is 76 bytes — not a byte, word or long`; the literal spellings stand at
+  lines 1290, 1299, 1345, 5026;
+- `lea(screen_row + 0x500, screen_row);` → `statements.c:1821: lea needs an address register (a0..a6
+  or sp)`; `screen_row` is the bound pointer `u8* screen_row @ a1` of `draw_tilemap`, the statement
+  stands as `lea(a1 + 0x0500, a1);` at 1821 (0x3B9B0) and 2922 (0x3D304).
 
-```sh
-export TMPDIR=/opt/data/cache/scratch-620; mkdir -p "$TMPDIR"
-export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH \
-       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-git -C /opt/data/the-st fetch -q origin
-git -C /opt/data/the-st worktree add -b 620-field-plus-constant /opt/data/the-st-wt/620-field-plus-constant origin/main
-cd /opt/data/the-st-wt/620-field-plus-constant
-ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
-bash scripts/fetch-m68000-microcode.sh | tail -1     # pin 26f21525 … -> research/vendor/m68000 (none of the readings below reads it)
-dotnet build TheST.sln -c Debug -v q -nologo | tail -3          # Build succeeded.
-dotnet build tools/validation-harness/validation-harness.csproj -c Debug -v q -nologo | tail -2  # 0 Error(s)
-H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-CLI="$PWD/tools/analysis-cli/bin/Debug/net11.0/analysis-cli"
-for c in check-reversec check-lowering-table check-citations; do
-    printf '%-22s %s ok\n' "$c" "$($H $c | grep -cE '^ *ok ' || true)"
-done                                                       # 155 / 17 / 15 ok
-# the premise, on a scratch copy of the the-st-software body project:
-rm -rf "$TMPDIR/body" && cp -a /opt/data/the-st-software/revivals/rick-dangerous/project/body "$TMPDIR/body"
-cd "$TMPDIR/body" && ANALYSIS_CLI="$CLI" ./verify | grep -o '"equal":[a-z]*'   # "equal":true
-# change line 3296 `d4 = *(u8*)0x0003C341;` to `d4 = *(u8*)(entity_array[1].y + 1);`
-# and re-run: ./verify exits 1 with
-#   statements.c:3296: unsupported term in an address expression
-```
+The parallel alternatives are unchanged: the guide track in `the-st-software` — **#566** (interactive
+maps, follows #574), then #567, #568, #570, #562, #576, #577 — and **#475** (this repo's `book/`, 5
+stale bus sentences, docs-only). **#597** needs the owner's ruling on the typed-literal suffix (its
+witness no longer reproduces: all four `the-st-software` projects verify `equal: true`). **#595**
+(emitter register-alias locals) and **#616** (a second label in one function cannot carry a store
+row) are open without briefs.
 
-The scratch copy is never committed; the `the-st-software` clone is only read (`cp -a`).
-
-## 1. what the tree hands you (readings on `4d4804de` / `the-st-software` `e691da0`)
+## 1. what the tree hands you (re-taken on `2c329aba` / `the-st-software` `1371f3ce`)
 
 | bullet | the tree today |
 |---|---|
-| the six sites | `/opt/data/the-st-software/revivals/rick-dangerous/project/body/src/statements.c` lines 3296, 3299, 3336, 3339, 3346, 3349 — `d4 = *(u8*)0x0003C341;` ×3 (0x0003DDDA, 0x0003DE7A, 0x0003DEAC) and `*(u8*)0x0003C341 = d4;` ×3 (0x0003DDE8, 0x0003DE88, 0x0003DEBA): the ladder snap `(y & 0xF8) | 3` / `| 5` in `player_update_handler` |
-| the address | `0x0003C341` = the low byte of `entity_array[1].y` (`entity_array` at `0x0003C2EE`, 76-byte stride, `Entity.y` at `+0x06` → the word at `0x0003C340`) |
-| the words | read `18 39 00 03 C3 41` (`move.b $0003C341,d4`, abs.l), write `13 C4 00 03 C3 41` (`move.b d4,$0003C341`) — from the body project's own `manifest.original.image` (base `0x0000CB04` = 51 972, index `address − loadBase`) |
-| the refusal | `d4 = *(u8*)(entity_array[1].y + 1);` → `{"ok":false,"verb":"compile","verify":true,"error":"statements.c:3296: unsupported term in an address expression"}` on `4d4804de`; the unmodified copy is `equal: true` |
-| the grammar | `Lowerer.cs` `ResolveAddress(RExpr expr, LowerEnv env, int wordOffset)` (line ~2008): an `RMember`/`RArrow` at the top of the expression goes to `ResolveFieldOperand`, an `RIndex` to `ResolveIndexedOperand`; a `+`/`-` sum is flattened by `FlattenSum` and its terms accept only an `RIdent` binding (address-register base, data-register index, absolute constant), an `an` name, an index token, a `pc` term, or a value via `TryEvalValue` — anything else hits `Fail(env, "unsupported term in an address expression")` at ~2221. A member inside the sum is neither a binding nor a value, so it fails there |
-| what already compiles equal | `lea(entity_array[1].type, a0)` and `*(u8*)entity_array[1].y_fraction` (`ResolveFieldOperand` at the top), `*(u16*)(score_digits + 2)` (`TryEvalValue` on an absolute symbol + constant), `*(u8*)((u8*)entity_array + 0x53)` (the flat fallback — 0x3C2EE + 0x4C + 6 + 1 = 0x3C341) |
-| the fixture home | `tools/validation-harness/CheckReverseC.cs` section 12 (the v2 declaration/function syntax): the struct-array address fixtures around line 2140 and the struct retype/field fixtures around 2495-2560; `check-reversec` is 155 `ok` today |
-| the bar | `check-reversec` 155, `check-lowering-table` 17, `check-citations` 15; `check-emutos-reversible` 18, `check-emutos-step` 18, `check-machine-vocabulary` 21, `check-st-calls` 48, `scripts/census-emutos-unknown.py` PASS, `scripts/check-emutos-continuations.py` PASS, `scripts/check-layers.sh` PASS; `src/TheST.Machine` untouched (tooling-only, `scripts/validate.sh` not run end to end) |
+| the grammar | `Lowerer.ResolveAddress`'s sum loop accepts `RMember`/`RArrow`/`RIndex` terms; resolves them through `ResolveFieldOperand` / `ResolveIndexedOperand` and folds the rest of the sum's constant via `AddOffset`: `abs.l` for a placed struct array, `d16(An)` for a pointer in an address register, `d8(An,Xn)` for an indexed element; negative displacement is the same arithmetic; the constant is a byte offset whatever the literal's width suffix |
+| the named refusals | a second field/element term or a minus sign on it → `an address expression takes one field or element term, with a plus sign`; a base register, index or `pc` beside it → `a field or element address term takes only a constant displacement (no base register, index or pc)`; register modes keep `the displacement N is outside -32768..32767` / `the indexed displacement N is outside -128..127`; a field on a non-struct value → `a field access needs a struct, found 'u16'`; `struct Empty { }` → parse refusal `struct 'Empty' has no fields` |
+| the six sites | `the-st-software/revivals/rick-dangerous/project/body/src/statements.c` lines 3296, 3299, 3336, 3339, 3346, 3349 all spell `*(u8*)(entity_array[1].y + 1)`; `./verify` `equal: true` (0x3C2EE + 0x4C + 6 + 1 = 0x3C341) |
+| the witness | `check-reversec` 156 `ok` (was 155): section 12's `fieldOffsetReport` fixture — abs.l read/write over `things[1].b + 1` and `things[1].c - 1`, `p->b + 1` as `1028 0003` / `1140 0003`, `bytes[1] + 1` as abs.l; six refusal rows. Red: reverting `Lowerer.cs` gives 154 `ok` and the row FAILs with `unsupported term in an address expression` |
+| the rest of the bar | `check-lowering-table` 17, `check-citations` 15, `check-emutos-reversible` 18, `check-emutos-step` 18, `check-machine-vocabulary` 21, `check-st-calls` 48; `scripts/census-emutos-unknown.py` PASS, `scripts/check-emutos-continuations.py` PASS, `scripts/check-layers.sh` PASS; Debug and Release 0 errors; EmuTOS artifact unmoved (`project.json` 3 973 004 B `623711c6…`, `.gz` 836 701 B `48c9918d…`); `src/TheST.Machine` untouched; `scripts/validate.sh` not run end to end (tooling-only) |
+| `the-st-software` body | manifest `kind: rom`, `loadBase` 0x0000CB04 (51 972), `original.image` only — no relocation slots, so a symbol's address as an immediate stores absolute; `Entity` 76-byte stride, `entity_array[until 0xFFFFw] @ 0x0003C2EE` (`entity_array[9]` = 0x3C59A, `[12]` = 0x3C67E) |
 
-## 2. the asks
+**What #620 settles for the next sittings.** The field/element resolvers already fold a placed object's
+address plus its field/element offset and a constant — #612's immediate spellings should reuse them
+(a symbol's address as a value is the same resolution without memory access), not write a second
+offset arithmetic. A new address spelling is proved through `LowerMatchesV2`/`RoundTrip.Verify`'s exact
+words, never an emitter-only switch, and the displacement is always bytes.
 
-1. **The address-term grammar (`Lowerer.ResolveAddress` / `FlattenSum` terms).** Accept a member
-   (or an element's member, or an element) plus a small constant displacement as an address term:
-   resolve the member/element term to its own base and offset (the same `ResolveFieldOperand` /
-   `ResolveIndexedOperand` the top-level path uses — reuse them, do not write a second resolver),
-   then add the constant. The result lowers to the addressing mode the flat form uses: abs.l for an
-   absolute base (`0x0003C341` → `18 39 00 03 C3 41`), the register-relative mode (d16(An)) when
-   the base is a register — take the words from the compiler's own encoding (the lowering is
-   verified through `LowerMatchesV2`, never by an emitter-only switch).
-2. **State and pin the refusals**: a displacement that does not fit the mode (d16), a member on a
-   non-address expression, a field of a struct with no size — each keeps a named refusal, and a
-   negative displacement is either accepted with the same proof or refused by name. Record which
-   width the parser assigns the constant (it is a byte offset).
-3. **Witness rows in `check-reversec` section 12**: a literal fixture over a placed struct with a
-   word field and a byte view at `+1` — a read (`18 39 00 03 C3 41` style, absolute) and a write,
-   `compile --verify` equal; and the register-relative form if the grammar accepts one. Prove the
-   row can go red: revert the grammar change in the worktree and watch the row fail, then restore.
-   Keep an emitter row only if the emitter changes (the ticket says it need not: the pass wrote the
-   flat literal by hand).
-4. **The six sites in `the-st-software`** (`revivals/rick-dangerous/project/body/src/statements.c`,
-   lines 3296…3349) rewritten from `*(u8*)0x0003C341` to `*(u8*)(entity_array[1].y + 1)` with
-   `./verify` `equal: true` — a **second repo** landing: `cd /opt/data/the-st-software`, `git fetch`,
-   rebase onto its `origin/main`, apply, re-verify, quote the post-rebase sha. Land it as its own
-   PR there (follows the-st-software's convention: a branch off `origin/main`, `./verify` per
-   project); if the `the-st` PR must land first, keep the sites row in this repo's record until the
-   `the-st-software` commit exists, then name its sha.
-5. `check-reversec`, `check-lowering-table`, `check-citations`, `check-emutos-reversible`,
-   `check-emutos-step`, `check-machine-vocabulary`, `check-st-calls`,
-   `scripts/check-emutos-continuations.py`, `scripts/census-emutos-unknown.py`,
-   `scripts/check-layers.sh` green; Debug and Release build 0 errors; `src/TheST.Machine` untouched;
-   the EmuTOS artifact unmoved (`git diff --exit-code roms/emutos-1.4/etos256uk-reversec`) — this is
-   a compiler change, not an emitter change, so the shipped projects must re-verify unchanged.
+## 2. residue (not #620's)
 
-## 3. the bar (on `4d4804de`, before the change)
+- **#612** — a data symbol as an operand value (pointer store value, `cmpa` bound, `lea` destination);
+  the brief is `the-st-612-data-symbol-operand.md`.
+- **#595** — the v2 emitter does not emit register-alias locals (`@ dN`) for single-width registers.
+- **#616** — a second label in one function cannot carry a store row (place key `address|location|scope`).
+- **#597** — a hex literal ending in a lowercase `b` is read as a typed byte literal; its witness no
+  longer reproduces (all four `the-st-software` projects verify `equal: true`); the suffix spelling is
+  the owner's ruling.
+- **#475** — this repo's `book/`: 5 stale bus sentences (docs-only).
+- The guide track in `the-st-software`: **#566**, #567, #568, #570, #562, #576, #577.
+- The residue #622 item 5 named and no source names: the generated `.rsc` blocks, the unreached code,
+  the 196 unmatched printable runs, and the 1 751 in-image longwords in unknown ranges.
 
-| witness | expected |
-|---|---|
-| `check-reversec` / `check-lowering-table` / `check-citations` | 155 / 17 / 15 `ok` (155 → 155 + the new rows) |
-| `check-emutos-reversible` / `check-emutos-step` / `check-machine-vocabulary` / `check-st-calls` | 18 / 18 / 21 / 48 `ok` |
-| EmuTOS artifact | `project.json` 3 973 004 B `623711c6…`, `.gz` 836 701 B `48c9918d…`; `compile --verify` `equal: true`; `git diff --exit-code roms/emutos-1.4/etos256uk-reversec` empty |
-| `scripts/census-emutos-unknown.py` / `check-emutos-continuations.py` / `check-layers.sh` | PASS / PASS / PASS |
-| the body project (`the-st-software`) | `./verify` `equal: true` before and after the six-site rewrite |
+## 3. reading list
 
-## 4. traps
-
-1. **The two top-level resolvers are the ones to reuse**: `ResolveFieldOperand` and
-   `ResolveIndexedOperand` already know a struct's field offset (and the `sizeof`-vs-placement
-   stride rule of #557/#606 — an element fold is by `sizeof`); a new offset computation in
-   `FlattenSum`'s loop would get the stride wrong. Resolve the term to an address, then add.
-2. **`FlattenSum` distributes over the whole sum** — verify a three-term form
-   (`base + member + constant`, `pc + …`) keeps its existing refusals ("one base register", "one
-   index register", "pc may appear once"); the loop's ordering rules are what keeps
-   `a0 + d4 + 4` unambiguous.
-3. **A displacement is not a new operand**: the original instruction's words are the proof — the
-   flat form and the field form must lower to the *same bytes* (`18 39 00 03 C3 41` for the read,
-   `13 C4 00 03 C3 41` for the write), not to a `lea` + separate move.
-4. **The body project's `Entity` has a 76-byte stride** (`0x4C`): `entity_array[1].y + 1` is
-   0x3C2EE + 0x4C + 6 + 1 = 0x3C341 — recompute when the struct moves; a brief that quotes the
-   address without the arithmetic reads like a magic constant.
-5. **`the-st-software` is a second clone** with its own `origin/main`: fetch and rebase there
-   before committing (a sibling landing can move the C text under you — re-run `./verify` on the
-   rebased tree and quote the post-rebase sha).
-6. **The emitter is out of scope**: `decompile` output must not change (the artifact diff is
-   empty). If a grammar change makes the emitter emit field-plus-constant forms, that is a
-   different ticket.
-
-## 5. reading list
-
-- Ticket **#620** (its body is the measurement); `docs/handoffs/the-st-560-after-naming-pass-n4.md`
-  (the pass that found it); `the-st-654-after-natfeat-cookie.md` (the record above this brief).
-- `src/TheST.Emulator/Analysis/ReverseC/Lowerer.cs`: `ResolveAddress` (~2008), `FlattenSum`,
-  `ResolveFieldOperand`, `ResolveIndexedOperand`, `TryEvalValue`; `Parser.cs` (the expression
-  grammar if a spelling is added).
-- `tools/validation-harness/CheckReverseC.cs` section 12 (the struct-array address fixtures).
-- `the-st-software/revivals/rick-dangerous/project/body/src/statements.c` lines 3296–3349 and its
-  `decl/declarations.c` `struct Entity`; the body project's `project.json` (`manifest.original.image`).
-- The N4 pass's residue list (#620, #597, #612, #616) and `the-st-analysis-toolchain` (the
-  reversible-C lowering contract and the harness fixture rules).
+- Ticket **#620** and PR **#656**; `the-st-620-after-field-plus-constant.md` (the record).
+- Ticket **#612** (its body carries the measurement; re-taken in the next brief).
+- `src/TheST.Emulator/Analysis/ReverseC/Lowerer.cs`: `ResolveAddress` (the sum loop at 2122),
+  `ResolveFieldOperand`, `ResolveIndexedOperand`, `AddOffset`, `ResolveOperand`, `TryEvalValue`,
+  `AddressRegisterArgument` (3902).
+- `tools/validation-harness/CheckReverseC.cs` section 12 (the v2 fixtures and the refusal list).
+- `the-st-software/revivals/rick-dangerous/project/body`: `decl/declarations.c` (lines 226–227, 423–424,
+  432–433, 439), `src/statements.c` (1283–1299, 1345, 1528–1533, 1798–1821, 2922, 5026).
