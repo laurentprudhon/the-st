@@ -7,11 +7,13 @@ namespace TheST.Emulator.Analysis;
 public static partial class Cli
 {
     // =========================================================================================
-    // guide build / guide check — the self-contained book builder and its checker (#565)
+    // guide build / guide check (#565) — the self-contained book builder and its checker;
+    // guide maps (#564) — the stitched level maps from a level-scenes JSON and its screen images
     // =========================================================================================
 
     const string GuideUsage =
-        "guide build <guide-dir> [--out <page.html>] | guide check <guide-dir|page.html>";
+        "guide build <guide-dir> [--out <page.html>] | guide check <guide-dir|page.html> | " +
+        "guide maps <levels.json> --images <dir> --out <dir>";
 
     static JsonOut GuideVerb(List<string> arguments)
     {
@@ -24,8 +26,66 @@ public static partial class Cli
         {
             "build" => GuideBuildVerb(arguments),
             "check" => GuideCheckVerb(arguments),
+            "maps" => GuideMapsVerb(arguments),
             _ => throw new ArgumentException($"unknown guide command '{arguments[0]}'; {GuideUsage}")
         };
+    }
+
+    static JsonOut GuideMapsVerb(List<string> arguments)
+    {
+        if (arguments.Count < 2 || arguments[1].StartsWith("--", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("guide maps needs a levels JSON file; " + GuideUsage);
+        }
+
+        string levelsFile = arguments[1];
+        string? imagesDirectory = null;
+        string? outDirectory = null;
+        for (int index = 2; index < arguments.Count; index++)
+        {
+            switch (arguments[index])
+            {
+                case "--images" when index + 1 < arguments.Count:
+                    imagesDirectory = arguments[++index];
+                    break;
+                case "--out" when index + 1 < arguments.Count:
+                    outDirectory = arguments[++index];
+                    break;
+                default:
+                    throw new ArgumentException($"unknown option '{arguments[index]}'; {GuideUsage}");
+            }
+        }
+
+        if (imagesDirectory is null || outDirectory is null)
+        {
+            throw new ArgumentException("guide maps needs --images <dir> and --out <dir>; " + GuideUsage);
+        }
+
+        GuideMapsReport report = LevelMaps.Build(levelsFile, imagesDirectory, outDirectory);
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "guide").Prop("command", "maps")
+            .Prop("levels", report.Levels)
+            .Prop("files", report.Files);
+        json.BeginArray("reports");
+        foreach (LevelMapReport level in report.Reports)
+        {
+            json.BeginObject();
+            json.Prop("level", level.Level)
+                .Prop("png", level.Png)
+                .Prop("bytes", level.Bytes)
+                .Prop("width", level.Width)
+                .Prop("height", level.Height)
+                .Prop("screens", level.Screens)
+                .Prop("markers", level.Markers)
+                .Prop("connectors", level.Connectors)
+                .Prop("sha256", level.Sha256);
+            json.EndObject();
+        }
+
+        json.EndArray();
+        json.EndObject();
+        return json;
     }
 
     static JsonOut GuideBuildVerb(List<string> arguments)
