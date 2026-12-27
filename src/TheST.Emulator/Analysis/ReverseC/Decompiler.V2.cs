@@ -74,6 +74,16 @@ public static partial class Decompiler
         public NameTable? Names;
         public Dictionary<uint, (string Name, int Width)> Memory = new();
         public Dictionary<(int Register, int Offset), (string Name, int Width)> Stack = new();
+
+        /// <summary>
+        /// Frameless functions (#604): the named sp-relative argument slots, keyed by their entry-relative
+        /// offset, and the stack-pointer offset at the statement being rendered. The displacement the
+        /// original instruction holds is the entry offset minus <see cref="SpDelta"/>.
+        /// </summary>
+        public Dictionary<int, (string Name, int Width)> SpSlots = new();
+        public int SpDelta;
+        public bool SpDeltaKnown = true;
+
         public int NextCondition = -1;
 
         public bool TryMemoryName(Operand operand, int sizeCode, out RExpr expression)
@@ -97,6 +107,14 @@ public static partial class Decompiler
                 slot.Width == bytes)
             {
                 expression = new RIdent(slot.Name);
+                return true;
+            }
+
+            if (operand.Kind == OperandKind.Displacement && operand.Register == 7 && SpDeltaKnown &&
+                SpSlots.TryGetValue(operand.Displacement + SpDelta, out (string Name, int Width) spSlot) &&
+                spSlot.Width == bytes)
+            {
+                expression = new RIdent(spSlot.Name);
                 return true;
             }
 
@@ -1419,6 +1437,34 @@ public static partial class Decompiler
                 }
             }
 
+            // Frameless functions (#604): the stack-pointer offset from the function entry at every
+            // instruction of the run, so an argument read off sp after pushes keeps one entry-relative
+            // slot. A run instruction whose sp effect is not statically known ends the naming.
+            int[] spDeltaBefore = new int[run.Count];
+            bool[] spDeltaKnown = new bool[run.Count];
+            if (frameRegister < 0)
+            {
+                int runningDelta = 0;
+                bool runningKnown = true;
+                for (int position = 0; position < run.Count; position++)
+                {
+                    spDeltaBefore[position] = runningDelta;
+                    spDeltaKnown[position] = runningKnown;
+                    if (runningKnown)
+                    {
+                        int? change = Lowerer.StackDeltaChange(run[position]);
+                        if (change is null)
+                        {
+                            runningKnown = false;
+                        }
+                        else
+                        {
+                            runningDelta += change.Value;
+                        }
+                    }
+                }
+            }
+
             var slotWidths = new Dictionary<int, HashSet<int>>();
             var slotRead = new HashSet<int>();
             var slotWrite = new HashSet<int>();
@@ -1483,7 +1529,70 @@ public static partial class Decompiler
                 }
             }
 
+            else
+            {
+                for (int position = 0; position < run.Count; position++)
+                {
+                    if (!spDeltaKnown[position])
+                    {
+                        continue;
+                    }
+
+                    Instruction instruction = run[position];
+                    int width = instruction.Size is 0 or 1 or 2 ? SizeCodeBytes(instruction.Size) : 0;
+                    if (width == 0)
+                    {
+                        continue;
+                    }
+
+                    for (int k = 0; k < instruction.Operands.Length; k++)
+                    {
+                        Operand operand = instruction.Operands[k];
+                        if (operand.Kind != OperandKind.Displacement || operand.Register != 7)
+                        {
+                            continue;
+                        }
+
+                        int offset = operand.Displacement + spDeltaBefore[position];
+                        if (offset < 4)
+                        {
+                            continue;
+                        }
+
+                        if (!slotWidths.TryGetValue(offset, out HashSet<int>? widths))
+                        {
+                            widths = [];
+                            slotWidths[offset] = widths;
+                            slotFirst[offset] = position;
+                        }
+
+                        widths.Add(width);
+                        if (!slotFirst.ContainsKey(offset))
+                        {
+                            slotFirst[offset] = position;
+                        }
+
+                        (bool read, bool write) = V2StackAccess(instruction, k);
+                        if (read)
+                        {
+                            slotRead.Add(offset);
+                        }
+
+                        if (write)
+                        {
+                            slotWrite.Add(offset);
+                        }
+
+                        if (instruction.Family is M68000.Family.Asl or M68000.Family.Asr && width == 2)
+                        {
+                            slotSigned.Add(offset);
+                        }
+                    }
+                }
+            }
+
             var stackNames = new Dictionary<(int Register, int Offset), (string Name, int Width)>();
+            var builderSpSlots = new Dictionary<int, (string Name, int Width)>();
             var parameters = ImmutableArray.CreateBuilder<RParam>();
             var localDecls = new List<(int Position, RDataDecl Declaration)>();
             foreach (int offset in slotWidths.Keys.OrderBy(value => value))
@@ -1497,27 +1606,35 @@ public static partial class Decompiler
                 int width = widths.First();
                 bool signed = slotSigned.Contains(offset);
                 ReverseCType type = V2ScalarTypeValue(width, signed);
-                if (offset >= 8)
+                int slotRegister = frameRegister >= 0 ? frameRegister : 7;
+                if (frameRegister >= 0 && offset < 8)
                 {
-                    string name = "arg_" + offset.ToString("x2", CultureInfo.InvariantCulture);
-                    var place = new RPlacement(RPlacementKind.StackSlot, Register: frameRegister, Offset: offset);
-                    stackNames[(frameRegister, offset)] = (name, width);
-                    if (slotWrite.Contains(offset))
-                    {
-                        string mode = slotRead.Contains(offset) ? "inout" : "out";
-                        parameters.Add(new RParam(mode, name, type, place, 0));
-                    }
-                    else
-                    {
-                        var declaration = new RDataDecl(name, type, 0, null, null, false, 0, place);
-                        localDecls.Add((slotFirst[offset], declaration));
-                    }
+                    string localName = "local_" + (-offset).ToString("x2", CultureInfo.InvariantCulture);
+                    var localPlace = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
+                    stackNames[(slotRegister, offset)] = (localName, width);
+                    var localDeclaration = new RDataDecl(localName, type, 0, null, null, false, 0, localPlace);
+                    localDecls.Add((slotFirst[offset], localDeclaration));
+                    continue;
+                }
+
+                string name = "arg_" + offset.ToString("x2", CultureInfo.InvariantCulture);
+                var place = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
+                if (frameRegister >= 0)
+                {
+                    stackNames[(slotRegister, offset)] = (name, width);
                 }
                 else
                 {
-                    string name = "local_" + (-offset).ToString("x2", CultureInfo.InvariantCulture);
-                    var place = new RPlacement(RPlacementKind.StackSlot, Register: frameRegister, Offset: offset);
-                    stackNames[(frameRegister, offset)] = (name, width);
+                    builderSpSlots[offset] = (name, width);
+                }
+
+                if (slotWrite.Contains(offset))
+                {
+                    string mode = slotRead.Contains(offset) ? "inout" : "out";
+                    parameters.Add(new RParam(mode, name, type, place, 0));
+                }
+                else
+                {
                     var declaration = new RDataDecl(name, type, 0, null, null, false, 0, place);
                     localDecls.Add((slotFirst[offset], declaration));
                 }
@@ -1537,7 +1654,8 @@ public static partial class Decompiler
             var builder = new V2Builder
             {
                 Names = names,
-                Stack = stackNames
+                Stack = stackNames,
+                SpSlots = builderSpSlots
             };
             foreach (KeyValuePair<uint, (string Name, int Width)> pair in memoryBuilder)
             {
@@ -1574,6 +1692,10 @@ public static partial class Decompiler
             {
                 EmitLocalsDue(position);
                 Instruction instruction = run[position];
+                builder.SpDelta = spDeltaBefore[position];
+                builder.SpDeltaKnown = spDeltaKnown[position];
+                env.StackDelta = spDeltaBefore[position];
+                env.StackDeltaKnown = spDeltaKnown[position];
                 string? label = instruction.Address == head ? null : names.Name(instruction.Address);
                 if (label is not null)
                 {

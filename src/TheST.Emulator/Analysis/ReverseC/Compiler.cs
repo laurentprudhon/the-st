@@ -248,6 +248,7 @@ public static class Compiler
                         "the statement lowers to no instruction");
                 }
 
+                Lowerer.AdvanceStackDelta(env, measure.Words, pc);
                 pending.Add(new Pending(function.Address, function.Name, pc, item.Line, item, measure.Length));
                 pc = unchecked(pc + (uint)measure.Length);
             }
@@ -344,6 +345,8 @@ public static class Compiler
                     throw new ReverseCException("compile", Parser.StatementsFile, record.Line,
                         $"internal: the statement measured {record.Length} bytes and lowered to {outcome.Length}");
                 }
+
+                Lowerer.AdvanceStackDelta(env, outcome.Words, record.Address);
 
                 byte[] words = new byte[outcome.Length];
                 for (int i = 0; i < outcome.Words.Count; i++)

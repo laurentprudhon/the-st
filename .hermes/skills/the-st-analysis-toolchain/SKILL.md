@@ -526,9 +526,16 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 932 114 B, gzip 818 056 B since #602, regenerated
+  run the default emitter (`project.json` 3 953 940 B, gzip 822 222 B since #604, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
-  since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
+  since #555. **#604 names frameless stack parameters**: the v2 emitter simulates the running sp
+  offset per instruction (`Lowerer.StackDeltaChange`; push/pop/addq/lea/pea/link/movem change it,
+  jsr/trap/branch are 0, unlk/computed adjusters make it unknown) and maps every `(d16,sp)` access
+  to its entry-relative slot (`out`/`inout` in the head, read-only `@ sp + k` locals at first use);
+  the compiler (`LowerEnv.StackDelta`, `Lowerer.AdvanceStackDelta`) lowers an `@ sp + k` binding to
+  `(k - delta, sp)` per statement, refuses slots at sp + 0..3 and refuses uses after an unknown
+  delta. EmuTOS: 72 frameless heads with 125 `out`/`inout` parameters, 1 638 read-only
+  `@ sp + k` locals, raw sp accesses 1 863 -> 559; `check-reversec` section 11 (143 ok). **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
   `MachineObjects.Header()` — every `HardwareRegisters` row at its 68000 address (`HW_*`), the 16
   palette + 16 blitter halftone words, every vector slot (`VEC_*`), PSG/MFP tables and the value
