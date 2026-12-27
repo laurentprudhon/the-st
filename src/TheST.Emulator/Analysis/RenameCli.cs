@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using TheST.Emulator.Analysis.ReverseC;
@@ -268,7 +269,19 @@ public static partial class Cli
         string id = SessionStore.IdOf(bytes);
         string sha256 = SessionStore.Sha256Of(bytes);
         string format = manifest.IsRom ? "rom" : "prg";
-        SessionDocument document = SessionStore.Load(storeDirectory, id, sha256, format, out bool present);
+
+        // The document is the one that owns the bytes (#606): the image's own document, or the
+        // document of the image these bytes were derived from (a revival project's body, unpacked
+        // program or data file). No claim -> a document keyed by the bytes; two claims -> refused.
+        ImmutableArray<string> claimants = SessionStore.Claimants(storeDirectory, id, sha256);
+        if (claimants.Length > 1)
+        {
+            throw new ReverseCException("rename", "store", 0,
+                $"the store claims the project's bytes in more than one document ({string.Join(", ", claimants)}): the naming has no single document");
+        }
+
+        string documentId = claimants.Length == 1 ? claimants[0] : id;
+        SessionDocument document = SessionStore.Load(storeDirectory, documentId, sha256, format, out bool present);
         foreach (SessionName existing in document.Names)
         {
             bool samePlace = string.Equals(existing.Address, name.Address, StringComparison.OrdinalIgnoreCase) &&

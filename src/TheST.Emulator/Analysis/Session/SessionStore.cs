@@ -22,6 +22,13 @@ public sealed record SessionNote(string Address, string Text);
 /// <summary>One finding of the analysis: a title and what the run saw.</summary>
 public sealed record SessionFinding(string Title, string Detail);
 
+/// <summary>
+/// One image derived from the session's image: a file the image produced (an unpacked program, a
+/// body image). Its <c>Id</c>/<c>Sha256</c> are its own content hash, so a project decompiled from
+/// it resolves to this document (<c>design/analysis-toolchain.md</c> §5.6, #606).
+/// </summary>
+public sealed record SessionDerived(string Id, string Sha256, int Bytes);
+
 /// <summary>The session store's document for one image (<c>the-st/analysis/1</c>, design §4.3).</summary>
 public sealed record SessionDocument(
     string Id,
@@ -32,12 +39,13 @@ public sealed record SessionDocument(
     ImmutableArray<SessionNote> Labels,
     ImmutableArray<SessionFinding> Findings,
     ImmutableArray<string> Notes,
-    ImmutableArray<string> Phases)
+    ImmutableArray<string> Phases,
+    ImmutableArray<SessionDerived> Derived)
 {
     public const string Schema = "the-st/analysis/1";
 
     public static SessionDocument Empty(string id, string sha256, string format) =>
-        new(id, sha256, format, [], [], [], [], [], []);
+        new(id, sha256, format, [], [], [], [], [], [], []);
 
     public int NameCount => Names.Length;
 }
@@ -137,6 +145,16 @@ public static class SessionStore
         json.BeginObject("image");
         json.Prop("id", document.Id).Prop("sha256", document.Sha256).Prop("format", document.Format);
         json.EndObject();
+
+        json.BeginArray("derived");
+        foreach (SessionDerived derived in document.Derived)
+        {
+            json.BeginObject();
+            json.Prop("id", derived.Id).Prop("sha256", derived.Sha256).Prop("bytes", derived.Bytes);
+            json.EndObject();
+        }
+
+        json.EndArray();
 
         json.BeginArray("names");
         foreach (SessionName name in document.Names)
@@ -260,6 +278,14 @@ public static class SessionStore
             phases.Add(item.GetString() ?? string.Empty);
         }
 
+        var derived = ImmutableArray.CreateBuilder<SessionDerived>();
+        foreach (JsonElement item in Array(root, "derived"))
+        {
+            derived.Add(new SessionDerived(
+                Text(item, "id"), Text(item, "sha256"),
+                item.TryGetProperty("bytes", out JsonElement size) && size.ValueKind == JsonValueKind.Number ? size.GetInt32() : 0));
+        }
+
         return new SessionDocument(
             Text(image, "id"),
             Text(image, "sha256"),
@@ -269,7 +295,8 @@ public static class SessionStore
             labels.ToImmutable(),
             findings.ToImmutable(),
             notes.ToImmutable(),
-            phases.ToImmutable());
+            phases.ToImmutable(),
+            derived.ToImmutable());
     }
 
     static JsonElement.ArrayEnumerator Array(JsonElement root, string name) =>
@@ -369,7 +396,76 @@ public static class SessionStore
             byPlace[place] = name.Name;
         }
 
+        // the derived images: each is a content hash — a 16-hex id, a 64-hex sha256, a byte count —
+        // and one image id is listed once (the document that a derived project's names land in, #606).
+        var derivedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SessionDerived item in document.Derived)
+        {
+            string id = item.Id.Trim();
+            string sha256 = item.Sha256.Trim();
+            if (!IsHexText(id, 16) || !IsHexText(sha256, 64))
+            {
+                flagged.Add(new SessionFlag("derived", id,
+                    "a derived image needs its 16-hex id and its 64-hex sha256"));
+                continue;
+            }
+
+            if (item.Bytes < 1)
+            {
+                flagged.Add(new SessionFlag("derived", id, "a derived image lists its byte count"));
+                continue;
+            }
+
+            if (!derivedIds.Add(id))
+            {
+                flagged.Add(new SessionFlag("derived", id, "the derived image is listed twice"));
+            }
+        }
+
         return new SessionLint(flagged.ToImmutable());
+    }
+
+    static bool IsHexText(string text, int length) =>
+        text.Length == length && text.All(Uri.IsHexDigit);
+
+    /// <summary>
+    /// The document a project's names land in (#606): the one document in the store that owns the
+    /// bytes — the document of the image itself (<c>image.id</c>/<c>image.sha256</c>) or the document
+    /// whose <c>derived</c> rows carry them. Ordered by document id; empty when the store holds no
+    /// claim (the caller falls back to a document keyed by the bytes).
+    /// </summary>
+    public static ImmutableArray<string> Claimants(string storeDirectory, string id, string sha256)
+    {
+        string analyses = Path.Combine(storeDirectory, "analyses");
+        if (!Directory.Exists(analyses))
+        {
+            return [];
+        }
+
+        var claimants = ImmutableArray.CreateBuilder<string>();
+        foreach (string file in Directory.GetFiles(analyses, "*.json").OrderBy(path => path, StringComparer.Ordinal))
+        {
+            SessionDocument document;
+            try
+            {
+                document = Parse(File.ReadAllText(file));
+            }
+            catch (Exception error) when (error is FormatException or JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                continue;
+            }
+
+            bool owns = string.Equals(document.Id, id, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(document.Sha256, sha256, StringComparison.OrdinalIgnoreCase) ||
+                        document.Derived.Any(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(item.Sha256, sha256, StringComparison.OrdinalIgnoreCase));
+            if (owns)
+            {
+                claimants.Add(document.Id);
+            }
+        }
+
+        return claimants.ToImmutable();
     }
 
     static bool IsHexAddress(string text)
@@ -429,7 +525,8 @@ public static class SessionStore
             Labels = Union(into.Labels, other.Labels),
             Findings = Union(into.Findings, other.Findings),
             Notes = Union(into.Notes, other.Notes),
-            Phases = Union(into.Phases, other.Phases)
+            Phases = Union(into.Phases, other.Phases),
+            Derived = Union(into.Derived, other.Derived)
         };
         report = new SessionMerge(added.ToImmutable(), kept.ToImmutable(), conflicts.ToImmutable());
         return merged;
