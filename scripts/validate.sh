@@ -624,6 +624,22 @@ else
     bad "citations — see $stampdir/check-citations.log"
 fi
 
+# ---- the guide builder and its checker (#565) ---------------------------------------------------
+# Literal fixtures only: a three-file fixture guide and its assets under the temp directory — the
+# build's counts and the page's shape (chapter links mapped to anchors, the heading ids, the code
+# classes and the fenced block left plain, the palette filled from the manifest, the nested list
+# inside its item), two builds byte-identical and no host path, the check clean with its decode
+# statement, each rule red on a broken copy (a .md href, a dead anchor, an external url, a truncated
+# data URI, a non-inline src, an empty palette, an unexpanded directive, a collapsed list, a banned
+# token and a malformed rule), a missing asset failing the build and an external link printed as
+# text. The check on the real guide lives in scripts/guide-check.sh: that guide is the-st-software's.
+step "guide — the self-contained book builder and its checker (#565)"
+if harness Debug check-guide | tee "$stampdir/check-guide.log"; then
+    ok "guide: $(grep -c '^  ok  ' "$stampdir/check-guide.log") assertions"
+else
+    bad "guide — see $stampdir/check-guide.log"
+fi
+
 # ---- the rebuild: FAT12 volume writer, .st encoder and the rebuild verb (#478) -----------------
 # Literal fixtures only: a 368 640-byte FAT12 .st at the owner image's geometry, a same-size replace
 # on a contiguous and on a fragmented chain (diff census, tail sentinel, untouched neighbours),

@@ -147,6 +147,9 @@ internal static class Program
             case "check-citations":
                 return CitationChecks.Run();
 
+            case "check-guide":
+                return GuideChecks.Run();
+
             case "check-rebuild":
                 return RebuildChecks.Run();
 
