@@ -1,13 +1,15 @@
 # #334, #335, #415, #546 — after-record: the loose ends after the sittings
 
-> **Record written 2026-12-26 on the batch branch `334-546-loose-ends` at `88f43001`** (PR #608, host
+> **Record written 2026-12-26 on the batch branch `334-546-loose-ends` `1366d166`** (PR #608, host
 > `7aecd6e9d21c`), for the brief `docs/handoffs/the-st-334-546-loose-ends.md` (merged `2158e5d8`,
-> PR #600). The graded tree is `88f43001` — `b6d8965d` (#546) and `6aa08d5a` (#334) merged with
-> `origin/main`'s `#556` landing (`cf2bf547`) — graded by `scripts/validate.sh`
-> (`runs/20261227T000139Z`: **3145 ok, 1 FAIL** — `volume`, #599, inherited from `main`). This record
-> and the closing brief are the docs commit above the graded tree; the merge sha lands as a post-merge
-> docs follow-up. `src/TheST.Machine` untouched (`git diff --stat 2158e5d8..88f43001 -- src/TheST.Machine`
-> empty).
+> PR #600). The graded tree is `1366d166`: `b6d8965d` (#546), `6aa08d5a` (#334), the docs commit
+> `cf1cba1d`, merged with `origin/main` `bd2cb6d9` (which carries `#556`, `#602`, `#557`, `#588`'s
+> `#599` fix and `#606`). Graded by `scripts/validate.sh` (`runs/20261227T075519Z`: **3145 ok, 1 FAIL**
+> — `G8` at 12.75 ms of 20.03 against the 11.50 budget on a box shared with two sibling gates; the
+> `volume` row is green, `check-volume` 64 ok). This record and the closing brief are the docs commit
+> above the graded tree; the merge sha lands as a post-merge docs follow-up. `src/TheST.Machine` moves
+> 13 lines on `1366d166` (`#588`: `CpuView.cs` 10, `M68000.Debug.cs` 3 — the debugger's next-instruction
+> view, not the boot): the folds were re-proved on `1366d166` (below).
 
 ## What landed, per ticket
 
@@ -45,10 +47,13 @@
 | `check-serve` (real shell) | 12 ok | **20 ok** (+8: a second shell on a fixture store + accept-list; a page uploads the synthetic TOS in 48 KiB chunks; the same shell's `images` lists it available; `store` has 0 rows; `disk-insert` refuses it; `boot-image tos162-uk` takes it and `machine-identity` reads TOS 1.62) |
 | #335 boot verdict, re-taken (Release, `boot --frames 14000 --floppy …/79c2d1d15e908ed2.stx --ring --peek 7c:8`) | ticket (2026-12-14): hang `pc=00007c` `60fe`, vectors at 0x7c | **never desktop**, `pc=e13ca2`, `cpu_state=running`, `instructions=7 415 507`, `disk_commands=30`, `_nvbls=8`, `_gl_apid=00000000`, `peek 00007c = 00E00C1A 00E006A0` (EmuTOS's own vector); ring idles in `_stop_until_interrupt`/`_bconstat2`/`_bconin2` with FDC reads every ~625 frames. 101 commits touched `src/TheST.Machine` since `e6869d4`, so the protected loader's path moved; the verdict is unchanged (image fails in Hatari/Steem too) |
 
-`check-trace` stays 1 ok; `check-geometry` 48 ok; `check-seam` 23 ok; `check-host-loop` 27 ok;
-`check-layers.sh` PASS; `src/TheST.Machine` untouched.
+| `check-volume` (the merged tree) | crash at `CheckVolume.cs:489` (#599) | **64 ok, PASS** (the `#588` fix `b365462c`) |
+| `check-trace` / `check-geometry` / `check-seam` / `check-host-loop` | 1 / 48 / 23 / 27 ok | 1 / 48 / 23 / 27 ok (unchanged); `check-spool` 66 ok (its 6 new rows plus #606's) |
 
-## Folds (Debug `boot --frames 1400`, graded tree `88f43001`)
+`check-layers.sh` PASS; `src/TheST.Machine` moves 13 lines on `1366d166` (#588's debugger view);
+the folds are unmoved.
+
+## Folds (Debug `boot --frames 1400`, graded tree `1366d166`)
 
 - colour: `82335cea… / 8c4f675e…`, desktop 1121, pops 68 251.5, batches 58 633 305, instructions 17 103 054, bus cycles 40 487 532
 - mono: `12c25539… / 7ab87ff8…`, desktop 1191, pops 73 460.0, batches 65 016 066, instructions 17 802 497, bus cycles 42 175 417
@@ -58,16 +63,22 @@ Both pairs equal `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP` and `EXPECT_MO
 
 ## The gate
 
-`scripts/validate.sh` on the clean tree at `88f43001`, stamp `runs/20261227T000139Z`:
-**3145 ok, 1 FAIL** — `volume` (`check-volume` crashes at `CheckVolume.cs:489` with
-`Unhandled System.ArgumentOutOfRangeException`, exit 134). **Inherited from `main`**: reproduced in a
-detached worktree at `cf2bf547` (one Debug build, `check-volume` → same exception at the same line,
-exit 134) and again at `7f937f10`; filed as **#599** (open). Not this batch's files, left unfixed
-here. G8: 10.97 ms of 20.03 (budget 11.50; the box was shared with sibling gates).
+`scripts/validate.sh` on the clean tree at `1366d166`, stamp `runs/20261227T075519Z`:
+**3145 ok, 1 FAIL** — the one red row is `G8` (12.75 ms of 20.03, budget 11.50, 11.27 on the desktop),
+the box's reading while sibling gates held it: load 3–6 through the run, the same row read 10.97 ms in
+the earlier stamp `runs/20261227T000139Z` on the same machine code at load ~1.2, and 12.68 / 12.76 ms
+in two isolated Release boots of this tree at load 3.3–3.7 — the series is the box's. Every other
+row is green, `volume` included: `check-volume` **64 ok, PASS** (the `#599` fix `b365462c`, merged on
+`main` via `#588`).
 
-`origin/main` moved twice while the PR was open (`#602`, `#607`, to `7f937f10`): disjoint files
-(`Analysis/ReverseC`, new harness rows, docs, `scripts/validate.sh`'s own additions) — the branch is
-based on the `#556` merge `88f43001`, and the landing waits on the owner (the inherited red row).
+Before the `#599` fix reached the branch, the stamp `runs/20261227T000139Z` (tree `88f43001`) read
+3145 ok, 1 FAIL — `volume` (`check-volume` crashed at `CheckVolume.cs:489`, `Unhandled
+System.ArgumentOutOfRangeException`, exit 134), reproduced on `origin/main` at `cf2bf547` and
+`7f937f10` (comment on #599).
+
+Inbound while the PR was open: `#602`, `#607`, `#588` (its `#599` fix) and `#606` landed on `main`
+(to `bd2cb6d9`); the branch merged them as `1366d166`, disjoint from this batch's files, and the
+fold pairs and every count above were re-taken on the merged tree.
 
 ## What moved beside the tickets
 
@@ -79,7 +90,8 @@ based on the `#556` merge `88f43001`, and the landing waits on the owner (the in
   (mono) of its real size. The correction rule and the open window choice are in the ticket; the
   successor brief is `docs/handoffs/the-st-603-monitor-geometry.md`.
 - **#599** (a sibling's filing): the inherited `check-volume` crash — confirmed here on `cf2bf547`
-  and `7f937f10`.
+  and `7f937f10`, fixed on `main` in `b365462c` via `#588` (`7e24e52e`); green here as `check-volume`
+  64 ok.
 - **#415 closed as answered** (his words + the measurement comment), pointing at #603.
 - **The brief's A3 (shell.json) was superseded by the owner's store ruling** and not built; the
   A4 ruling sentence was dropped when Q2 was clarified.

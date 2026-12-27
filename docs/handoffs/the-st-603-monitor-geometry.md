@@ -1,10 +1,10 @@
 # #603 — the monitor geometry: the display rectangle is the monitor's display size
 
-> **Brief written 2026-12-26 on the batch branch's graded tree `88f43001`** (PR #608, host
+> **Brief written 2026-12-26 on the batch branch's graded tree `1366d166`** (PR #608, host
 > `7aecd6e9d21c`), the successor of the closed #415 (the aspect check) and the residue of
 > `docs/handoffs/the-st-334-546-loose-ends.md`. Every number below was taken on that tree; re-take
-> them on the tip you cut from (its `check-geometry` 48 ok, `check-seam` 23, `check-spool` 64,
-> `check-boot-image` 27/29 were taken there).
+> them on the tip you cut from (its `check-geometry` 48 ok, `check-seam` 23, `check-spool` 66,
+> `check-boot-image` 27/29, `check-serve` 20 were taken there).
 
 ## Next ticket
 
@@ -51,7 +51,7 @@ dotnet build TheST.sln -c Release -v q -nologo
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
 $H check-geometry | tail -1          # geometry PASS (48 ok today: the §6.6 table, default 752 × 674 colour / 672 × 521 mono, integer zoom, centred crops)
 $H check-seam | tail -1              # seam PASS (23 ok)
-$H check-spool | tail -1             # spool PASS (64 ok)
+$H check-spool | tail -1             # spool PASS (66 ok)
 ```
 
 `scripts/validate.sh` is the gate on the final tree: run it **alone** and on a clean tree
@@ -104,7 +104,7 @@ the same docs commit as A1/A2 (one rule, three files; no stale mm table left).
 
 **Bar:** host only — `git diff --stat <base>..HEAD -- src/TheST.Machine` empty; folds unmoved
 (above); `scripts/validate.sh` PASS alone on the clean tree; `check-geometry`'s new count, the
-other rows as today (`check-seam` 23, `check-spool` 64, `check-boot-image` 27/29, `check-probe` 49,
+other rows as today (`check-seam` 23, `check-spool` 66, `check-boot-image` 27/29, `check-probe` 49,
 `check-serve` 20, `check-trace` 1, `check-host-loop` 27).
 
 ## 3. Traps
