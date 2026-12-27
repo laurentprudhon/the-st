@@ -377,6 +377,13 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the merge lands it on `main`, and the live copy at `/opt/data/skills/<name>/` still carries the old
   text until someone re-mirrors it: the next session reads the profile copy, so the mirror runs in the
   same sitting as the edit (both files, one docs commit), not after the merge.
+- **A `git reset --hard origin/main` in the ticket worktree reverts the mirrored `.hermes/skills` edits.**
+  Only the *untracked* mirror files survive (a new `references/*.md`), while the edits to tracked
+  `SKILL.md` and reference files go back to the old tip — so when `origin/main` moved mid-sitting and
+  the worktree was reset to it, re-run the mirror loop after the reset and before the docs commit.
+  `git show --stat HEAD` is the tell: a commit of "the mirrored skills" whose stat lists only the new
+  reference file is the reset showing, and the tracked skill files it names are the check that they
+  landed.
 - **`gh issue create` prints the new issue's URL and takes no `--json` flag.** Passing `--json` fails
   with `unknown flag: --json` before anything is created; take the number from the printed URL's last
   segment or read the issue back with `gh api repos/<owner>/<repo>/issues/<n>`, and claim it in the

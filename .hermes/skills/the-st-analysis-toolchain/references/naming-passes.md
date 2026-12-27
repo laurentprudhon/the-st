@@ -4,7 +4,7 @@ A naming pass replaces the anonymous `d_XXXXXX` / `sub_XXXX` / `fn_XXXX` / `run_
 names of one area of a placed v2 project with evidence-backed names and lands a store row per
 name. The round trip `compile --verify` is the oracle for every edit; the store lint is the
 second witness. This file is the procedure and the traps, measured on the Rick Dangerous body
-(N1: boot, screens, input, sound).
+(N1: boot, screens, input, sound; N2: levels, exits, collision, scroll; N3: the cast — entities, dispatch, objects, patrols, items, box tests).
 
 ## Order of work
 
@@ -19,7 +19,12 @@ second witness. This file is the procedure and the traps, measured on the Rick D
    so a failed op can be told from a no-op without re-running. Every op runs `compile --verify`
    before writing, so a refusal is safe to ignore only when you know why.
 4. **Hand edits after the CLI** (struct defs, field accesses, literal `lea` -> name, locals)
-   in slices, `./verify` after each.
+   in slices, `./verify` after each. Before applying a class of edit, **probe the candidate
+   spellings in scratch**: copy the project directory, replace one statement per run, run
+   `compile --verify` on the copy and restore — two dozen candidates cost seconds, and a form
+   the compiler refuses or mis-encodes is told apart from an accepted one before anything
+   touches the worktree (a refusal and an `equal: false` both name the line and the expected /
+   actual words).
 5. **Store rows the CLI cannot record** by a script: edit the colliding rows in place, add rows
    for declarations born by text edit (structs, gap bytes, split pieces), drop rows superseded
    inside the same pass, lint a scratch copy.
@@ -124,6 +129,30 @@ second witness. This file is the procedure and the traps, measured on the Rick D
   `./verify` still says equal.** The statement-count witness is the comment count (`'  // 0x' in
   line`); restore the comments from the base commit's function block in order (the rewritten
   functions have the same statement sequence) before committing.
+- **Field renames go through the CLI too**: `rename <project> <field> <new> --scope Entity` rewrites
+  the struct definition, every `x->field` read in every function (and the `uses(...)` lists are
+  unaffected), keeps the listing comments, and reports `kind field, scope, offset, address 0` —
+  so run it without `--store` and correct the existing `field` row in place (name and evidence;
+  the row's `address` is the first instance + offset).
+- **A struct that is only a record shape compiles unplaced**: declare it with the other shared
+  types (no instance), keep the block as a `u8 view[N]` and add its `field` rows at the view's
+  first address + offset.  A packed run whose records are separated by a 2-byte terminator word
+  (`motion_scripts`: 6-byte `MotionScriptEntry` entries, `0xFFFF` word after each script) cannot
+  be one struct array — the stride breaks after the first script; say so in the declaration.
+- **A `lea` destination must be a symbol the C declares**: a name that lives only in the store
+  (`spawn_pool_a` @ 0x3C41E, the row for `entity_array[4]`) is refused as "unknown label or
+  symbol"; spell the C view's element (`lea(entity_array[4], a1)`).  An element of an
+  `[until …]` view works: `lea(anim_list_38826[1], a1)` is the second frame (0x3882A).
+- **`test()` has no width for a named parameter**: with `u16 active @ d0`, `sr = test(active)`
+  fails "test's operand has no width" — keep `sr = test(d0w)`.  A named parameter may be mixed
+  with the raw register name where the register is reused as scratch later in the body
+  (measured equal); a byte compare of a `u8` parameter works (`cmp_b(2, phase)`).
+- **An `--store` rename that fails has already rewritten the C**: the CLI writes the project
+  after `compile --verify` and then the store refuses — check the file before re-running.  The
+  refusal to expect on a second label of one function is the **place key**: `(address, location,
+  scope)` is function-address + empty location + function scope for a label row, so only one
+  label per function can carry a row; put the second label's evidence in the first one's row and
+  record the limit.
 - **`retype`/`rename` do not rewrite literal addresses** (`lea(0x0003FAAE, a0)`): those are a
   separate, small sweep over the pass's function set, mapping each literal to the declared object
   it starts (or `obj + k`) and leaving only the offsets that are not object starts, each named in
@@ -155,6 +184,11 @@ brief names a region by a guess ("envelope table pointers"), the body fact wins:
 and then `jmp`-ed is a routine, and the record says the brief's reading was superseded.
 - A `d_` word right after a `[until]`-terminated table is that table's sentinel (read as the loop
   end) — leave it to the pass that owns the table and name it as `<table>_end`.
+- A name a previous pass gave the model is a claim to check against the code that writes or tests
+  the field — an enumerator order, a bit's meaning, a two-condition branch's sense. Read the
+  statements (and the guide's prose) before using the name as evidence; where they disagree, fix
+  the name and its comment in place in the pass that owns the area, swap the statements that use
+  it so the words do not move, and `./verify` is the proof the correction was of the model.
 - A block of bytes no literal reaches can still be live: scan the image for longs that point into
   it (a struct field such as `ObjectTypeDef.handler_arg`), which tells you the owner; do not call
   it a residue. Conversely a zero block reached by nothing, and a dead code fragment reached by
@@ -163,6 +197,19 @@ and then `jmp`-ed is a routine, and the record says the brief's reading was supe
   the counter set a line above — when a loop looks like it overruns, read the encoded branch
   (`dbf` = `0x51C8 | reg`); if it is in the original bytes, the game's own defect is faithfully
   round-tripped: record it, do not fix it in the C.
+
+## Sweeping the guide after the pass
+
+- The revival guide's mentions are graded by `analysis-cli check-citations <guide-dir> --project
+  <p>… --store <analysis.json>`: a backticked lowercase identifier with an underscore must exist
+  in a project's C text or a store row, and a `0x` token of five or more hex digits must resolve.
+  Renaming functions in the C (or correcting a store row's name) leaves the guide's prose naming
+  the old `fn_…`/`sub_…` or the dropped region row — those are unresolved citations; sweep the
+  chapters in the same pass, and replace a stale fenced excerpt with `analysis-cli excerpt
+  <project> <function>` (the block is copied verbatim from the statements).
+- The guide's single-file HTML edition has no builder in the tree: editing the markdown leaves it
+  stale; say so where the guide is described (`revivals/rick-dangerous/README.md`) rather than
+  claiming it matches.
 
 ## Store hygiene for the record
 
