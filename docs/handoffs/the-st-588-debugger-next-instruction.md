@@ -1,15 +1,20 @@
 # #588 — the next-instruction line formats at the instruction's own address (AT), not at the adder PC — closed
 
-> **Executed and closed 2026-12-26.** Branch `588-debugger-next-instruction`, cut from `origin/main`
-> `d7b1246f` (Merge #585). Commits `613b3fb9` (the accessor and the projection), `d1568165`
-> (seam-debug's row) and the docs commit; record
-> `docs/handoffs/the-st-588-after-debugger-next-instruction.md`. Quick readings: `check-debugger`
-> **38 `  ok  `, 0 FAIL**; `check-seam-debug` **39 `   ok  `, 0 FAIL**; `scripts/validate.sh`
-> **PASS — 3 891 `ok`, 0 FAIL** (`runs/20261226T220137Z`, G8 11.30 ms of 20.03, budget 11.50);
-> `scripts/cpu-shape-check.sh d7b1246f` → `runs/20261226T214756Z/shape`: corpus, folds, mono fold
-> and interface PASS, G8 absolute-only on a loaded box (delta +0.27 ms, pops 68 251.5 both sides).
+> **Executed and closed 2026-12-26/27.** Branch `588-debugger-next-instruction`, cut from
+> `origin/main` `d7b1246f` (Merge #585), merged with `a3cf8880` (#552–#554) as `83020d79`. Commits
+> `613b3fb9` (the accessor and the projection), `d1568165` (seam-debug's row), `c33f2401` (design
+> rows, record, this file), `83020d79` (merge), `b365462c` (fix #599, the inherited `check-volume`
+> crash) and the docs addendum; record `docs/handoffs/the-st-588-after-debugger-next-instruction.md`.
+> Quick readings on `b365462c` (the merged tree): `check-debugger` **38 `  ok  `, 0 FAIL**;
+> `check-seam-debug` **39 `   ok  `, 0 FAIL**; `check-volume` **64 `  ok  `, 0 FAIL**;
+> `scripts/validate.sh` **PASS — 3 926 `ok`, 0 FAIL** (`runs/20261227T004601Z`, G8 10.75 ms of
+> 20.03, budget 11.50, desktop 9.80); `scripts/cpu-shape-check.sh a3cf8880` →
+> `runs/20261227T012431Z/shape`: all five verdicts **PASS** (corpus 317 500 / 317 500, folds and
+> mono fold the blessed pairs, G8 delta +0.06 ms, interface `cpu-surface` PASS (frozen)). The
+> branch tree `d1568165` had its own PASS (`runs/20261226T220137Z`, 3 891 `ok`, G8 11.30 ms).
 > **`src/TheST.Machine` touched** — one read-only view member (`ICpuView.InstructionAddress`,
 > implemented explicitly on `M68000`; `cpu-surface` PASS); no fold moved, no bless owed.
+> **#599** (filed from the merge: `check-volume` aborted on `origin/main`) fixed in `b365462c`.
 >
 > **Do not re-execute #588.** This file is the state; the record carries the readings.
 
@@ -40,6 +45,9 @@
 - **Design**: `design/analysis-toolchain.md` §4.1 (view table row, the landed paragraph — 38
   assertions — and the "The PC a view reads" paragraph), §8 (`debug-cpu`, `debug-emutos`), §9
   (`check-debugger` row); `design/machine-debugging.md` §4.1 and §4.5.
+- **#599** — `check-volume` section 10 cut the decompiled function's name at `(void)` and the v2
+  header is `void f(params) uses(...) @ 0xADDR` (`origin/main` `a3cf8880` aborted); fixed in
+  `b365462c` (cut at the first `(`), `check-volume` 64 ok. Closed.
 - **Unchanged on purpose**: `Cpu.PC`; `debug-cpu`'s `pc`; `debug-emutos`; `probe`/`keys`/`Breaks`
   (the #531 record's reader table stands).
 

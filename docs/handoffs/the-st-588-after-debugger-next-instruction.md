@@ -1,9 +1,12 @@
 # #588 — the next-instruction line formats at the instruction's own address (AT), not at the adder PC — the record
 
-> **Session 2026-12-26** on `origin/main` `d7b1246f` (Merge #585), branch
-> `588-debugger-next-instruction`, worktree `/opt/data/the-st-wt/588-debugger-next-instruction`.
-> Commits `613b3fb9` (the accessor and the projection), `d1568165` (seam-debug's row) and this
-> docs commit; ticket **#588**, filed from #531's record and closed this sitting.
+> **Session 2026-12-26/27** on `origin/main` `d7b1246f` (Merge #585), merged with `a3cf8880`
+> (#552–#554) as `83020d79`, branch `588-debugger-next-instruction`, worktree
+> `/opt/data/the-st-wt/588-debugger-next-instruction`. Commits: `613b3fb9` (the view member and the
+> projection), `d1568165` (seam-debug's row), `c33f2401` (design rows, this record's first
+> version, the closing brief), `83020d79` (merge of `origin/main` `a3cf8880`), `b365462c` (fix
+> #599, the inherited `check-volume` crash) and this docs addendum. Ticket **#588**, filed from
+> #531's record and closed this sitting; **#599** filed beside it and fixed in `b365462c`.
 > **`src/TheST.Machine` touched** — one read-only view member (`ICpuView.InstructionAddress`,
 > implemented explicitly on `M68000`) — so the full gate was run: folds unmoved on both tubes, no
 > bless owed.
@@ -32,10 +35,17 @@ stay one-line reverts.
 - **`d1568165` test** — `tools/validation-harness/CheckSeamDebug.cs`: the `debug-cpu` row asserted
   `next.address == pc` (the old contract, and the same error the projection made); now against
   `InstructionAddress`, `Ird` and `PC`.
-- **this docs commit** — `design/analysis-toolchain.md` §4.1 (view table row, the landed paragraph
-  now 38 assertions, the "The PC a view reads" paragraph rewritten), §8 (`debug-cpu`, `debug-emutos`
-  rows), §9 (`check-debugger` row); `design/machine-debugging.md` §4.1 and §4.5; the brief
-  rewritten as the closing state.
+- **`c33f2401` docs** — `design/analysis-toolchain.md` §4.1 (view table row, the landed paragraph
+  at 38 assertions, the "The PC a view reads" paragraph rewritten), §8 (`debug-cpu`, `debug-emutos`
+  rows), §9 (`check-debugger` row); `design/machine-debugging.md` §4.1 and §4.5; this record's
+  first version; the brief rewritten as the closing state (#555 named as the successor).
+- **`83020d79` merge** of `origin/main` `a3cf8880` (#552–#554: the reverse C v2 compiler, the
+  emitter, the shipped EmuTOS v2 artifact) — clean; `src/TheST.Machine` empty since `d7b1246f`;
+  no file of this branch's touched by the inbound range.
+- **`b365462c` fix(#599)** — `tools/validation-harness/CheckVolume.cs` section 10: the placed
+  function's name is cut at the first `(` (`void f(params) uses(...) @ 0xADDR` is the v2 header;
+  `IndexOf("(void)")` was −1 and threw on `origin/main` `a3cf8880` alone). Harness only.
+- **this docs addendum** — the merged-tree gate and the #599 finding in the record and the brief.
 
 ## 3. Witnesses, before and after
 
@@ -49,6 +59,7 @@ was `E0301A: 4E71 nop` — the pad word after the `bra.s *`.
 | `check-debugger` §6 literal ROM (counter guest, frame 2) | **FAIL** — `E0301A: 4E71 nop` | **ok** — `E03016: 60FE bra.s $E03016`, latches `instruction $E03016, ird $60FE, pc $E0301A` |
 | `check-debugger` total | 36 ok, 2 FAIL (red proof on the old line) | **38 ok, 0 FAIL** (1m28.7 s) |
 | `check-seam-debug` `debug-cpu` | gate run 1: **FAIL** — `pc=$E03C14 next=lea 28(sp),a4` (the `next.address == pc` assertion) | **39 ok, 0 FAIL** (27.4 s) — `pc` the adder, `next.address` the instruction's, `words[0] == Ird` |
+| `check-volume` (§10, inherited #599) | **abort** on `a3cf8880` alone and on `83020d79` — `ArgumentOutOfRangeException ('length -1')` at `CheckVolume.cs:489` | **64 ok, 0 FAIL** (`b365462c`) |
 | fold, colour (`boot --frames 1400`, Debug) | `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops | **unchanged** |
 | fold, mono | `12c25539…` / `7ab87ff8…`, desktop 1191, 17 802 497 instructions, 73 460.0 pops | **unchanged** |
 | corpus MAME, both columns | 317 500 / 317 500 | **317 500 / 317 500 state, 317 500 exact-clock, 127 files** |
@@ -60,29 +71,49 @@ was `E0301A: 4E71 nop` — the pad word after the `bra.s *`.
 - **Run 1**, `runs/20261226T210222Z` on `613b3fb9`: 3 888 `ok`, 2 FAIL — `check-seam-debug`'s
   `debug-cpu` row (fixed in `d1568165`) and G8 **12.27 ms** of 20.03 (budget 11.50, desktop 10.82,
   68 251.5 pops) while siblings held the box (`loadavg` 6.9, a `586-gods` `check-view` at 100 %).
-- **Run 2**, `runs/20261226T220137Z` on `d1568165`: **3 891 `ok`, 0 FAIL** — G8 **11.30 ms** of
-  20.03 (budget 11.50, desktop 10.11, n 1399, 68 251.5 pops a frame); G1 8 397 719 digest words
-  identical (the trace 96 153), G2 identical to G1's stream; the run started while a sibling's
-  gate was live and took its G8 after that sibling's ended (`loadavg` 1.08 at the reading).
+- **Run 2**, `runs/20261226T220137Z` on `d1568165`: **3 891 `ok`, 0 FAIL** — G8 **11.30 ms**
+  (desktop 10.11).
 - **Shape check** `scripts/cpu-shape-check.sh d7b1246f` on `d1568165` →
   `runs/20261226T214756Z/shape`: corpus **PASS**; folds **PASS**; mono fold **PASS**; interface
-  **PASS** (`cpu-surface` PASS (frozen); comment-states 0; gen.py Sync+Folded); G8 **FAIL on the
-  absolute only** — parent 12.64 / 12.51 / 12.66 vs child 12.96 / 12.67 / 12.46 ms, deltas
-  +0.27 / −0.03 / +0.29, median **+0.27 ms** (inside the parent + 0.6 ms bar), frames median
-  12.67 ms, pops 68 251.5 vs 68 251.5 — both trees read ~12.5 ms with siblings at 100 % of a core
-  (`loadavg` 3.1), so the delta and the identical work-counts say the change is not the cause.
-- The script used its own fallback for the parent build (`parent Release: built with the parent's
-  own harness (the child's names a member it lacks)`): the child's harness references
-  `ICpuView.InstructionAddress`, which `d7b1246f` lacks.
+  **PASS**; G8 **FAIL on the absolute only** — parent 12.64 / 12.51 / 12.66 vs child 12.96 /
+  12.67 / 12.46 ms, deltas +0.27 / −0.03 / +0.29, median **+0.27 ms** (inside the parent + 0.6 ms
+  bar), pops 68 251.5 both sides.
+- **Merge** of `origin/main` `a3cf8880` → `83020d79`: clean; machine diff empty; the script's
+  parent-harness fallback fired (`parent Release: built with the parent's own harness (the
+  child's names a member it lacks)`).
+- **Run 3**, `runs/20261226T224717Z` on `83020d79`: **void** — `check-volume` aborted (inherited
+  #599; 1 731 `ok` before it), gate stopped.
+- **Ticket #599** filed; fixed in `b365462c`.
+- **Run 4**, `runs/20261226T225712Z` on `b365462c`: 3 925 `ok`, 1 FAIL — G8 **12.68 ms** (budget
+  11.50, desktop 11.39) with a sibling's `fold-mono` Debug boot at 100 % of a core.
+- **Run 5**, `runs/20261226T234722Z` on `b365462c`: 3 925 `ok`, 1 FAIL — G8 **11.50 ms**,
+  `frame_mean_ms=11.50` against `frame_budget_ms=11.50` (the harness's own `g8=red`, a hair over;
+  desktop 10.61), a sibling gate live.
+- **Run 6**, `runs/20261227T004601Z` on `b365462c`: **PASS — 3 926 `ok`, 0 FAIL**; G8
+  **10.75 ms** of 20.03 (budget 11.50, desktop 9.80, n 1399, 68 251.5 pops, `g8=green`); G1
+  8 397 719 digest words identical (trace 96 153), G2 identical; run on a quiet box (`loadavg`
+  1.0, no sibling harness).
+- **Shape check** `scripts/cpu-shape-check.sh a3cf8880` on `b365462c` →
+  `runs/20261227T012431Z/shape`: **PASS** — corpus **317 500 / 317 500** both columns (127 files); folds `82335cea…` / `8c4f675e…`,
+  desktop 1121, 68 251.5 pops; mono fold `12c25539…` / `7ab87ff8…`, desktop 1191, 17 802 497
+  instructions, 73 460.0 pops; G8 **PASS** (parent 11.45 / 10.70 / 10.79 vs child 10.95 / 10.98 /
+  10.73 ms, deltas −0.92 / +0.21 / +0.06, median +0.06 ms, frames median 10.95 ms); interface
+  **PASS** (`cpu-surface` PASS (frozen); comment-states 0; gen.py Sync+Folded).
 
 ## 5. Findings beside the ticket
 
 - **`check-seam-debug`'s `debug-cpu` row encoded the old contract** (`next.address == pc`); the
   projection change surfaced it and it was fixed in the same sitting (`d1568165`). One file
   greps `GetProperty("next")` today.
-- **A view member added to the machine is the shape-check fallback's own case** (§4, the last
-  bullet): a parent without the member still builds with its own harness — noted for the next
-  session that touches `ICpuView`.
+- **#599 — `check-volume` section 10 aborts on `origin/main`** (filed, fixed in `b365462c`): the
+  v2 decompiler's function header is `void f(params) uses(...) @ 0xADDR` (no `(void)` for a
+  no-parameter function), and `CheckVolume.cs` sliced the name at `IndexOf("(void)")` → `-1` →
+  `ArgumentOutOfRangeException` at `CheckVolume.cs:489`. Reproduced on `a3cf8880` alone in a
+  detached worktree (same line, same exception) and on `83020d79`. Fixed there: the name is cut
+  at the first `(`; `check-volume` 64 ok, 0 FAIL. Harness only.
+- **A view member added to the machine is the shape-check fallback's own case** (§4): the
+  child's harness names `ICpuView.InstructionAddress`, which the parent lacks, and the script
+  builds the parent with its own harness.
 
 ## 6. Traps that were real
 
@@ -95,16 +126,21 @@ was `E0301A: 4E71 nop` — the pad word after the `bra.s *`.
    position, not an instruction address (the same family as #531's `PC` sample).
 3. **A read-only view member is a `src/TheST.Machine` change** — full gate, `cpu-surface` passes
    because the implementation is explicit, and the folds do not move (the accessor wakes nothing).
-4. **Both G8 rows read the absolute budget** — a sibling's check at 100 % of a core lifts both
-   trees over 11.50 ms; the paired delta with identical `pops` decides, and the gate's own G8 is
-   only meaningful on a quiet box (run 2's G8 landed after the sibling's gate ended).
+4. **G8's absolute bar on this host sits at the reading's noise floor**: one tree (`b365462c`) read
+   10.75 (quiet), 11.50, 12.68 and 12.27 ms (sibling gates at 100 % of a core); the shape check's
+   paired delta was +0.27 ms with identical `pops`. The gate's G8 is a single Release boot — run
+   it with no sibling harness (check `ps` before launching, and expect the reading to land at the
+   end of a 45-minute run, so check again before the last boots).
+5. **An inherited red can block a landing that is not its ticket** — `check-volume` was red on
+   `origin/main` (`a3cf8880`); reproduce it on the parent alone in a detached worktree, file the
+   ticket (#599), fix it as a separate harness commit and quote both runs.
 
 ## 7. The bar as it stands
 
-- `scripts/validate.sh` on `d1568165`: **PASS, 3 891 `ok`, 0 FAIL** (`runs/20261226T220137Z`);
-  G8 11.30 ms of 20.03 (budget 11.50, desktop 10.11, 68 251.5 pops).
-- `scripts/cpu-shape-check.sh d7b1246f` on `d1568165`: `runs/20261226T214756Z/shape` — corpus,
-  folds and mono fold PASS; interface PASS; G8 FAIL absolute-only (delta +0.27 ms, pops identical;
-  both trees ~12.5 ms on a loaded box).
-- `check-debugger` **38 ok, 0 FAIL**; `check-seam-debug` **39 ok, 0 FAIL**.
+- `scripts/validate.sh` on `b365462c`: **PASS — 3 926 `ok`, 0 FAIL** (`runs/20261227T004601Z`);
+  G8 10.75 ms of 20.03 (budget 11.50, desktop 9.80, 68 251.5 pops, `g8=green`); G1 8 397 719
+  digest words identical, G2 identical.
+- `scripts/cpu-shape-check.sh a3cf8880` on `b365462c`: `runs/20261227T012431Z/shape` — corpus, folds and mono fold **PASS**; G8 **PASS** (deltas −0.92 / +0.21 / +0.06, median +0.06 ms, frames median 10.95 ms); interface **PASS**.
+- `check-debugger` **38 ok, 0 FAIL**; `check-seam-debug` **39 ok, 0 FAIL**; `check-volume` **64 ok,
+  0 FAIL**.
 - `src/TheST.Machine` touched (one read-only view member); no fold moved; no bless owed.
