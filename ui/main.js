@@ -659,15 +659,25 @@ function layout() {
   const mainH = main.clientHeight - (2 * pad);
   const availW = Math.max(1, (below ? mainW : mainW - gap - rectW(drives)) - 2);
   const availH = Math.max(1, mainH - (below ? gap + rectH(drives) : 0) - 2);
-  const scale = Math.max(0.01, Math.min(availW / nativeW, availH / nativeH));
-  const displayW = Math.max(1, Math.floor(nativeW * scale));
-  const displayH = Math.max(1, Math.floor(nativeH * scale));
+
+  // #603: a face cell is not square — the Display rectangle is the monitor's display size, so a
+  // cell is mmPerColumn wide and mmPerRow tall (colour 0.3375 × 0.33037, mono 0.328125 × 0.29332).
+  // The fit is uniform in millimetres: the canvas' CSS box scales both axes by the same mm scale,
+  // so the picture keeps the monitor's own pixel aspect (0.844 low, 0.422 medium, 1.010 mono) and
+  // the offscreen buffer (device pixels, 1:1) is untouched.
+  const mmX = geometry.cell?.mmPerColumn ?? 1;
+  const mmY = geometry.cell?.mmPerRow ?? 1;
+  const physicalW = nativeW * mmX;
+  const physicalH = nativeH * mmY;
+  const scale = Math.max(1e-9, Math.min(availW / physicalW, availH / physicalH));
+  const displayW = Math.max(1, Math.floor(physicalW * scale));
+  const displayH = Math.max(1, Math.floor(physicalH * scale));
 
   canvas.style.width = `${displayW}px`;
   canvas.style.height = `${displayH}px`;
-  // Exact integer multiples keep hard pixels; a fractional fit is filtered so its columns/rows are even.
-  const integerFit = displayW % nativeW === 0 && displayH % nativeH === 0
-    && (displayW / nativeW) === (displayH / nativeH);
+  // Exact integer device pixels on both axes keep hard pixels — with a non-square cell the two
+  // axes need their own integer (displayW / nativeW = mmX × scale, displayH / nativeH = mmY × scale).
+  const integerFit = displayW % nativeW === 0 && displayH % nativeH === 0;
   canvas.style.imageRendering = integerFit ? 'pixelated' : 'auto';
   displayScaleX = displayW / nativeW;
   displayScaleY = displayH / nativeH;
