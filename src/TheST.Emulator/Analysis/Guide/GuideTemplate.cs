@@ -95,6 +95,17 @@ img.m{max-height:280px;width:auto;display:inline-block;margin:6px 8px 6px 0;bord
 .sw small{font-size:9px;color:var(--dim)}
 .audio-title{font-size:13px;color:var(--muted);margin:22px 0 6px;font-family:var(--mono)}
 audio{width:100%;max-width:560px;display:block;margin:0 0 6px}
+figure.guide-map{margin:18px 0 22px;padding:0}
+figure.guide-map figcaption{font-size:12px;color:var(--muted);margin:8px 0 0;font-family:var(--mono)}
+.guide-map-open{display:block;width:100%;padding:0;margin:0;background:#0a0e13;border:1px solid var(--line);border-radius:10px;cursor:zoom-in;overflow:hidden;text-align:center}
+.guide-map-open img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:0;image-rendering:auto}
+.guide-map-close{display:none}
+.guide-map-hint{display:block;margin:6px 0 0;font-size:12px;color:var(--dim);font-family:var(--mono)}
+figure.guide-map.open{position:fixed;inset:0;z-index:200;margin:0;background:rgba(6,9,13,.98);display:flex;flex-direction:column}
+figure.guide-map.open .guide-map-open{flex:1 1 auto;min-height:0;width:100%;border:0;border-radius:0;cursor:default;overflow:auto;text-align:left;-webkit-overflow-scrolling:touch}
+figure.guide-map.open .guide-map-open img{max-width:none;width:auto;height:auto;display:block;margin:0;image-rendering:pixelated}
+figure.guide-map.open .guide-map-close{display:inline-block;position:fixed;top:12px;right:14px;z-index:201;background:var(--amber);color:#1a1206;border:0;border-radius:8px;padding:7px 12px;font-weight:700;font-size:13px;cursor:pointer;font-family:var(--sans)}
+figure.guide-map.open .guide-map-hint,figure.guide-map.open figcaption{display:none}
 a.dl-file{display:inline-block;font-family:var(--mono);font-size:13px;background:#111821;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
 footer{color:var(--dim);font-size:12px;padding:28px 0 10px;border-top:1px solid var(--line);max-width:960px;margin:0 auto}
 @media (max-width:1020px){
@@ -131,6 +142,63 @@ footer{color:var(--dim);font-size:12px;padding:28px 0 10px;border-top:1px solid 
     var q = input.value.toLowerCase();
     document.querySelectorAll('.nav-item').forEach(function(li){
       li.style.display = li.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+    });
+  });
+  var assets = {};
+  document.querySelectorAll('[data-asset]').forEach(function(el){
+    var key = el.getAttribute('data-asset');
+    var v = el.getAttribute('src') || el.getAttribute('href');
+    if(v){ assets[key] = v; }
+  });
+  document.querySelectorAll('[data-asset]').forEach(function(el){
+    if(el.getAttribute('src') || el.getAttribute('href')){ return; }
+    var key = el.getAttribute('data-asset');
+    if(assets[key]){ el.setAttribute(el.tagName === 'A' ? 'href' : 'src', assets[key]); }
+  });
+  document.querySelectorAll('figure.guide-map').forEach(function(fig){
+    var pane = fig.querySelector('.guide-map-open');
+    var close = fig.querySelector('.guide-map-close');
+    if(!pane){ return; }
+    function shut(){
+      if(!fig.classList.contains('open')){ return; }
+      fig.classList.remove('open');
+      fig.removeAttribute('role');
+      fig.removeAttribute('aria-modal');
+      document.body.style.overflow = '';
+      pane.focus({preventScroll:true});
+    }
+    pane.addEventListener('click', function(){
+      if(fig.classList.contains('open')){ return; }
+      fig.classList.add('open');
+      fig.setAttribute('role','dialog');
+      fig.setAttribute('aria-modal','true');
+      document.body.style.overflow = 'hidden';
+      pane.focus({preventScroll:true});
+      pane.scrollTo({left:0, top:0, behavior:'instant'});
+    });
+    if(close){ close.addEventListener('click', shut); }
+    fig.addEventListener('keydown', function(e){
+      if(!fig.classList.contains('open')){ return; }
+      if(e.key === 'Escape'){
+        e.preventDefault();
+        shut();
+        return;
+      }
+      var step = 80;
+      var page = Math.max(120, Math.round(pane.clientHeight * 0.9));
+      var dx = 0;
+      var dy = 0;
+      if(e.key === 'ArrowDown'){ dy = step; }
+      else if(e.key === 'ArrowUp'){ dy = -step; }
+      else if(e.key === 'ArrowRight'){ dx = step; }
+      else if(e.key === 'ArrowLeft'){ dx = -step; }
+      else if(e.key === 'PageDown' || e.key === ' '){ dy = page; }
+      else if(e.key === 'PageUp'){ dy = -page; }
+      else if(e.key === 'Home'){ pane.scrollTo({left:0, top:0, behavior:'instant'}); e.preventDefault(); return; }
+      else if(e.key === 'End'){ pane.scrollTo({left:0, top:pane.scrollHeight, behavior:'instant'}); e.preventDefault(); return; }
+      else { return; }
+      e.preventDefault();
+      pane.scrollBy({left:dx, top:dy, behavior:'instant'});
     });
   });
 })();

@@ -618,6 +618,57 @@ public sealed class GuideMarkdown
             return;
         }
 
+        if (name == "map")
+        {
+            // the interactive level map (#566): a one-screen-wide figure whose button opens the same
+            // picture at 1:1 in a scrollable pane — the template's script toggles the figure's "open"
+            // class, the CSS sizes the pane, and the picture stays one <img> (its bytes are not
+            // written twice for the thumbnail and the pane)
+            string src = pairs.FirstOrDefault(pair => pair.Key == "src").Value ?? string.Empty;
+            string level = pairs.FirstOrDefault(pair => pair.Key == "level").Value ?? string.Empty;
+            string width = pairs.FirstOrDefault(pair => pair.Key == "width").Value ?? string.Empty;
+            string height = pairs.FirstOrDefault(pair => pair.Key == "height").Value ?? string.Empty;
+            string caption = pairs.FirstOrDefault(pair => pair.Key == "caption").Value ?? string.Empty;
+            string? resolved = ResolveAsset(src);
+            if (resolved is null)
+            {
+                _issues.Add(new GuideIssue("missing-asset", _file, src, "a map directive names a file the guide does not carry"));
+            }
+
+            string dimensions = width.Length > 0 && height.Length > 0
+                ? width + " × " + height + " pixels"
+                : string.Empty;
+            string alt = caption.Length > 0
+                ? caption
+                : "The stitched level map" + (dimensions.Length > 0 ? " — " + dimensions : string.Empty);
+            _body.Append("<figure class=\"guide-map\"");
+            if (level.Length > 0)
+            {
+                _body.Append(" data-level=\"").Append(EscapeQuotes(level)).Append('"');
+            }
+
+            _body.Append(">\n<button type=\"button\" class=\"guide-map-open\" aria-label=\"Open the map at 1:1")
+                .Append(dimensions.Length > 0 ? " — " + EscapeQuotes(dimensions) : string.Empty)
+                .Append("\"><img src=\"").Append(resolved ?? src).Append("\" alt=\"").Append(EscapeQuotes(alt)).Append('"');
+            if (width.Length > 0 && height.Length > 0)
+            {
+                _body.Append(" width=\"").Append(EscapeQuotes(width)).Append("\" height=\"")
+                    .Append(EscapeQuotes(height)).Append('"');
+            }
+
+            _body.Append("></button>\n<button type=\"button\" class=\"guide-map-close\" aria-label=\"Close the map\">Close the map</button>\n")
+                .Append("<span class=\"guide-map-hint\">click the map to open it at 1:1")
+                .Append(dimensions.Length > 0 ? " — " + dimensions : string.Empty)
+                .Append("</span>\n");
+            if (caption.Length > 0)
+            {
+                _body.Append("<figcaption>").Append(EscapeHtml(caption)).Append("</figcaption>\n");
+            }
+
+            _body.Append("</figure>\n");
+            return;
+        }
+
         _body.Append("<div class=\"guide-").Append(name).Append('"');
         foreach ((string key, string value) in pairs)
         {

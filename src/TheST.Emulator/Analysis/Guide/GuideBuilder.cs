@@ -168,7 +168,7 @@ public static class GuideBuilder
             ["rendered"] = manifest.Rendered
         };
 
-        string html = Compose(manifest, sections, counts);
+        string html = DedupeAssets(Compose(manifest, sections, counts), assets);
 
         string outputName = outFile is null ? manifest.Output : Path.GetFileName(outFile);
         string outputPath = outFile is null ? Path.Combine(directory, manifest.Output) : Path.GetFullPath(outFile);
@@ -281,6 +281,89 @@ public static class GuideBuilder
             .Append("<script>").Append(GuideTemplate.Script.Replace(GuideTemplate.OutputToken, manifest.Output, StringComparison.Ordinal))
             .Append("\n</script>\n</body>\n</html>\n");
         return html.ToString();
+    }
+
+    /// <summary>
+    /// One data URI per asset in the page (#566): a file the guide names twice is inlined once —
+    /// the first occurrence keeps its data URI and gains <c>data-asset="name"</c>, every later
+    /// occurrence carries <c>data-asset="name"</c> alone, and the page's script copies the URI
+    /// from the first one. Assets named once are left exactly as they were.
+    /// </summary>
+    static string DedupeAssets(string html, Dictionary<string, string?> assets)
+    {
+        string[] attributes = ["src", "href"];
+        foreach ((string name, string? value) in assets.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (value is null)
+            {
+                continue;
+            }
+
+            int uses = 0;
+            foreach (string attribute in attributes)
+            {
+                string token = attribute + "=\"" + value + "\"";
+                int at = 0;
+                while ((at = html.IndexOf(token, at, StringComparison.Ordinal)) >= 0)
+                {
+                    uses++;
+                    at += token.Length;
+                }
+            }
+
+            if (uses < 2)
+            {
+                continue;
+            }
+
+            string key = name.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal);
+            var rewritten = new StringBuilder(html.Length);
+            int cursor = 0;
+            bool first = true;
+            while (cursor < html.Length)
+            {
+                int next = -1;
+                int length = 0;
+                foreach (string attribute in attributes)
+                {
+                    string token = attribute + "=\"" + value + "\"";
+                    int found = html.IndexOf(token, cursor, StringComparison.Ordinal);
+                    if (found >= 0 && (next < 0 || found < next))
+                    {
+                        next = found;
+                        length = token.Length;
+                    }
+                }
+
+                if (next < 0)
+                {
+                    break;
+                }
+
+                rewritten.Append(html, cursor, next - cursor);
+                if (first)
+                {
+                    rewritten.Append("data-asset=\"").Append(key).Append("\" ");
+                    rewritten.Append(html, next, length);
+                    first = false;
+                }
+                else
+                {
+                    rewritten.Append("data-asset=\"").Append(key).Append('"');
+                }
+
+                cursor = next + length;
+            }
+
+            if (cursor < html.Length)
+            {
+                rewritten.Append(html, cursor, html.Length - cursor);
+            }
+
+            html = rewritten.ToString();
+        }
+
+        return html;
     }
 
     static int Count(string text, string token)

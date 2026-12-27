@@ -173,7 +173,9 @@ The text of the first sub-section.
 
 A directive in the middle:
 
-::map{level=1 src=img/one.png}
+::map{level=1 src=img/map_one.svg width=64 height=48 caption="A fixture map"}
+
+::map{level=2 src=img/map_one.svg width=64 height=48 caption="A fixture map, repeated"}
 
 ::audio{src=audio/one.mp3}
 """;
@@ -212,6 +214,8 @@ A directive in the middle:
 
     static readonly byte[] Sndh = Encoding.ASCII.GetBytes("`\u0000\u0000\u00ecSNDHTITL\u0000\u0000\u0000\u000fone").Concat(Enumerable.Repeat((byte)0x00, 8)).ToArray();
 
+    const string SvgText = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"48\" viewBox=\"0 0 64 48\"><rect width=\"64\" height=\"48\" fill=\"#102030\"/></svg>\n";
+
     static Fixture BuildFixture(string root)
     {
         var utf8 = new UTF8Encoding(false);
@@ -223,6 +227,7 @@ A directive in the middle:
         File.WriteAllText(Path.Combine(directory, "01-game.md"), GameText, utf8);
         File.WriteAllText(Path.Combine(directory, "guide.json"), ManifestText, utf8);
         File.WriteAllBytes(Path.Combine(directory, "img", "one.png"), Convert.FromBase64String(PngBase64));
+        File.WriteAllText(Path.Combine(directory, "img", "map_one.svg"), SvgText, utf8);
         File.WriteAllBytes(Path.Combine(directory, "audio", "one.mp3"), Mp3);
         File.WriteAllBytes(Path.Combine(directory, "audio", "one.sndh"), Sndh);
 
@@ -277,20 +282,20 @@ A directive in the middle:
                       && root.GetProperty("downloads").GetInt32() == 1
                       && root.GetProperty("palettes").GetInt32() == 1
                       && root.GetProperty("paletteCells").GetInt32() == 16
-                      && root.GetProperty("directives").GetInt32() == 2
+                      && root.GetProperty("directives").GetInt32() == 3
                       && root.GetProperty("addressSpans").GetInt32() == 1
                       && root.GetProperty("citationSpans").GetInt32() == 1
                       && root.GetProperty("clean").GetBoolean()
                       && root.GetProperty("issues").GetArrayLength() == 0;
         Check(counts,
-            "build: 2 files, 3 chapters, 1 image, 2 players, 1 download, 1 palette with 16 chips, 2 directives, 1 address span, 1 citation, clean, exit 0",
+            "build: 2 files, 3 chapters, 1 image, 2 players, 1 download, 1 palette with 16 chips, 3 directives, 1 address span, 1 citation, clean, exit 0",
             $"exit {exitCode}: {payload}");
 
-        bool assets = root.GetProperty("assets").GetInt32() == 3
+        bool assets = root.GetProperty("assets").GetInt32() == 4
                       && root.GetProperty("bytes").GetInt64() > 0
                       && root.GetProperty("sha256").GetString()!.Length == 64
                       && File.Exists(fixture.Page);
-        Check(assets, "build: the three referenced assets inlined (the unnamed catalogue is left alone), the page written, its sha256 recorded");
+        Check(assets, "build: the four referenced assets inlined (an image, a player, a download, the map's SVG; the unnamed catalogue is left alone), the page written, its sha256 recorded");
     }
 
     // =========================================================================================
@@ -343,11 +348,11 @@ A directive in the middle:
             "a fenced block is left plain: the 0x00012345 inside it is not wrapped in a code addr span");
 
         Check(html.Contains("<img alt=\"one\" class=\"m\" src=\"data:image/png;base64,", StringComparison.Ordinal)
-              && html.Contains("<p><audio controls preload=\"metadata\" src=\"data:audio/mpeg;base64,", StringComparison.Ordinal)
+              && html.Contains("<audio controls preload=\"metadata\" data-asset=\"audio/one.mp3\" src=\"data:audio/mpeg;base64,", StringComparison.Ordinal)
               && html.Contains("<a class=\"dl-file\" href=\"data:application/octet-stream;base64,", StringComparison.Ordinal)
               && html.Contains("download>one.sndh</a>", StringComparison.Ordinal)
-              && html.Contains("src=\"data:audio/mpeg;base64,", StringComparison.Ordinal),
-            "assets inlined: the image as image/png, the raw player as audio/mpeg, the download as octet-stream (SNDH), preload=metadata kept");
+              && html.Contains("<p><audio controls preload=\"metadata\" data-asset=\"audio/one.mp3\"></audio></p>", StringComparison.Ordinal),
+            "assets inlined: the image as image/png, the raw player as audio/mpeg (its first occurrence, keeping the data URI), the download as octet-stream (SNDH), preload=metadata kept; the ::audio repeat carries data-asset alone");
 
         Check(html.Contains("<div class=\"sw-grid\" id=\"pal-1\"><div class=\"sw\"><span class=\"chip\" style=\"background:#000000\"></span><b>0</b><small>$000</small></div>", StringComparison.Ordinal)
               && html.Contains("<span class=\"chip\" style=\"background:#cc0000\"></span><b>1</b><small>$600</small></div>", StringComparison.Ordinal)
@@ -363,9 +368,36 @@ A directive in the middle:
         Check(html.Contains("<ol>\n<li>one<ul>\n<li>nested a</li>\n<li>nested b</li>\n</ul>\n</li>\n<li>two</li>\n</ol>", StringComparison.Ordinal),
             "an ordered list's nested list sits inside its item (four-space indentation), not collapsed into the paragraph");
 
-        Check(html.Contains("<div class=\"guide-map\" data-level=\"1\" data-src=\"data:image/png;base64,", StringComparison.Ordinal)
-              && html.Contains("<p><audio controls preload=\"metadata\" src=\"data:audio/mpeg;base64,", StringComparison.Ordinal),
-            "directives: ::map{level=1 src=…} becomes a data-* hook div with its src inlined; ::audio{src=…} a preload=metadata player");
+        Check(html.Contains("<figure class=\"guide-map\" data-level=\"1\">\n<button type=\"button\" class=\"guide-map-open\" aria-label=\"Open the map at 1:1 — 64 × 48 pixels\"><img data-asset=\"img/map_one.svg\" src=\"data:image/svg+xml;base64,", StringComparison.Ordinal)
+              && html.Contains("alt=\"A fixture map\" width=\"64\" height=\"48\"></button>", StringComparison.Ordinal)
+              && html.Contains("<button type=\"button\" class=\"guide-map-close\" aria-label=\"Close the map\">Close the map</button>", StringComparison.Ordinal)
+              && html.Contains("<span class=\"guide-map-hint\">click the map to open it at 1:1 — 64 × 48 pixels</span>", StringComparison.Ordinal)
+              && html.Contains("<figcaption>A fixture map</figcaption>", StringComparison.Ordinal)
+              && html.Contains("<p><audio controls preload=\"metadata\" data-asset=\"audio/one.mp3\"></audio></p>", StringComparison.Ordinal),
+            "directives: ::map{level src width height caption} becomes a guide-map figure (the open button's one <img> carries the inlined SVG, the close button, the hint, the caption); ::audio{src=…} a preload=metadata player");
+
+        int svgUris = 0;
+        int svgAt = 0;
+        while ((svgAt = html.IndexOf("data:image/svg+xml;base64,", svgAt, StringComparison.Ordinal)) >= 0)
+        {
+            svgUris++;
+            svgAt += 5;
+        }
+
+        int assetRefs = 0;
+        int assetAt = 0;
+        while ((assetAt = html.IndexOf("data-asset=\"img/map_one.svg\"", assetAt, StringComparison.Ordinal)) >= 0)
+        {
+            assetRefs++;
+            assetAt += 5;
+        }
+
+        Check(svgUris == 1
+              && assetRefs == 2
+              && html.Contains("<img data-asset=\"img/map_one.svg\" alt=\"A fixture map, repeated\" width=\"64\" height=\"48\">", StringComparison.Ordinal)
+              && html.Contains("var assets = {};", StringComparison.Ordinal)
+              && html.Contains("el.setAttribute(el.tagName === 'A' ? 'href' : 'src', assets[key]);", StringComparison.Ordinal),
+            "a file named twice is inlined once: one SVG data URI, two data-asset references (the second with no src), the page script's map fills it");
 
         Check(html.Contains("<title>A fixture book</title>", StringComparison.Ordinal)
               && html.Contains("<h1 class=\"title\">A fixture <span>book</span></h1>", StringComparison.Ordinal)
@@ -427,8 +459,8 @@ A directive in the middle:
                       && root.GetProperty("hrefs").GetInt32() == root.GetProperty("anchors").GetInt32() + 1
                       && root.GetProperty("anchors").GetInt32() >= 5
                       && root.GetProperty("external").GetInt32() == 0
-                      && root.GetProperty("srcs").GetInt32() == 4
-                      && root.GetProperty("dataUris").GetInt32() == 5
+                      && root.GetProperty("srcs").GetInt32() == 3
+                      && root.GetProperty("dataUris").GetInt32() == 4
                       && root.GetProperty("palettes").GetInt32() == 1
                       && root.GetProperty("paletteCells").GetInt32() == 16
                       && root.GetProperty("collapsedLists").GetInt32() == 0
@@ -436,7 +468,7 @@ A directive in the middle:
                       && root.GetProperty("clean").GetBoolean()
                       && root.GetProperty("failures").GetArrayLength() == 0;
         Check(counts,
-            "check: every href is an anchor that resolves or the one data URI download, 4 srcs (an image, two players, a hook's data-src), 5 data URIs decoded, 1 palette / 16 chips, clean, exit 0",
+            "check: every href is an anchor that resolves or the one data URI download, 3 srcs (an image, a player, the first map's SVG — the repeats are data-asset references), 4 data URIs decoded, 1 palette / 16 chips, clean, exit 0",
             $"exit {exitCode}: {payload}");
 
         string decode = root.GetProperty("decode").GetString() ?? string.Empty;
@@ -481,6 +513,15 @@ A directive in the middle:
         int gridEnd = page.IndexOf("</div></div>\n", grid, StringComparison.Ordinal);
         string emptied = page[..grid] + "<div class=\"sw-grid\" id=\"pal-1\"></div>" + page[(gridEnd + "</div></div>\n".Length)..];
         Red(fixture, "palette-empty.html", emptied, "palette-empty", "#pal-1");
+
+        // a deduped reference whose first occurrence lost its data URI: the key is left unbound
+        string firstAsset = "data-asset=\"img/map_one.svg\" src=\"";
+        int assetAt = page.IndexOf(firstAsset, StringComparison.Ordinal);
+        int srcEnd = assetAt >= 0 ? page.IndexOf('"', assetAt + firstAsset.Length) : -1;
+        string unbound = srcEnd < 0
+            ? page
+            : page[..assetAt] + "data-asset=\"img/map_one.svg\"" + page[(srcEnd + 1)..];
+        Red(fixture, "asset-unbound.html", unbound, "asset-unbound", "img/map_one.svg");
 
         Red(fixture, "directive.html", page.Replace("<p>The text of the first sub-section.</p>", "<p>The text.</p>\n<p>::overlay{type=masks}</p>", StringComparison.Ordinal),
             "directive-unexpanded", "::overlay{type=masks}");
