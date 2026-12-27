@@ -85,6 +85,13 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   analysis document is the tell), so lint a scratch copy holding only the analysis documents. The v2 name-row fields `location`/`scope`/`offset` and kinds `parameter`,
   `field`, `array`, `table`, `enum` are additive: the place key is `(address, location, scope)`; old
   documents parse and lint clean; `rename`/`retype` record their row with `--store --evidence`.
+  **A document lists the images derived from its image** (`derived` rows `{id, sha256, bytes}`,
+  written by `session <image> --store <dir> --derive <file>...`), and `rename`/`retype --store`
+  resolve the home document by content — the image's own document or the one whose derived row
+  carries the project's bytes; one claim required, two refused by name, none falling back to a
+  document keyed by the project's bytes (#606). A revival project (manifest = unpacked body or
+  program) therefore lands its rows in the disk image's document — check the derive rows are there
+  rather than expecting a `<projectId>.json`.
   `init <dir> --prg <file> --base <addr>` writes the decompiled
   project shape (`disks/ decl/ src/ assets/ analysis/ skills/ project.json verify`) and refuses a
   directory that already holds a `project.json`; `ProjectDocument.Open(dir)` reads the init shape
@@ -556,8 +563,12 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   `SoundEffect`/`PsgChannel`/`SoundSong`/`VolumeEnvelope`, `Tile`, `MacroTile`, `SpriteRow`/
   `SpriteFrame`; store 381 names). The spellings that rest on them, all graded by `check-reversec`:
   - **a placed struct array's element is a field base** — `entity_array[1].x` folds the constant
-    index into the absolute address whatever `sizeof(struct)` is (`ResolveIndexedOperand`); before
-    #556 the index path demanded a 1/2/4-byte element and refused `Entity` (76 bytes);
+    index into the absolute address by `sizeof(struct)` (`ResolveIndexedOperand`); before
+    #556 the index path demanded a 1/2/4-byte element and refused `Entity` (76 bytes). **`sizeof` is
+    not the placement stride**: a struct smaller than its stride (`PsgChannel` 33 B at a 0x22
+    (34-byte) stride, the gap byte `pad_36CA5`) cannot be indexed by element — `channels[1].ended`
+    lowers one byte low and `./verify` names the word at the instruction's address (#557's slip,
+    reverted `ca16534`); put the gap into the struct (`pad_21`) or keep the cast;
   - **a member or element is an address expression** — `*(u8*)p->page0_flags` (byte view of a word
     field), `lea(entity_array[1].type, a0)` (`ResolveAddress` takes `RMember`/`RArrow`/`RIndex`);
   - **offset 0 has two encodings** — `p->field` lowers to the 2-byte `(An)`, so an original
