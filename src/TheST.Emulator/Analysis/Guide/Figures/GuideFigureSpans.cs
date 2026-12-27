@@ -369,8 +369,11 @@ internal static class GuideFigureSpans
             body.Append("<text x=\"").Append(FigurePaint.N(margin)).Append("\" y=\"").Append(FigurePaint.N(y + 12))
                 .Append("\" fill=\"").Append(FigurePaint.Ink).Append("\" font-size=\"13\" font-weight=\"600\">")
                 .Append(FigurePaint.Esc(record.Name)).Append("</text>\n");
-            body.Append("<text x=\"").Append(FigurePaint.N(margin + 6 + record.Name.Length * 7.6 + 8)).Append("\" y=\"").Append(FigurePaint.N(y + 12))
-                .Append("\" fill=\"").Append(FigurePaint.Muted).Append("\" font-size=\"10.5\">")
+            // the byte total is right-aligned over the bar's right end, never placed after a
+            // guessed width of the name: a fixed per-character estimate underran the bold 13 px
+            // name and collided with the total on long names (`SpawnRecord`, #650)
+            body.Append("<text x=\"").Append(FigurePaint.N(barX + barWidth)).Append("\" y=\"").Append(FigurePaint.N(y + 12))
+                .Append("\" fill=\"").Append(FigurePaint.Muted).Append("\" font-size=\"10.5\" text-anchor=\"end\">")
                 .Append(record.Total.ToString(CultureInfo.InvariantCulture)).Append(" B</text>\n");
             double barTop = y + 18;
             for (int index = 0; index < ordered.Count; index++)
