@@ -25,6 +25,9 @@ public sealed class SeamSession
     /// <summary>The pointer's carried fractions, one an axis — the session's, because they span events.</summary>
     readonly PointerAccumulator _pointer = new();
 
+    /// <summary>The scale the carried fractions belong to; a zoom or mode change resets them.</summary>
+    PointerScale? _pointerScale;
+
     public SeamSession(MachineHost host, ProjectionSource projections, CommandSet commands, SpoolStore? spool = null)
     {
         _host = host;
@@ -257,11 +260,13 @@ public sealed class SeamSession
 
     /// <summary>
     /// The pointer: the page's motion is in <b>host pixels</b>, the machine's mouse counts an emulated
-    /// pixel each, and §5's scale says how many host pixels one of those is in this mode at this zoom —
-    /// 2Z × 2Z low res, Z × 2Z medium, Z × Z mono. The remainder is carried per axis (ADR 0017 §3.4's
-    /// amendment: at ×4 a quarter count is the normal case, and rounding it away makes slow motion
-    /// disappear). Nothing is posted while the mouse is unplugged — port 0's stick has no encoder, and
-    /// capture stops (§6, ADR 0017 §3.7's amendment).
+    /// pixel each, and §5's scale says how many host pixels one of those is on the Display rectangle at
+    /// this mode, on this tube, at this zoom — low res 2Z × 2.4215Z, medium Z × 2.4215Z (colour),
+    /// mono Z × 1.108Z (SM124). The remainder is carried per axis (ADR 0017 §3.4's amendment: at ×4 a
+    /// quarter count is the normal case, and rounding it away makes slow motion disappear); a zoom or
+    /// mode change starts the carry at zero, because a new scale is not a rounding debt
+    /// (`PointerAccumulator.Reset`). Nothing is posted while the mouse is unplugged — port 0's stick
+    /// has no encoder, and capture stops (§6, ADR 0017 §3.7's amendment).
     /// </summary>
     bool Pointer(in SeamEvent posted)
     {
@@ -270,7 +275,14 @@ public sealed class SeamSession
             return false;
         }
 
-        PointerScale scale = PointerScale.Of(_host.Mode, _projections.Window.Zoom);
+        ScreenWindow window = _projections.Window;
+        PointerScale scale = PointerScale.Of(_host.Mode, window.Monitor, window.Zoom);
+        if (_pointerScale != scale)
+        {
+            _pointer.Reset();
+            _pointerScale = scale;
+        }
+
         (int dx, int dy) = _pointer.Take(posted.Dx, posted.Dy, scale);
         Machine.Controllers.Move(
             dx, dy,

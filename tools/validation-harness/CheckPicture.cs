@@ -448,8 +448,8 @@ internal static class PictureChecks
     /// <summary>
     /// #302's third row — the mode reaches the host. The paint's law changed, so the projection a
     /// reader checks it against is the one that must say "medium": the guest's `$FF8260 = 01` goes
-    /// through the bus to the Shifter, and `MachineHost.Mode` reads it as the 640 × 200 picture with
-    /// the Z × 2Z cell (design/host-layer.md §5).
+    /// through the bus to the Shifter, and `MachineHost.Mode` reads it as the 640 × 200 picture whose
+    /// pixel is 1 × 2.4215 host pixels on the colour tube's Display rectangle (design/host-layer.md §5).
     /// </summary>
     static void TheMediumModeReachesTheHost()
     {
@@ -469,13 +469,13 @@ internal static class PictureChecks
         host.Tick();
 
         FrameMode mode = host.Mode;
-        PointerScale scale = PointerScale.Of(mode, 2);
+        PointerScale scale = PointerScale.Of(mode, FrameMonitor.Colour, 2);
 
         Check(mode == FrameMode.Medium
               && FrameModes.NameOf(mode) == "medium"
               && FrameModes.ResolutionOf(mode) == "640 × 200"
-              && scale == new PointerScale(2, 4),
-            "the mode the bus wrote is the host's mode — medium, 640 × 200, a Z × 2Z cell",
+              && Math.Abs(scale.X - 2) < 1e-9 && Math.Abs(scale.Y - 4.843) < 1e-9,
+            "the mode the bus wrote is the host's mode — medium, 640 × 200, a 1 × 2.4215-cell pixel",
             $"host mode {mode}, \"{FrameModes.NameOf(mode)}\", \"{FrameModes.ResolutionOf(mode)}\", "
             + $"pointer {scale.X} × {scale.Y} at Z 2");
 
