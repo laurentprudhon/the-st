@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `427dc04d7ed7081e224bd2dc7366e7156febe9e3a9e370af3d0d7ea86d9dee71` | 3 932 114 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `ada76bedc9b656613443da714c8061a0447947eb01770c21176d41f4bc544fae`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 818 056 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `f50464629832be81a93b1caa1d66933e03bda4d8dae94abefb082e02acc5b84d` | 3 953 940 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `145e27221775fbcc2bc98416c4086c0cc4d0c3d2b3a96f1765dc115a66864bc2`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 822 222 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book — the machine's silicon, then what the EmuTOS functions do (`guide/README.md`) | — |
@@ -44,7 +44,7 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   `u8 _version[4]` (`"1.4\0"`). Those four symbols are spelled `T` in the `.sym` (the whole ROM is
   one text section) and were previously decoded as bogus one- or two-instruction functions; the v2
   emitter knows their addresses from `EmutosRomData` and declares them as views.
-- Census: 54 521 instructions (tier 1 25 535, tier 2 28 501, tier 3 485: 90 OS-call sugars over
+- Census: 54 521 instructions (tier 1 25 594, tier 2 28 442, tier 3 485: 90 OS-call sugars over
   440 instructions and 45 machine idioms over 45) in 54 171 statements and 1 283 recovered function
   entries; data 84 226 bytes (the complement of the 177 918 code bytes); 82 962 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
@@ -52,6 +52,13 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
   189 hardware-register operands and 41 vector-install slots are named by the vocabulary
   (`HW_*`, `VEC_*`).
+- Frameless functions (#604): 72 function heads carry 125 `out`/`inout` parameters at their
+  entry-relative `sp` slots (`_mfpint(inout u16 arg_04 @ sp + 4)`), and 1 638 read-only argument
+  slots are named as `@ sp + k` locals at first use (`_xmalloc`'s `u32 arg_04 @ sp + 4;`). The
+  emitter tracks the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/
+  `movem`, so an argument read as `14(sp)` after two pushes is `arg_06`. 559 raw `(sp + 0x..)`
+  accesses remain where the stack pointer's motion is not statically known (a computed
+  adjustment, an `unlk`, or a trap frame word below `sp + 4`), down from 1 863.
 - Round trip: `analysis-cli compile --verify project.json` exits 0, `equal: true`, the rebuilt
   image's sha256 is `3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0` (the
   image's). Two decompiles are byte-identical; a statement changed in the project is reported at

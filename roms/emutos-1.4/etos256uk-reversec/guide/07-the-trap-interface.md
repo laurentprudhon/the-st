@@ -112,4 +112,18 @@ the BIOS table begins with the selector word's count in `d_00E0173E` (and the XB
 table pointer in `a0` and share the rest of their body: the dispatcher does not know which table
 it is walking.
 
+## Reading a function's arguments
+
+A function called from the operating system's C code takes its arguments on the stack; EmuTOS
+1.4 was compiled without frame pointers, so a function reads them off `sp` — and the reversible C
+names them at their **entry-relative** slot: `sp + 4` is the first argument, `sp + 6` the next
+long or word, and so on. When the function pushes registers first, the same argument is further
+up the stack in the machine code (`12(sp)` after two long pushes) but the declaration keeps the
+entry offset (`arg_04 @ sp + 4`), and the compiler rebases each use as the stack pointer moves.
+A function that writes an argument back lists it `out` or `inout` in its head; a read-only
+argument is declared as a local at its first use (chapter 8's `_mfpint` and chapter 9's
+`_xmalloc` are the worked cases). The trap entries themselves are the exception: `_biostrap`,
+`_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
+processor's, not the C calling convention's **(static)**.
+
 The VDI and AES entries arrive by `trap #2` and are covered in chapter 10.

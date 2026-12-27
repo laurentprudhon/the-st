@@ -16,6 +16,11 @@ settled, what is not, and where a reader can check either.
   code.
 - **The shape of the code.** 1 283 functions, 54 171 statements, 54 521 instructions; the trap
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
+- **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and since #604 the
+  emitter tracks the stack pointer's offset through each function and names the argument slots
+  it recognises at their entry-relative positions: 72 function heads carry 125 `out`/`inout`
+  parameters (`_mfpint(inout u16 arg_04 @ sp + 4)`) and 1 638 read-only argument slots are
+  declared as `@ sp + k` locals at first use (`_xmalloc`'s `u32 arg_04 @ sp + 4;`).
 - **The book's citations.** Every name and address quoted here exists in the project: the guide is
   checked by `analysis-cli check-citations`, zero unresolved rows.
 
@@ -31,11 +36,15 @@ settled, what is not, and where a reader can check either.
   or a jump, not through the `.sym`. They work, but we do not yet know what to call them.
 - **Generated labels.** 5 298 branch targets keep the emitter's `L_…` names. Naming them is a
   reading of the surrounding code, not a machine fact; none of them is claimed here.
-- **Parameters.** The function heads in the EmuTOS artifact carry no named parameters: the
-  decompiler's stack-argument inference found no caller-pushed argument slots to name on this ROM
-  (the trap entries instead read their selector and arguments directly from the stack, in the
-  `_xbiostrap`/`_biostrap`/`_trap1` statements quoted in chapter 7). A later pass could name
-  them from the calling conventions, but it is not claimed today.
+- **Stack slots the machine code does not settle.** 559 raw `(sp + 0x…)` accesses remain in the
+  statements: a slot addressed after a stack pointer change the analysis cannot know statically
+  (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
+  address and the selector the processor pushed, not C arguments). They stay raw rather than
+  guessed; a later pass can name the ones whose function's prologue it can follow.
+- **The names of the arguments.** The named slots are positions, not meanings: `arg_04` is the
+  first argument, `arg_06` the next. Reading each function's body (or EmuTOS's own source)
+  suggests what they are — the handler in `_mfpint`, the byte count in `_xmalloc` — and renaming
+  them is a hand pass, not a machine fact.
 - **The low memory variables.** They have names in the code's annotations (`_frclock`, `_vblsem`,
   `_savptr`, `_colorptr` …) and appear as raw addresses in the statements; they are not declared
   objects of the project, because they are not part of the image. A program that wants the names
