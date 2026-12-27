@@ -179,6 +179,14 @@ quarter count is the normal case, and rounding it away makes slow motion disappe
 > cell, faithfully — and the **mono** picture is Z × Z. The formula and its fraction are unchanged; only `scale`
 > becomes a pair where the mode's own pixel is not square.
 
+> **Amended — 2026-12-27 ([#634](https://github.com/laurentprudhon/the-st/issues/634)), against the Display
+> rectangle #603 made the display size.** The pairs above were the 840 × 284 raster's; a count's size on the face
+> is now the Display rectangle's cells over the picture's own pixels (`design/beam-raster.md` §6.6): at Z 1 low
+> res **2 × 2.4215** host pixels, medium **1 × 2.4215** (both the colour tube's 640 × 484.3 cells over 320 × 200
+> and 640 × 200), mono **1 × 1.108** (the SM124's 640 × 443.2 over 640 × 400); at zoom Z each axis times Z. The
+> decision — a pair per mode and axis, the fraction carried — is unchanged; `design/host-layer.md` §5 and
+> `PointerScale.Of(mode, monitor, zoom)` carry it.
+
 The rest of the pointer, decided in the same ruling:
 
 - Left becomes the ST's left button and right its right; the wheel and a middle button produce nothing, since the

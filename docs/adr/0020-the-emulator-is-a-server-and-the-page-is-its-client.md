@@ -14,6 +14,12 @@ provisioning), 0012 (Video commits a screen), 0016 (three projects, the layer ru
 the machine) and 0018 (Sound commits a block). The contract it carries is
 [`design/host-layer.md`](../../design/host-layer.md).
 
+> **Correction — 2026-12-27 ([#634](https://github.com/laurentprudhon/the-st/issues/634)):** §3.4's scale is
+> still per mode and per axis, but its pairs are the Display rectangle's cells over the picture's pixels
+> (`design/beam-raster.md` §6.6), not the 840 × 284 raster's — at Z 1, low res 2 × 2.4215, medium 1 × 2.4215,
+> mono 1 × 1.108. The consequence line below keeps its text; `design/host-layer.md` §5 is the authority for
+> the pair.
+
 ## Context
 
 - **The owner changed the binding constraint mid-session**, in his words: *"i changed my mind, i want to
