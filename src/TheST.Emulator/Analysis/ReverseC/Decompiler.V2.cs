@@ -934,6 +934,106 @@ public static partial class Decompiler
             }
         }
 
+        // ---- run ownership (#622) ----------------------------------------------------------
+        // A run whose head is not a function entry starts after a gap (a table or an unknown span)
+        // and is the continuation of the function that branches into it — at its head or at a label
+        // inside it, directly or through other continuations. A run reached from more than one
+        // function (a shared tail) has no single owner and keeps its positional run_ name.
+        var runHeads = new uint[runs.Count];
+        for (int i = 0; i < runs.Count; i++)
+        {
+            runHeads[i] = runs[i][0].Address;
+        }
+
+        int RunContaining(uint address)
+        {
+            int low = 0, high = runs.Count - 1, found = -1;
+            while (low <= high)
+            {
+                int mid = (low + high) / 2;
+                if (runHeads[mid] <= address)
+                {
+                    found = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return found >= 0 && address < runs[found][^1].EndAddress ? found : -1;
+        }
+
+        var runReferencedBy = new List<int>[runs.Count];
+        for (int i = 0; i < runs.Count; i++)
+        {
+            runReferencedBy[i] = [];
+        }
+
+        for (int i = 0; i < runs.Count; i++)
+        {
+            foreach (Instruction instruction in runs[i])
+            {
+                uint? target = instruction.Family is M68000.Family.Bcc or M68000.Family.Bra or
+                    M68000.Family.Bsr or M68000.Family.Dbcc
+                    ? instruction.Target
+                    : instruction.Family == M68000.Family.Jmp && instruction.Operands.Length == 1 &&
+                      instruction.Operands[0].Kind is OperandKind.AbsoluteShort or OperandKind.AbsoluteLong &&
+                      AbsoluteAddress(instruction.Operands[0]) is { } jumpTarget
+                        ? jumpTarget
+                        : null;
+                if (target is not { } address)
+                {
+                    continue;
+                }
+
+                int destination = RunContaining(address);
+                if (destination >= 0 && destination != i)
+                {
+                    runReferencedBy[destination].Add(i);
+                }
+            }
+        }
+
+        var runOwner = new Dictionary<int, int>();
+        for (int i = 0; i < runs.Count; i++)
+        {
+            if (functionEntries.Contains(runHeads[i]))
+            {
+                continue;
+            }
+
+            var owners = new HashSet<int>();
+            var seen = new HashSet<int>();
+            var pending = new Stack<int>(runReferencedBy[i]);
+            while (pending.Count > 0)
+            {
+                int from = pending.Pop();
+                if (!seen.Add(from))
+                {
+                    continue;
+                }
+
+                if (functionEntries.Contains(runHeads[from]))
+                {
+                    owners.Add(from);
+                }
+                else
+                {
+                    foreach (int earlier in runReferencedBy[from])
+                    {
+                        pending.Push(earlier);
+                    }
+                }
+            }
+
+            if (owners.Count == 1)
+            {
+                runOwner[i] = owners.Min();
+            }
+        }
+
         // ---- names -------------------------------------------------------------------------
         var symbolFunctionNames = new Dictionary<uint, string>();
         var symbolDataNames = new Dictionary<uint, string>();
@@ -987,16 +1087,33 @@ public static partial class Decompiler
             return candidate;
         }
 
-        foreach (List<Instruction> run in runs)
-        {
-            uint head = run[0].Address;
-            bool isFunction = functionEntries.Contains(head);
-            string desired = isFunction && symbolFunctionNames.TryGetValue(head, out string? symbolName)
+        string EntryDesiredName(uint head) =>
+            symbolFunctionNames.TryGetValue(head, out string? symbolName)
                 ? symbolName
-                : isFunction && romData && EmutosSourceNames.TryFunctionName(head, out string? sourceFunction)
+                : romData && EmutosSourceNames.TryFunctionName(head, out string? sourceFunction)
                     ? sourceFunction
-                    : (isFunction ? "sub_" : "run_") + Hex8(head);
-            DeclareName(head, desired);
+                    : "sub_" + Hex8(head);
+
+        // the function entries first: a continuation takes the name of the function that owns it
+        for (int i = 0; i < runs.Count; i++)
+        {
+            if (functionEntries.Contains(runHeads[i]))
+            {
+                DeclareName(runHeads[i], EntryDesiredName(runHeads[i]));
+            }
+        }
+
+        for (int i = 0; i < runs.Count; i++)
+        {
+            if (functionEntries.Contains(runHeads[i]))
+            {
+                continue;
+            }
+
+            string desired = runOwner.TryGetValue(i, out int owner) && names.Name(runHeads[owner]) is { } ownerName
+                ? ownerName + "_cont"
+                : "run_" + Hex8(runHeads[i]);
+            DeclareName(runHeads[i], desired);
         }
 
         foreach (uint entry in functionEntries.OrderBy(value => value))
