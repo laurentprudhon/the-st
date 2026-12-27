@@ -66,6 +66,7 @@ public static partial class Cli
             .Prop("palettes", report.Palettes)
             .Prop("paletteCells", report.PaletteCells)
             .Prop("directives", report.Directives)
+            .Prop("figures", report.Figures)
             .Prop("addressSpans", report.AddressSpans)
             .Prop("citationSpans", report.CitationSpans)
             .Prop("clean", report.Clean);
@@ -104,6 +105,7 @@ public static partial class Cli
             .Prop("collapsedLists", report.CollapsedLists)
             .Prop("bannedTokens", report.BannedTokens)
             .Prop("bannedRules", report.BannedRules)
+            .Prop("svgs", report.Svgs)
             .Prop("decode", report.Decode)
             .Prop("clean", report.Clean);
         json.BeginArray("failures");

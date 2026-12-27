@@ -24,6 +24,7 @@ public sealed record GuideChapterRender(
     int Directives,
     int AddressSpans,
     int CitationSpans,
+    int Figures,
     ImmutableArray<GuideIssue> Issues);
 
 /// <summary>
@@ -95,6 +96,7 @@ public sealed class GuideMarkdown
     int _directives;
     int _addressSpans;
     int _citationSpans;
+    int _figures;
 
     /// <param name="file">the markdown file's name (what an issue names)</param>
     /// <param name="chapterId">the chapter's anchor id, also each h2's prefix</param>
@@ -119,6 +121,8 @@ public sealed class GuideMarkdown
     {
         string normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal);
         string[] lines = normalized.Split('\n');
+        GuideFigurePlan figures = GuideFigureKit.Plan(_file, _chapterId, lines);
+        _issues.AddRange(figures.Issues);
         int index = 0;
         while (index < lines.Length)
         {
@@ -135,7 +139,21 @@ public sealed class GuideMarkdown
             Match raw = RawBlockPattern.Match(line);
             if (fence.Success)
             {
-                RenderFence(lines, ref index, fence.Groups[1].Value.Trim());
+                if (figures.Fences.Contains(index))
+                {
+                    // a figure fence: the primary renders the figure in place, its companions are consumed
+                    if (figures.Figures.TryGetValue(index, out string? figureHtml))
+                    {
+                        _body.Append(figureHtml);
+                        _figures++;
+                    }
+
+                    index = SkipFence(lines, index);
+                }
+                else
+                {
+                    RenderFence(lines, ref index, fence.Groups[1].Value.Trim());
+                }
             }
             else if (heading.Success)
             {
@@ -178,7 +196,20 @@ public sealed class GuideMarkdown
             _directives,
             _addressSpans,
             _citationSpans,
+            _figures,
             [.. _issues]);
+    }
+
+    /// <summary>The line after the closing fence of the fence opened at <paramref name="index"/>.</summary>
+    static int SkipFence(string[] lines, int index)
+    {
+        index++;
+        while (index < lines.Length && !lines[index].StartsWith("```", StringComparison.Ordinal))
+        {
+            index++;
+        }
+
+        return index < lines.Length ? index + 1 : index;
     }
 
     // =========================================================================================

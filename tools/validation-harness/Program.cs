@@ -150,6 +150,9 @@ internal static class Program
             case "check-guide":
                 return GuideChecks.Run();
 
+            case "check-guide-figures":
+                return GuideFigureChecks.Run();
+
             case "check-rebuild":
                 return RebuildChecks.Run();
 
