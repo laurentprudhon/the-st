@@ -606,10 +606,18 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   sites from the owner's body and exits 1 on an unowned continuation. The signature reader also
   follows the closing ')' of a function-pointer declarator (`LONG (*f(params))(params)`), which
   only a `(*name(` form may take — for a plain call inside `if (f(x))` the skip would read the
-  call as a definition. EmuTOS after #622: 93 heads / 153 head params, 1 909 body slot locals =
-  1 361 named + 548 `arg_XX` (split 364 sub_ / 62 assembly / 53 continuation / 28 flag-named / 17
-  sub-word / 13 beyond / 11 other), 143 continuations named, 244 `sub_` + 2 `run_` generated names
-  left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
+  call as a definition. EmuTOS after #623/#624: 94 heads / 155 `out`/`inout` head params, 17 heads
+  / 19 read-only `in` byte-view params, 1 909 body slot locals = 1 577 named + 332 `arg_XX`
+  (196 sub_ / 62 assembly / 53 continuation / 13 beyond / 8 other), 143 continuations named, 165
+  `sub_` + 2 `run_` generated names left, 551 raw sp accesses; census unchanged. **#624 closed the
+  two notation gaps:** the bare flag letters `x`/`n`/`c`/`v`/`z` are ordinary identifiers (a flag
+  is `sr.c`, `sr.v`, `sr.z`, `sr.n`, `sr.x` — in a flag placement `out bool inside @ sr.c`, a flag
+  write `sr.c = 1;` and a condition; the machine block declares no `u8 n; … u8 x;`), and a byte
+  inside a stack parameter is a view named `<param>_b<k>` at its own offset and width with the
+  parameter declared in the head (`void _set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp
+  + 5;` …; a 1-byte parameter occupies a 2-byte promoted slot, `b_b1 @ sp + 5`). The compiler
+  (`Lowerer.ValidateByteView`) accepts that name only inside the parameter's bytes and refuses
+  it elsewhere (`does not fit its bytes`); the tail-call reuse and mixed-width rules are kept. Guide: `guide/schemas/` 22 SVG diagrams
   embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
   KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
   file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);

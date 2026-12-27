@@ -11,7 +11,7 @@ extend it. `project.json` says which notation a project is.
 ## The file shape
 
     project.json          kind prg|rom, base, segments, symbols, disks, notation
-    decl/declarations.c   the machine's own objects (d0l…d7l, d0w…, d0b…, a0–a6, sp, sr, ccr, n z v c x),
+    decl/declarations.c   the machine's own objects (d0l…d7l, d0w…, d0b…, a0–a6, sp, sr, ccr),
                           enums, structs, placed declarations (scalars, arrays, tables, traps)
     src/statements.c      the functions: heads, labels, statements, the `// 0xADDR mnemonic` listing
     analysis/seeds.sym    the code seeds (entry, pointers, callbacks) and why
@@ -80,7 +80,9 @@ not `0x6`.
   label of one function cannot carry a store row (#616).
 - **The machine's own objects** live in `decl/declarations.c` under "the machine's own objects —
   declared by the notation, never stored": `u32 d0l … d7l; u16 d0w …`; `u32 a0 … a6, sp`; `u16 sr,
-  ccr`; `u8 n, z, v, c, x`.
+  ccr`. The flag bits are spelled `sr.c`, `sr.v`, `sr.z`, `sr.n`, `sr.x` (a flag output is
+  `out bool name @ sr.c`); the bare letters `x`, `n`, `c`, `v`, `z` are ordinary identifiers, and
+  a byte inside a stack parameter is a view `<param>_b<k>` at its own offset and width.
 - Comments: the `// 0xADDR mnemonic` listing stays at the end of the line — keep it when you rename;
   a comment goes above only when it explains what the statement does. Keep the listing's spelling.
 
