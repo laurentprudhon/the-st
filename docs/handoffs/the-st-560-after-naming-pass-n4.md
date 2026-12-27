@@ -18,6 +18,14 @@ Host `7aecd6e9d21c`, 2026-12-27. Base: `the-st` `3a03696f` (the merge of #559; t
 were re-taken on `1d056b97`, its own base), `the-st-software` `863f2fd` → `c7e942b` (fast-forwarded
 onto `main`). Worktrees `/opt/data/the-st-wt/560-naming-pass-n4` and `…-software`, branch
 `560-naming-pass-n4` in both.
+**Landed as `7d13969d`** (PR #621, merged over #618's `7ed16f55`): the branch merge `041f05db`
+and the merged tip share the `ls-tree` hash over `src tools tests '*.sln'`
+`9d41c4fdc8f1b25a213de4561b9c80cdf26a9b38825877b62ae7c6578fa479a7`, equal to main before the
+merge (`7ed16f55`) — the landing moved no source; the docs commit `68c16dbf` left the base's own
+`c1b1e1ac…` (above `3a03696f`) unchanged. The gates were re-taken on the merged tree: four
+`./verify` equal, `check-reversec` 147, `check-lowering-table` 17, `check-citations` 15,
+`check-emutos-reversible` 18, `check-emutos-step` 18, `check-layers.sh` PASS, guide `0`
+unresolved.
 
 ## Commits by slice
 
