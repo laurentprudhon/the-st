@@ -1213,6 +1213,13 @@ public static class Lowerer
         }
     }
 
+    /// <summary>
+    /// An object that is not a scalar operand: an array or a struct. Its bare name in a value
+    /// position names its own address (4 bytes), never a memory read — the memory lvalue is the
+    /// indexed or dereferenced spelling.
+    /// </summary>
+    static bool IsAddressObject(Binding binding) => binding.IsArray || binding.ElementBytes is not (1 or 2 or 4);
+
     static int WidthOf(RExpr expr, LowerEnv env)
     {
         switch (expr)
@@ -1227,7 +1234,7 @@ public static class Lowerer
             {
                 if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
                 {
-                    return binding.IsArray ? 0 : binding.ElementBytes;
+                    return IsAddressObject(binding) ? 4 : binding.ElementBytes;
                 }
 
                 if (MachineObjects.TryParseRegister(ident.Name, out OperandKind kind, out _, out int aliasSize, out _))
@@ -2341,6 +2348,62 @@ public static class Lowerer
         return null!;
     }
 
+    /// <summary>
+    /// A right-hand side that names a constant absolute address: a declared array or struct (a
+    /// non-scalar object) at an absolute placement, a member or an element whose address folds to
+    /// an absolute address (`entity_array[9].type`), or a declared label/symbol with no binding.
+    /// A scalar variable keeps its memory read, and a pointer field or stack slot names no
+    /// constant address — those return false.
+    /// </summary>
+    static bool TryNamedAddress(RExpr expr, LowerEnv env, int wordOffset, out uint address)
+    {
+        address = 0;
+        switch (expr)
+        {
+            case RIdent ident:
+            {
+                if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
+                {
+                    if (!IsAddressObject(binding) || binding.Place.Kind != RPlacementKind.Absolute)
+                    {
+                        return false;
+                    }
+
+                    address = binding.Place.Address;
+                    return true;
+                }
+
+                if (MachineObjects.TryParseRegister(ident.Name, out _, out _, out _, out _) ||
+                    MachineObjects.TryParseBareRegister(ident.Name, out _) || MachineObjects.IsFlag(ident.Name))
+                {
+                    return false;
+                }
+
+                uint? symbol = env.Symbols(ident.Name);
+                if (symbol is { } value)
+                {
+                    address = value;
+                    return true;
+                }
+
+                return false;
+            }
+            case RMember or RArrow or RIndex:
+            {
+                Operand operand = ResolveAddress(expr, env, wordOffset);
+                if (operand.Kind is OperandKind.AbsoluteShort or OperandKind.AbsoluteLong)
+                {
+                    address = operand.EffectiveAddress;
+                    return true;
+                }
+
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Resolve one operand expression. <paramref name="sizeCode"/> pins the register alias and the immediate width (-1: unpinned); <paramref name="eaSizeCode"/> pins a memory operand's cast width (-1: any).</summary>
     static Resolved ResolveOperand(RExpr expr, int sizeCode, int eaSizeCode, LowerEnv env, int wordOffset)
     {
@@ -2348,9 +2411,23 @@ public static class Lowerer
         {
             if (env.Bindings.TryGetValue(ident.Name, out Binding? binding))
             {
-                if (binding.IsArray)
+                if (IsAddressObject(binding))
                 {
-                    Fail(env, $"array '{ident.Name}' needs an index");
+                    // An array or a struct has no scalar value: its bare name in a value position
+                    // names its own address, as a long immediate. A stack slot has no constant
+                    // address and is refused by name.
+                    if (binding.Place.Kind != RPlacementKind.Absolute)
+                    {
+                        Fail(env, $"'{ident.Name}' has no address value: it lives at {LocationText(binding.Place)}, not at an absolute address");
+                    }
+
+                    if (sizeCode >= 0 && sizeCode != 2)
+                    {
+                        Fail(env, $"width mismatch: the address of '{ident.Name}' is 4 bytes, the statement is {SizeName(sizeCode)}");
+                    }
+
+                    return new Resolved(new Operand(OperandKind.Immediate, Value: binding.Place.Address, Size: 2),
+                        4, ReverseCType.U32, Memory: false, Register: false, AliasSizeCode: 2);
                 }
 
                 ResolveBindingLocation(binding, env, out Operand boundOperand, out bool boundMemory,
@@ -2704,7 +2781,7 @@ public static class Lowerer
                 Fail(env, "move.b cannot read an address register");
             }
 
-            if (!source.Register && !source.Memory)
+            if (!source.Register && !source.Memory && source.Operand.Kind != OperandKind.Immediate)
             {
                 Fail(env, "a move's source is a register, a memory lvalue or a constant");
             }
@@ -2738,7 +2815,7 @@ public static class Lowerer
             // the decompiler keeps emitting movea_w for the shipped projects (§5.5.13).
             int moveaSize = valueWidth == 2 && IsV2TypedSource(assign.Value, env) ? 1 : 2;
             Resolved source = ResolveOperand(assign.Value, moveaSize, moveaSize, env, 1);
-            if (!source.Register && !source.Memory)
+            if (!source.Register && !source.Memory && source.Operand.Kind != OperandKind.Immediate)
             {
                 Fail(env, "a movea's source is a register, a memory lvalue or a constant");
             }
@@ -2775,9 +2852,9 @@ public static class Lowerer
             }
 
             Resolved source = ResolveOperand(assign.Value, s, s, env, 1);
-            if (source.Memory || !source.Register)
+            if (source.Memory || !(source.Register || source.Operand.Kind == OperandKind.Immediate))
             {
-                Fail(env, "a move into memory needs a register source");
+                Fail(env, "a move into memory needs a register source or an immediate");
             }
 
             if (source.Operand.Kind == OperandKind.AddressRegister && s == 0)
@@ -2912,6 +2989,16 @@ public static class Lowerer
 
         if (addressDestination)
         {
+            // An address comparison's bound is an address: a name that folds to a constant
+            // absolute address (a placed array/struct, `entity_array[9].type`, a label) is the
+            // long immediate of cmpa.l — never a memory compare whose width the member's field
+            // happened to pick.
+            if (TryNamedAddress(relation.Right, env, 1, out uint boundAddress))
+            {
+                Emit(outcome, Instr(M68000.Family.Cmpa, 2, address, Immediate(boundAddress, 2), left.Operand), env);
+                return;
+            }
+
             if (valueWidth == 1)
             {
                 Fail(env, "width mismatch: cmpa has no byte form");
@@ -2995,6 +3082,12 @@ public static class Lowerer
         }
 
         Resolved source = ResolveOperand(relation.Right, s, s, env, 1);
+        if (source.Operand.Kind == OperandKind.Immediate)
+        {
+            Emit(outcome, Instr(M68000.Family.Cmpi, s, address, source.Operand, left.Operand), env);
+            return;
+        }
+
         ValidateSourceForAlu(source, M68000.Family.Cmp, s, env);
         Emit(outcome, Instr(M68000.Family.Cmp, s, address, source.Operand, left.Operand), env);
     }
@@ -3043,8 +3136,9 @@ public static class Lowerer
 
             int addaSize = addaWidth == 2 && IsV2TypedSource(opAssign.Value, env) ? 1 : 2;
             source = ResolveOperand(opAssign.Value, addaSize, addaSize, env, 1);
-            ValidateSourceForAlu(source, add ? M68000.Family.Add : M68000.Family.Sub, addaSize, env);
-            Emit(outcome, Instr(add ? M68000.Family.Adda : M68000.Family.Suba, addaSize, address, source.Operand, target.Operand), env);
+            M68000.Family addaFamily = add ? M68000.Family.Adda : M68000.Family.Suba;
+            ValidateSourceForAlu(source, addaFamily, addaSize, env);
+            Emit(outcome, Instr(addaFamily, addaSize, address, source.Operand, target.Operand), env);
             return;
         }
 
@@ -3082,6 +3176,21 @@ public static class Lowerer
 
             s = DetermineSize(target, WidthOf(opAssign.Value, env), opAssign.Value, env);
             Resolved source = ResolveOperand(opAssign.Value, s, s, env, 1);
+            if (source.Operand.Kind == OperandKind.Immediate)
+            {
+                M68000.Family immediateFamily = op switch
+                {
+                    "+=" => M68000.Family.Addi,
+                    "-=" => M68000.Family.Subi,
+                    "&=" => M68000.Family.Andi,
+                    "|=" => M68000.Family.Ori,
+                    "^=" => M68000.Family.Eori,
+                    _ => throw new ReverseCException("compile", env.File, env.Line, $"unknown operator '{op}'")
+                };
+                Emit(outcome, Instr(immediateFamily, s, address, source.Operand, target.Operand), env);
+                return;
+            }
+
             M68000.Family opFamily = op switch
             {
                 "+=" => M68000.Family.Add,
@@ -3901,9 +4010,18 @@ public static class Lowerer
 
     static int AddressRegisterArgument(RExpr expr, LowerEnv env, string name)
     {
-        if (expr is RIdent ident && AnRegister(ident.Name, out int register))
+        if (expr is RIdent ident)
         {
-            return register;
+            if (env.Bindings.TryGetValue(ident.Name, out Binding? binding) &&
+                binding.Place.Kind == RPlacementKind.AddressRegister)
+            {
+                return binding.Place.Register;
+            }
+
+            if (AnRegister(ident.Name, out int register))
+            {
+                return register;
+            }
         }
 
         Fail(env, $"{name} needs an address register (a0..a6 or sp)");
@@ -4183,6 +4301,11 @@ public static class Lowerer
             {
                 Need(args, 1, name, env);
                 Resolved ea = ResolveOperand(args[0], 1, 1, env, 1);
+                if (ea.Operand.Kind == OperandKind.Immediate)
+                {
+                    Fail(env, "move_from_sr's target is a word memory lvalue or a data register");
+                }
+
                 Emit(outcome, Instr(M68000.Family.MoveFromSr, 1, address, new Operand(OperandKind.StatusRegister), ea.Operand), env);
                 return;
             }
@@ -4614,6 +4737,11 @@ public static class Lowerer
             if (ea.Operand.Kind == OperandKind.AddressRegister)
             {
                 Fail(env, $"{stem} cannot take an address register");
+            }
+
+            if (ea.Operand.Kind == OperandKind.Immediate)
+            {
+                Fail(env, $"{stem} cannot take an immediate");
             }
 
             M68000.Family family = stem switch
