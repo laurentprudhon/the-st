@@ -89,6 +89,8 @@ internal static class AssetsChecks
         CliVerb();
         Console.WriteLine();
         TileMap();
+        Console.WriteLine();
+        GifWriter();
 
         Console.WriteLine();
         if (_failures == 0)
@@ -2162,6 +2164,189 @@ internal static class AssetsChecks
         }
     }
 
+    // =========================================================================================
+    // assets gif (#568): an animated GIF over indexed frames, read back through the tree's reader
+    // =========================================================================================
+
+    static void GifWriter()
+    {
+        Console.WriteLine("assets gif (#568) — LZW GIF89a over indexed frames, read back through the tree's own reader");
+
+        ushort[] words = BuildPaletteWords();
+        Palette palette = Palette.FromStWords(words);
+        const int width = 8;
+        const int height = 3;
+        var frames = new List<GifFrame>();
+        for (int frame = 0; frame < 3; frame++)
+        {
+            var indices = new byte[width * height];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                indices[i] = frame == 0 ? (byte)((i % 15) + 1)
+                    : frame == 1 ? (byte)(15 - (i % 15))
+                    : (byte)(i == 10 ? 7 : 0);
+            }
+
+            frames.Add(new GifFrame(width, height, indices));
+        }
+
+        const int Delay = 4;
+        var gif = new AnimatedGif(palette, frames, Delay, loop: 0, transparentIndex: 0);
+        byte[] bytes = Gif.Write(gif);
+        byte[] again = Gif.Write(gif);
+        GifReadBack back = Gif.Read(bytes);
+        bool paletteEqual = back.Palette.Length == palette.Count;
+        for (int i = 0; i < palette.Count && paletteEqual; i++)
+        {
+            paletteEqual = back.Palette[i] == palette.Colour(i);
+        }
+
+        bool framesEqual = back.Frames.Length == frames.Count;
+        for (int f = 0; f < frames.Count && framesEqual; f++)
+        {
+            framesEqual = back.Frames[f].SameAs(frames[f]);
+        }
+
+        Check(Encoding.ASCII.GetString(bytes, 0, 6) == "GIF89a" && bytes[^1] == 0x3B
+              && bytes.AsSpan().SequenceEqual(again.AsSpan()),
+            "the writer writes a GIF89a file, ends it with 0x3B, and two writes are byte-identical (no timestamps, no comments)",
+            $"{bytes.Length} bytes, sha256 {AnalysisHash.Sha256Hex(bytes)[..16]}…");
+
+        Check(back.Width == width && back.Height == height && paletteEqual && framesEqual && back.Palette.Length == 16,
+            "the reader returns the canvas, the 16-entry colour table (the palette's own 8-bit colours) and every frame's indices",
+            $"{back.Width} × {back.Height}, {back.Palette.Length} entries, {back.Frames.Length} frames");
+
+        Check(back.Delays.Length == 3 && back.Delays.All(d => d == Delay) && back.Loop == 0 && back.LoopBlocks == 1
+              && back.TransparentIndex == 0 && back.EveryFrameTransparent,
+            "per-frame delay 4 cs on every frame, one NETSCAPE2.0 loop block with loop 0, transparent index 0 on every frame",
+            $"delays {string.Join('/', back.Delays)}, loop {back.Loop} in {back.LoopBlocks} block, transparent {back.TransparentIndex}");
+
+        var scaled = new AnimatedGif(palette, frames.Take(1), Delay, loop: 0, transparentIndex: 0, scale: 2);
+        GifReadBack scaledBack = Gif.Read(Gif.Write(scaled));
+        Check(scaledBack.Width == width * 2 && scaledBack.Height == height * 2
+              && scaledBack.Frames[0].SameAs(frames[0].Scaled(2)),
+            "an integer scale enlarges the canvas and repeats each pixel as a scale × scale block (nearest neighbour)",
+            $"{scaledBack.Width} × {scaledBack.Height}, frame equal to the scaled source");
+
+        // the negative proof: one corrupted byte goes red — the signature refused, the colour
+        // table unequal, a byte of the first frame's LZW data a different picture or a refusal
+        byte[] signature = (byte[])bytes.Clone();
+        signature[0] ^= 0x01;
+        bool signatureRefused = false;
+        try
+        {
+            Gif.Read(signature);
+        }
+        catch (ArgumentException)
+        {
+            signatureRefused = true;
+        }
+
+        byte[] table = (byte[])bytes.Clone();
+        table[13] ^= 0x01;
+        GifReadBack tableBack = Gif.Read(table);
+        bool tableChanged = tableBack.Palette[0] != palette.Colour(0);
+
+        byte[] pixels = (byte[])bytes.Clone();
+        int descriptor = 61 + 5 + 2 + 11 + 4 + 1; // past the global table and the NETSCAPE loop block: 0x2C
+        while (descriptor < pixels.Length && pixels[descriptor] != 0x2C)
+        {
+            descriptor++;
+        }
+
+        pixels[descriptor + 12] ^= 0x01; // the first byte of the first frame's LZW data
+        bool pixelsChanged = false;
+        try
+        {
+            GifReadBack pixelsBack = Gif.Read(pixels);
+            pixelsChanged = pixelsBack.Frames.Length != frames.Count || !pixelsBack.Frames[0].SameAs(frames[0]);
+        }
+        catch (ArgumentException)
+        {
+            pixelsChanged = true;
+        }
+
+        Check(signatureRefused && tableChanged && pixelsChanged,
+            "one corrupted byte goes red: the signature is refused, a colour-table byte makes the palette unequal, an LZW byte changes the picture",
+            $"signature refused {signatureRefused}, palette changed {tableChanged}, picture changed {pixelsChanged}");
+
+        // the CLI verb: a two-frame longword-row file, frames 1,0,1, delay 6, loop 3, scale 2
+        string directory = Path.Combine(Path.GetTempPath(), $"the-st-gif-{Environment.ProcessId}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var source = new byte[2 * 32 * 3];
+            for (int sprite = 0; sprite < 2; sprite++)
+            {
+                for (int i = 0; i < 32 * 3; i++)
+                {
+                    source[(sprite * 96) + i] = (byte)((i + sprite) & 0xF);
+                }
+            }
+
+            string framesPath = Path.Combine(directory, "frames.bin");
+            File.WriteAllBytes(framesPath, BuildLongwordRows(source, 32, 3, 2));
+            string palettePath = Path.Combine(directory, "palette.bin");
+            var paletteBytes = new byte[32];
+            for (int i = 0; i < 16; i++)
+            {
+                paletteBytes[i * 2] = (byte)(words[i] >> 8);
+                paletteBytes[i * 2 + 1] = (byte)(words[i] & 0xFF);
+            }
+
+            File.WriteAllBytes(palettePath, paletteBytes);
+            string gifPath = Path.Combine(directory, "out.gif");
+            string run = RunCli(
+                $"assets gif {framesPath} --width 32 --height 3 --count 2 --frames 1,0,1 --delay 6 --loop 3 --scale 2 --palette-file {palettePath} --write {gifPath}",
+                out int exit);
+            using (JsonDocument document = JsonDocument.Parse(run))
+            {
+                JsonElement root = document.RootElement;
+                JsonElement roundTrip = root.GetProperty("roundTrip");
+                bool ok = exit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("asset").GetString() == "gif"
+                          && root.GetProperty("frames").GetArrayLength() == 3
+                          && root.GetProperty("frames")[0].GetInt32() == 1 && root.GetProperty("frames")[1].GetInt32() == 0
+                          && root.GetProperty("width").GetInt32() == 64 && root.GetProperty("height").GetInt32() == 6
+                          && root.GetProperty("delayCentiseconds").GetInt32() == 6 && root.GetProperty("loop").GetInt32() == 3
+                          && root.GetProperty("paletteSource").GetString() == "file"
+                          && root.GetProperty("signature").GetString() == "GIF89a"
+                          && roundTrip.GetProperty("frames").GetInt32() == 3
+                          && roundTrip.GetProperty("delayCentiseconds").GetInt32() == 6
+                          && roundTrip.GetProperty("loop").GetInt32() == 3
+                          && roundTrip.GetProperty("loopBlocks").GetInt32() == 1
+                          && roundTrip.GetProperty("transparentIndex").GetInt32() == 0
+                          && roundTrip.GetProperty("paletteEqual").GetBoolean()
+                          && roundTrip.GetProperty("framesEqual").GetBoolean()
+                          && roundTrip.GetProperty("identical").GetBoolean()
+                          && roundTrip.GetProperty("deterministic").GetBoolean()
+                          && File.Exists(gifPath)
+                          && Gif.Read(File.ReadAllBytes(gifPath)).Frames.Length == 3;
+                Check(ok, "CLI assets gif: the play order quoted, the palette read from a file, delay/loop/scale, --write writes the GIF and the read back is the picture",
+                    $"frames [1,0,1], 64 × 6, {root.GetProperty("bytes").GetInt32()} bytes");
+            }
+
+            string refusal = RunCli($"assets gif {framesPath} --width 32 --height 3 --count 2 --frames 0,2", out int refusalExit);
+            using (JsonDocument document = JsonDocument.Parse(refusal))
+            {
+                Check(refusalExit == 1 && document.RootElement.GetProperty("error").GetString()!.Contains("carries 2 frames", StringComparison.Ordinal),
+                    "CLI assets gif refuses a frame index the file does not carry, exit 1 with the envelope",
+                    document.RootElement.GetProperty("error").GetString()!);
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // a leftover temp directory is harmless
+            }
+        }
+    }
+
     static string RunCli(string arguments, out int exitCode)
     {
         var writer = new StringWriter();
@@ -2402,7 +2587,7 @@ internal static class AssetsChecks
             {
                 Check(noTilesetExit == 1 && noTilesetDoc.RootElement.GetProperty("error").GetString()!.Contains("needs --tileset", StringComparison.Ordinal)
                       && badCellWidthExit == 1 && badCellWidthDoc.RootElement.GetProperty("error").GetString()!.Contains("--cell 5", StringComparison.Ordinal)
-                      && unknownKindExit == 1 && unknownKindDoc.RootElement.GetProperty("error").GetString()!.Contains("screen, sprite, tile, sndh, rsc or map", StringComparison.Ordinal),
+                      && unknownKindExit == 1 && unknownKindDoc.RootElement.GetProperty("error").GetString()!.Contains("screen, sprite, tile, sndh, rsc, map or gif", StringComparison.Ordinal),
                     "assets map refuses a missing --tileset, a cell width past 4 bytes, and the unknown-kind message names map",
                     $"{noTilesetDoc.RootElement.GetProperty("error").GetString()} | {badCellWidthDoc.RootElement.GetProperty("error").GetString()} | {unknownKindDoc.RootElement.GetProperty("error").GetString()}");
             }

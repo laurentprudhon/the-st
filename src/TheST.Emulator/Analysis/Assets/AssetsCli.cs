@@ -39,7 +39,8 @@ public static partial class Cli
             "sndh" => AssetSndh(path, options),
             "rsc" => AssetRsc(path, options),
             "map" => AssetMap(path, options),
-            _ => throw new ArgumentException($"unknown asset kind '{kind}'; expected screen, sprite, tile, sndh, rsc or map")
+            "gif" => AssetGif(path, options),
+            _ => throw new ArgumentException($"unknown asset kind '{kind}'; expected screen, sprite, tile, sndh, rsc, map or gif")
         };
     }
 
@@ -76,7 +77,8 @@ public static partial class Cli
                 or "player" or "song" or "frames"
                 or "body" or "booking" or "replay" or "max-frames" or "wav" or "wavs" or "catalogue"
                 or "tileset" or "tile-bytes" or "tile-width" or "tile-height" or "map" or "cols" or "rows"
-                or "cell" or "scale" or "index-mask" or "rows-out"))
+                or "cell" or "scale" or "index-mask" or "rows-out"
+                or "delay" or "loop" or "transparent" or "palette-file"))
             {
                 throw new ArgumentException($"unknown asset option '--{name}'");
             }
@@ -1028,6 +1030,178 @@ public static partial class Cli
                 .Prop("bytes", Encoding.UTF8.GetByteCount(rowsText))
                 .Prop("sha256", AnalysisHash.Sha256Hex(Encoding.UTF8.GetBytes(rowsText)));
             json.EndObject();
+        }
+
+        json.EndObject();
+        return json;
+    }
+
+    /// <summary>
+    /// <c>assets gif &lt;frames-file&gt;</c> (#568): an animated GIF over frames of a longword-row
+    /// sprite file — the frame size, the indices of the frames to play (in play order), the palette,
+    /// the per-frame delay in centiseconds, the loop count and an optional integer nearest-neighbour
+    /// scale. Title-agnostic: no game address, no title constant, no name. The written bytes are
+    /// read back through the tree's own reader (<see cref="Gif.Read"/>) and the round trip reported;
+    /// <c>--write</c> writes the GIF file, and a round trip that does not return the picture is a refusal.
+    /// </summary>
+    static JsonOut AssetGif(string path, Dictionary<string, string> options)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        int width = IntOption(options, "width", 0, required: true);
+        int height = IntOption(options, "height", 0, required: true);
+        int planes = IntOption(options, "planes", 4);
+        string layout = options.TryGetValue("layout", out string? layoutText) ? layoutText : "longword-row";
+        int offset = IntOption(options, "offset", 0);
+        int frameBytes = (width / LongwordSpriteSet.WordPixels) * LongwordSpriteSet.BytesPerWordRow * height;
+        int count = IntOption(options, "count", 0);
+        if (count <= 0)
+        {
+            if (frameBytes <= 0)
+            {
+                throw new ArgumentException($"--width {width} is not a whole number of 32-pixel words");
+            }
+
+            count = (bytes.Length - offset) / frameBytes;
+        }
+
+        if (!options.TryGetValue("frames", out string? frameText))
+        {
+            throw new ArgumentException("assets gif needs --frames: the frame indices to play, comma separated (e.g. --frames 2,0,2,1)");
+        }
+
+        var playOrder = new List<int>();
+        foreach (string token in frameText.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string digits = token.Trim();
+            string hexDigits = digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? digits[2..]
+                : digits.StartsWith('$') ? digits[1..]
+                : string.Empty;
+            bool parsed = hexDigits.Length > 0
+                ? int.TryParse(hexDigits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int value)
+                : int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+            if (!parsed)
+            {
+                throw new ArgumentException($"--frames token '{token}' is not a frame index");
+            }
+
+            playOrder.Add(value);
+        }
+
+        if (playOrder.Count == 0)
+        {
+            throw new ArgumentException("--frames names no frame");
+        }
+
+        int delay = IntOption(options, "delay", 4);
+        int loop = IntOption(options, "loop", 0);
+        int transparent = IntOption(options, "transparent", 0);
+        int scale = IntOption(options, "scale", 1);
+
+        Palette palette;
+        string paletteSource;
+        if (options.TryGetValue("palette-file", out string? palettePath))
+        {
+            byte[] paletteBytes = File.ReadAllBytes(palettePath);
+            if (paletteBytes.Length < 32 || (paletteBytes.Length % 2) != 0)
+            {
+                throw new ArgumentException($"--palette-file carries {paletteBytes.Length} bytes; a 16-entry palette is 32 bytes of big-endian words");
+            }
+
+            var words = new ushort[Math.Min(256, paletteBytes.Length / 2)];
+            for (int index = 0; index < words.Length; index++)
+            {
+                words[index] = (ushort)((paletteBytes[index * 2] << 8) | paletteBytes[index * 2 + 1]);
+            }
+
+            palette = Palette.FromStWords(words);
+            paletteSource = "file";
+        }
+        else
+        {
+            palette = PaletteOption(options, 1 << planes);
+            paletteSource = options.ContainsKey("palette") ? "words" : "machine-default";
+        }
+
+        if (!string.Equals(layout, SpriteLayouts.Token(SpriteLayout.LongwordRow), StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"assets gif reads {SpriteLayouts.Token(SpriteLayout.LongwordRow)} sprite files, not '{layout}'");
+        }
+
+        LongwordSpriteSet set = LongwordSprites.Decode(bytes, width, height, count, offset);
+        var frames = new List<GifFrame>(playOrder.Count);
+        foreach (int index in playOrder)
+        {
+            if ((uint)index >= (uint)set.Count)
+            {
+                throw new ArgumentException($"--frames names frame {index}; the file carries {set.Count} frames");
+            }
+
+            frames.Add(new GifFrame(width, height, set.Sprites[index].Indices.AsSpan()));
+        }
+
+        var gif = new AnimatedGif(palette, frames, delay, loop, transparent, scale);
+        byte[] output = Gif.Write(gif);
+        byte[] again = Gif.Write(gif);
+        GifReadBack back = Gif.Read(output);
+
+        bool paletteEqual = back.Palette.Length >= palette.Count;
+        for (int index = 0; index < Math.Min(back.Palette.Length, palette.Count) && paletteEqual; index++)
+        {
+            paletteEqual = back.Palette[index] == palette.Colour(index);
+        }
+
+        bool framesEqual = back.Frames.Length == gif.Frames.Length;
+        for (int index = 0; index < gif.Frames.Length && framesEqual; index++)
+        {
+            framesEqual = back.Frames[index].SameAs(gif.Frames[index]);
+        }
+
+        bool delaysEqual = back.Delays.Length == gif.Frames.Length
+                           && back.Delays.All(value => value == gif.DelayCentiseconds);
+        bool identical = paletteEqual && framesEqual && delaysEqual
+                         && back.Width == gif.Width && back.Height == gif.Height
+                         && back.Loop == gif.Loop && back.LoopBlocks == 1
+                         && back.TransparentIndex == gif.TransparentIndex && back.EveryFrameTransparent
+                         && output.AsSpan().SequenceEqual(again.AsSpan());
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "assets").Prop("asset", "gif");
+        json.Prop("sourceWidth", width).Prop("sourceHeight", height).Prop("planes", planes)
+            .Prop("layout", layout).Prop("sourceFrames", set.Count)
+            .Prop("width", gif.Width).Prop("height", gif.Height).Prop("scale", gif.Scale);
+        json.BeginArray("frames");
+        foreach (int index in playOrder)
+        {
+            json.Value(index);
+        }
+
+        json.EndArray();
+        json.Prop("frameCount", gif.Frames.Length)
+            .Prop("delayCentiseconds", gif.DelayCentiseconds)
+            .Prop("loop", gif.Loop)
+            .Prop("transparentIndex", gif.TransparentIndex)
+            .Prop("paletteSource", paletteSource)
+            .Prop("paletteEntries", palette.Count)
+            .Prop("bytes", output.Length)
+            .Prop("sha256", AnalysisHash.Sha256Hex(output))
+            .Prop("signature", Encoding.ASCII.GetString(output, 0, 6));
+        json.BeginObject("roundTrip");
+        json.Prop("width", back.Width).Prop("height", back.Height)
+            .Prop("frames", back.Frames.Length)
+            .Prop("delayCentiseconds", back.Delays.Length > 0 ? back.Delays[0] : 0)
+            .Prop("loopBlocks", back.LoopBlocks).Prop("loop", back.Loop)
+            .Prop("transparentIndex", back.TransparentIndex)
+            .Prop("everyFrameTransparent", back.EveryFrameTransparent)
+            .Prop("paletteEntries", back.Palette.Length)
+            .Prop("paletteEqual", paletteEqual).Prop("framesEqual", framesEqual)
+            .Prop("delaysEqual", delaysEqual).Prop("identical", identical)
+            .Prop("deterministic", output.AsSpan().SequenceEqual(again.AsSpan()));
+        json.EndObject();
+
+        if (options.TryGetValue("write", out string? writePath))
+        {
+            File.WriteAllBytes(writePath, output);
         }
 
         json.EndObject();
