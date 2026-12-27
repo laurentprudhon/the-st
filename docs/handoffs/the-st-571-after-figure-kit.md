@@ -2,7 +2,7 @@
 
 > **Executed and landed 2026-12-27** on `origin/main` `341da4e6` (`Merge #645`, #565's merge sha; the
 > branch was cut there and nothing moved above it while the sitting ran), host `7aecd6e9d21c`.
-> Ticket **#571** (map #549, handle D3), one sitting, **PR #646**, merged as **`MERGE_SHA`**.
+> Ticket **#571** (map #549, handle D3), one sitting, **PR #646**, merged as **`c88518d4`**.
 > Slice: `994f789e` (code: the kit in `Analysis/Guide/Figures/`, the README's fence vocabulary,
 > the two `guide check` rules, `check-guide-figures` as a `scripts/validate.sh` row, the design
 > rows), then the docs commit (this record, the brief as the closing state). The real guide's tree
