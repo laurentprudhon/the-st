@@ -180,11 +180,21 @@ pictures). They govern this guide and should be built into the next title's from
 - **Data-URI images must not carry `loading="lazy"`** (a headless check reads them as broken).
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
-  After the rewrite the checker prints its own counts (201 address tokens, 0 name+address pairs,
-  289 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run. **Re-take a
-  "0 unresolved" with the tree's own `analysis-cli check-citations`** (with `--store` and `--ledger`):
-  the scratch checker's exceptions are not the tool's, and a value outside the image written `0x…`
-  (the top-of-RAM limit) reads as a gap there — write it `$…`.
+  Quote the checker's own run, never a pinned count — the totals move with every naming pass and
+  every paragraph edited. **Re-take a "0 unresolved" with the tree's own `analysis-cli
+  check-citations`** (with `--store` and `--ledger`): the scratch checker's exceptions are not the
+  tool's, and a value outside the image written `0x…` (the top-of-RAM limit) reads as a gap there —
+  write it `$…`. A naming pass in the C leaves the prose naming the old `fn_…`/`sub_…` and the
+  dropped region rows: the guide is a citation surface for the passes, sweep it in the same pass
+  (`the-st-analysis-toolchain` → `references/naming-passes.md`, "Sweeping the guide").
+- **A chapter that presents a packaged file documents the packer, not only the loader.** A file on
+  disk can be a stub plus a compressed stream that expands into a different program in memory
+  (`RICK.DAT`: 99 762 B packed → 227 278 B loader): the chapter says so, gives the unpacker's
+  algorithm in words (how the stream is read, the token kinds, the stop condition), quotes the
+  decompiled unpacker from the packer's own project, and records the proof that unpacking from the
+  file alone reproduces the unpacked project's image byte for byte. Without it the reader takes
+  the stub's few statements for the program's whole behaviour — the chapter reads complete and
+  describes the wrong bytes.
 - **`assets sndh decode` takes the raw driver slice, not the SNDH wrapper**: the wrapper adds a
   header and the decoder refuses it (`channel-table entry 0 carries command 34816`) — pass the
   driver extract (`sound_engine.bin`, 8 070 B here).
@@ -200,7 +210,9 @@ pictures). They govern this guide and should be built into the next title's from
       no spoiler (no screen named, no exit given);
 - [ ] the markdown renders: no collapsed nested list, no `#<digits>` line, every image resolves;
 - [ ] the HTML is rebuilt from the markdown **after the last text edit** and carries the audio
-      players and the palette swatches (its size/sha quoted once, after that final rebuild);
+      players and the palette swatches (its size/sha quoted once, after that final rebuild) — or,
+      when no builder ships in the tree, the `revivals/` README says the edition is stale and
+      predates the last markdown edits, and no claim says the two match;
 - [ ] the guide contains none of the project/session vocabulary (standalone sweep clean) and
       every credits URL is printed as text;
 - [ ] every chapter has its figures (decoded images, attributed external art, drawn schemas)

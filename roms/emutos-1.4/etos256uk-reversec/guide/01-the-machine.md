@@ -47,6 +47,11 @@ void _main() uses(run_00E0004E) @ 0x00E00030 {
 }
 ```
 
+
+![The ST address map](schemas/01-memory-map.svg)
+
+*Figure 1.1 — the 68000's address space: vectors at 0, low variables, the TPA, the ROM at 0x00E00000, and the hardware registers at $FF8000.*
+
 ## The chips, by the names the code uses
 
 The reversible C does not write hardware addresses as numbers. The machine block at the top of its
@@ -71,6 +76,11 @@ emulator's own catalogue of the machine **(static)**:
 Every register row is declared, whether or not EmuTOS itself touches it **(static)**: the
 vocabulary is a reference for any program that writes to the machine directly, not a list of what
 one operating system happened to use.
+
+
+![The chips the CPU talks to](schemas/06-chips-map.svg)
+
+*Figure 1.2 — the three families of memory-mapped silicon: the MFP (interrupts and timers), the PSG (sound) and the two ACIAs (keyboard and MIDI).*
 
 ## Why this matters
 

@@ -40,6 +40,16 @@ and a `||` chain that falls through to a `rebase` makes a **second** commit with
 amending the first. When the history is already wrong, `git reset --soft <base>` and re-commit each file group
 from its own message file — a clean two-commit landing takes a minute and leaves nothing to explain.
 
+- **Rewording several commits in one rebase: the editor runs once per stop with the same environment**, so
+  `GIT_EDITOR='cp <msgfile>'` gives every commit that text. Point `GIT_EDITOR` at a script that dispatches
+  by a counter file (`[ -f /tmp/cnt ] || { touch /tmp/cnt; cp m1 "$1"; exit; }; cp m2 "$1"`); a content grep
+  as the switch matches the wrong pair when both messages share a phrase. Read back `git log --oneline -3`
+  and `git log -1 --format=%s`.
+- **Never `git reset --hard origin/main` on a ticket branch to "clean up" a rebase.** The branch tip may
+  be ahead of origin with unpushed commits and the reset silently drops them (the working tree goes back
+  too); `git reflog` lists the lost sha one entry above the reset and `git reset --hard <that sha>` restores
+  branch and tree. Read `git log --oneline -1` before any reset that names a remote ref.
+
 - **A message that quotes a content-address hash takes the hash the command printed, never a typed one.** A
 docs-only landing's proof is `git ls-tree -r <tree-ish> -- src tools tests '*.sln' | sha256sum`; write the
 message after that command prints, read `git log -1 --format=%B` back, and when a guessed hash slipped in,
@@ -99,12 +109,22 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
   design's handshake law (request armed N clocks after a write, grant at the end of the CPU's current cycle):
   a residue that reproduces the law is *recorded* in the record with the tick arithmetic, not fixed;
 - the bar: the rows, the folds **from the branch's own run**, and G8 quoted with `loadavg` beside the parent;
+- **A sitting that both files and lands its tickets records inside the ticket, not in a brief.** When the
+  owner asks for the findings to be handled in the session, file each ticket with his sentence verbatim,
+  the measurement, the scope, the witness and the "not it" line, then take it straight to a branch and a
+  PR: the PR body carries the red→green table and the gate stamp, the close comment names the merge sha
+  and the graded tree, and no `docs/handoffs/` brief or after-record is owed for a ticket closed in the
+  same sitting. The bar does not shrink — the row red on the parent's model via a stash, both tubes'
+  folds, the gate — and an investigation ticket that lands no code carries its findings as a comment and
+  stays open;
 - "traps this sitting added to the skill" — and then patch the skill in the same sitting, before the record is
   committed. A trap written only in the record is read by nobody.
 - when the owner asks for one handoff per ticket, write `the-st-<n>-after-<slug>.md` for each completed
   ticket in `/opt/data/handoffs/` and commit the identical copy under `docs/handoffs/`; each record names the
   code commit the gate measured on, the gate stamp(s) (pre-merge and merged-tree if the base moved), the
   follow-up tickets filed instead of folding them in, and the next free tickets.
+
+- **When a figure or a claim you are updating lives in a comment beside the artefact, grep the artefact's name and path, not only the figures the ticket lists.** A csproj `<!-- -->` comment naming the shipped file carried a *still earlier* generation's sizes — a pair matching none of the numbers the brief enumerated — so a sweep keyed on the current hashes missed it and the next sitting would quote the stale pair as current. Grep the file name and its directory over `src/ tools/ design/ docs/` as well, and fix those hits in the same commit.
 
 ## 5. Proving the bar on two trees
 
@@ -145,6 +165,15 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
   `tools/validation-harness` Release) and run the boot from its root.
 - Kill any live shell before the timing run (a serving shell costs ~25 % of a core) and name it in the record.
   Run the whole gate with `tee` to a file and grade from that file: the stamp directory is not durable evidence.
+- **A corrected device answer moves every row that encoded the old answer — grep the whole harness
+  before the commit.** The rows that red are surprises only because nobody grepped: a chip's rows live
+  in two checks (`check-controllers` and `check-controllers-cpu`, `check-<chip>` beside its CPU-side
+  namesake), and the second is not the file the ticket edited, while a device fix only its own check
+  greps reads green for twenty-five minutes and then reds the gate. `git grep -n '<the old byte, or
+  the formula the model wrote>' tools/validation-harness research design` before committing a
+  `$xx`-level fix: each hit is either an expectation to move onto the ROM's own reading — its
+  description text too, not only the literal — or a divergence note to keep. The gate that catches the
+  miss costs a whole re-run.
 
 - **A `git diff --stat origin/main HEAD` that reports deletions of files your branch never touched means
   `origin/main` moved above your cut.** Fetch, read `git log --oneline <cut>..origin/main`, and re-read the
@@ -172,6 +201,12 @@ index — cheap enough to run every time `origin/main` has moved under a graded 
 whether the inbound range is docs rows (merge in place) or code that needs a fresh grade.
 
 ## 6. After the merge
+
+- **A build that failed does not stop the checks:** they execute whatever binary is already in
+  `bin/`, so a green gate after a failed build is the previous tree's verdict. Read the build's own
+  success line (not only a grep of `error CS`), shut the build server down and rebuild on any
+  `MSB4014`/`MSB4223` (an absent or stale `TMPDIR`), and re-run every reading you intend to quote —
+  never quote a gate whose preceding build did not succeed.
 
 `gh pr view <n> --json state,mergeCommit` — a merge command that prints nothing may not have merged, and the
 state read-back is one call. Then comment on the ticket with the record's path, the numbers, and, when a bar is
@@ -230,6 +265,14 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the moved tip and those numbers, amend the unpushed record commit and push `HEAD:main`. The proof taken on
   the merge commit is then a number about a tree that is no longer the tip.
 
+- **The post-merge docs follow-up is rebased onto the merged tip, never committed on the branch's own
+  merge.** After the landing local HEAD is the branch (its `--no-ff origin/main` merge, or the pre-merge
+  tip if you pushed `HEAD:main` with nothing inbound), not the merged `origin/main` — a follow-up
+  committed there pushes non-fast-forward (`hint: Updates were rejected`). `git fetch && git rebase
+  origin/main`, then `git push origin HEAD:main` and the ticket branch at that same sha. Quote the
+  merged tip's `git ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum` beside main-before-merge's:
+  equal means the landing moved no source even when the merge brought a sibling's source commits in;
+  the docs commit's own hash belongs to its base, not to the merged tree.
 - **An owner's ruling on a question a landed ticket left open is a follow-up landing, not an edit of the merged
   history.** Cut a new branch from `origin/main`, land the default/behaviour change with its witness (the default
   and its off-switch exercised both ways: API parameter and CLI flag), update the docs the ruling touches (design
@@ -294,6 +337,15 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   `git ls-tree -r <graded-sha> -- src tools tests '*.sln' | sha256sum` on the graded commit and on the new
   tip — the same hash means the same compiled sources — name the graded sha, the tip sha and the hash in the
   record and the PR, and re-run only the cheap rows on the tip.
+- **An inbound range that touches the harness or `scripts/validate.sh` but not `src/TheST.Machine` keeps
+  the fold pair and every work count identical and still retires the gate stamps.** Merge it with
+  `git merge --no-ff`, rebuild both configurations, prove the pair with one `boot --frames 1400` on the
+  merge commit, and re-run both gates on it: `validate.sh`'s `ok` count moves with the inbound's new rows
+  and `cpu-shape-check.sh <inbound-tip>` grades the merged tree — a stamp from before the merge names a
+  tree whose validate rows differ. A docs-only inbound landing after that merges with no re-run; the
+  compiled-source proof compares against the commit that last produced the stamp — after a bless commit
+  that edited `scripts/cpu-shape-check.sh`, that commit is the bless commit, not the merge, so a hash
+  that includes `scripts` reads as different when only the constant block moved.
 - **A long gate runs with `background=true`, so its completion arrives as a turn with no user present, and
   that turn's remote writes are refused** (`BLOCKED: Command writes to a remote repository` / `git force
   push`). **In that turn `execute_code` and heredoc shell commands (`python3 - <<'PY'`) are refused by the
@@ -333,6 +385,18 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the merge lands it on `main`, and the live copy at `/opt/data/skills/<name>/` still carries the old
   text until someone re-mirrors it: the next session reads the profile copy, so the mirror runs in the
   same sitting as the edit (both files, one docs commit), not after the merge.
+- **The profile copy of a skill can be AHEAD of the repo's `.hermes/skills/`.** Run `diff -rq` both ways
+  before a mirror: a curator edit or a sibling's profile-only sync can leave `/opt/data/skills/<name>`
+  holding text the repo never got, and a repo→profile copy alone does not bring it back — the mirror
+  then commits the stale repo copy and the newer rules are lost from the tree. Copy the newer profile
+  files back into `.hermes/skills` in the same docs commit and say in the record which files came back.
+- **A `git reset --hard origin/main` in the ticket worktree reverts the mirrored `.hermes/skills` edits.**
+  Only the *untracked* mirror files survive (a new `references/*.md`), while the edits to tracked
+  `SKILL.md` and reference files go back to the old tip — so when `origin/main` moved mid-sitting and
+  the worktree was reset to it, re-run the mirror loop after the reset and before the docs commit.
+  `git show --stat HEAD` is the tell: a commit of "the mirrored skills" whose stat lists only the new
+  reference file is the reset showing, and the tracked skill files it names are the check that they
+  landed.
 - **`gh issue create` prints the new issue's URL and takes no `--json` flag.** Passing `--json` fails
   with `unknown flag: --json` before anything is created; take the number from the printed URL's last
   segment or read the issue back with `gh api repos/<owner>/<repo>/issues/<n>`, and claim it in the

@@ -81,6 +81,7 @@ apply:
 tree already settle (a file format pinned by the decoder, an `--out` rule in the skill, a PRG header
   offset) are defaults the session takes and states, not questions. Keep the list to the points where two
   readings are both defensible and the build differs — typically four or fewer.
+- **A brief that makes its own first ask a ruling gate — "the mechanism is a ruling first (measure, then ask)" with named routes — is this case, even though it asks for measurement first.** Measure both routes into scratch to concrete counts (they decide whether the batch is one mechanism or an order of magnitude of work), dry-run the mechanical slices so his answer changes one decision, and put the options with your recommendation in the message body when the clarify form times out; the live artefacts stay untouched until he answers. Name what the measurement already proves (a route that round-trips today, the count of names that survive it) so his reply is one line.
 - **Record the answers when they land.** The chosen readings become the brief's traps or the record's
   "questions settled" section; a recommendation he declined is worth one line so the next session does not
   re-open it.

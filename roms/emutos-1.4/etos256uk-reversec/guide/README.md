@@ -11,6 +11,12 @@ translated back into readable C, statement by statement, and every function you 
 pages is one of those statements. The translation is not a paraphrase: the C compiles back to the
 original bytes, bit for bit.
 
+## Start here
+
+If you have not met the Atari ST before, start with [First steps](00-first-steps.md): the machine
+and the operating system in five minutes, the words you will meet, and how to read one line of
+the reversible C.
+
 ## Two parts
 
 **Part I — the machine.** For the reader who wants to know what the operating system is talking to.
@@ -41,6 +47,36 @@ original bytes, bit for bit.
     addresses throughout.
 12. [Open questions](12-open-questions.md) — what is settled and what is not.
 
+## The schemas
+
+The book carries 22 diagrams in `schemas/`, one beside the chapter it explains (the figures are
+also shown inline):
+
+| schema | chapter |
+|---|---|
+| `schemas/01-memory-map.svg` | 1 — the ST address map |
+| `schemas/06-chips-map.svg` | 1 — MFP, PSG and the two ACIAs |
+| `schemas/03-trap-frame.svg` | 2 — a trap call and the BIOS save block |
+| `schemas/12-screen-bitplanes.svg` | 3 — low-resolution screen memory in bitplanes |
+| `schemas/14-vbl-chain.svg` | 4 — the vertical blank path |
+| `schemas/08-keytbl.svg` | 5 — the KeyTbl struct and the UK tables |
+| `schemas/02-boot-flow.svg` | 6 — from reset to the desktop |
+| `schemas/09-cookie-jar.svg` | 6 — the cookie jar |
+| `schemas/04-trap-dispatch.svg` | 7 — how trap #13/#14 reaches a handler |
+| `schemas/05-bios-xbios-tables.svg` | 7 — the BIOS and XBIOS dispatch tables |
+| `schemas/19-stack-slots.svg` | 7 — reading the stack slots |
+| `schemas/07-fonthead.svg` | 8 — struct FontHead |
+| `schemas/15-mfpint-flow.svg` | 8 — `_mfpint` flow |
+| `schemas/10-pd-md.svg` | 9 — GEMDOS memory: PD and MD |
+| `schemas/13-fat12.svg` | 9 — a FAT12 volume and its cluster chain |
+| `schemas/17-file-read.svg` | 9 — reading a file through the layers |
+| `schemas/16-disk-rw-stack.svg` | 9 — `_disk_rw` stack overlap |
+| `schemas/11-aespb-vdipb.svg` | 10 — the trap #2 parameter blocks |
+| `schemas/18-vdi-aes-call.svg` | 10 — two worlds behind trap #2 |
+| `schemas/21-rom-partition.svg` | 11 — what the 256 KB image is made of |
+| `schemas/20-residue-census.svg` | 12 — the residue, measured |
+| `schemas/22-source-pipeline.svg` | 0 — where the names come from |
+
 ## How we know what we say
 
 Two kinds of statement appear in this book, and each paragraph says which one it is:
@@ -54,8 +90,9 @@ prose uses the *names* — `_mfp_init`, `_physbase`, `_trap1` — and leaves the
 
 Names in this font (`_vblqueue`) are the names of EmuTOS's own routines, variables and symbols, or
 of the machine's registers and vectors as the reversible C declares them (`HW_FDC_DMA_MFD_DMA_CONTROL_STATUS`,
-`VEC_VBL_INTERRUPT_VECTOR`). Addresses in this font (`0x00E0075E`) appear in chapter 11 and in the
-code excerpts only.
+`VEC_VBL_INTERRUPT_VECTOR`), or the operating system's own constants and data as the source names
+them (`COOKIE_MCH`, `MEMVALID_MAGIC`, `bios_vecs`, `_keytbl_uk`). Addresses in this font
+(`0x00E0075E`) appear in chapter 11 and in the code excerpts only.
 
 ## Where the sources are
 
@@ -74,4 +111,4 @@ quoted in these pages exists in the project.
 The citations were checked from the tree — `analysis-cli check-citations guide --project
 roms/emutos-1.4/etos256uk-reversec/project.json` — with zero unresolved rows.
 
-Rendered 2026-12-26 — for the sitting that shipped #602.
+Rendered 2026-12-27 — for the sitting that shipped #618.

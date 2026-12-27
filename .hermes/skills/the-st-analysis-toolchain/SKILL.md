@@ -23,7 +23,10 @@ and the CLI project references the Emulator only.
 Read the handoff brief and `design/analysis-toolchain.md` first; load `the-st-handoffs` before a
 gate, merge or record. Depth tables (PRG, DRI, FAT12, annotation shapes) are in
 `references/format-facts.md`; the S5 asset and input formats (palette, planar screen, sprites, PNG,
-PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
+PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`; the naming passes
+(rename/retype at scale on a v2 project: order of work, CLI facts, v2 spelling limits, store
+hygiene) are in `references/naming-passes.md` (its step-4 probe loop is `scripts/apply-v2-edits.py`: a
+function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on anything but EQUAL); the guide's SVG schemas (facts to draw, helper, embedding, citation traps, preview loop) are in `references/guide-schemas.md`; the generated EmuTOS source-name table and its matcher (signature parsing, width-conflict slots, static-function matching, regeneration pins) are in `references/emutos-source-names.md`.
 
 ## When to Use
 
@@ -275,7 +278,9 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   the gate — otherwise two rows red on names while every new check is green.
 - Build literal fixtures in C# in `tools/validation-harness/Check*.cs` — no committed disk image or
   game binary. Print `  ok  ` rows and verify the exact count in the check output; mutate one
-  expected value, observe the FAIL rows, restore, then record the green run.
+  expected value, observe the FAIL rows, restore, then record the green run. The harness's
+  `RunCli` splits its argument string on spaces, so a CLI fixture's `--evidence` text (and any
+  other option value) must be a single token.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
   check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-input-inject/check-citations/check-rebuild, `   ok ` for the
@@ -526,7 +531,7 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 932 114 B, gzip 818 056 B since #602, regenerated
+  run the default emitter (`project.json` 3 955 941 B, gzip 829 431 B since #622, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
@@ -539,8 +544,76 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   `_version`) as typed views instead of decoding them as bogus functions (v2-only, signature-
   matched on base/length/bytes). `check-machine-vocabulary` grades the catalogue against the
   vocabulary, the header and the shipped project, and the EmuTOS guide's citations. The EmuTOS
-  book lives at `roms/emutos-1.4/etos256uk-reversec/guide/` (13 files: Part I the machine,
-  Part II the functions; `analysis-cli check-citations guide --project …` clean). A statement
+  book lives at `roms/emutos-1.4/etos256uk-reversec/guide/` (14 files since #614, opening with
+  `00-first-steps.md` for a first-time ST reader: the machine and OS in five minutes, the
+  notation, a glossary; Part I the machine, Part II the functions; 22 schemas in `guide/schemas/`
+  since #618; `analysis-cli check-citations
+  guide --project …` clean). **#604 names
+  frameless stack parameters.** `@ sp + k` is entry-relative (the offset from `sp` on the
+  function's first instruction): `LowerEnv.StackDelta`/`StackDeltaKnown` (reset in
+  `BindFunctionScope`, cloned with the env) is advanced after every lowered statement by
+  `Lowerer.AdvanceStackDelta` (decodes the statement's words back through `InstructionReader`),
+  and `ResolveBindingLocation`/`ResolveAddress` lower a slot at entry offset k to `(k − delta, sp)`.
+  `Lowerer.StackDeltaChange` is the one per-instruction rule: push/`move.l …,-(sp)`/`pea`/`link` −4,
+  word/byte push −2 (the stack stays even), pop +4/+2, constant `addq`/`subq`/`addi`/`subi` on sp ±
+  value, `lea d(sp),sp` +d, `movem` ± count × 2/4 (a7 in a `movem …,(sp)+` list → unknown),
+  calls/traps/branches/`rts` 0, `unlk`/load-into-sp/computed adjuster → unknown (null: any later
+  sp-slot use is refused at its line). A slot at `sp + 0..3` is refused (return-address frame).
+  `BuildProjectV2` simulates `spDeltaBefore[]`/`spDeltaKnown[]` per frameless run, maps every
+  `(d16,sp)` operand to entry offset `d + delta` (≥ 4), emits written slots as `out`/`inout`
+  parameters in the head and read-only ones as `@ sp + k` locals at first use; `V2Builder.SpSlots`
+  is keyed by entry offset and `TryMemoryName` looks up `Displacement + SpDelta` (set per statement
+  on builder and env). Naming stops after an unknown change and the access stays raw. EmuTOS:
+  72 frameless heads / 125 `out`/`inout` parameters, 1 638 read-only `@ sp + k` locals, raw
+  `(sp + 0x…)` accesses 1 863 → 559; tier 1/2 move to 25 594 / 28 442 while instructions,
+  statements and functions do not;  `check-reversec` 143 ok (section 11: the delta rule on literal
+  encodings, a compiler fixture lowering to hand words, the `sp + 2` and after-`unlk` refusals, a
+  literal-ROM emitter fixture, the unknown-delta raw fallback). **#614 derives the EmuTOS names
+  from the source tree.** `scripts/derive-emutos-source.py` reads `roms/emutos-1.4/src` plus the
+  `.sym`/`.src` and writes `EmutosSourceNames.cs`: every C function signature as entry-relative
+  parameter rows (16-bit `int`/WORD, 32-bit LONG/pointers, `char`/`UBYTE` promoted to a 2-byte
+  slot; skip `n/z/v/c/x` and register names), five domain enums (`CookieTag`, `MachineId`,
+  `VideoId`, `MemoryValidityMagic`, `Trap2Opcode`), `FunctionRenames` (`sub_00E1ECF8` →
+  `_aestrap`), and `Literals`/`AddressLiterals` with `ApplyConstants(LowerEnv)`. The emitter
+  accepts a source slot name only when `TryParameter` matches offset and width, the name is not
+  a global/flag/register and not repeated in the function; a candidate statement's long/word
+  literal is rewritten to a constant name and re-parsed + `LowerMatchesV2`-verified before it is
+  kept. Source-named data goes in `EmutosRomData` (`bios_ent`, `bios_vecs[12]`, `xbios_ent`,
+  `xbios_vecs[142]`, `struct KeyTbl _keytbl_uk` + six tables; `EmutosRomData.Structs` feeds the
+  env). EmuTOS: 1 200 of 1 910 stack slots source-named, 710 `arg_XX` left; 19 enums / 311
+  enumerators; 414 `sub_`/`run_` names; `check-machine-vocabulary` 12 ok (grades the table against
+  four source signatures read straight from the files); `validate.sh` reruns the generator and
+  diffs the generated file. When the source tree, the parameter rule or a name changes, rerun the
+  generator and commit the table with the artifact. **#618 compares the reversible C with the
+  source and names the residue.** The signature reader blanks `#` lines, walks balanced
+  parentheses, follows function-pointer returns (`LONG (*lookup_builtin(...))(...)`), resolves
+  typedefs from the source tree (`RECNO`/`CLNO`/`AESPD`/function-pointer typedefs), accepts
+  variadic `...` (fixed params only) and implicit `int`; that turned 39 failed C signatures into
+  35 more functions. A source parameter owns its slot by offset AND width: when one offset sees
+  two widths (a tail call writing the callee's argument frame over its own parameters, as in
+  `_disk_rw`), the width matching the parameter is named and the other access stays raw; an
+  access strictly inside a named parameter's byte range is not declared as a second parameter
+  (so `_disk_rw` has 3 head params + 2 locals, not 6 params). `STATIC_C_FUNCTIONS` in the
+  generator lists 25 unnamed static C functions matched by stack signature + the set of named
+  functions their body calls (`_flopcmd`, `_vkprintf`, `_gr_stilldn`, `_update_fcb`, `_just_draw`,
+  `_menu_select`, `_win_blt`, `_execute`, …); the generator adds them to `Parameters` and
+  `FunctionRenames`. `_MCH`/`_VDO` comparisons get `AddressLiterals` (20 refs, not global values:
+  `0x20000` is also a memory size and a division constant). **#622 names the continuations.** A run
+  whose head is not a function entry is named `<owner>_cont` when exactly one function entry
+  reaches it backwards through the branch/jmp edges of the runs (`<owner>_cont_2` for a second
+  continuation of one function); a run reached from more than one function is a shared tail and
+  keeps `run_`. `scripts/check-emutos-continuations.py` re-reads every `_cont` head's branch
+  sites from the owner's body and exits 1 on an unowned continuation. The signature reader also
+  follows the closing ')' of a function-pointer declarator (`LONG (*f(params))(params)`), which
+  only a `(*name(` form may take — for a plain call inside `if (f(x))` the skip would read the
+  call as a definition. EmuTOS after #622: 93 heads / 153 head params, 1 909 body slot locals =
+  1 361 named + 548 `arg_XX` (split 364 sub_ / 62 assembly / 53 continuation / 28 flag-named / 17
+  sub-word / 13 beyond / 11 other), 143 continuations named, 244 `sub_` + 2 `run_` generated names
+  left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
+  embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
+  KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
+  file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
+  `check-machine-vocabulary` 14 ok. A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
@@ -676,3 +749,33 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
     `analysis-cli` has no `--help` verb (`unknown verb '--help'`), and a raw RAM/boot-sector dump
     that begins `$601A` is taken for a PRG by the `--base`/`--entry` path's `looksPrg` sniff —
     pass `--base 0 --entry <hex>`, or disassemble linearly instead.
+15. Replacing a check's expected emitted statements by global string replace can hit the same
+    literal in the compiler-input sample of the same check file: scope the edit to the output
+    expectations — a sample rewritten to a vocabulary name (`VEC_…`) fails `compile` with "needs
+    a constant here", not a diff.
+16. After an emitter change, re-take every function quoted in a guide: `check-citations` grades
+    names and addresses, not whether a fenced block still matches the project — stale excerpts
+    keep passing. Re-run `analysis-cli excerpt <project> <fn>` for each quoted head and update
+    the prose that describes the old syntax (parameter counts, "no named parameters").
+17. A harness check's literal ROM/PRG words for a new shape must be decoded first (or let the
+    round-trip fail): 68000 has no memory-to-memory `move`, and `move.l d3,-(sp)` = `2F03`,
+    `move.w d0,12(sp)` = `3F40 000C`, `addq.l #2,sp` = `548F` (`508F` is #8), `unlk a6` = `4E5E`,
+    `lea -4(sp),sp` = `4FEF FFFC`, `movem.l d0-d7/a0-a6,-(sp)` = `48E7 7FFF`.
+18. **`project.json` is one line of JSON — never read it raw with a line-based tool.** The whole
+    4 MB document (manifest + declarations + statements) returns in one match; parse it with
+    `json.load` in Python (or the CLI verbs) and inspect `declarations` / `statements` /
+    `census` separately.
+19. **Do not map unnamed function entries to source functions by address order.** The compiler
+    does not keep source order within a translation unit (many files show non-monotonic global
+    addresses) and `.sym` object markers can share a function's address; a gap between two
+    globals is therefore not filled in source order. Match a candidate static C function only
+    by its stack parameter layout (entry offsets and widths) **and** the set of named functions
+    its body calls, accept only a unique candidate across the whole tree, and keep the match
+    list explicit in the generator so the generator fails loudly if a source signature
+    disappears.
+20. **Count body slot locals and head parameters separately.** The emitter's stack-slot census
+    has two streams: head parameters (`out`/`inout` in the signature, no semicolon) and body
+    slot locals (`type name @ sp|a6 + k;`). A regex ending in `;` sees only the body locals; a
+    count like "named of total" mixes them if it also scans signatures. Quote the two counts
+    with their denominators (`N body slot locals = X named + Y arg_XX; H heads carry P out/inout
+    parameters`) so a check assertion and the prose agree.

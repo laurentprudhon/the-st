@@ -47,6 +47,11 @@ Four kinds of register drive the picture:
   `HW_SHIFTER_HORIZONTAL_SCROLL_EFFECTIVE` (`$FF8264`/`$FF8265`) shift the picture inside its
   window.
 
+
+![Low-resolution screen memory in bitplanes](schemas/12-screen-bitplanes.svg)
+
+*Figure 3.1 — how 320 × 200 pixels are packed as four bitplanes, 160 bytes per line (32 000 bytes a frame), and where the base and palette live.*
+
 ## How the code reads the picture
 
 Two XBIOS calls show the registers from the software side. `_getrez` reads the mode register and

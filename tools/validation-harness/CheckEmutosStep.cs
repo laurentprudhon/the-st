@@ -117,7 +117,7 @@ internal static class EmutosStepChecks
         EmutosStatement? main = emutos.At(0x00E00030);
         Check(named is not null && named.Function == "__text" && main is not null && main.Function == "_main" &&
               main.Text.Contains("goto ", StringComparison.Ordinal),
-            "a TOS function address answers its EmuTOS symbol name and its reversible-C statement (_main at 0x00E00030: goto run_00E0004E)",
+            "a TOS function address answers its EmuTOS symbol name and its reversible-C statement (_main at 0x00E00030: goto _main_cont)",
             main is null ? "none" : $"0x{main.Address:X8} {main.Function} line {main.Line}: {main.Text}");
 
         EmutosStatement? byLine = main is null ? null : emutos.AtLine(main.Line);

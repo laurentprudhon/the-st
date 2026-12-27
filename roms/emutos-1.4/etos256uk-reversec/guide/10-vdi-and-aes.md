@@ -39,6 +39,11 @@ dispatches on it to the `_vdi_v_…` functions **(static)**:
 The coordinates the VDI works in are the screen's pixels; the screen is the Shifter's framebuffer
 of chapter 3, and the palette is the sixteen words at `HW_SHIFTER_PALETTE_0`.
 
+
+![The trap #2 parameter blocks](schemas/11-aespb-vdipb.svg)
+
+*Figure 10.1 — trap #2 puts the entry opcode in d0.w and a block pointer in d1.l: VDIPB has five array pointers, AESPB six.*
+
 ## The AES and the desktop
 
 The AES sits above the VDI and manages the application's objects **(static)**:
@@ -58,6 +63,11 @@ is its main loop; it opens the desktop window, enumerates the drives and icons (
 shell is `_cmdmain`, with the parser `_parse_line` and the built-ins `_exec_program`,
 `_lookup_builtin`. Between them they are the two applications every Atari ST user sees first.
 
+
+![Two worlds behind trap #2](schemas/18-vdi-aes-call.svg)
+
+*Figure 10.2 — the VDI path (_vditrap -> _GSX_ENTRY) and the AES path (_aestrap -> super), selected by the opcode in d0.w.*
+
 ## The call shape in reverse
 
 In the reversible C, an AES or VDI call is not a single sugar like the BIOS trap calls: the
@@ -65,4 +75,8 @@ arguments live in the `_contrl`/`_intin`/`_ptsin` blocks, which are different fo
 statements stay raw **(static)**. What a call looks like is a sequence of stores into the
 workstation's control block (`*(u16*)… = function`), the `d1` pointer load, and `trap(2)`. The
 `_GSX_ENTRY` function at `0x00E167F4` reads `d0` and the control word and jumps to the VDI
-function; the AES entry reads `d0.w` for 200/201 and takes the function code from the same block.
+function. The trap entry `_vditrap` compares `d0.w` with `TRAP2_VDI_OPCODE` (0x73, 115) before
+calling it; `_aestrap` compares `d0.w` with `TRAP2_AES_OPCODE` (200) and `TRAP2_AES_TRAP_OPCODE`
+(201), and `_super` — the C entry that receives the AES control block — switches on the same
+two opcodes. The names are enums in the declarations, so the comparisons read as protocol
+constants rather than bare numbers **(static)**.

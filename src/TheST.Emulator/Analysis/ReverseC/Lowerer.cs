@@ -41,6 +41,17 @@ public sealed class LowerEnv
     public int FrameRegister { get; set; } = -1;
     public int FrameDisplacement { get; set; }
 
+    /// <summary>
+    /// The running stack-pointer offset from the function entry (0 at entry, negative after pushes),
+    /// and whether it is known at this line. An <c>@ sp ± k</c> slot is entry-relative (#604): at a
+    /// line where sp has moved by <see cref="StackDelta"/>, a slot declared at offset k is the
+    /// <c>(k - StackDelta, sp)</c> operand. An instruction whose sp effect is not statically known
+    /// (a computed stack adjustment, an <c>unlk</c>) makes the offset unknown for the rest of the
+    /// body, and a use of an sp-relative slot there is a named refusal.
+    /// </summary>
+    public int StackDelta { get; set; }
+    public bool StackDeltaKnown { get; set; } = true;
+
     /// <summary>Labels, functions and placed data names to addresses; a null answer is an unknown name.</summary>
     public Func<string, uint?> Symbols { get; set; } = _ => null;
 
@@ -64,7 +75,9 @@ public sealed class LowerEnv
         Bindings = new Dictionary<string, Binding>(Bindings, StringComparer.Ordinal),
         GlobalBindings = new Dictionary<string, Binding>(GlobalBindings, StringComparer.Ordinal),
         FrameRegister = FrameRegister,
-        FrameDisplacement = FrameDisplacement
+        FrameDisplacement = FrameDisplacement,
+        StackDelta = StackDelta,
+        StackDeltaKnown = StackDeltaKnown
     };
 }
 
@@ -246,6 +259,11 @@ public static class Lowerer
                             $"{RegisterNameOf(env.FrameRegister)} {env.FrameDisplacement}..0");
                     }
                 }
+                else if (place.Register == 7 && place.Offset < 4)
+                {
+                    FailAt(env, line,
+                        $"stack slot {LocationText(place)} of '{name}' overlaps the return address frame; an sp-relative slot is an argument at sp + 4 or above (entry-relative)");
+                }
 
                 break;
             }
@@ -414,6 +432,8 @@ public static class Lowerer
 
         env.FrameRegister = -1;
         env.FrameDisplacement = 0;
+        env.StackDelta = 0;
+        env.StackDeltaKnown = true;
 
         foreach (RStmt statement in FlattenStatements(function.Body))
         {
@@ -628,6 +648,213 @@ public static class Lowerer
     // dispatch
     // =========================================================================================
 
+    // =========================================================================================
+    // the stack-pointer offset (#604): framework-less functions name their arguments off sp
+    // =========================================================================================
+
+    static int StackOperandBytes(int sizeCode) => sizeCode switch { 2 => 4, _ => 2 };
+
+    static int PopCount16(int mask)
+    {
+        int count = 0;
+        for (int bit = 0; bit < 16; bit++)
+        {
+            if ((mask & (1 << bit)) != 0)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// The net change (bytes) one instruction makes to sp, or null when it cannot be known statically
+    /// (a computed adjustment, a load into an address register, an <c>unlk</c>). A call, trap, branch
+    /// or return is 0 at a statement boundary: the callee restores its own frame before returning.
+    /// </summary>
+    public static int? StackDeltaChange(Instruction instruction)
+    {
+        switch (instruction.Family)
+        {
+            case M68000.Family.Link:
+                return -4;
+            case M68000.Family.Pea:
+                return -4;
+            case M68000.Family.Unlk:
+            case M68000.Family.Rte:
+                return null;
+            case M68000.Family.MoveToSr:
+            case M68000.Family.MoveFromSr:
+            case M68000.Family.MoveToCcr:
+            case M68000.Family.MoveUsp:
+            case M68000.Family.Trap:
+            case M68000.Family.Trapv:
+            case M68000.Family.Chk:
+            case M68000.Family.Rts:
+            case M68000.Family.Rtr:
+            case M68000.Family.Jmp:
+            case M68000.Family.Jsr:
+            case M68000.Family.Bsr:
+            case M68000.Family.Bcc:
+            case M68000.Family.Bra:
+            case M68000.Family.Dbcc:
+            case M68000.Family.Stop:
+            case M68000.Family.Nop:
+            case M68000.Family.Reset:
+            case M68000.Family.Illegal:
+                return 0;
+            case M68000.Family.Movem:
+            {
+                if (instruction.Operands.Length != 1)
+                {
+                    return null;
+                }
+
+                Operand ea = instruction.Operands[0];
+                int bytes = instruction.Size == 2 ? 4 : 2;
+                int count = PopCount16(instruction.RegisterMask);
+                if (instruction.MovemToRegs)
+                {
+                    if (ea.Register != 7)
+                    {
+                        return 0;
+                    }
+
+                    if (ea.Kind == OperandKind.PostIncrement)
+                    {
+                        // a7 in the list loads the stack pointer from the stack: the offset is lost.
+                        return (instruction.RegisterMask & 0x8000) != 0 ? null : count * bytes;
+                    }
+
+                    return 0;
+                }
+
+                if (ea.Register != 7)
+                {
+                    return 0;
+                }
+
+                if (ea.Kind == OperandKind.PreDecrement)
+                {
+                    return -(count * bytes);
+                }
+
+                if (ea.Kind == OperandKind.PostIncrement)
+                {
+                    return count * bytes;
+                }
+
+                return 0;
+            }
+        }
+
+        int stackBytes = StackOperandBytes(instruction.Size);
+        int delta = 0;
+        bool writesRegister = false;
+        foreach (Operand operand in instruction.Operands)
+        {
+            if (operand.Kind == OperandKind.PreDecrement && operand.Register == 7)
+            {
+                delta -= stackBytes;
+            }
+            else if (operand.Kind == OperandKind.PostIncrement && operand.Register == 7)
+            {
+                delta += stackBytes;
+            }
+            else if (operand.Kind == OperandKind.AddressRegister && operand.Register == 7)
+            {
+                writesRegister = true;
+            }
+        }
+
+        if (!writesRegister)
+        {
+            return delta;
+        }
+
+        Operand destination = instruction.Operands.Length > 0 ? instruction.Operands[^1] : null!;
+        switch (instruction.Family)
+        {
+            case M68000.Family.Addq:
+            case M68000.Family.Subq:
+            case M68000.Family.Addi:
+            case M68000.Family.Subi:
+            {
+                if (destination is null || destination.Kind != OperandKind.AddressRegister || destination.Register != 7 ||
+                    instruction.Operands.Length < 2 || instruction.Operands[0].Kind != OperandKind.Immediate)
+                {
+                    return null;
+                }
+
+                long value = instruction.Size == 1 ? (short)(instruction.Operands[0].Value & 0xFFFF) : instruction.Operands[0].Value;
+                bool subtract = instruction.Family is M68000.Family.Subq or M68000.Family.Subi;
+                return delta + (int)(subtract ? -value : value);
+            }
+
+            case M68000.Family.Lea:
+            {
+                if (destination is null || destination.Kind != OperandKind.AddressRegister || destination.Register != 7 ||
+                    instruction.Operands.Length < 2)
+                {
+                    return null;
+                }
+
+                Operand source = instruction.Operands[0];
+                if (source.Kind == OperandKind.Displacement && source.Register == 7)
+                {
+                    return delta + source.Displacement;
+                }
+
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Advance <see cref="LowerEnv.StackDelta"/> over one lowered statement's words (decoded back with
+    /// the one decoder); an unknown change leaves the offset unknown for the following lines.
+    /// </summary>
+    public static void AdvanceStackDelta(LowerEnv env, IReadOnlyList<ushort> words, uint address)
+    {
+        if (!env.StackDeltaKnown || words.Count == 0)
+        {
+            return;
+        }
+
+        byte[] bytes = new byte[words.Count * 2];
+        for (int i = 0; i < words.Count; i++)
+        {
+            bytes[i * 2] = (byte)(words[i] >> 8);
+            bytes[i * 2 + 1] = (byte)words[i];
+        }
+
+        uint pc = address;
+        int at = 0;
+        while (at < words.Count)
+        {
+            Instruction? instruction = InstructionReader.Read(bytes, address, pc);
+            if (instruction is null || instruction.Words.Length == 0)
+            {
+                env.StackDeltaKnown = false;
+                return;
+            }
+
+            int? change = StackDeltaChange(instruction);
+            if (change is null)
+            {
+                env.StackDeltaKnown = false;
+                return;
+            }
+
+            env.StackDelta += change.Value;
+            at += instruction.Words.Length;
+            pc += (uint)instruction.Length;
+        }
+    }
+
     internal static void LowerInto(RStmt statement, LowerEnv env, LowerOutcome outcome)
     {
         switch (statement)
@@ -674,6 +901,7 @@ public static class Lowerer
                     sub.Line = inner.Line;
                     var part = new LowerOutcome();
                     LowerInto(inner, sub, part);
+                    AdvanceStackDelta(sub, part.Words, pc);
                     Append(outcome, part);
                     pc = unchecked(pc + (uint)part.Length);
                 }
@@ -1028,9 +1256,22 @@ public static class Lowerer
                 memory = true;
                 break;
             case RPlacementKind.StackSlot:
-                operand = new Operand(OperandKind.Displacement, Register: place.Register, Displacement: (short)place.Offset);
+            {
+                int displacement = place.Offset;
+                if (place.Register == 7)
+                {
+                    if (!env.StackDeltaKnown)
+                    {
+                        Fail(env, $"'{binding.Name}' is an sp-relative slot but the stack pointer's offset from the function entry is not known at this line");
+                    }
+
+                    displacement = place.Offset - env.StackDelta;
+                }
+
+                operand = new Operand(OperandKind.Displacement, Register: place.Register, Displacement: (short)displacement);
                 memory = true;
                 break;
+            }
             case RPlacementKind.DataRegister:
                 operand = new Operand(OperandKind.DataRegister, Register: place.Register);
                 register = dataRegister = true;
@@ -1760,8 +2001,19 @@ public static class Lowerer
 
                 if (binding.Place.Kind == RPlacementKind.StackSlot)
                 {
+                    int displacement = binding.Place.Offset;
+                    if (binding.Place.Register == 7)
+                    {
+                        if (!env.StackDeltaKnown)
+                        {
+                            Fail(env, $"'{ident.Name}' is an sp-relative slot but the stack pointer's offset from the function entry is not known at this line");
+                        }
+
+                        displacement = binding.Place.Offset - env.StackDelta;
+                    }
+
                     return new Operand(OperandKind.Displacement, Register: binding.Place.Register,
-                        Displacement: (short)binding.Place.Offset);
+                        Displacement: (short)displacement);
                 }
 
                 Fail(env, $"'{ident.Name}' is not an address expression");

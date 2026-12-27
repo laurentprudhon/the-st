@@ -77,6 +77,32 @@ it, rewrites the casts and exact-offset member accesses (`*(u16*)0x…`/`*(u16*)
 and existing names by name, and proves `equal: true` before writing. Both verbs record the row in the
 store when `--store` is given (`session --store <dir> --lint` clean).
 
+- **`--store` resolves the owning document by content, not by name.** It takes the document whose
+  `image` is the project's bytes, or the one whose `derived` rows carry them
+  (`session <spool.st> --store <dir> --derive <body or prg file>…` records an image derived from the
+  session's image). One claimant required, two refused by name, none falling back to a document
+  keyed by the project's own bytes. A revival project's manifest holds an unpacked body or a PRG,
+  not the owner's disk: run the `--derive` step once per project image before a pass, or the run
+  creates a stray `analyses/<projectId>.json` (merge its rows by hand only as a last resort).
+- **A `--store` op at a place that already carries a name is refused** (the lint flags two names per
+  `(address, location, scope)`): run the op without `--store` and correct the existing row in place.
+  An `--store` rename that fails has **already rewritten the C** (the write comes first, the store
+  second) — check the file before re-running.
+- **Field rows go through `rename <project> <field> <new> --scope <StructName>`** (the struct
+  definition and every `x->field` read follow); the verb reports `address 0`, so the existing
+  `field` row (scope + offset) is corrected in place with the rename's own evidence.
+- **A second label of one function cannot carry a row**: the place key for a label row is the
+  function's address with the function's scope, so #616 still holds — put the second label's
+  evidence in the first label's row and say so.
+- **The lint has no `location` for a flag**: `out bool blocked @ c` compiles in a head but cannot
+  carry a row; put the evidence in the function row's prose or record a row with an empty location.
+- **Lint a copy that holds only the analysis documents**: a stray `.show.json` in the live store
+  directory breaks `session --store <dir> --lint` (`{"documents":1,"names":678,…}` is the clean
+  answer).
+- **The store and the guide move together**: a dropped/renamed row leaves the guide's backticked
+  mentions unresolved — sweep the guide chapters in the same pass and grade with
+  `analysis-cli check-citations <guide-dir> --project <p>… --store <analysis.json>`.
+
 The manual pass, one proposed name at a time:
 
 1. Give the agent one function: its statements (with addresses), its callers and callees, the

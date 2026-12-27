@@ -28,7 +28,8 @@ looks at the current process's flag byte and calls `_xmxalloc` with the mode **(
 
 ```c
 void _xmalloc() uses(_xmxalloc) @ 0x00E1325C {
-  d0 = *(u32*)(sp + 4);  // 0x00E1325C  move.l 4(sp),d0
+  u32 amount @ sp + 4;
+  d0 = amount;  // 0x00E1325C  move.l 4(sp),d0
   lea(pc + _xmxalloc, a0);  // 0x00E13260  lea $00E13168(pc),a0  ; _xmxalloc (bdos/umem.c:235 void *xmxalloc(long amount, int mode) {)
   a1 = *(u32*)abs_l(0x649C);  // 0x00E13264  movea.l $0000649C,a1  ; _run (~bdos/proc.c:52 PD      *run;           /* ptr to PD for current process */)  ; proc.o (-)
   btst(2, *(u8*)(a1 + 0x2B));  // 0x00E1326A  btst.b #2,43(a1)
@@ -48,7 +49,15 @@ L_00E1327E:
 ```
 
 Bit 2 of the byte at offset `$2B` of the process descriptor selects mode 3 (allocate in the ST's
-low RAM) or mode 0 (anywhere); the amount to allocate arrived on the stack at `4(sp)` **(static)**.
+low RAM) or mode 0 (anywhere); the amount to allocate arrived on the stack at `4(sp)` — the
+function is frameless, so the reversible C names that entry-relative argument slot
+`amount @ sp + 4` — EmuTOS's own name in `bdos/umem.c`, `void *xmalloc(long amount)` — and reads
+it as `d0 = amount` **(static)**.
+
+
+![GEMDOS memory: PD and MD](schemas/10-pd-md.svg)
+
+*Figure 9.1 — a process descriptor (PD) is 0x80 bytes; memory blocks are memory descriptors (MD); _xmalloc tests bit 2 of p_flags (the byte at 0x2B).*
 
 ## The filesystem
 
@@ -69,6 +78,21 @@ fixed root directory and a data area of clusters. GEMDOS's filesystem code is sp
   the directory entries.
 - The error paths set `_errbuf`/`_errcode` and return a negative status in `d0`; the `Ferror`
   call reads it.
+
+
+![A FAT12 volume and its cluster chain](schemas/13-fat12.svg)
+
+*Figure 9.2 — a FAT12 disk: boot sector, two FATs, root directory and data clusters; a 32-byte directory entry and a file's cluster chain.*
+
+
+![Reading a file through the layers](schemas/17-file-read.svg)
+
+*Figure 9.3 — a GEMDOS read: OFD -> DMD -> FAT cluster chain -> sector cache (BCB) -> _disk_rw -> the block driver.*
+
+
+![_disk_rw stack overlap](schemas/16-disk-rw-stack.svg)
+
+*Figure 9.4 — _disk_rw's incoming arguments and the tail call that reuses the same bytes for _acsi_rw's argument frame; the mixed-width slots stay raw.*
 
 ## Block devices and the disks under them
 

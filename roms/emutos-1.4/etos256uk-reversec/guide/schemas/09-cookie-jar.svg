@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="520" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The cookie jar — tagged hardware facts</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 6 / 11</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">A zero-terminated list of (tag, value) longwords, built at boot into RAM</text>
+<rect x="30" y="120" width="210" height="90" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">_p_cookies ($5A0)</text>
+<text x="40" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">u32 pointer set by</text>
+<text x="40" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">_cookie_init:</text>
+<text x="40" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.3" font-weight="400" fill="#1e1b16" text-anchor="start">0x000074E0</text>
+<path d="M 240 165 L 330 165" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="330" y="120" width="150" height="46" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="340" y="137" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">tag "_CPU"</text>
+<text x="340" y="154" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="9.8" font-weight="400" fill="#6b655a" text-anchor="start">COOKIE_CPU = 0x5F435055</text>
+<rect x="480" y="120" width="150" height="46" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="490" y="137" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="start">value</text>
+<text x="490" y="154" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10" font-weight="400" fill="#1e1b16" text-anchor="start">mcpu: 0x00000000 (68000)</text>
+<rect x="330" y="182" width="150" height="46" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="340" y="199" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">tag "_MCH"</text>
+<text x="340" y="216" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="9.8" font-weight="400" fill="#6b655a" text-anchor="start">COOKIE_MCH = 0x5F4D4348</text>
+<rect x="480" y="182" width="150" height="46" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="490" y="199" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="start">value</text>
+<text x="490" y="216" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10" font-weight="400" fill="#1e1b16" text-anchor="start">cookie_mch: MCH_STE/…</text>
+<rect x="330" y="244" width="150" height="46" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="340" y="261" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">tag "_VDO"</text>
+<text x="340" y="278" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="9.8" font-weight="400" fill="#6b655a" text-anchor="start">COOKIE_VDO = 0x5F56444F</text>
+<rect x="480" y="244" width="150" height="46" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="490" y="261" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="start">value</text>
+<text x="490" y="278" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10" font-weight="400" fill="#1e1b16" text-anchor="start">cookie_vdo: VDO_STE/…</text>
+<rect x="330" y="306" width="150" height="46" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="340" y="323" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="start">tag "XHDI"</text>
+<text x="340" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="9.8" font-weight="400" fill="#6b655a" text-anchor="start">COOKIE_XHDI = 0x58484449</text>
+<rect x="480" y="306" width="150" height="46" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="490" y="323" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="start">value</text>
+<text x="490" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10" font-weight="400" fill="#1e1b16" text-anchor="start">xhdi_vec</text>
+<rect x="330" y="368" width="300" height="30" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="340" y="388" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">tag 0x00000000, value 0x00000000   (end)</text>
+<rect x="30" y="260" width="270" height="170" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="40" y="280" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">How a tag is spelled</text>
+<text x="40" y="296" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">tag 0x5F435055 is four bytes:</text>
+<text x="40" y="310.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">  5F 43 50 55</text>
+<text x="40" y="325.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">  _  C  P  U  -&gt;  "_CPU"</text>
+<text x="40" y="339.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="40" y="354.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">the enum value is the ASCII</text>
+<text x="40" y="368.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">tag read big-endian; the</text>
+<text x="40" y="383.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">statement shows the name:</text>
+<text x="40" y="397.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">cookie_add(COOKIE_CPU, mcpu)</text>
+<text x="40" y="412.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">reads in the reversible C as</text>
+<text x="40" y="426.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">COOKIE_CPU = 0x5F435055</text>
+<rect x="680" y="120" width="250" height="210" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="690" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="690" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">Why cookies?</text>
+<text x="690" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">Programs ask the machine</text>
+<text x="690" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">what it is through a small</text>
+<text x="690" y="199.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">standard query: find the</text>
+<text x="690" y="214.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">tag, return the value.</text>
+<text x="690" y="228.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">The cookie jar is the</text>
+<text x="690" y="243.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">contract between TOS and</text>
+<text x="690" y="257.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">every program written for it.</text>
+<text x="690" y="272.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="690" y="286.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">COOKIE_MCH values:</text>
+<text x="690" y="301.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">MCH_ST=0, MCH_STE=0x10000,</text>
+<text x="690" y="315.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">MCH_MSTE=0x10010,</text>
+<text x="690" y="330.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">MCH_TT=0x20000,</text>
+<text x="690" y="344.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">MCH_FALCON=0x30000</text>
+</svg>

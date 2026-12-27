@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="620" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">struct FontHead — the 90-byte font record</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 8 / 11</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">What a system font header points at</text>
+<rect x="30" y="116" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="131" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x00</text>
+<text x="88" y="131" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">s16 font_id</text>
+<text x="310" y="131" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">font number</text>
+<rect x="30" y="140" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="155" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x02</text>
+<text x="88" y="155" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">s16 point</text>
+<text x="310" y="155" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">nominal point size</text>
+<rect x="30" y="164" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="179" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x04</text>
+<text x="88" y="179" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u8 name[32]</text>
+<text x="310" y="179" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">"6x6 system font" …</text>
+<rect x="30" y="188" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="203" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x24</text>
+<text x="88" y="203" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 first_ade</text>
+<text x="310" y="203" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">first character code</text>
+<rect x="30" y="212" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="227" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x26</text>
+<text x="88" y="227" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 last_ade</text>
+<text x="310" y="227" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">last character code</text>
+<rect x="30" y="236" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="251" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x28</text>
+<text x="88" y="251" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 top / ascent / half</text>
+<text x="310" y="251" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">vertical metrics</text>
+<rect x="30" y="260" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="275" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x2E</text>
+<text x="88" y="275" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 descent / bottom</text>
+<text x="310" y="275" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">more metrics</text>
+<rect x="30" y="284" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="299" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x32</text>
+<text x="88" y="299" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 max_char_width / max_cell_width</text>
+<text x="310" y="299" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">cell sizes</text>
+<rect x="30" y="308" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="323" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x36</text>
+<text x="88" y="323" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 left_offset / right_offset</text>
+<text x="310" y="323" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">offsets</text>
+<rect x="30" y="332" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="347" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x3A</text>
+<text x="88" y="347" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 thicken / ul_size / lighten / skew</text>
+<text x="310" y="347" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">style</text>
+<rect x="30" y="356" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="371" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x42</text>
+<text x="88" y="371" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 flags</text>
+<text x="310" y="371" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">F_DEFAULT … F_MONOSPACE</text>
+<rect x="30" y="380" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="395" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x44</text>
+<text x="88" y="395" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u8 *hor_table</text>
+<text x="310" y="395" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">null for system fonts</text>
+<rect x="30" y="404" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="419" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x48</text>
+<text x="88" y="419" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 *off_table</text>
+<text x="310" y="419" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">character offset table</text>
+<rect x="30" y="428" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="443" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x4C</text>
+<text x="88" y="443" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 *dat_table</text>
+<text x="310" y="443" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">glyph data</text>
+<rect x="30" y="452" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="467" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x50</text>
+<text x="88" y="467" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 form_width / form_height</text>
+<text x="310" y="467" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">glyph cell in pixels</text>
+<rect x="30" y="476" width="520" height="21" rx="2" fill="#fcfaf4" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="491" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x54</text>
+<text x="88" y="491" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u32 next_font</text>
+<text x="310" y="491" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">next FontHead or 0</text>
+<rect x="30" y="500" width="520" height="21" rx="2" fill="#f8f0e2" stroke="#d8cbb4" stroke-width="1.4"/>
+<text x="38" y="515" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">+0x58</text>
+<text x="88" y="515" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="400" fill="#1e1b16" text-anchor="start">u16 reserved</text>
+<text x="310" y="515" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">reserved</text>
+<path d="M 550 360 L 620 300" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 550 420 L 620 430" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="620" y="230" width="310" height="150" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="630" y="250" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">the three placed fonts</text>
+<text x="630" y="266" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">_fnt_st_6x6   @ 0x00E149C0</text>
+<text x="630" y="280.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">_fnt_st_8x8   @ 0x00E14E9C</text>
+<text x="630" y="295.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">_fnt_st_8x16  @ 0x00E156F8</text>
+<text x="630" y="309.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">next_font links them in a list</text>
+<text x="630" y="324.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">off_table = _off_6x6_table @ 0x00E145B8</text>
+<text x="630" y="338.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">off_table = _off_8x8_table @ 0x00E147BC</text>
+<text x="630" y="353.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">each offset table has 258 u16 entries</text>
+<rect x="620" y="400" width="310" height="130" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="630" y="420" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">drawing one glyph</text>
+<text x="630" y="436" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">off = off_table[character]</text>
+<text x="630" y="450.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">glyph = dat_table + off</text>
+<text x="630" y="465.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">form_width × form_height pixels,</text>
+<text x="630" y="479.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">one word per row per bitplane;</text>
+<text x="630" y="494.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the console draws it at the cursor</text>
+<text x="630" y="508.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">and advances by max_cell_width</text>
+<text x="630" y="523.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">or form_width (flags select).</text>
+<text x="30" y="570" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">All fields are packed in 90 bytes; the offsets are the compiler's EmuTOS 1.4 layout (include/fonthdr.h).</text>
+</svg>

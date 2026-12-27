@@ -21,18 +21,27 @@ measured the inputs — the IKBD handler's ACIA ledger with its reading PCs, the
 storage and every control's read site on the live title; sitting 5 (S5, #478) landed the rebuild —
 the FAT12 volume writer (`VolumeWriter.ReplaceFile`), the `.st` encoder (`StWriter`), `analysis-cli
 rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically; sitting 6 (S6,
-#496) wrote the guide — the mechanics document cited into the reversible C, outside `the-st`
-under `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files; its scratch citation checker
-prints 0 unresolved), with the fresh measurement of the P-pause death request `0x3DB1A` and the
-store revisions (`player_type_word`, the HUD counters, `spawn_records`); the guide also has a
-self-contained HTML edition (`guide/rick-dangerous-guide.html`, built per `process.md` §4.6).
-Sitting 7 (S7, #498) closed the campaign with the screen — re-reading this skill, `design/game-revival.md`
-and the README row against what S1–S6 landed, correcting the stale rows in place and recording it
-(`docs/handoffs/the-st-498-after-s7-campaign-screen.md`). The campaign is closed; its residue is
-the five follow-on tickets — **#479** (`depack`; landed and closed: `MedwayPack.Depack`,
-`analysis-cli depack`, `check-depack`), **#485/#486/#487** (the asset decoders) and
-**#490** (raw IKBD injection on a floppy boot). A sitting takes its slice, files the next ticket
-and brief, and writes down what it measured.
+#496) wrote the guide — the mechanics document cited into the reversible C, now in `the-st-software`
+under `revivals/rick-dangerous/guide/` (17 markdown files, 2 387 lines, `img/`, `audio/`; its
+citations are graded by the tree's `analysis-cli check-citations`, 0 unresolved), with the fresh
+measurement of the P-pause death request `0x3DB1A` and the store revisions (`player_type_word`, the
+HUD counters, `spawn_records`); the guide also has a
+self-contained HTML edition (`guide/rick-dangerous-guide.html`, built 2026-12-22 per `process.md` §4.6
+— no builder in the tree yet, #565). Sitting 7 (S7, #498) closed the #477 campaign with the screen —
+re-reading this skill, `design/game-revival.md` and the README row against what S1–S6 landed,
+correcting the stale rows in place and recording it (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`).
+
+**Since the #477 campaign closed**, its follow-ons all landed (#479 `depack`; #485/#486/#487 the
+plane decoders and the tracker port; #490 raw IKBD injection on a floppy boot; #516/#517/#518/#519
+the store/guide checks, `check-citations` and `excerpt`, `assets map`, the run conditions), and the
+projects became **v2** (#552 the compiler, #553 the emitter/rename/retype, #554 EmuTOS, #555 the
+four Rick Dangerous projects, #556 the game's shared structures and tables, #557–#560 the four
+naming passes N1–N4 — the body reads by name: 678 store names, no `field_` placeholder, 0 `d_`
+names, 4 563 statements). The body-side work continues in the map **#549**'s book tickets
+(#561 sound render, #562 the book's sound, #563 level scene data, #565 the guide builder, #569 the
+standalone book, #570–#577 the chapters, figures and the closing sweep); the compiler residue is
+**#612/#616/#620**. A sitting takes its slice, files the next ticket and brief, and writes down what
+it measured.
 
 ## When to Use
 
@@ -122,10 +131,18 @@ and brief, and writes down what it measured.
   address (`decl/declarations.c`), a data-vocabulary name + address (the store), or a bare
   address — body addresses at base `0x00CB04`, loader addresses at `0x0157D4` named as such, never
   mixed — and each paragraph says **(static)** (the C and tables) or **(measured)** (the run
-  named). Check it with `analysis-cli check-citations <guide-dir> --project <project> --store
+  named). **A chapter that presents a packaged program says that the file on disk is not the
+  program in memory**: the packer stub, the algorithm (the bit stream and the token kinds in
+  words), the decompiled unpacker quoted from the packer's own project, and the proof that
+  unpacking from the file alone yields the unpacked project's image; the section that describes
+  what the loader does then says which program does it. A chapter that skips the unpack step reads
+  as if the packed file ran as written. Check it with `analysis-cli check-citations <guide-dir> --project <project> --store
   <store>/analyses/<id>.json --ledger <analysis>/keys.json` (and `analysis-cli excerpt <project>
   <function>` for a fenced block) — the scratch `work/guide-citations.py` was the first version of
-  the same check. **Pass both `--store` and `--ledger`: without them every symbol and address reads
+  the same check. **Sweep the guide after every naming pass**: a renamed function or a corrected
+  store row's name leaves the prose naming the old `fn_…`/`sub_…` or a dropped region row, and
+  those read as unresolved citations; replace each stale fenced block with a fresh `excerpt`, and
+  reword region rows that name no C symbol to the symbols the C carries. **Pass both `--store` and `--ledger`: without them every symbol and address reads
   unresolved (storeNames 0, ledgers 0, 72 gaps on the Rick Dangerous guide, against 2 with them)**, and
   take the verdict from this tool, not from the scratch checker's old 0 — a value written `0x…`
   outside the image (the top-of-RAM limit) is a gap here and is fixed by writing it `$…`. It must print
@@ -189,17 +206,23 @@ and brief, and writes down what it measured.
    `equal: true`.
 7. **naming with evidence** — `session <image> --store <dir>`, `--lint`; edit
    `decl/declarations.c` + `src/statements.c`; `./verify` after every edit (scale pass: `process.md` §5).
+   The v2 project reads by name: `rename`/`retype` record both the C and the store row, the store
+   resolves a project's body/PRG document through the `--derive` rows (`the-st-disk-analysis`
+   `references/naming-with-evidence.md`), and a pass at scale follows
+   `the-st-analysis-toolchain/references/naming-passes.md` (cut the project's worktree, write the
+   name table, probe the spellings in scratch with `scripts/apply-v2-edits.py`, land per function,
+   correct store rows in place, sweep the guide, re-take the gates).
 8. **assets** — `analysis-cli assets screen|sprite|tile|sndh|rsc … --png … --png-roundtrip` → each
    asset round-trips identical. On the title: `assets screen <body> --width 320 --height 200|32
    --planes 4 --layout word-interleaved --offset <addr-0xCB04> --palette <16 words> --png <out>
    --png-roundtrip` for the title screen and the three banners, and `assets sndh <driver> --init
    <off> --exit <off> --play <off> --write <out>` for the 8 070-byte sound engine (`process.md`
    §4.2, `formats.md` §5); what the verbs cannot express is #485/#486/#487.
-9. **inputs** — the game's own read sites (`statements.c`) + the ACIA ledger on the live title: no
-   CLI verb injects into a floppy boot today (**#490**); S4 drove `Controllers.Press/Release` /
-   `Controllers.Stick` + `MachineDebugger` from a scratch driver outside the-st and emitted the
-   `keys`-shaped JSON (`process.md` §4.3, `formats.md` §5.6). Each control is attributed to its
-   reading PC (the ledger's prefetch PC) and its byte/bit.
+9. **inputs** — the game's own read sites (`statements.c`) + the ACIA ledger on the live title:
+   `analysis-cli keys <rom> --floppy <image> --frames N --scancode MAKE:DOWN:UP --stick PORT:LEVELS:DOWN:UP
+   --peek FRAME:ADDR:LEN --expect ADDR:MASK:VALUE --stop-when ADDR:MASK:VALUE` (#490, #519) mounts the
+   disk in drive 0 and posts the raw schedule on the frame clock. Each control is attributed to its
+   reading PC (the ledger's prefetch PC) and its byte/bit (`process.md` §4.3, `formats.md` §5.6).
 10. **rebuild PRG** — the `rebuild` verb (landed S5, #478): `analysis-cli rebuild <project>
     --image <image.st> [--write <out.st>] [--path <volume path>]` compiles the project, replaces
     every volume entry whose 8.3 name equals the project's source name (`project.json`
@@ -216,21 +239,25 @@ and brief, and writes down what it measured.
     (`probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`: pc `e13ca2`,
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
-13. **the guide** — the book outside `the-st`
-    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
+13. **the guide** — the book in `the-st-software`
+    (`revivals/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
     manual for the player) + 15 chapters = 17 markdown files, 2 387 lines, `img/` (65 files),
-    `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`).
+    `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`,
+    built 2026-12-22 by a scratch builder — **no HTML builder ships in the tree yet (#565)**).
     **Part I — Playing** (01 the game, 02 how to play,
     03 the walkthrough generated from the sub-screen/exit/spawn records), **Part II — Inside the
     machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
     boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
     scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
     Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
-    checker `work/guide-citations.py` prints its own counts (**address tokens 201, name+address
-    pairs 0, symbol mentions 289, unresolved 0** over the 17 markdown files); the reading is
-    `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML edition
-    `process.md` §4.6 (images, audio and the SNDH embedded as data URIs; palette swatches; sidebar
-    TOC built from the `h2`s).
+    grader is the tree's `analysis-cli check-citations <guide-dir> --project <p>… --store
+    <analysis.json>` (the scratch `work/guide-citations.py` was its first version): quote its own
+    run — the token/mention counts move with every naming pass and every prose edit, so a pinned
+    figure goes stale; the reading is `design/game-revival.md` §4.7 and §4.8, the witness
+    `witnesses.md`, the HTML edition `process.md` §4.6 (images, audio and the SNDH embedded as data
+    URIs; palette swatches; sidebar TOC built from the `h2`s) — a markdown edit leaves the HTML
+    edition stale until #565 lands its builder: say so in the `revivals/` README, do not claim the
+    two match, and do not block a chapter's landing on the rebuild.
 
 ## Traps index (all measured; the mechanism is in the reference)
 
@@ -247,6 +274,7 @@ and brief, and writes down what it measured.
 | the check counts and the tree move | quote the check's own run (`grep -c '^  ok  '`), never arithmetic; the brief's bar constants may be stale after a landed CPU ticket — re-take on the tip | `witnesses.md` |
 | `verify` needs `ANALYSIS_CLI` | the project's `./verify` execs `analysis-cli` from `PATH` or `ANALYSIS_CLI`; set it to the worktree's Release binary | `process.md` |
 | re-decompiling a project loses the relocation stream | a PRG rebuilt from `manifest.original` without `relocations` decodes the pointer low-words as code and yields a plausible wrong text with no error (`manifest.relocations: []` in the output is the tell); concatenate header+text+data+relocations, or `image` for a ROM | `the-st-analysis-toolchain` |
+| a fresh worktree's `cp -a /opt/data/the-st/roms/. roms/` overwrites tracked ROM files | the copy exists for the untracked TOS image and `.sym`, but the shared clone's checkout can sit on a sibling's older branch, so the copy also replaces the tracked EmuTOS artifact and `check-emutos-reversible` reds on a tree that is fine; follow it with `git checkout -- roms/emutos-1.4/etos256uk-reversec/` | `the-st-handoffs` gate-merge-traps §14 |
 | a pointer into the code range is not a function | data tables point at variables and code operand immediates trial-decode to terminators; the trial gate alone accepts zeros/ASCII. Filter candidate storage sites to non-instruction bytes and targets to the code range (`0x367DA..0x3FB72` here), then gate and re-gate against the kept set | `process.md` §4.1 |
 | raw body entry is a symbol seed | `init --rom` records `entry = loadBase` (0x00CB04), not the real entry (0x00CC04); seed the entry and the `0x3C6CC` handler-table pointers plus the four `lea a2`/`jsr (a2)` callbacks as `T` rows, or pointer-table data gets decoded as code | `process.md` §4.1 |
 | rename a `d_` blob only when its extent is the object | the blob at `0xCC0A` is 170 960 B of font plus graphics, not the 8 KB `font_8x8` (256 glyphs × 32 B at `0xCC0A..0xEC0A`, followed by the two 8 KB tilesets `0xEC0A`/`0x10C0A`); renaming is free (verify proves it) but a misleading name sticks | `process.md` §5 |
@@ -276,6 +304,9 @@ and brief, and writes down what it measured.
 | `assets sndh decode` takes the driver slice, not the SNDH | the SNDH wrapper adds a header and is refused (`channel-table entry 0 carries command 34816`); pass the raw 8 070-byte extract (`sound_engine.bin`). The decode's channel table is the truth: 29 bookings = 9 music + 17 effect bookings + 3 timer lanes over a 20-record effect table, and song→booking is not in order | `guide-writing.md` |
 | the tracker engine port stops at `sound_tick` | `TrackerEngine.Play` + `Tick` render the songs; an effect booking writes its initial channel and the continuation is the Timer A ISR `sound_timer_isr` (not ported) — rendering effects faithfully needs that ISR ported, never an invented envelope | `guide-writing.md` |
 | an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
+| a revival project's manifest holds a body or a PRG, not the disk | `rename`/`retype --store` resolves the owning analysis document by content: without a `--derive` row for the project's bytes the run writes a stray `analyses/<projectId>.json` (or fails "more than one document"); run `session <spool.st> --store <dir> --derive <file>…` once per project image | `the-st-disk-analysis` `naming-with-evidence.md` |
+| a store row is a citation | dropping or renaming a row (or renaming a function in the C) leaves the guide's backticked mentions unresolved; sweep the chapters in the same pass and re-run `check-citations` — the store's 678 names are graded, not just filed | `process.md` §4.5, `the-st-analysis-toolchain` `naming-passes.md` |
+| a table's numbers are its bytes, not the prose that quotes them | the high-score table's `008000`..`001000` was read as 800 000..100 000 in the guide (chapters 2 and 11) and in the field comment — decode the glyphs and read the compare rule (`score_high` +0x02 word, `score_low` +0x04 long) before repeating a figure | `the-st-analysis-toolchain` `naming-passes.md` |
 
 ## References
 
@@ -290,11 +321,14 @@ and brief, and writes down what it measured.
   entity frames, the sound engine/tracker tables, the IKBD storage; S6's corrections: five level
   records, the 74-entry handler table, the three HUD counters, `POOKY999`, `0x3DB1A`) and §6 the
   rebuild's shapes (the in-place same-size writer, the `.st` encoder's length rule).
-- `references/tooling-gaps.md` — the missing-tooling register (#479/#485/#486/#487, the S4
-  input-injection note, the guide's scratch checker) and the workarounds available today; #478
-  landed in S5.
+- `references/tooling-gaps.md` — the missing-tooling register (what landed: #479, #485–#487, #490,
+  #516–#519; what the book tickets own: #561 sound render, #563 level scenes, #565 guide builder,
+  #569 standalone, #570–#575 figures, and the compiler residue #612/#616/#620) and the workarounds
+  available today.
 - `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, the S6
   guide/citation rows, and what a docs-only landing must prove.
+- `the-st-analysis-toolchain/references/naming-passes.md` — the naming pass at scale (the four
+  passes N1–N4, the CLI facts, the v2 spelling limits, the guide sweep, the store hygiene).
 - `references/guide-writing.md` — the owner's six rules for a guide written for a human reader,
   the book's shape, how the walkthrough / the excerpts / the audio / the HTML edition are made,
   the pitfalls measured on the rewrite and the closing checklist.

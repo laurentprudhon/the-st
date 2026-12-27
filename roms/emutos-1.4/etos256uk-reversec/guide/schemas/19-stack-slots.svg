@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="560" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">Reading the stack slots in the reversible C</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 7 / 12</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Entry-relative offsets, frame offsets, and why some slots keep arg_XX</text>
+<rect x="30" y="120" width="410" height="170" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">@ sp + k is entry-relative</text>
+<text x="40" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">void f(inout u16 num @ sp + 4) {</text>
+<text x="40" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">  push(d3l);            // sp -= 4  (delta = -4)</text>
+<text x="40" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">  push(d2l);            // sp -= 4  (delta = -8)</text>
+<text x="40" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">  d2 = num;            // move.w 12(sp),d2  -&gt; k - delta = 4+8</text>
+<text x="40" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">  num = d2;            // move.w d2,12(sp)</text>
+<text x="40" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">  pop(d2l); pop(d3l);</text>
+<text x="40" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">}</text>
+<text x="40" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">the compiler rebases every use by the running sp delta</text>
+<text x="40" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">a slot at sp+0..3 is refused (it would hit the return address)</text>
+<rect x="470" y="120" width="460" height="170" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="480" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">Framed and frameless</text>
+<text x="480" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">@ a6 + m  (LINK a6,#-n):  m - 4 = entry offset</text>
+<text x="480" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">  u16 arg_08 @ a6 + 8  is the first C argument</text>
+<text x="480" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">  local_XX @ a6 - k   are locals inside the frame</text>
+<text x="480" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmuTOS 1.4 is frameless: only 131 of 1 428 heads use LINK</text>
+<text x="480" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">the rest read arguments from sp with the delta tracked</text>
+<text x="480" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">a written slot becomes out / inout in the head;</text>
+<text x="480" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">a read-only slot becomes a local declaration at first use</text>
+<rect x="30" y="320" width="900" height="110" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="40" y="340" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">Why 548 slots keep arg_XX (body slots: 1 361 named, 548 positional)</text>
+<text x="40" y="356" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">• 364 belong to 244 unnamed sub_ functions (static C functions or assembly entries without a symbol in the .sym)</text>
+<text x="40" y="370.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">• 53 live in 143 continuation blocks named after their owner (&lt;owner&gt;_cont); 62 are in assembly (.S) functions; 28 had a source name rejected as a flag word</text>
+<text x="40" y="385.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">• 17 are sub-word views inside one parameter (a byte of a pointer or of a promoted char); 13 are beyond the parameters (variadics, outgoing args)</text>
+<text x="40" y="399.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">• 7 are libgcc helpers (___mulsi3, ___udivsi3), 3 come from header inlines, 1 is a width mismatch</text>
+<rect x="30" y="450" width="430" height="70" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="40" y="470" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">Mixed widths at one offset</text>
+<text x="40" y="486" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">when a word parameter and a long store share the same bytes</text>
+<text x="40" y="500.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">(the tail call of _disk_rw), only the width that matches the</text>
+<text x="40" y="515.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">source parameter is named; the other access stays raw.</text>
+<rect x="480" y="450" width="450" height="70" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="490" y="470" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">Sub-word views</text>
+<text x="490" y="486" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">a byte of a pointer or of a promoted char is a different</text>
+<text x="490" y="500.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">stack slot than the parameter itself; one name cannot</text>
+<text x="490" y="515.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.7" font-weight="400" fill="#1e1b16" text-anchor="start">cover both, so the view keeps arg_XX rather than guessing.</text>
+</svg>

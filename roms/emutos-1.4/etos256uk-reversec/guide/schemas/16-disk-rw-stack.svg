@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 680" width="960" height="680" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="680" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">_disk_rw — incoming arguments and the tail call over them</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 9</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">The same bytes are first disk_rw's arguments, then acsi_rw's arguments</text>
+<text x="40" y="132" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">At entry (sp = entry)</text>
+<rect x="40" y="142" width="220" height="32" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="48" y="157" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+4</text>
+<text x="48" y="173" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start">unit  u16</text>
+<text x="210" y="173" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">inout</text>
+<rect x="40" y="180" width="220" height="32" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="48" y="195" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+6</text>
+<text x="48" y="211" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start">rw  u16</text>
+<text x="210" y="211" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">inout</text>
+<rect x="40" y="218" width="220" height="56" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="48" y="233" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+8</text>
+<text x="48" y="249" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start">sector  u32</text>
+<text x="210" y="249" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">local</text>
+<rect x="40" y="280" width="220" height="32" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="48" y="295" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+12</text>
+<text x="48" y="311" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start">count  u16</text>
+<text x="210" y="311" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">inout</text>
+<rect x="40" y="318" width="220" height="56" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="48" y="333" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+14</text>
+<text x="48" y="349" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start">buf  u32</text>
+<text x="210" y="349" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">local</text>
+<rect x="40" y="380" width="220" height="32" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="48" y="395" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">sp+18</text>
+<text x="48" y="411" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1e1b16" text-anchor="start"></text>
+<text x="210" y="411" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10" font-weight="400" fill="#6b655a" text-anchor="end">end of args</text>
+<path d="M 270 260 L 330 260" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="340" y="132" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">After movem (sp = entry − 28)</text>
+<rect x="340" y="142" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="162" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">32(sp)</text>
+<text x="405" y="162" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 4  unit</text>
+<text x="620" y="162" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">read w</text>
+<rect x="340" y="178" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="198" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">34(sp)</text>
+<text x="405" y="198" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 6  rw</text>
+<text x="620" y="198" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">read w / write l</text>
+<rect x="340" y="214" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="234" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">36(sp)</text>
+<text x="405" y="234" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 8  sector</text>
+<text x="620" y="234" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">read l</text>
+<rect x="340" y="250" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="270" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">40(sp)</text>
+<text x="405" y="270" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 12 count</text>
+<text x="620" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">read w</text>
+<rect x="340" y="286" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="306" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">42(sp)</text>
+<text x="405" y="306" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 14 buf</text>
+<text x="620" y="306" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">read l</text>
+<rect x="340" y="322" width="290" height="30" rx="6" fill="#f6f4ee" stroke="#c8c0b0" stroke-width="1.4"/>
+<text x="348" y="342" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="start">46(sp)</text>
+<text x="405" y="342" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 18</text>
+<text x="620" y="342" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="9.6" font-weight="400" fill="#6b655a" text-anchor="end">end</text>
+<path d="M 640 260 L 720 260" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="730" y="132" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Tail call _acsi_rw</text>
+<rect x="720" y="142" width="210" height="250" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="730" y="162" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#a33c33" text-anchor="start">acsi_rw(rw, sector, count, buf, dev)</text>
+<text x="730" y="178" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">the compiler reuses the incoming</text>
+<text x="730" y="192.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">argument area to build the callee's</text>
+<text x="730" y="207.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">argument frame at the SAME bytes:</text>
+<text x="730" y="221.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="730" y="236.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 4..5   rw (word)</text>
+<text x="730" y="250.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 6..9   sector (long)</text>
+<text x="730" y="265.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 10..11 count (word)</text>
+<text x="730" y="279.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 12..15 buf (long)</text>
+<text x="730" y="294.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">entry 16..17 dev (word)</text>
+<text x="730" y="308.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="730" y="323.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">then jmp _acsi_rw (tail call).</text>
+<text x="730" y="337.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">disk_rw never returns here.</text>
+<rect x="30" y="400" width="430" height="150" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="40" y="420" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">What the reversible C does with the overlap</text>
+<text x="40" y="436" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 4  unit   word read  -&gt; named unit</text>
+<text x="40" y="450.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 6  rw     word read  -&gt; named rw; the long store of sector stays</text>
+<text x="40" y="465.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">                               raw: one offset, two widths</text>
+<text x="40" y="479.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 8  sector long read  -&gt; local sector (read-only slot)</text>
+<text x="40" y="494.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 10        word store -&gt; inside sector: stays raw, not a parameter</text>
+<text x="40" y="508.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 12 count  word read  -&gt; named count</text>
+<text x="40" y="523.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 14 buf    long read  -&gt; local buf</text>
+<text x="40" y="537.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.6" font-weight="400" fill="#1e1b16" text-anchor="start">sp + 16        word store -&gt; inside buf: stays raw</text>
+<rect x="490" y="400" width="220" height="150" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="500" y="420" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">Residue rule</text>
+<text x="500" y="436" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">a source parameter owns a slot</text>
+<text x="500" y="450.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">only at its entry offset and</text>
+<text x="500" y="465.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">width; a sub-word view or a</text>
+<text x="500" y="479.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">different-width access at the</text>
+<text x="500" y="494.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">same offset is left raw.</text>
+<text x="500" y="508.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="500" y="523.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">This is why disk_rw has</text>
+<text x="500" y="537.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">three head parameters and</text>
+<text x="500" y="552.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">two locals, not six.</text>
+</svg>

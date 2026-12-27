@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="520" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">Reading a file: from GEMDOS to the disk controller</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 9</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">The layers a GEMDOS read passes through</text>
+<rect x="30" y="120" width="190" height="100" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">application</text>
+<text x="40" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">trap #1 GEMDOS</text>
+<text x="40" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">selector = 0x3F (Fread)</text>
+<text x="40" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">handle, buffer, count</text>
+<rect x="250" y="120" width="190" height="100" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="260" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#1f5f8b" text-anchor="start">GEMDOS</text>
+<text x="260" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">_getofd(handle) -&gt; OFD*</text>
+<text x="260" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">file position + count</text>
+<text x="260" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">DMD -&gt; drive descriptor</text>
+<rect x="470" y="120" width="190" height="100" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="480" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#b3541e" text-anchor="start">filesystem</text>
+<text x="480" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">_nextcl / _getclnum</text>
+<text x="480" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">FAT12 cluster chain</text>
+<text x="480" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">offset inside cluster</text>
+<rect x="690" y="120" width="240" height="100" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="700" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#b3541e" text-anchor="start">sector cache</text>
+<text x="700" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">_getrec(cluster, offset)</text>
+<text x="700" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">_getbcb finds a BCB or</text>
+<text x="700" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">reads the sector, _flush</text>
+<rect x="690" y="290" width="240" height="100" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="700" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">_disk_rw</text>
+<text x="700" y="326" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">unit, rw, sector,</text>
+<text x="700" y="340.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">count, buf</text>
+<text x="700" y="355.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">dispatch by device</text>
+<rect x="470" y="290" width="190" height="100" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="480" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#2f6f4e" text-anchor="start">block driver</text>
+<text x="480" y="326" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">floppy: _floprd</text>
+<text x="480" y="340.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">ACSI: _acsi_rw</text>
+<text x="480" y="355.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">IDE: _ide_rw</text>
+<rect x="250" y="290" width="190" height="100" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="260" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#a33c33" text-anchor="start">hardware</text>
+<text x="260" y="326" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">DMA/FDC registers</text>
+<text x="260" y="340.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">sector -&gt; buffer</text>
+<text x="260" y="355.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">interrupt / timeout</text>
+<rect x="30" y="290" width="190" height="100" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="40" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12" font-weight="700" fill="#1f5f8b" text-anchor="start">result</text>
+<text x="40" y="326" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">bytes copied into the</text>
+<text x="40" y="340.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">caller's buffer</text>
+<text x="40" y="355.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">next read continues</text>
+<path d="M 220 170 L 250 170" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 440 170 L 470 170" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 660 170 L 690 170" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 810 220 L 810 290" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 690 340 L 660 340" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 470 340 L 440 340" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 250 340 L 220 340" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="420" width="900" height="70" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="40" y="440" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="40" y="456" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">An OFD (open file descriptor) holds the file's DMD, first cluster, current position; a DMD (drive media descriptor) holds the BPB and FAT state; a BCB</text>
+<text x="40" y="470.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">(buffer control block) caches one disk sector. _getrec turns a cluster + byte offset into a sector request, and _disk_rw turns that into a device call.</text>
+<text x="40" y="485.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">The FAT is consulted only when the position crosses a cluster boundary; a whole-sector read is satisfied from the cache.</text>
+</svg>

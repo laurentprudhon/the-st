@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="560" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">From reset to the desktop</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 6</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Boot sequence of the UK 1.4 ROM</text>
+<rect x="30" y="120" width="200" height="106" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">reset vectors</text>
+<text x="40" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">$000 = initial SP</text>
+<text x="40" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">$004 = start address</text>
+<text x="40" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">ROM entry: bra.w _main</text>
+<rect x="270" y="120" width="200" height="106" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="280" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_main 0xE00030</text>
+<text x="280" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">void _main()</text>
+<text x="280" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">goto run_00E0004E</text>
+<text x="280" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">bra.w to the boot body</text>
+<rect x="510" y="120" width="200" height="106" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="520" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">run_00E0004E</text>
+<text x="520" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">supervisor mode</text>
+<text x="520" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">SCU RCONFIG check</text>
+<text x="520" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">SP = $1000, vectors</text>
+<rect x="750" y="120" width="180" height="106" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="760" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">meminit 0xE00158</text>
+<text x="760" y="156" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">sizes RAM</text>
+<text x="760" y="170.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">_phystop $42E</text>
+<text x="760" y="185.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">_membot/_memtop</text>
+<rect x="750" y="300" width="180" height="106" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="760" y="320" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">_machine_detect</text>
+<text x="760" y="336" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">ST/STE/MSTE/TT</text>
+<text x="760" y="350.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">SCU, Shifter, MFP</text>
+<text x="760" y="365.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">hardware probes</text>
+<rect x="510" y="300" width="200" height="106" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="520" y="320" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">_cookie_init 0xE133E4</text>
+<text x="520" y="336" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">jar in RAM</text>
+<text x="520" y="350.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">_p_cookies = jar</text>
+<text x="520" y="365.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">zero-terminated pairs</text>
+<rect x="270" y="300" width="200" height="106" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="280" y="320" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_biosmain</text>
+<text x="280" y="336" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">bios_init: _mfp_init,</text>
+<text x="280" y="350.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">_kbd_init, _font_init,</text>
+<text x="280" y="365.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">disk &amp; machine init</text>
+<rect x="30" y="300" width="200" height="106" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="40" y="320" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">_deskmain / _cmdmain</text>
+<text x="40" y="336" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">desktop or shell</text>
+<text x="40" y="350.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">takes the machine</text>
+<text x="40" y="365.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.6" font-weight="400" fill="#1e1b16" text-anchor="start">from GEMDOS</text>
+<path d="M 230 173 L 270 173" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 470 173 L 510 173" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 710 173 L 750 173" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 840 226 L 840 300" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 750 353 L 710 353" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 510 353 L 470 353" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 270 353 L 230 353" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="450" width="380" height="74" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="40" y="470" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="40" y="486" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">Every jump into the ROM is a normal call or branch: the symbols _main, meminit, _machine_detect,</text>
+<text x="40" y="500.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">_cookie_init, _biosmain, _deskmain and _cmdmain are EmuTOS's own names; run_00E0004E is the</text>
+<text x="40" y="515.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">boot body split at a branch target the symbol table does not name.</text>
+</svg>
