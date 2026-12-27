@@ -3,6 +3,7 @@
 > **Closed 2026-12-26 on host `7aecd6e9d21c`**: the sp rule landed in `the-st`; the record is
 > `docs/handoffs/the-st-604-after-frameless-parameters.md`. Base `38134c4a` (#602's closing docs
 > tip). Worktree `/opt/data/the-st-wt/602-emutos-quality` (reused), branch `604-frameless-parameters`.
+> Landed as **`a9cf3e80`** (PR #611).
 
 ## What the ticket asked
 
