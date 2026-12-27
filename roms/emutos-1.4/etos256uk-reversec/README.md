@@ -7,11 +7,11 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `175b1498e5d7650c8d73480c9c5bc035d45c897a630856edab07d5d26ef77ee7` | 3 954 576 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `3d65bd0ced3b08cd2ff6566b52a48659adc076b7d0da75e3c916e6e7adc3cf7e`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 828 859 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `e55a3852377d5f78b51a2b0abb763f1a1d7e10fb730f4429ac4b8ff1f1c74d46` | 3 953 900 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `963f80b043b474363d4766a809d480c30803dbc5cb21198174cc168e14c455cc`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 829 469 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
-| `guide/` | the EmuTOS book, 14 files — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do (`guide/README.md`) | — |
+| `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
 
 ## Provenance and the verified facts
 
@@ -65,21 +65,30 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
   189 hardware-register operands and 41 vector-install slots are named by the vocabulary
   (`HW_*`, `VEC_*`).
-- Frameless functions (#604) and source names (#614): 72 function heads carry 125 `out`/`inout`
-  parameters at their entry-relative `sp` slots, and 1 785 read-only slots are declared as
-  `@ sp + k` locals at first use; 1 910 stack slots in all. The emitter tracks the running
-  stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an argument read
-  as `14(sp)` after two pushes is rebased to its entry offset. Since #614, 1 200 of those slots
-  carry the parameter name of EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, its
-  handler local `u32 vector @ sp + 6;`, `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and
-  `pcrys_blk` at `a6 + 8`/`+ 10`): the table comes from the 854 C functions of the tracked source
-  tree whose signatures the generator can read (1 377 parameters), matched slot by slot on
-  offset and width. 710 slots keep the positional `arg_XX` name — assembly entries and sub-word
-  views of a larger argument. One unnamed entry took its source name: `sub_00E1ECF8` is
-  `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S` (414 `sub_`/`run_` names remain,
-  down from 415). 559 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
-  statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`),
-  down from 1 863.
+- Frameless functions (#604), source names (#614) and the third pass (#618): 93 function heads
+  carry 153 `out`/`inout` parameters at their entry-relative stack slots, and 1 909 read-only
+  slot locals are declared at first use; 2 062 stack-slot declarations in all. The emitter tracks
+  the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an
+  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 359 of the 1 909
+  slot locals (and 96 of the 153 head parameters) carry the parameter name of EmuTOS's own C
+  signature (`_mfpint(inout u16 num @ sp + 4)`, its handler local `u32 vector @ sp + 6;`,
+  `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and `pcrys_blk` at `a6 + 8`/`+ 10`): the
+  generator reads 914 C function signatures from the tracked tree (854 symbol-named functions
+  plus 25 static matches; 1 577 parameter rows). #618 fixed the signature reader (brace on the
+  next line, typedef'd types, variadic parameters, implicit `int`), names a source parameter
+  whose width is one of two widths sharing a slot (`_disk_rw`'s `rw` and `count`), and leaves a
+  sub-word view or the other width raw (13 sub-word views, 13 beyond-parameter slots). 550 body
+  slots keep the positional `arg_XX` name: 364 in 244 unnamed `sub_` functions, 62 in assembly
+  functions, 53 in `run_` continuations, 28 where the source parameter is called `x`, `n`, `c`,
+  `v` or `z` (a condition-code flag in the notation), and 13 runtime/header/unparsed/mismatch
+  cases. 25 unnamed static C functions were matched to their source by stack signature and the
+  set of named functions they call (`_flopcmd`, `_vkprintf`, `_just_draw`, `_menu_select`,
+  `_win_blt`, `_execute`, …); with `_aestrap` that leaves 389 generated names (244 `sub_` + 145
+  `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
+  `bios/bios.c`, `bios/serport.c`, `bios/sound.c`, `bios/memory2.c`, `bios/floppy.c` and
+  `cli/cmdmain.c`. 552 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
+  statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`), down
+  from 1 863.
 - Round trip: `analysis-cli compile --verify project.json` exits 0, `equal: true`, the rebuilt
   image's sha256 is `3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0` (the
   image's). Two decompiles are byte-identical; a statement changed in the project is reported at
@@ -95,7 +104,7 @@ rewrites) from the tracked EmuTOS source tree and `.sym`/`.src`; the generated f
 and `check-machine-vocabulary` grades it against the source tree. The decompile runs on the default v2 emitter (`decompile` since #553); the
 `--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
 §5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md`, `verify` and
-`guide/` are documentation and the gate, not generated.
+`guide/` (the 22 SVG diagrams in `guide/schemas/` included) are documentation and the gate, not generated.
 
 The debugger resolves a PC through this project with the seam's `debug-emutos` projection
 (`design/analysis-toolchain.md` §8): `{"function":…, "line":…, "address":…, "statement":…}` — one address per statement and one line per statement, the line in

@@ -35,10 +35,80 @@ IMAGE_START = 0x00E00000
 IMAGE_END = 0x00E40000
 
 
-def strip_comments(text):
-    text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
-    text = re.sub(r'//[^\n]*', ' ', text)
+def strip_comments(text, drop_preprocessor=False):
+    """Blank out C comments (keeping newlines) and optionally #-directive lines."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            out.append(''.join('\n' if ch == '\n' else ' ' for ch in text[i:j]))
+            i = j
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            j = n if j < 0 else j
+            out.append(' ' * (j - i))
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    text = ''.join(out)
+    if drop_preprocessor:
+        text = '\n'.join('' if l.lstrip().startswith('#') else l for l in text.splitlines())
     return text
+
+
+_TYPEDEFS = None
+
+
+def load_typedefs():
+    """Simple typedef -> base-type map from the EmuTOS source tree (function pointers are 4 bytes)."""
+    global _TYPEDEFS
+    if _TYPEDEFS is not None:
+        return _TYPEDEFS
+    typedefs = {}
+    for dirpath, _, files in os.walk(SRCROOT):
+        for fn in files:
+            if not fn.endswith(('.h', '.c')):
+                continue
+            text = strip_comments(open(os.path.join(dirpath, fn), errors='replace').read())
+            for m in re.finditer(r'\btypedef\s+[^;{}]*?\(\s*\*\s*([A-Za-z_]\w*)\s*\)[^;]*;', text):
+                typedefs.setdefault(m.group(1), '*')
+            for m in re.finditer(r'\btypedef\s+([^;{}]+?)\s+([A-Za-z_]\w*)\s*;', text):
+                body, name = ' '.join(m.group(1).split()), m.group(2)
+                if any(x in body for x in ('(*', 'struct ', 'union ', 'enum ')):
+                    continue
+                typedefs.setdefault(name, body)
+    _TYPEDEFS = typedefs
+    return typedefs
+
+
+def type_size(tokens, has_pointer, text):
+    if has_pointer:
+        return 4
+    if text.strip() in ('void', 'VOID'):
+        return 0
+    for token in tokens:
+        if token in ('char', 'UBYTE', 'BYTE', 'UBYTE_ALIAS', 'BYTE_ALIAS'):
+            return 1
+        if token in ('short', 'WORD', 'UWORD', 'int', 'BOOL', 'WORD_ALIAS', 'UWORD_ALIAS'):
+            return 2
+        if token in ('long', 'LONG', 'ULONG', 'PFLONG', 'ULONG_ALIAS', 'LONG_ALIAS'):
+            return 4
+        if token in ('size_t', 'ssize_t', 'va_list', '__builtin_va_list', 'intptr_t', 'uintptr_t'):
+            return 4
+    typedefs = load_typedefs()
+    for token in tokens:
+        if token in typedefs:
+            base = typedefs[token]
+            if base == '*':
+                return 4
+            if 'struct ' in base or 'union ' in base or 'enum ' in base:
+                return None
+            return type_size(re.findall(r'[A-Za-z_]\w*', base), '*' in base, base)
+    return None
 
 
 def load_locations():
@@ -61,13 +131,66 @@ def load_locations():
 
 
 def find_signature(path, fname):
+    """Find the definition of fname in a C file; return (parameter text, declaration text)."""
     try:
-        text = strip_comments(open(path, errors='replace').read())
+        raw = open(path, errors='replace').read()
     except OSError:
         return None, None
-    pat = re.compile(r'(?m)^[A-Za-z_][\w \t\*]*?\b' + re.escape(fname) + r'\s*\(([^;{}()]*(?:\([^()]*\)[^;{}()]*)*)\)\s*\{')
-    for m in pat.finditer(text):
-        return m.group(1), ' '.join(m.group(0).split())
+    text = strip_comments(raw, drop_preprocessor=True)
+    for m in re.finditer(r'(?<![\w.>])' + re.escape(fname) + r'\s*\(', text):
+        start = m.end() - 1
+        depth = 0
+        i = start
+        while i < len(text):
+            if text[i] == '(':
+                depth += 1
+            elif text[i] == ')':
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        if depth != 0:
+            continue
+        params = text[start + 1:i]
+        j = i + 1
+        # Skip trailing '(' … ')' groups: a function-pointer return type `(*name(...))(...)`.
+        while True:
+            k = j
+            while k < len(text) and text[k].isspace():
+                k += 1
+            if k < len(text) and text[k] == '(':
+                d = 0
+                kk = k
+                while kk < len(text):
+                    if text[kk] == '(':
+                        d += 1
+                    elif text[kk] == ')':
+                        d -= 1
+                        if d == 0:
+                            break
+                    kk += 1
+                j = kk + 1
+                continue
+            if text.startswith('__attribute__', k):
+                kk = text.find('(', k)
+                d = 0
+                while kk < len(text) and kk >= 0:
+                    if text[kk] == '(':
+                        d += 1
+                    elif text[kk] == ')':
+                        d -= 1
+                        if d == 0:
+                            break
+                    kk += 1
+                j = kk + 1
+                continue
+            j = k
+            break
+        if j < len(text) and text[j] == '{':
+            line_start = text.rfind('\n', 0, m.start()) + 1
+            line_end = text.find('\n', j)
+            decl = ' '.join(text[line_start:line_end if line_end >= 0 else len(text)].split())
+            return params, decl
     return None, None
 
 
@@ -92,35 +215,11 @@ def split_params(params):
     return [p.strip() for p in parts if p.strip()]
 
 
-def param_size(param):
-    """Size in bytes of one C parameter in EmuTOS (int = 16 bits, -mshort)."""
-    p = param.strip()
-    if not p or p == '...':
-        return None
-    if '(' in p and '*' in p:
-        return 4
-    if '[' in p:
-        return 4
-    tokens = re.findall(r'[A-Za-z_]\w*', p)
-    if len(tokens) < 2:
-        return None
-    type_tokens = tokens[:-1]
-    if '*' in p:
-        return 4
-    if any(t in ('long', 'LONG', 'ULONG', 'PFLONG', 'ULONG_ALIAS', 'LONG_ALIAS') for t in type_tokens):
-        return 4
-    if any(t in ('char', 'UBYTE', 'BYTE', 'UBYTE_ALIAS', 'BYTE_ALIAS') for t in type_tokens):
-        return 1
-    if any(t in ('short', 'WORD', 'UWORD', 'int', 'BOOL', 'WORD_ALIAS', 'UWORD_ALIAS') for t in type_tokens):
-        return 2
-    return None
-
-
 def parse_parameters(params):
     entries = []
     for piece in split_params(params):
-        if piece == '...':
-            return None
+        if piece == '...' or piece.endswith('...'):
+            break
         name_tokens = re.findall(r'[A-Za-z_]\w*', piece)
         if not name_tokens:
             return None
@@ -130,12 +229,18 @@ def parse_parameters(params):
             if not m:
                 return None
             name = m.group(1)
+            size = 4
         elif '[' in piece:
             m = re.search(r'(\w+)\s*\[', piece)
             if not m:
                 return None
             name = m.group(1)
-        size = param_size(piece)
+            size = 4
+        else:
+            if len(name_tokens) < 2:
+                return None
+            type_text = piece[:piece.rfind(name)]
+            size = type_size(name_tokens[:-1], '*' in type_text, type_text)
         if size is None:
             return None
         entries.append((name, size))
@@ -143,7 +248,6 @@ def parse_parameters(params):
 
 
 RESERVED_NAMES = {
-    'n', 'z', 'v', 'c', 'x',            # the condition-code flags of the machine vocabulary
     'sp', 'sr', 'ccr',                  # the registers of the machine vocabulary
     'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7',
     'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6',
@@ -178,13 +282,44 @@ def parse_cookie_header():
     return cookies, machine, video
 
 
+STATIC_C_FUNCTIONS = [
+    # Unnamed C function entries whose source function matches uniquely on both the stack
+    # signature and the set of named functions the body calls (compared over the whole 1.4 tree).
+    (0x00E05952, 'bios/floppy.c', 'flopcmd'),
+    (0x00E093B0, 'bios/kprint.c', 'vkprintf'),
+    (0x00E0C3EC, 'bios/xhdi.c', 'XHInqDev2'),
+    (0x00E0F7BC, 'bdos/fsdir.c', 'update_fcb'),
+    (0x00E12868, 'bdos/proc.c', 'proc_go'),
+    (0x00E16EA4, 'vdi/vdi_control.c', 'init_wk'),
+    (0x00E1777A, 'vdi/vdi_fill.c', 'end_pts'),
+    (0x00E18C9E, 'vdi/vdi_line.c', 'quad_xform'),
+    (0x00E18CEE, 'vdi/vdi_line.c', 'draw_arrow'),
+    (0x00E18E6A, 'vdi/vdi_line.c', 'draw_rect_setup'),
+    (0x00E1F460, 'aes/gemctrl.c', 'ct_msgup'),
+    (0x00E20BFA, 'aes/gemfslib.c', 'fs_format'),
+    (0x00E21E28, 'aes/gemgraf.c', 'gr_gblt'),
+    (0x00E22794, 'aes/gemgrlib.c', 'gr_stilldn'),
+    (0x00E24A70, 'aes/gemmnlib.c', 'menu_select'),
+    (0x00E259BA, 'aes/gemoblib.c', 'just_draw'),
+    (0x00E26ACC, 'aes/gemrslib.c', 'expand_cicondata'),
+    (0x00E2877E, 'aes/gemwmlib.c', 'do_walk'),
+    (0x00E2B60A, 'desk/deskmain.c', 'do_filemenu'),
+    (0x00E2B86C, 'desk/deskmain.c', 'desk_all'),
+    (0x00E2D8FC, 'desk/deskact.c', 'act_chkobj'),
+    (0x00E3103A, 'desk/deskfun.c', 'mark_matching_fnodes'),
+    (0x00E327D2, 'desk/deskinf.c', 'count_ffs'),
+    (0x00E3711A, 'desk/deskwin.c', 'win_blt'),
+    (0x00E3B650, 'cli/cmdmain.c', 'execute'),
+]
+
+
 def build():
     locations = load_locations()
 
     # --- parameters of every C function the symbol table names in the image ---
     functions = []
     for (addr, name), (file_, line_no, text) in sorted(locations.items()):
-        if not (IMAGE_START <= addr < IMAGE_END) or not file_.endswith('.c'):
+        if not (IMAGE_START <= addr < IMAGE_END) or not file_.endswith(('.c', '.h')):
             continue
         path = os.path.join(SRCROOT, file_)
         if not os.path.exists(path):
@@ -204,6 +339,22 @@ def build():
                 rows.append((offset, size, pname))
             offset += 2 if size <= 2 else 4
         functions.append((addr, name, file_, line_no, decl, rows))
+
+    for addr, file_, fname, in STATIC_C_FUNCTIONS:
+        path = os.path.join(SRCROOT, file_)
+        params_text, decl = find_signature(path, fname)
+        if params_text is None:
+            raise SystemExit('static C function %s not found in %s' % (fname, file_))
+        parsed = parse_parameters(params_text)
+        if parsed is None:
+            raise SystemExit('static C function %s: parameters not parsed (%s)' % (fname, params_text))
+        offset = 4
+        rows = []
+        for pname, size in parsed:
+            if pname not in RESERVED_NAMES:
+                rows.append((offset, size, pname))
+            offset += 2 if size <= 2 else 4
+        functions.append((addr, '_' + fname, file_, 0, decl, rows))
 
     cookies, machine, video = parse_cookie_header()
 
@@ -240,7 +391,8 @@ def build():
     w('    public static readonly ImmutableArray<EmutosParameter> Parameters =')
     w('    [')
     for addr, name, file_, line_no, decl, rows in functions:
-        w('        // 0x%08X %s  %s:%d  %s' % (addr, name, file_, line_no, decl))
+        where = '%s:%d' % (file_, line_no) if line_no else file_
+        w('        // 0x%08X %s  %s  %s' % (addr, name, where, decl))
         for off, size, pname in rows:
             w('        new(0x%08X, %d, %d, "%s"),' % (addr, off, size, pname))
     w('    ];')
@@ -265,6 +417,8 @@ def build():
     w('    public static readonly ImmutableArray<EmutosFunctionName> FunctionRenames =')
     w('    [')
     w('        new(0x00E1ECF8, "_aestrap", "aes/gemdosif.S:222 the TRAP #2 AES entry (cmpi.w #0xC8/#0xC9; vector installed by _set_aestrap)"),')
+    for addr, file_, fname in STATIC_C_FUNCTIONS:
+        w('        new(0x%08X, "_%s", "%s static %s, matched by stack signature and the named functions it calls"),' % (addr, fname, file_, fname))
     w('    ];')
     w('')
     w('    /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>')
@@ -335,6 +489,23 @@ def build():
     w('        new(0x00E09E4C, 0x00010000, 4, "VDO_STE"),            // bios/machine.c fill_cookie_jar: cookie_vdo = STE')
     w('        new(0x00E09E94, 0x00010010, 4, "MCH_MSTE"),           // bios/machine.c fill_cookie_jar: cookie_mch = MSTE')
     w('        new(0x00E09EA0, 0x00010000, 4, "MCH_STE"),            // bios/machine.c fill_cookie_jar: cookie_mch = STE')
+    w('        new(0x00E01218, 0x00010000, 4, "MCH_STE"),            // bios/bios.c:291 cookie_mch == MCH_STE')
+    w('        new(0x00E01220, 0x00010010, 4, "MCH_MSTE"),           // bios/bios.c:291 cookie_mch == MCH_MSTE')
+    w('        new(0x00E0A08C, 0x00010010, 4, "MCH_MSTE"),           // bios/machine.c:815 case MCH_MSTE in machine_name')
+    w('        new(0x00E0A0A0, 0x00010000, 4, "MCH_STE"),            // bios/machine.c:813 case MCH_STE')
+    w('        new(0x00E0A0B0, 0x00020000, 4, "MCH_TT"),             // bios/machine.c:817 case MCH_TT')
+    w('        new(0x00E0A0BE, 0x00030000, 4, "MCH_FALCON"),         // bios/machine.c:819 case MCH_FALCON')
+    w('        new(0x00E0B776, 0x00030000, 4, "MCH_FALCON"),         // bios/serport.c:966 cookie_mch == MCH_FALCON')
+    w('        new(0x00E0B7A2, 0x00030000, 4, "MCH_FALCON"),         // bios/serport.c:974 cookie_mch == MCH_FALCON')
+    w('        new(0x00E0B7AA, 0x00010010, 4, "MCH_MSTE"),           // bios/serport.c:974 cookie_mch == MCH_MSTE')
+    w('        new(0x00E0B7EE, 0x00020000, 4, "MCH_TT"),             // bios/serport.c:982 cookie_mch == MCH_TT')
+    w('        new(0x00E0BA6E, 0x00020000, 4, "MCH_TT"),             // bios/sound.c:64 HAS_LAN_PORT: cookie_mch == MCH_TT')
+    w('        new(0x00E0BA76, 0x00010010, 4, "MCH_MSTE"),           // bios/sound.c:64 HAS_LAN_PORT: cookie_mch == MCH_MSTE')
+    w('        new(0x00E0CF14, 0x00010010, 4, "MCH_MSTE"),           // bios/memory2.c:150 cookie_mch == MCH_MSTE')
+    w('        new(0x00E0CF84, 0x00010010, 4, "MCH_MSTE"),           // bios/memory2.c:192 cookie_mch == MCH_MSTE')
+    w('        new(0x00E0593C, 0x00030000, 4, "MCH_FALCON"),         // bios/floppy.c:1639 cookie_mch == MCH_FALCON')
+    w('        new(0x00E3B9DC, 0x00030000, 4, "VDO_FALCON"),         // cli/cmdmain.c:307 vdo_value == _VDO_VIDEL (0x30000)')
+    w('        new(0x00E3B9F6, 0x00020000, 4, "VDO_TT"),             // cli/cmdmain.c:315 vdo_value != _VDO_TT (0x20000)')
     w('    ];')
     w('')
     w('    public static bool TryParameter(uint function, int offset, int width, out string name)')

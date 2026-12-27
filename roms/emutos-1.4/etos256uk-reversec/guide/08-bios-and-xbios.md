@@ -64,6 +64,11 @@ interrupt), and it restores the interrupt mask it found on entry (`move_from_sr`
 The `and`-mask `$2300` raises the priority mask to 3 so the VBL (level 4) can still interrupt **(static)**.
 `_vsync` is what a program calls between animation frames.
 
+
+![struct FontHead — the 90-byte font record](schemas/07-fonthead.svg)
+
+*Figure 8.1 — a font header: its character-offset table points at the glyph data; the system fonts are placed at their addresses in the ROM image.*
+
 ## XBIOS: interrupts and timers
 
 The XBIOS exposes the MFP directly **(static)**:
@@ -108,6 +113,11 @@ the vector slot at `(16 + source) × 4` — that is, `$40 + source` times 4: the
 `$40` — stores the handler longword there, and tail-calls `_jenabint` to enable it. (The `add.l
 a0,a0` twice is the multiply by four.) `_xbtimer` sets a timer's prescaler and reload value, and
 `_timeout_gpip` and `_init_system_timer` configure the tick **(static)**.
+
+
+![_mfpint flow](schemas/15-mfpint-flow.svg)
+
+*Figure 8.2 — _mfpint(num, vector): mask the source, disable it, compute the vector slot at (0x40 + source) × 4, store the handler and tail-call _jenabint.*
 
 ## XBIOS: input, sound and the machine
 

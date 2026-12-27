@@ -89,6 +89,16 @@ The body explains the whole calling convention **(static)**:
   returned through. That is why a BIOS call can clobber everything: the register file lives
   outside the program's frame.
 
+
+![How trap #13/#14 reaches a handler](schemas/04-trap-dispatch.svg)
+
+*Figure 7.1 — a trap #13 (BIOS) or #14 (XBIOS) call: the CPU frame, the shared wrapper, the dispatch table lookup and the handler.*
+
+
+![The BIOS and XBIOS dispatch tables](schemas/05-bios-xbios-tables.svg)
+
+*Figure 7.2 — the two tables beside the boot code: a count word and an array of 32-bit function addresses.*
+
 ## GEMDOS and the two tables
 
 `_trap1` (at `0x00E13C34`) is the GEMDOS trap entry: a tiny stub that swaps a longword save slot at
@@ -125,9 +135,17 @@ A function that writes an argument back lists it `out` or `inout` in its head; a
 argument is declared as a local at its first use (chapter 8's `_mfpint` and chapter 9's
 `_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
 slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
-`_xmalloc`; 1 200 of the 1 910 stack slots now carry such a name, and the remaining 710 keep the
-positional `arg_XX` form (assembly entries and sub-word views of a larger argument) **(static)**. The trap entries themselves are the exception: `_biostrap`,
+`_xmalloc`, `tree` and `obj` in `_just_draw`; 1 359 of the 1 909 slot locals carry such a name,
+and the remaining 550 keep the positional `arg_XX` form **(static)**. The head parameters add
+153 more slots (96 named, 57 positional) across 93 function heads. The trap entries themselves are the exception: `_biostrap`,
 `_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
 processor's, not the C calling convention's **(static)**.
 
 The VDI and AES entries arrive by `trap #2` and are covered in chapter 10.
+
+
+![Reading the stack slots](schemas/19-stack-slots.svg)
+
+*Figure 7.3 — entry-relative stack slots, the running sp delta that rebases each use, frame offsets, and the measured reasons 550 slots keep arg_XX.*
+
+

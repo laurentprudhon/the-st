@@ -1415,7 +1415,7 @@ public static partial class Decompiler
 
         bool IsSafeSlotName(string candidate) =>
             candidate.Length > 0 && !usedNames.Contains(candidate) && !useableNames.Contains(candidate) &&
-            names.Address(candidate) is null && !MachineObjects.IsFlag(candidate) &&
+            names.Address(candidate) is null &&
             !MachineObjects.TryParseRegister(candidate, out _, out _, out _, out _);
 
         // ---- the statements ---------------------------------------------------------------------
@@ -1608,40 +1608,81 @@ public static partial class Decompiler
             var stackNames = new Dictionary<(int Register, int Offset), (string Name, int Width)>();
             var builderSpSlots = new Dictionary<int, (string Name, int Width)>();
             var sourceSlotNames = new HashSet<string>(StringComparer.Ordinal);
+            var sourceSlotRanges = new List<(int Start, int End)>();
             var parameters = ImmutableArray.CreateBuilder<RParam>();
             var localDecls = new List<(int Position, RDataDecl Declaration)>();
             foreach (int offset in slotWidths.Keys.OrderBy(value => value))
             {
+                if (sourceSlotRanges.Any(range => offset > range.Start && offset < range.End))
+                {
+                    // A sub-word access inside a named source parameter (a tail call writing its
+                    // own outgoing arguments over the parameter area) stays raw: the parameter
+                    // cannot carry a second name.
+                    continue;
+                }
+
                 HashSet<int> widths = slotWidths[offset];
+                int slotRegister = frameRegister >= 0 ? frameRegister : 7;
+                bool signed = slotSigned.Contains(offset);
+                int width;
+                string name;
                 if (widths.Count != 1)
                 {
-                    continue;
-                }
-
-                int width = widths.First();
-                bool signed = slotSigned.Contains(offset);
-                ReverseCType type = V2ScalarTypeValue(width, signed);
-                int slotRegister = frameRegister >= 0 ? frameRegister : 7;
-                if (frameRegister >= 0 && offset < 8)
-                {
-                    string localName = "local_" + (-offset).ToString("x2", CultureInfo.InvariantCulture);
-                    var localPlace = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
-                    stackNames[(slotRegister, offset)] = (localName, width);
-                    var localDeclaration = new RDataDecl(localName, type, 0, null, null, false, 0, localPlace);
-                    localDecls.Add((slotFirst[offset], localDeclaration));
-                    continue;
-                }
-
-                string name = "arg_" + offset.ToString("x2", CultureInfo.InvariantCulture);
-                if (romData && frameRegister >= 0 || romData && frameRegister < 0)
-                {
-                    int entryOffset = frameRegister >= 0 ? offset - 4 : offset;
-                    if (EmutosSourceNames.TryParameter(head, entryOffset, width, out string sourceName) &&
-                        IsSafeSlotName(sourceName) && sourceSlotNames.Add(sourceName))
+                    // Mixed-width accesses at one slot: a source parameter still owns the width it
+                    // declares (a tail-call argument written over it keeps the other width raw).
+                    int chosenWidth = 0;
+                    string sourceName = string.Empty;
+                    if (romData && !(frameRegister >= 0 && offset < 8))
                     {
-                        name = sourceName;
+                        int entryOffset = frameRegister >= 0 ? offset - 4 : offset;
+                        foreach (int candidateWidth in widths.OrderBy(value => value))
+                        {
+                            if (EmutosSourceNames.TryParameter(head, entryOffset, candidateWidth, out string candidateName) &&
+                                IsSafeSlotName(candidateName) && sourceSlotNames.Add(candidateName))
+                            {
+                                chosenWidth = candidateWidth;
+                                sourceName = candidateName;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (chosenWidth == 0)
+                    {
+                        continue;
+                    }
+
+                    width = chosenWidth;
+                    name = sourceName;
+                    sourceSlotRanges.Add((offset, offset + width));
+                }
+                else
+                {
+                    width = widths.First();
+                    if (frameRegister >= 0 && offset < 8)
+                    {
+                        string localName = "local_" + (-offset).ToString("x2", CultureInfo.InvariantCulture);
+                        var localPlace = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
+                        stackNames[(slotRegister, offset)] = (localName, width);
+                        var localDeclaration = new RDataDecl(localName, V2ScalarTypeValue(width, signed), 0, null, null, false, 0, localPlace);
+                        localDecls.Add((slotFirst[offset], localDeclaration));
+                        continue;
+                    }
+
+                    name = "arg_" + offset.ToString("x2", CultureInfo.InvariantCulture);
+                    if (romData)
+                    {
+                        int entryOffset = frameRegister >= 0 ? offset - 4 : offset;
+                        if (EmutosSourceNames.TryParameter(head, entryOffset, width, out string sourceName) &&
+                            IsSafeSlotName(sourceName) && sourceSlotNames.Add(sourceName))
+                        {
+                            name = sourceName;
+                            sourceSlotRanges.Add((offset, offset + width));
+                        }
                     }
                 }
+
+                ReverseCType type = V2ScalarTypeValue(width, signed);
 
                 var place = new RPlacement(RPlacementKind.StackSlot, Register: slotRegister, Offset: offset);
                 if (frameRegister >= 0)

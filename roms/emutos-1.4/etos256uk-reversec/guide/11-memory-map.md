@@ -82,6 +82,11 @@ names EmuTOS's own source gives an object are used where the image confirms them
 `xbios_vecs`, `_keytbl_uk`), and where the bytes were only reached as an operand the declaration
 is a `d_…` view at its address.
 
+
+![What the 256 KB image is made of](schemas/21-rom-partition.svg)
+
+*Figure 11.1 — the image partition: 177 918 code bytes and 84 226 data bytes, of which 82 962 are unknown bytes listed by the CFG and 1 264 are named data.*
+
 ## The machine's registers
 
 The hardware is not in this map as numbers: it is in the `MachineRegister`, `MachineVector` and
