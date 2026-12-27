@@ -332,10 +332,10 @@ internal static class EmutosReversibleChecks
         bool license = filesExist && File.ReadAllBytes(licensePath).AsSpan().SequenceEqual(File.ReadAllBytes("roms/emutos-1.4/LICENSE.txt"));
         bool notice = filesExist && File.ReadAllText(readmePath).Contains("GNU GPL v2", StringComparison.Ordinal) &&
                       File.ReadAllText(readmePath).Contains("EmuTOS", StringComparison.Ordinal);
-        Check(filesExist && projectBytes == 3955941 && gzipBytes == 829431 && license && notice &&
-              projectSha == "4ce27757522e0f1ccf74c82e5533aca5a87092b0814e6d6821488ef1f77d39e7" &&
-              gzipSha == "e90994e3a8c9493f958f6400876eb7a931bf76e54e54d3b6effd66c6281cbd11",
-            "the shipped artifact exists (project.json 3 955 941 B in the v2 notation, its gzip 829 431 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
+        Check(filesExist && projectBytes == 3954509 && gzipBytes == 830084 && license && notice &&
+              projectSha == "4d977b4b7d51bd09bae857f92e15940eb72695a0e0dc7936d38cab7943aff796" &&
+              gzipSha == "fc05467da2a78fb0707f0d68a9f940cf56dbc384a796c77bebd9d79c0d04e6b7",
+            "the shipped artifact exists (project.json 3 954 509 B in the v2 notation, its gzip 830 084 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
             $"project.json sha256 {projectSha}, project.json.gz sha256 {gzipSha}, license {license}, notice {notice}");
 
         string verifyOut = RunCli($"compile --verify {projectPath}", out int verifyExit);
