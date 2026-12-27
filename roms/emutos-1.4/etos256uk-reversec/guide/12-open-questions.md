@@ -20,10 +20,13 @@ settled, what is not, and where a reader can check either.
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
-  at their entry-relative positions: 93 function heads carry 154 `out`/`inout` parameters and
+  at their entry-relative positions: 94 function heads carry 155 `out`/`inout` parameters and
   1 909 read-only slot locals are declared at first use. Since #623, 1 524 of those slots carry
   the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
-  `u32 amount @ sp + 4;`), and 385 keep the positional `arg_XX` form. #618 raised the count from
+  `u32 amount @ sp + 4;`); #624 adds 21 byte views named `<param>_b<k>` (with the parameter itself
+  declared in the head: `_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;`) and the
+  32 slots whose source parameter is called `x`, `n` or `c`, so 1 577 carry a name and 332 keep the
+  positional `arg_XX` form. #618 raised the count from
   1 200 by fixing the signature reader (35 functions whose brace is on the next line, typedef'd
   types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
   two widths sharing the slot, and matching 25 static C functions to their source by stack
@@ -46,7 +49,7 @@ settled, what is not, and where a reader can check either.
 
 ![The residue, measured](schemas/20-residue-census.svg)
 
-*Figure 12.1 — the body stack-slot declarations and what the 385 positional slots are; the 167 generated function names beside them.*
+*Figure 12.1 — the body stack-slot declarations and what the 332 positional slots are; the 167 generated function names beside them.*
 
 ## What is not settled
 
@@ -89,19 +92,18 @@ settled, what is not, and where a reader can check either.
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The 385 remaining `arg_XX` slots are positions, not meanings:
+- **The names of the arguments.** The 332 remaining `arg_XX` slots are positions, not meanings:
   196 belong to the 165 unnamed sub_ functions, 62 to assembly functions, 53 to continuation
-  bodies (`<owner>_cont`); 28 had a source parameter called `x`, `n`, `c`, `v` or `z` (a
-  condition-code flag name in the notation); 17 are sub-word views inside one parameter; 13 lie
-  beyond the parameters (variadics, outgoing tail-call slots, frameless locals); the last 16 are
-  runtime helpers, header inlines, width mismatches and residual slots of the newly named bodies. Reading each body may still suggest a
+  bodies (`<owner>_cont`), 13 lie beyond the parameters (variadics, outgoing tail-call slots,
+  frameless locals) and 8 are runtime helpers, header inlines, width mismatches and residual
+  slots — the #623 residue less the 32 flag-named and 21 byte-view slots #624 named. Reading each body may still suggest a
   name; that is a later pass, not a machine fact. #622 read the last unread C signature
   (`LONG (*lookup_builtin(WORD argc, char **argv))(WORD, char **)`, `cli/cmdint.c:168`), which
-  named `_lookup_builtin`'s two arguments; the 17 sub-word views stay positional because a byte
-  inside a word or pointer parameter is a different stack slot than the parameter and the
-  notation has no byte-view spelling (a ruling, not a generator edit); the 28 flag-named slots
-  stay positional because `x`, `n`, `c`, `v` and `z` are condition-code registers in the
-  notation.
+  named `_lookup_builtin`'s two arguments; #624 gave the bare flag letters back to the program
+  as ordinary identifiers (`x`, `n`, `c`, `v`, `z` are only flags as `sr.c`, `sr.v`, `sr.z`,
+  `sr.n`, `sr.x`) and spelled a byte inside a parameter `<param>_b<k>` with the parameter
+  declared in the head (`in u32 addr @ sp + 4`, its bytes `addr_b1`..`addr_b3`; a 1-byte
+  parameter occupies a 2-byte promoted slot, so `u8 b @ sp + 4` has `b_b1 @ sp + 5`).
 - **The low memory variables.** They are named since #625: the declarations carry `enum TosSysvar`
   — 82 names for the addresses `tosvars.ld` names once (the linker symbol without its leading
   underscore and upper-cased; `0x400` carries two symbols and keeps its raw number) — and the

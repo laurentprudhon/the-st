@@ -158,9 +158,9 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1524 && argSlots <= 385 && namedSlots + argSlots >= 1909;
+                           namedSlots >= 1577 && argSlots <= 332 && namedSlots + argSlots >= 1909;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 524 source-named body stack slots (385 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 577 source-named body stack slots (332 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
@@ -201,6 +201,18 @@ internal static class MachineVocabularyChecks
         Check(matcher,
             "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 165 sub_ + 2 run_ generated names; the source tree still carries flopio/iorec/strcpy",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, flopio {flopio}, strcpy {strcpyCopy}");
+
+        bool notation = statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal) &&
+                        statementsText.Contains("u8 addr_b1 @ sp + 5;", StringComparison.Ordinal) &&
+                        statementsText.Contains("u8 addr_b2 @ sp + 6;", StringComparison.Ordinal) &&
+                        statementsText.Contains("u8 addr_b3 @ sp + 7;", StringComparison.Ordinal) &&
+                        statementsText.Contains("u16 x @ sp + 4;", StringComparison.Ordinal) &&
+                        statementsText.Contains("u16 c @ sp + 6;", StringComparison.Ordinal) &&
+                        statementsText.Contains("inout u16 x @ sp + 4", StringComparison.Ordinal) &&
+                        !declarationsText.Contains("u8 n; u8 z; u8 v; u8 c; u8 x;", StringComparison.Ordinal);
+        Check(notation,
+            "the #624 notation: _set_dma_addr declares its parameter in the head and its three bytes addr_b1..b3, the flag-named slots take their source names (x, c), and the flag letters are no longer declared as machine variables",
+            $"set_dma_addr parameter {statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal)}, flag declarations absent {!declarationsText.Contains("u8 n; u8 z; u8 v; u8 c; u8 x;", StringComparison.Ordinal)}");
 
         int contHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?\w+_cont(?:_\d+)?\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         bool continuations = contHeads == 143 &&
@@ -253,7 +265,12 @@ internal static class MachineVocabularyChecks
         int sysvarEnum = Regex.Matches(declarationsText, @"^enum TosSysvar : u32 \{$", RegexOptions.Multiline).Count;
         int sysvarEnumerators = Regex.Matches(declarationsText, @"^  [A-Z][A-Z0-9_]+ = 0x00000[0-9A-F]{3},  // tosvars\.ld:\d+", RegexOptions.Multiline).Count;
         var sysvarNames = new HashSet<string>(EmutosSourceNames.Sysvars.Select(row => row.Name), StringComparer.Ordinal);
-        int sysvarsUsed = Regex.Matches(statementsText, @"\b[A-Z][A-Z0-9_]+\b")
+        string statementsCode = string.Join("\n", statementsText.Split('\n').Select(line =>
+        {
+            int cut = line.IndexOf("  // ", StringComparison.Ordinal);
+            return cut < 0 ? line : line[..cut];
+        }));
+        int sysvarsUsed = Regex.Matches(statementsCode, @"\b[A-Z][A-Z0-9_]+\b")
             .Select(match => match.Value)
             .Where(sysvarNames.Contains)
             .Distinct(StringComparer.Ordinal)

@@ -135,9 +135,12 @@ A function that writes an argument back lists it `out` or `inout` in its head; a
 argument is declared as a local at its first use (chapter 8's `_mfpint` and chapter 9's
 `_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
 slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
-`_xmalloc`, `tree` and `obj` in `_just_draw`; 1 524 of the 1 909 slot locals carry such a name,
-and the remaining 385 keep the positional `arg_XX` form **(static)**. The head parameters add
-154 more slots (102 named, 52 positional) across 93 function heads. The trap entries themselves are the exception: `_biostrap`,
+`_xmalloc`, `tree` and `obj` in `_just_draw` — or a byte view of the parameter's bytes
+(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 577 of the 1 909 slot
+locals carry such a name, and the remaining 332 keep the positional `arg_XX` form **(static)**.
+The head parameters add
+174 more slots (105 named at their own width, 50 positional, and the 19 read-only byte-view
+parameters of #624) across 94 function heads. The trap entries themselves are the exception: `_biostrap`,
 `_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
 processor's, not the C calling convention's **(static)**.
 
@@ -146,6 +149,6 @@ The VDI and AES entries arrive by `trap #2` and are covered in chapter 10.
 
 ![Reading the stack slots](schemas/19-stack-slots.svg)
 
-*Figure 7.3 — entry-relative stack slots, the running sp delta that rebases each use, frame offsets, and the measured reasons 385 slots keep arg_XX.*
+*Figure 7.3 — entry-relative stack slots, the running sp delta that rebases each use, frame offsets, and the measured reasons 332 slots keep arg_XX.*
 
 

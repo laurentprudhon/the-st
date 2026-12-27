@@ -94,7 +94,7 @@ store when `--store` is given (`session --store <dir> --lint` clean).
 - **A second label of one function cannot carry a row**: the place key for a label row is the
   function's address with the function's scope, so #616 still holds — put the second label's
   evidence in the first label's row and say so.
-- **The lint has no `location` for a flag**: `out bool blocked @ c` compiles in a head but cannot
+- **The lint has no `location` for a flag**: `out bool blocked @ sr.c` (a flag is spelled `sr.<bit>`; the bare letters are ordinary identifiers) compiles in a head but cannot
   carry a row; put the evidence in the function row's prose or record a row with an empty location.
 - **Lint a copy that holds only the analysis documents**: a stray `.show.json` in the live store
   directory breaks `session --store <dir> --lint` (`{"documents":1,"names":678,…}` is the clean

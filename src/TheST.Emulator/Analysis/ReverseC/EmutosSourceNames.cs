@@ -3219,6 +3219,23 @@ public static class EmutosSourceNames
         return false;
     }
 
+    /// <summary>The source parameter whose stack slot strictly contains this entry offset (a 1-byte parameter is passed in a 2-byte promoted slot).</summary>
+    public static bool TryParameterView(uint function, int offset, out EmutosParameter parameter)
+    {
+        foreach (EmutosParameter candidate in Parameters)
+        {
+            int width = candidate.Width == 1 ? 2 : candidate.Width;
+            if (candidate.Function == function && offset > candidate.Offset && offset < candidate.Offset + width)
+            {
+                parameter = candidate;
+                return true;
+            }
+        }
+
+        parameter = default;
+        return false;
+    }
+
     public static bool TryFunctionName(uint address, out string name)
     {
         foreach (EmutosFunctionName rename in FunctionRenames)
