@@ -9,15 +9,16 @@
 > and **C6** (#568, the GIFs) — which also wait on **C3** (#565), **D1** (#569, landed
 > `d8bcdbf`), **D6** (#574, chapters 8–9, brief on `main`) and **D3** (#571, the figure kit).
 >
-> **#565 (C3, the guide builder) is in flight at the moment of writing** — branch
-> `565-guide-builder`, commit `23293913` in `/opt/data/the-st-wt/565-guide-builder`
-> (`guide build|check`, `Analysis/Guide/{GuideBuildCli,GuideBuilder,GuideCheck,GuideManifest,GuideMarkdown,GuideTemplate}.cs`,
-> `README.md`, `scripts/guide-check.sh`, `check-guide` **33** ok), its `scripts/validate.sh` gate
-> running since 10:16Z, and `the-st-software` `0f103ae` already carrying the rebuilt page and
-> `guide/guide.json`. **Cut this ticket's branch only once `Merge #565` is on `main`** (§0 step 0):
-> the new verb joins #565's family, and every file it extends is #565's. The #564 sitting does not
-> rebuild the page and edits no chapter — #566 names the maps in chapters 3 and 8 (chapter 8 is
-> #574's, blocked by #571).
+> **#565 (C3, the guide builder) landed while this brief was written** — `Merge #565` on `main`
+> (slices `23293913` (the builder and the check), `cd762a2a` (`guide check <page.html>` reads the
+> banned list beside it), `0f26d934` (the merge with `origin/main`); `Analysis/Guide/
+> {GuideBuildCli,GuideBuilder,GuideCheck,GuideManifest,GuideMarkdown,GuideTemplate}.cs`, its
+> `README.md`, `scripts/guide-check.sh`, `check-guide` **34** ok, gate PASS `runs/20261227T132717Z`);
+> `the-st-software` `0f103ae` carries the rebuilt page and `guide/guide.json`. The record is
+> `the-st-565-after-guide-builder.md`. **The new verb joins #565's family, and every file it extends
+> is #565's**; cut this ticket's branch at once (§0 step 0 — a `Merge #565` must be among `git log
+> origin/main`'s first lines). The #564 sitting does not rebuild the page and edits no chapter —
+> #566 names the maps in chapters 3 and 8 (chapter 8 is #574's, blocked by #571).
 >
 > **What the C1 JSON does not carry — read this before designing.** `levels.json` has no map
 > bytes, no macro-tile table, no tile pixels and no placement. The pixels are the book's own 47
@@ -55,7 +56,7 @@ dotnet build tools/validation-harness/validation-harness.csproj -c Debug -v q -n
 dotnet build TheST.sln -c Release -v q -nologo
 H=$PWD/tools/validation-harness/bin/Debug/net11.0/validation-harness
 CLI=$PWD/tools/analysis-cli/bin/Release/net11.0/analysis-cli
-$H check-guide | grep -cE '^  ok  '                          # 33 ok, 0 FAIL (taken on #565's 23293913)
+$H check-guide | grep -cE '^  ok  '                          # 34 ok, 0 FAIL (33 on 23293913, +1 in cd762a2a)
 $H check-assets | grep -cE '^  ok  '                         # 113 ok, 0 FAIL
 # the guide and the scene JSON the verb reads: a worktree of the-st-software (never the shared clone)
 git -C /opt/data/the-st-software fetch -q origin
@@ -78,7 +79,7 @@ bannedRules 22, bannedTokens 0, `clean: true`; `guide.json` present).
 **What this brief could not run:** the-st's build and `check-guide`/`check-assets` lines — a
 sibling's `validate.sh` gate (its G8 frame-time row) was running on this host throughout, and a
 build beside it reds its G8. Re-take those three lines yourself at the start of the sitting, on
-the merged `main`; the 33 / 113 above are #565's and #561's own recorded counts.
+the merged `main`; the 34 / 113 above are #565's and #561's own recorded counts.
 
 **`TMPDIR` must exist before the first `dotnet` call** — without it MSBuild dies with
 `MSB4014`/`MSB4223` and the failure outlives the directory: `dotnet build-server shutdown`.
@@ -95,7 +96,7 @@ the merged `main`; the 33 / 113 above are #565's and #561's own recorded counts.
 | the rendered canvases (from the rule) | level 0 `2304 × 2848` (9 columns, 0 connectors); level 1 `2816 × 2208` (y runs −960..1248, 0 connectors); level 2 `4608 × 2176` (10 connectors); level 3 `2304 × 1024` (y runs −512..512, 0 connectors) — normalised so min x = min y = 0; these are readings to reproduce, not constants to hard-code |
 | the markers | 106 exit rows → 106 exit markers (98 with a screen target, 8 `"end"`), and 98 entry markers (one per inter-screen edge, on the target's opposite side at row `entry_x`: the destination's map row is `entry_x..entry_x+2`) |
 | the guide verb family (#565, `23293913`) | `analysis-cli guide build <guide-dir> [--out <page.html>]` and `guide check <guide-dir|page.html>`; `Analysis/Guide/GuideBuildCli.cs` holds `GuideVerb(arguments)` (the `arguments[0]` switch — a new subcommand goes there) and the build/check verbs; `src/TheST.Emulator/Analysis/Cli.cs` holds the verb list in the usage string and the exit rules (`verb == "guide"` → exit 1 on `clean:false` or a failed check); `Analysis/Guide/README.md` documents the verb family, the `::name{k=v …}` directive set and the check rules; `guide check` accepts `image/svg+xml` data URIs (`true`) beside PNG/GIF/JPEG/WEBP/MP3/WAV/octet-stream (gzip or SNDH magic); the builder inlines `.png`, `.svg` (`image/svg+xml`), `.mp3`, … and refuses a missing asset the markdown names; the guide's manifest is `guide/guide.json` (197 lines) |
-| the check & the gate | `tools/validation-harness/CheckGuide.cs` (`GuideChecks.Run()`, literal fixtures under the temp dir, `Check(condition, assertion, measured)`, a failure counter) is the `check-guide` row; `Program.cs` carries the `case "check-guide"`; `scripts/validate.sh` has one "guide" step (`harness Debug check-guide | tee …; grep -c '^  ok  '`, 33 at `23293913`); `scripts/guide-check.sh [<guide-dir>]` runs `guide check` on the real guide (that guide is the-st-software's) |
+| the check & the gate | `tools/validation-harness/CheckGuide.cs` (`GuideChecks.Run()`, literal fixtures under the temp dir, `Check(condition, assertion, measured)`, a failure counter) is the `check-guide` row; `Program.cs` carries the `case "check-guide"`; `scripts/validate.sh` has one "guide" step (`harness Debug check-guide | tee …; grep -c '^  ok  '`, 34 at `cd762a2a`); `scripts/guide-check.sh [<guide-dir>]` runs `guide check` on the real guide (that guide is the-st-software's) |
 | PNG in the tree | `src/TheST.Emulator/Analysis/Assets/Png.cs` is an **indexed** 8-bit codec for `PictureAsset` (PLTE + `the-st` tEXt + CRC-validated IDAT); `Png.Read` refuses colour type ≠ 3 and a missing palette — the guide's RGB maps do not parse with it. An RGB reader/writer (8-bit truecolour, filter 0, zlib via `System.IO.Compression`, the tree's CRC-32 table) is new code for this ticket |
 | the guide as it stands | `the-st-software` `0f103ae`: 17 markdown files, **2 556** lines; `guide.json` (197 lines); the page **2 613 772 B**, sha256 `48169b710b6cc57ff450db37e0d7b7fd0ab603d8491bfe93834e66c20884b12c`, `guide check` clean (hrefs 126, anchors 125, external 0, ids 118, srcs 61, dataUris 62, palettes 2, paletteCells 32, bannedRules 22, bannedTokens 0; 0 `.md` hrefs, 0 svg data URIs, 3 `<audio>` players); `audio/` 35 files; `guide/banned-tokens.txt` (22 rules) |
 | the hot spots shared with #565 | `Cli.cs` (usage list, exit rules), `Analysis/Guide/GuideBuildCli.cs` (`GuideVerb` switch), `Analysis/Guide/README.md`, `tools/validation-harness/CheckGuide.cs` (`Run()`), `tools/validation-harness/Program.cs` (case list), `scripts/validate.sh` (guide step), `design/analysis-toolchain.md` — plus the guide directory of `the-st-software` |
@@ -173,7 +174,7 @@ subcommand, the options, the three files, the colours, the layout schema) and th
    - two runs byte-identical and no host path in the envelope; the refusals (missing image,
      wrong-size image, exit to a screen outside the level, a truncated PNG) each `ok:false` exit 1;
      the epilogue record (screens null) is skipped.
-   Run it after the last edit: `check-guide` **33 → N** ok; the `validate.sh` guide step's
+   Run it after the last edit: `check-guide` **34 → N** ok; the `validate.sh` guide step's
    printed count follows (the step stays one row, pattern `^  ok  `).
 2. **Render the real guide** (Release CLI, in the `the-st-software` worktree):
    `analysis-cli guide maps revivals/rick-dangerous/tools/levels.json --images
@@ -197,7 +198,7 @@ subcommand, the options, the three files, the colours, the layout schema) and th
 - On the-st-software `0f103ae`: `levels.json` 236 153 B sha `6e65d07a…7047`; `extract_scenes.py
   --check` exit 0; 51 `map_*.png`, 65 files in `img/`; guide 17 files / 2 556 lines; page
   2 613 772 B sha `48169b71…b12c`, `guide check` clean (0 external, 0 `.md` hrefs, 62 data URIs).
-- On the-st `624090da` with `Merge #565`: `check-guide` **33** ok, `check-assets` **113** ok,
+- On the-st `624090da` with `Merge #565`: `check-guide` **34** ok, `check-assets` **113** ok,
   `guide check <guide-dir>` exit 0 (`clean: true`).
 - After this ticket: `check-guide` **N** ok from its own run after the last edit of
   `CheckGuide.cs`; `scripts/validate.sh` guide step PASS; `scripts/check-layers.sh` PASS; Debug
@@ -242,7 +243,7 @@ subcommand, the options, the three files, the colours, the layout schema) and th
    `CheckGuide.cs` (`Run()`), `validation-harness/Program.cs` (case list), `scripts/validate.sh`
    (the guide step), `design/analysis-toolchain.md`, and the-st-software's guide directory — and
    the `guide maps` verb is a third subcommand of the family #565 lands. Cut the branch after
-   `Merge #565` is on `main`; never start #565's branch a second time (it is in flight).
+   `Merge #565` is on `main`; #565's branch is done and merged — do not start it again.
 10. **The-st-software is swept by the hourly SNAPSHOT** (`git add -A` in the shared clone): commit
     in `/opt/data/the-st-wt/564-stitched-maps-software`, fetch, rebase onto `origin/main` if a
     SNAPSHOT landed, push `HEAD:main`.
