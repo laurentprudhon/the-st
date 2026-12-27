@@ -20,12 +20,27 @@
 //   5. build refusals: a missing asset fails the build; an external link is printed as text and
 //      leaves the build clean; `--out` writes the page elsewhere; a guide with no built page is a
 //      named refusal.
+//
+// And #564 in the same file: `guide maps` over a two-level fixture scene (level 0 = three screens in
+// a chain with no conflict, level 1 = two screens with a self-edge and a back edge, level 2 = the
+// epilogue with screens null) and five 256 × 32 solid RGB screen images —
+//   7. the build: 2 levels, 6 files, the envelope's counts, the epilogue skipped;
+//   8. the layout JSON: the rects from the stitch rule, 7 markers a level with the positions
+//      recomputed from the exit table, level 1's self and back connectors labelled;
+//   9. the PNG: bounds = size, interior pixel = the screen's colour, edge pixel = the line colour,
+//      marker point = the glyph colour; the SVG: the PNG embedded, the labels, the connectors, no
+//      http but the namespace, no host path; two runs byte-identical;
+//  10. the refusals: a missing image (and no file written), a wrong-size image, a truncated PNG,
+//      an exit outside the level, a screen that does not place, an indexed PNG, a missing key or
+//      directory and a missing option — each `ok:false`, exit 1.
 // ============================================================================================
 
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using TheST.Emulator.Analysis;
+using TheST.Emulator.Analysis.Guide;
 
 namespace TheST.Harness;
 
@@ -56,6 +71,8 @@ internal static class GuideChecks
             TheCheckIsRed(fixture);
             Console.WriteLine();
             TheRefusals(fixture);
+            Console.WriteLine();
+            TheMaps(root);
         }
         finally
         {
@@ -592,5 +609,425 @@ A directive in the middle:
         string unknown = RunCli(["guide", "tangle", fixture.Directory], out int unknownExit);
         Check(unknownExit == 1 && unknown.Contains("unknown guide command", StringComparison.Ordinal),
             "an unknown guide command is refused by name");
+    }
+
+    // =========================================================================================
+    // 7–10. guide maps — the stitched level maps (#564)
+    // =========================================================================================
+
+    // a two-level scene: level 0 = screens 0,1,2 (0→1 right row 2, entry 1; 1→2 right row 3,
+    // entry 1; the consistent back edge 1→0 left row 1, entry 2; one "end" exit); level 1 = screens
+    // 3,4 (3→4 right row 1, entry 0; the self-edge 3→3 right row 2, entry 1; the back edge 4→3
+    // left row 2, entry 0 — implied y 24 against the placed 0 — and one "end" exit); level 2 = the
+    // epilogue, screens null.
+    const string MapsSceneText = """
+    {
+      "schema": "the-st/fixture/levels/1",
+      "screens": [
+        { "index": 0, "rows": 1, "height_px": 32, "tileset": "A" },
+        { "index": 1, "rows": 1, "height_px": 32, "tileset": "B" },
+        { "index": 2, "rows": 1, "height_px": 32, "tileset": "A" },
+        { "index": 3, "rows": 1, "height_px": 32, "tileset": "B" },
+        { "index": 4, "rows": 1, "height_px": 32, "tileset": "A" }
+      ],
+      "exits": [
+        { "screen": 0, "side": "left", "x": 0, "y_px": 0, "next": "end", "entry_x": 0 },
+        { "screen": 0, "side": "right", "x": 2, "y_px": 16, "next": 1, "entry_x": 1 },
+        { "screen": 1, "side": "right", "x": 3, "y_px": 24, "next": 2, "entry_x": 1 },
+        { "screen": 1, "side": "left", "x": 1, "y_px": 8, "next": 0, "entry_x": 2 },
+        { "screen": 3, "side": "right", "x": 1, "y_px": 8, "next": 4, "entry_x": 0 },
+        { "screen": 3, "side": "right", "x": 2, "y_px": 16, "next": 3, "entry_x": 1 },
+        { "screen": 4, "side": "right", "x": 0, "y_px": 0, "next": "end", "entry_x": 0 },
+        { "screen": 4, "side": "left", "x": 2, "y_px": 16, "next": 3, "entry_x": 0 }
+      ],
+      "level_defs": [
+        { "level": 0, "first_screen": 0, "screens": 3 },
+        { "level": 1, "first_screen": 3, "screens": 2 },
+        { "level": 2, "first_screen": 0, "screens": null }
+      ]
+    }
+    """;
+
+    static readonly (byte R, byte G, byte B)[] MapsScreenColours =
+    [
+        (0x11, 0x22, 0x33), (0x44, 0x55, 0x66), (0x77, 0x88, 0x99), (0xAA, 0xBB, 0xCC), (0xDD, 0xEE, 0xFF)
+    ];
+
+    static readonly (byte R, byte G, byte B) MapsLine = (0xFF, 0x00, 0xFF);
+    static readonly (byte R, byte G, byte B) MapsMarker = (0x00, 0xFF, 0xFF);
+
+    sealed class MapsFixture
+    {
+        public required string Directory { get; init; }
+
+        public required string Scene { get; init; }
+
+        public required string Images { get; init; }
+
+        public required string Out { get; init; }
+
+        public required string Payload { get; init; }
+
+        public required int ExitCode { get; init; }
+    }
+
+    static readonly string[] MapsFiles =
+    [
+        "level_0.png", "level_0.svg", "level_0.json",
+        "level_1.png", "level_1.svg", "level_1.json"
+    ];
+
+    static RgbImage SolidScreen(byte r, byte g, byte b, int width = 256, int height = 32)
+    {
+        byte[] pixels = new byte[width * height * RgbImage.Channels];
+        for (int at = 0; at < pixels.Length; at += RgbImage.Channels)
+        {
+            pixels[at] = r;
+            pixels[at + 1] = g;
+            pixels[at + 2] = b;
+        }
+
+        return new RgbImage(width, height, pixels);
+    }
+
+    static void WriteMapsImages(string images, int count)
+    {
+        Directory.CreateDirectory(images);
+        for (int index = 0; index < count; index++)
+        {
+            (byte r, byte g, byte b) = MapsScreenColours[index];
+            File.WriteAllBytes(Path.Combine(images, $"map_{index.ToString("D2", CultureInfo.InvariantCulture)}.png"), SolidScreen(r, g, b).ToPng());
+        }
+    }
+
+    static MapsFixture BuildMapsFixture(string root)
+    {
+        var utf8 = new UTF8Encoding(false);
+        string directory = Path.Combine(root, "maps");
+        string images = Path.Combine(directory, "img");
+        string output = Path.Combine(directory, "out");
+        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(output);
+        WriteMapsImages(images, MapsScreenColours.Length);
+        string scene = Path.Combine(directory, "levels.json");
+        File.WriteAllText(scene, MapsSceneText, utf8);
+        string payload = RunCli(["guide", "maps", scene, "--images", images, "--out", output], out int exitCode);
+        return new MapsFixture
+        {
+            Directory = directory,
+            Scene = scene,
+            Images = images,
+            Out = output,
+            Payload = payload,
+            ExitCode = exitCode
+        };
+    }
+
+    static List<JsonElement> Screens(JsonElement layout) =>
+        [.. layout.GetProperty("screens").EnumerateArray()];
+
+    static bool ScreenIs(JsonElement screen, int index, int x, int y, int height, string tileset) =>
+        screen.GetProperty("index").GetInt32() == index
+        && screen.GetProperty("x").GetInt32() == x
+        && screen.GetProperty("y").GetInt32() == y
+        && screen.GetProperty("width").GetInt32() == 256
+        && screen.GetProperty("height").GetInt32() == height
+        && screen.GetProperty("tileset").GetString() == tileset;
+
+    static JsonElement? FindMarker(JsonElement layout, int screen, string kind, string side, int row)
+    {
+        foreach (JsonElement marker in layout.GetProperty("markers").EnumerateArray())
+        {
+            if (marker.GetProperty("screen").GetInt32() == screen
+                && marker.GetProperty("kind").GetString() == kind
+                && marker.GetProperty("side").GetString() == side
+                && marker.GetProperty("row").GetInt32() == row)
+            {
+                return marker;
+            }
+        }
+
+        return null;
+    }
+
+    static void TheMaps(string root)
+    {
+        var utf8 = new UTF8Encoding(false);
+        MapsFixture fixture = BuildMapsFixture(root);
+
+        Console.WriteLine("7. guide maps — the build: a two-level fixture scene, five 256 × 32 RGB screen images");
+
+        using JsonDocument envelopeDocument = JsonDocument.Parse(fixture.Payload);
+        JsonElement envelope = envelopeDocument.RootElement;
+        var reports = new List<JsonElement>();
+        foreach (JsonElement report in envelope.GetProperty("reports").EnumerateArray())
+        {
+            reports.Add(report);
+        }
+
+        Check(fixture.ExitCode == 0
+              && envelope.GetProperty("ok").GetBoolean()
+              && envelope.GetProperty("verb").GetString() == "guide"
+              && envelope.GetProperty("command").GetString() == "maps"
+              && envelope.GetProperty("levels").GetInt32() == 2
+              && envelope.GetProperty("files").GetInt32() == 6
+              && reports.Count == 2
+              && reports[0].GetProperty("level").GetInt32() == 0
+              && reports[0].GetProperty("png").GetString() == "level_0.png"
+              && reports[0].GetProperty("width").GetInt32() == 768
+              && reports[0].GetProperty("height").GetInt32() == 56
+              && reports[0].GetProperty("screens").GetInt32() == 3
+              && reports[0].GetProperty("markers").GetInt32() == 7
+              && reports[0].GetProperty("connectors").GetInt32() == 0
+              && reports[1].GetProperty("level").GetInt32() == 1
+              && reports[1].GetProperty("png").GetString() == "level_1.png"
+              && reports[1].GetProperty("width").GetInt32() == 512
+              && reports[1].GetProperty("height").GetInt32() == 40
+              && reports[1].GetProperty("screens").GetInt32() == 2
+              && reports[1].GetProperty("markers").GetInt32() == 7
+              && reports[1].GetProperty("connectors").GetInt32() == 2,
+            "build: levels 2 (the epilogue record, screens null, skipped), files 6; level 0 = 768 × 56, 3 screens, 7 markers, 0 connectors; level 1 = 512 × 40, 2 screens, 7 markers, 2 connectors",
+            $"exit {fixture.ExitCode}: {fixture.Payload}");
+
+        bool written = true;
+        foreach (string name in MapsFiles)
+        {
+            written &= File.Exists(Path.Combine(fixture.Out, name));
+        }
+
+        byte[] png0 = File.ReadAllBytes(Path.Combine(fixture.Out, "level_0.png"));
+        written &= reports[0].GetProperty("bytes").GetInt32() == png0.Length
+                   && reports[0].GetProperty("sha256").GetString() == Convert.ToHexString(SHA256.HashData(png0)).ToLowerInvariant();
+        Check(written,
+            "the three files per rendered level are written (6 in all) and the report's bytes and sha256 are level_0.png's own");
+
+        Console.WriteLine();
+        Console.WriteLine("8. the layout JSON — the rects from the stitch rule, the markers recomputed from the exit table, the connectors");
+
+        string sceneSha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixture.Scene))).ToLowerInvariant();
+        using JsonDocument layout0Document = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixture.Out, "level_0.json")));
+        JsonElement layout0 = layout0Document.RootElement;
+        List<JsonElement> screens0 = Screens(layout0);
+        Check(layout0.GetProperty("schema").GetString() == "the-st/fixture/level-layout/1"
+              && layout0.GetProperty("source").GetProperty("levels").GetString() == sceneSha
+              && layout0.GetProperty("source").GetProperty("level").GetInt32() == 0
+              && layout0.GetProperty("source").GetProperty("first_screen").GetInt32() == 0
+              && layout0.GetProperty("source").GetProperty("screens").GetInt32() == 3
+              && layout0.GetProperty("bounds").GetProperty("width").GetInt32() == 768
+              && layout0.GetProperty("bounds").GetProperty("height").GetInt32() == 56
+              && screens0.Count == 3
+              && ScreenIs(screens0[0], 0, 0, 0, 32, "A")
+              && ScreenIs(screens0[1], 1, 256, 8, 32, "B")
+              && ScreenIs(screens0[2], 2, 512, 24, 32, "A")
+              && layout0.GetProperty("markers").GetArrayLength() == 7
+              && layout0.GetProperty("connectors").GetArrayLength() == 0,
+            "layout level 0: schema the-st/fixture/level-layout/1 from the scene's own schema, source sha/counts, bounds 768 × 56, rects (0, 0), (256, 8), (512, 24) — x + 256 a step, y = (x − entry_x) × 8 — 7 markers, connectors []",
+            $"{layout0.GetProperty("schema").GetString()} screens {screens0.Count.ToString(CultureInfo.InvariantCulture)} markers {layout0.GetProperty("markers").GetArrayLength().ToString(CultureInfo.InvariantCulture)} connectors {layout0.GetProperty("connectors").GetArrayLength().ToString(CultureInfo.InvariantCulture)}");
+
+        JsonElement? exitEnd = FindMarker(layout0, 0, "exit", "left", 0);
+        JsonElement? exitRight = FindMarker(layout0, 0, "exit", "right", 2);
+        JsonElement? entryOne = FindMarker(layout0, 1, "entry", "left", 1);
+        JsonElement? entryZero = FindMarker(layout0, 0, "entry", "right", 2);
+        Check(exitEnd is { } endMarker
+              && endMarker.GetProperty("x").GetInt32() == 0 && endMarker.GetProperty("y").GetInt32() == 0
+              && endMarker.GetProperty("next").GetString() == "end" && endMarker.GetProperty("entry_x").GetInt32() == 0
+              && exitRight is { } exitMarker
+              && exitMarker.GetProperty("x").GetInt32() == 255 && exitMarker.GetProperty("y").GetInt32() == 16
+              && exitMarker.GetProperty("next").GetInt32() == 1 && exitMarker.GetProperty("entry_x").GetInt32() == 1
+              && entryOne is { } oneMarker
+              && oneMarker.GetProperty("x").GetInt32() == 256 && oneMarker.GetProperty("y").GetInt32() == 16
+              && oneMarker.GetProperty("next").GetInt32() == 0 && oneMarker.GetProperty("entry_x").GetInt32() == 1
+              && entryZero is { } zeroMarker
+              && zeroMarker.GetProperty("x").GetInt32() == 255 && zeroMarker.GetProperty("y").GetInt32() == 16
+              && zeroMarker.GetProperty("next").GetInt32() == 1 && zeroMarker.GetProperty("entry_x").GetInt32() == 2,
+            "layout level 0 markers, three positions recomputed from the exit table: exit screen 0 left row 0 'end' → (0, 0); exit screen 0 right row 2 → (255, 16); its entry on screen 1's left edge row 1 → (256, 16); the consistent back edge 1→0's entry on screen 0's right edge row 2 → (255, 16)");
+
+        using JsonDocument layout1Document = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixture.Out, "level_1.json")));
+        JsonElement layout1 = layout1Document.RootElement;
+        List<JsonElement> screens1 = Screens(layout1);
+        var connectors = new List<JsonElement>();
+        foreach (JsonElement connector in layout1.GetProperty("connectors").EnumerateArray())
+        {
+            connectors.Add(connector);
+        }
+
+        Check(layout1.GetProperty("bounds").GetProperty("width").GetInt32() == 512
+              && layout1.GetProperty("bounds").GetProperty("height").GetInt32() == 40
+              && screens1.Count == 2
+              && ScreenIs(screens1[0], 3, 0, 0, 32, "B")
+              && ScreenIs(screens1[1], 4, 256, 8, 32, "A")
+              && layout1.GetProperty("markers").GetArrayLength() == 7
+              && connectors.Count == 2
+              && connectors[0].GetProperty("kind").GetString() == "self"
+              && connectors[0].GetProperty("from_screen").GetInt32() == 3
+              && connectors[0].GetProperty("to_screen").GetInt32() == 3
+              && connectors[0].GetProperty("side").GetString() == "right"
+              && connectors[0].GetProperty("row").GetInt32() == 2
+              && connectors[0].GetProperty("label").GetString() == "right, 2 → 3"
+              && connectors[1].GetProperty("kind").GetString() == "back"
+              && connectors[1].GetProperty("from_screen").GetInt32() == 4
+              && connectors[1].GetProperty("to_screen").GetInt32() == 3
+              && connectors[1].GetProperty("entry_x").GetInt32() == 0
+              && connectors[1].GetProperty("label").GetString() == "left, 2 → 3",
+            "layout level 1: bounds 512 × 40, screens (0, 0) and (256, 8), 7 markers, 2 connectors — the self-edge 3→3 'right, 2 → 3' and the back edge 4→3 'left, 2 → 3' (implied y 24 against the placed 0)",
+            $"screens {screens1.Count.ToString(CultureInfo.InvariantCulture)} markers {layout1.GetProperty("markers").GetArrayLength().ToString(CultureInfo.InvariantCulture)} connectors {connectors.Count.ToString(CultureInfo.InvariantCulture)}: {(connectors.Count == 2 ? connectors[0].GetProperty("label").GetString() + ", " + connectors[1].GetProperty("label").GetString() : string.Empty)}");
+
+        Console.WriteLine();
+        Console.WriteLine("9. the PNG and the SVG — the pixels, the embedded image, the labels, the determinism");
+
+        RgbImage map0 = RgbImage.Read(png0);
+        Check(map0.Width == 768 && map0.Height == 56
+              && png0[24] == 8 && png0[25] == 2,
+            "PNG level 0: 768 × 56 = the bounds, IHDR bit depth 8 / colour type 2 (truecolour RGB)");
+
+        Check(map0.At(384, 24) == MapsScreenColours[1]
+              && map0.At(640, 40) == MapsScreenColours[2]
+              && map0.At(255, 50) == (0, 0, 0)
+              && map0.At(256, 8) == MapsLine
+              && map0.At(400, 39) == MapsLine
+              && map0.At(511, 32) == MapsMarker
+              && map0.At(256, 16) == MapsMarker
+              && map0.At(255, 16) == MapsMarker,
+            "PNG pixels: inside a rect the screen's own colour (#445566, #778899); on a rect edge the line colour #FF00FF at (256, 8) and (400, 39); outside every rect black at (255, 50); at every marker point the glyph #00FFFF — exit (511, 32), entry (256, 16) and (255, 16)");
+
+        string svg0 = File.ReadAllText(Path.Combine(fixture.Out, "level_0.svg"));
+        string svg1 = File.ReadAllText(Path.Combine(fixture.Out, "level_1.svg"));
+        const string SvgNamespace = "http://www.w3.org/2000/svg";
+        byte[] png1 = File.ReadAllBytes(Path.Combine(fixture.Out, "level_1.png"));
+        Check(svg0.Contains("data:image/png;base64," + Convert.ToBase64String(png0), StringComparison.Ordinal)
+              && svg0.Contains(">level 0<", StringComparison.Ordinal)
+              && svg0.Contains(">screen 0<", StringComparison.Ordinal)
+              && svg0.Contains(">screen 2<", StringComparison.Ordinal)
+              && !svg0.Contains(fixture.Directory, StringComparison.Ordinal)
+              && !svg0.Replace(SvgNamespace, string.Empty, StringComparison.Ordinal).Contains("http", StringComparison.Ordinal),
+            "SVG level 0: the PNG embedded byte for byte as data:image/png;base64,…, the 'level 0' and 'screen N' text labels, no host path, no http but the SVG namespace",
+            $"bytes {svg0.Length.ToString(CultureInfo.InvariantCulture)}");
+
+        Check(svg1.Contains("data:image/png;base64," + Convert.ToBase64String(png1), StringComparison.Ordinal)
+              && svg1.Contains(">right, 2 → 3<", StringComparison.Ordinal)
+              && svg1.Contains(">left, 2 → 3<", StringComparison.Ordinal)
+              && svg1.Split("<line ", StringSplitOptions.None).Length - 1 == 2
+              && svg1.Contains(">level 1<", StringComparison.Ordinal)
+              && svg1.Contains(">screen 4<", StringComparison.Ordinal),
+            "SVG level 1: two connector lines over the embedded PNG, labelled 'right, 2 → 3' (self) and 'left, 2 → 3' (back), with the 'level 1' and 'screen 4' labels");
+
+        var firstRun = new Dictionary<string, byte[]>();
+        foreach (string name in MapsFiles)
+        {
+            firstRun[name] = File.ReadAllBytes(Path.Combine(fixture.Out, name));
+        }
+
+        string secondPayload = RunCli(["guide", "maps", fixture.Scene, "--images", fixture.Images, "--out", fixture.Out], out int secondExit);
+        bool identical = secondExit == 0 && secondPayload == fixture.Payload;
+        foreach (string name in MapsFiles)
+        {
+            identical &= firstRun[name].AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(fixture.Out, name)));
+        }
+
+        Check(identical, "two runs are byte-identical: the envelope and all six files (no clock, no timestamps)");
+
+        bool noHostPath = !fixture.Payload.Contains(fixture.Directory, StringComparison.OrdinalIgnoreCase)
+                          && !fixture.Payload.Contains(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+        foreach (string name in MapsFiles)
+        {
+            if (name.EndsWith(".json", StringComparison.Ordinal) || name.EndsWith(".svg", StringComparison.Ordinal))
+            {
+                string text = File.ReadAllText(Path.Combine(fixture.Out, name));
+                noHostPath &= !text.Contains(fixture.Directory, StringComparison.OrdinalIgnoreCase)
+                              && !text.Contains(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        Check(noHostPath, "no host path in the envelope, the layout JSONs or the SVGs");
+
+        Console.WriteLine();
+        Console.WriteLine("10. the refusals — a missing or wrong image, a truncated PNG, a bad exit, a screen that does not place, an indexed PNG, a missing key or option");
+
+        string refusals = Path.Combine(root, "maps-refusals");
+
+        // a missing screen image: map_03.png absent (screens 0–2 only) — refused by name, and no file
+        // of level 0 lands in the out directory (every level is composed before anything is written)
+        string missingImage = Path.Combine(refusals, "missing-image");
+        Directory.CreateDirectory(Path.Combine(missingImage, "out"));
+        File.WriteAllText(Path.Combine(missingImage, "levels.json"), MapsSceneText, utf8);
+        WriteMapsImages(Path.Combine(missingImage, "img"), 3);
+        string missingImagePayload = RunCli(["guide", "maps", Path.Combine(missingImage, "levels.json"), "--images", Path.Combine(missingImage, "img"), "--out", Path.Combine(missingImage, "out")], out int missingImageExit);
+        Check(missingImageExit == 1
+              && missingImagePayload.Contains("\"ok\":false", StringComparison.Ordinal)
+              && missingImagePayload.Contains("map_03.png", StringComparison.Ordinal)
+              && Directory.GetFiles(Path.Combine(missingImage, "out")).Length == 0,
+            "a missing screen image is refused by name (map_03.png), exit 1, and no level's file is written",
+            missingImagePayload);
+
+        Refuse(refusals, utf8, "wrong-size", "wrong-size", "map_00.png is 256 × 16 where screen 0 needs 256 × 32",
+            setup => File.WriteAllBytes(Path.Combine(setup, "img", "map_00.png"), SolidScreen(0x11, 0x22, 0x33, 256, 16).ToPng()),
+            check => check.Contains("256 × 16", StringComparison.Ordinal) && check.Contains("needs 256 × 32", StringComparison.Ordinal));
+
+        Refuse(refusals, utf8, "truncated", "truncated", "a screen image cut in half is not a PNG",
+            setup =>
+            {
+                string path = Path.Combine(setup, "img", "map_01.png");
+                byte[] bytes = File.ReadAllBytes(path);
+                File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+            },
+            check => check.Contains("map_01.png", StringComparison.Ordinal));
+
+        Refuse(refusals, utf8, "outside", "outside", "an exit to a screen outside the level's range",
+            setup => File.WriteAllText(Path.Combine(setup, "levels.json"),
+                MapsSceneText.Replace("\"screen\": 0, \"side\": \"right\", \"x\": 2, \"y_px\": 16, \"next\": 1, \"entry_x\": 1",
+                    "\"screen\": 0, \"side\": \"right\", \"x\": 2, \"y_px\": 16, \"next\": 4, \"entry_x\": 1", StringComparison.Ordinal), utf8),
+            check => check.Contains("leads to screen 4", StringComparison.Ordinal) && check.Contains("outside the level's screens 0..2", StringComparison.Ordinal));
+
+        Refuse(refusals, utf8, "unplaced", "unplaced", "a screen the exits never reach",
+            setup => File.WriteAllText(Path.Combine(setup, "levels.json"),
+                MapsSceneText.Replace("    { \"screen\": 1, \"side\": \"right\", \"x\": 3, \"y_px\": 24, \"next\": 2, \"entry_x\": 1 },\n", string.Empty, StringComparison.Ordinal), utf8),
+            check => check.Contains("screen 2 does not place", StringComparison.Ordinal));
+
+        Refuse(refusals, utf8, "indexed", "indexed", "an indexed RGBA PNG where an 8-bit RGB screen image is required",
+            setup => File.WriteAllBytes(Path.Combine(setup, "img", "map_00.png"), Convert.FromBase64String(PngBase64)),
+            check => check.Contains("8-bit RGB", StringComparison.Ordinal));
+
+        string noExitsRoot = Path.Combine(refusals, "no-exits");
+        Directory.CreateDirectory(noExitsRoot);
+        string noExitsScene = Path.Combine(noExitsRoot, "levels.json");
+        File.WriteAllText(noExitsScene, "{\"schema\":\"the-st/fixture/levels/1\",\"screens\":[],\"level_defs\":[]}\n", utf8);
+        string noExitsPayload = RunCli(["guide", "maps", noExitsScene, "--images", fixture.Images, "--out", fixture.Out], out int noExitsExit);
+        string noImagesPayload = RunCli(["guide", "maps", fixture.Scene, "--images", Path.Combine(refusals, "no-such-images"), "--out", fixture.Out], out int noImagesExit);
+        string noOutPayload = RunCli(["guide", "maps", fixture.Scene, "--images", fixture.Images, "--out", Path.Combine(refusals, "no-such-out")], out int noOutExit);
+        string noOptionPayload = RunCli(["guide", "maps", fixture.Scene, "--images", fixture.Images], out int noOptionExit);
+        string badOptionPayload = RunCli(["guide", "maps", fixture.Scene, "--images", fixture.Images, "--out", fixture.Out, "--tangle", "1"], out int badOptionExit);
+        Check(noExitsExit == 1 && noExitsPayload.Contains("levels JSON has no 'exits' key", StringComparison.Ordinal)
+              && noImagesExit == 1 && noImagesPayload.Contains("images directory not found", StringComparison.Ordinal)
+              && noOutExit == 1 && noOutPayload.Contains("output directory not found", StringComparison.Ordinal)
+              && noOptionExit == 1 && noOptionPayload.Contains("needs --images <dir> and --out <dir>", StringComparison.Ordinal)
+              && badOptionExit == 1 && badOptionPayload.Contains("unknown option '--tangle'", StringComparison.Ordinal),
+            "a missing key (exits), a missing images directory, a missing output directory, a missing --out and an unknown option are each refused by name, exit 1",
+            string.Join(" | ", noExitsPayload, noImagesPayload, noOutPayload, noOptionPayload, badOptionPayload));
+    }
+
+    static void Refuse(
+        string refusals,
+        UTF8Encoding utf8,
+        string name,
+        string label,
+        string story,
+        Action<string> setup,
+        Func<string, bool> assert)
+    {
+        string directory = Path.Combine(refusals, name);
+        string images = Path.Combine(directory, "img");
+        string output = Path.Combine(directory, "out");
+        Directory.CreateDirectory(output);
+        WriteMapsImages(images, MapsScreenColours.Length);
+        string scene = Path.Combine(directory, "levels.json");
+        File.WriteAllText(scene, MapsSceneText, utf8);
+        setup(directory);
+        string payload = RunCli(["guide", "maps", scene, "--images", images, "--out", output], out int exitCode);
+        Check(exitCode == 1
+              && payload.Contains("\"ok\":false", StringComparison.Ordinal)
+              && assert(payload)
+              && Directory.GetFiles(output).Length == 0,
+            $"{label}: {story} — ok:false, exit 1, no file written",
+            payload);
     }
 }
