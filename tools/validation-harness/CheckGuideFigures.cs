@@ -209,6 +209,11 @@ The machine, in one picture.
 | Exit | 10 | 0x02 | 2 | x | the position |
 | Exit | 10 | 0x04 | 4 | next | the screen |
 | Exit | 10 | 0x08 | 2 | entry_x | where you come in |
+| SpawnRecord | 6 | 0x00 | 2 | world_x | the column in the level |
+| SpawnRecord | 6 | 0x02 | 1 | type | which object to create |
+| SpawnRecord | 6 | 0x03 | 1 | flags | what it reacts to |
+| SpawnRecord | 6 | 0x04 | 1 | pos_x | the column inside the screen |
+| SpawnRecord | 6 | 0x05 | 1 | pos_y | the fine position |
 ```
 
 ```figure
@@ -336,6 +341,12 @@ The intro, and the chapter with [the figures](01-figures.md).
         return match.Success ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : double.NaN;
     }
 
+    static double TextX(string svg, string text)
+    {
+        Match match = Regex.Match(svg, "<text x=\"([0-9.]+)\" y=\"[0-9.]+\"[^>]*>" + Regex.Escape(FigureEsc(text)) + "</text>", RegexOptions.CultureInvariant);
+        return match.Success ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : double.NaN;
+    }
+
     // =========================================================================================
     // 1. the build
     // =========================================================================================
@@ -423,12 +434,21 @@ The intro, and the chapter with [the figures](01-figures.md).
             "bands: 3 band bars to scale over the address axis, a $010000 ruler, the labels, the hex ranges and the title");
 
         string records = figures[4];
-        Check(Count(records, "fill=\"#dfe8f2\"") + Count(records, "fill=\"#c6d7e8\"") == 4
+        Check(Count(records, "fill=\"#dfe8f2\"") + Count(records, "fill=\"#c6d7e8\"") == 9
               && HasText(records, "Exit") && HasText(records, "10 B")
-              && HasText(records, "+00") && HasText(records, "+09") && !HasText(records, "+0A")
-              && HasText(records, "+0x00") && HasText(records, "+0x02") && HasText(records, "+0x04") && HasText(records, "+0x08")
-              && HasText(records, "side") && HasText(records, "entry_x") && HasText(records, "where you come in"),
-            "records: one bar of 4 field cells to scale (Exit, 10 B), a byte ruler +00..+09, the field table at +0x00..+0x08");
+              && HasText(records, "SpawnRecord") && HasText(records, "6 B")
+              && HasText(records, "+00") && HasText(records, "+09") && HasText(records, "+05") && !HasText(records, "+0A")
+              && HasText(records, "+0x00") && HasText(records, "+0x02") && HasText(records, "+0x03") && HasText(records, "+0x04")
+              && HasText(records, "+0x08") && HasText(records, "+0x05")
+              && HasText(records, "side") && HasText(records, "entry_x") && HasText(records, "where you come in")
+              && HasText(records, "world_x") && HasText(records, "pos_y"),
+            "records: two bars to scale (Exit, 10 B — 4 field cells; SpawnRecord, 6 B — 5 field cells), their byte rulers +00..+09 and +00..+05, the field tables at their offsets");
+        Check(TextX(records, "SpawnRecord") == 24
+              && TextX(records, "10 B") == 624 && TextX(records, "6 B") == 624
+              && Count(records, "text-anchor=\"end\"") == 2
+              && !records.Contains("x=\"121.6\"", StringComparison.Ordinal),
+            "records header: the byte total is right-aligned at the bar's end (x 624, text-anchor end), clear of a long name — no width estimate beside the name (#650)",
+            string.Format(CultureInfo.InvariantCulture, "name x {0:0.#}, totals x {1:0.#} and {2:0.#}", TextX(records, "SpawnRecord"), TextX(records, "10 B"), TextX(records, "6 B")));
 
         string bits = figures[5];
         Check(Count(bits, "stroke=\"#999999\"") == 22
