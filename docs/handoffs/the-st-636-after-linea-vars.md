@@ -11,7 +11,8 @@ of the brief). Commits: `998bc8c4` (the generator, the table, the emitter, the r
 artifact, README, csproj comment), `9b324ddc` (the checks and the `validate.sh` comment),
 `b461fe32` (the design, the guide, the schemas, the skill), `c0daa0af` (merge of `origin/main`
 `6ce45bf7`, the #571 brief, docs-only), then this docs commit. `origin/main` moved once while
-this session worked (docs-only; sources unchanged above `68b71671`). PR #643.
+this session worked (docs-only; sources unchanged above `68b71671`). PR #643, merged on `main`
+as **`d4bb002f08ec6bd07cc6f35c1ecfa69456217dbd`**.
 
 ## Commits
 
