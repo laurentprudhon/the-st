@@ -1,7 +1,7 @@
 # #574 — chapters 8–9: the after-record
 
-> **Landed 2026-12-27** on `the-st` `origin/main` `56dcb999` (the worktree was cut on `5a800f0f`;
-> #573's and #575's docs commits landed above it in the same window, sources unchanged). The brief
+> **Landed 2026-12-27** on `the-st` `origin/main` `64cd90de` (the worktree was cut on `5a800f0f`;
+> #572's, #573's and #575's docs commits landed above it in the same window, sources unchanged). The brief
 > had been written on `13fda083`; #565 the guide builder and #571 the figure kit had landed, so
 > §0's precondition passed. #575, #573 and #572 landed on `the-st-software` `main` mid-sitting and
 > the branch was rebased on each in turn — its final base is `0e3ca5b`. The guide work is
@@ -71,6 +71,8 @@ accepts `0 ≤ (y >> 3) + scroll_x − exit->x ≤ 2` (never above the entry's r
 - **Ticket #650 filed** — *guide figure kit: a records header's name collides with its byte
   total for long record names*: `SpawnRecord` (11 chars) overlaps its `6 B` total in the kit's
   `GuideFigureSpans.cs` header (`Name.Length * 7.6`), a the-st tooling fix, not the guide's.
+- **#572's docs sitting landed** (`bfc38ff4`/`64cd90de`) in the same window; its brief is a
+  closing state now.
 - **The sibling chapter's two defects** (`06-boot-and-screens.md` ±2 rows and `mission text
   length`) were corrected by #573 on `main` in the same window (now lines 219 and 330 of that
   chapter); nothing was edited here and nothing is left to file.
@@ -126,5 +128,3 @@ and `banned-tokens.txt` untouched. No machine gate was run (guide and docs only)
 - **#562** (B2, the sound players), **#576** (E1, the v2 excerpts, blocked by #562), **#577**
   (E2, the closing sweep).
 - **#650** — the figure kit's records header overlap (the-st tooling).
-- **#572's docs sitting** — its guide work landed in `0e3ca5b`; its brief on `main` still reads
-  as a program.

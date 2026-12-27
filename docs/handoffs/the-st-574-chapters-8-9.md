@@ -1,9 +1,9 @@
 # #574 — chapters 8–9: closing state (executed and landed)
 
-> **Executed and closed 2026-12-27** on `the-st` `origin/main` `56dcb999` (the brief had been
+> **Executed and closed 2026-12-27** on `the-st` `origin/main` `64cd90de` (the brief had been
 > written on `13fda083`; #565 the guide builder and #571 the figure kit landed in between, so
 > §0's precondition passed; #575, #573 and #572 landed on the guide's `main` mid-sitting and the
-> branch was rebased on each — final base `0e3ca5b`). The guide work is `the-st-software`
+> branch was rebased on each — final base `0e3ca5b`; their docs commits landed too). The guide work is `the-st-software`
 > commit `9c6a928` (branch `574-chapters-8-9`), PR **#31** merged as **`f539092`**
 > (`Merge #574: Chapters 8–9: the levels and the cast, with diagrams and overlay links`); the
 > merged `main` is `f539092` and equals `9c6a928`'s tree. Ticket **#574** (map #549, handle D6)
@@ -20,9 +20,8 @@
 
 ## Next ticket
 
-The chapter layer is finished: **#572** (guide work in `0e3ca5b`; its docs sitting still to
-rewrite its brief), **#573** (`772ebce`, follow-up `cfc5b00`), **#575** (`97c41c6`) and
-**#574** (`f539092`). The next takeable map row is **#566 (C4, interactive maps)** — it was
+The chapter layer is finished and documented: **#572** (`0e3ca5b`, docs `bfc38ff4`/`64cd90de`),
+**#573** (`772ebce`, follow-up `cfc5b00`), **#575** (`97c41c6`) and **#574** (`f539092`). The next takeable map row is **#566 (C4, interactive maps)** — it was
 blocked by #574 and its anchor is left in chapter 8; then **#567** (C5, overlays), **#568**
 (C6, GIFs) and **#570** (D2, external art), then **#562** (B2, the sound players), **#576**
 (E1, the v2 excerpts — still blocked by #562) and **#577** (E2, the closing sweep).
@@ -80,7 +79,5 @@ What this sitting settles for them:
   blocked by #562), **#577** (E2 closing sweep).
 - **#650** — the figure kit's `records` header overlap for record names longer than ~10
   characters (found in 8·1's `SpawnRecord`; the-st tooling, not the guide).
-- **#572's docs sitting** — its guide work is on `main` (`0e3ca5b`), its brief still reads as
-  a program.
 - Chapters 8 and 9 carry no `(measured)` sentence and none was added: no run was taken in this
   sitting.
