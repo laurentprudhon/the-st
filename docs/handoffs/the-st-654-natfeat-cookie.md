@@ -1,134 +1,83 @@
-# #654 — `_natfeat_cookie` is a T-spelled data record decoded as a two-statement function
+# #654 — closing state: the NatFeat cookie is a typed record, the census moved, the pins with it
 
-> **Brief for the next sitting.** Written 2026-12-27 on host `7aecd6e9d21c`; every number below was
-> re-taken on `origin/main` `e22d5fc9` (the merge of #622's PR #653; this file lands above it with
-> #622's record and closing brief). Ticket **#654** is open, filed from #622's last sitting — the
-> one record that pass left unnamed because naming it moves the CFG. Its body carries the
-> measurement; the program is here. The #622 pass and the #650 docs are already in.
+> **Executed and closed 2026-12-27** on `the-st` `origin/main` `4d4804de` (the merge of PR **#655**,
+> `Merge #654: EmuTOS reversible C — _natfeat_cookie is a T-spelled data record decoded as a
+> two-statement function`; commits `f037af54` and `ad5561c0`). This file was the brief for #654 and
+> is now the closing state. The record is `the-st-654-after-natfeat-cookie.md`. **#654 is done.**
+>
+> **In one paragraph.** `etos256uk.sym` spells `_natfeat_cookie` `T` at `0x00E0A552`, so the
+> symbol-seeded decompile emitted a two-statement function from the 12 bytes `bios/natfeat.S:73-76`
+> defines. `EmutosRomData` now carries `struct NatFeatCookie` (`bios/natfeat.h:16`: `u32 magic`,
+> `u32 nfID`, `u32 nfCall`; 12 bytes, the fourth ROM struct beside `FontHead`/`KeyTbl`/`Command`)
+> and one object `_natfeat_cookie @ 0x00E0A552` replacing the two `u32` pieces (#622's
+> `natfeat_cookie_nfID`/`natfeat_cookie_nfCall`); the address in `Objects` makes `IsDataSymbol`
+> true, so the `T` row stops seeding code. The decompiler's census moved: 54 521 → 54 519
+> instructions (tier 1 25 594 → 25 592, tier 2 28 442, tier 3 485), 54 171 → 54 169 statements,
+> 1 283 → 1 282 functions, code 177 918 → 177 914, data 84 226 → 84 230, unknown 82 962 → 82 966.
+> The placed data is 485 pieces over 84 230 bytes = 53 named (10 763 B) + 432 `d_` views
+> (73 467 B), 0 overlap, 0 gap. The 17 statements that read the cookie's words spell the raw
+> address (`*(u32*)0x00E0A55A`), their `uses(...)` clauses drop the two pointer names, and
+> `pea(_natfeat_cookie)` names the struct declaration. Artifact 3 973 004 B (sha256 `623711c6…`),
+> gzip 836 701 B (sha256 `48c9918d…`); `compile --verify` `equal: true`; `cfg` on the ROM unmoved;
+> legacy `--notation old` census unmoved.
 
 ## Next ticket
 
-**#654 — `_natfeat_cookie` (0x00E0A552): one 12-byte record, its T row decoded as code.** The
-`.sym` spells `_natfeat_cookie` `T`; the decompiler seeds it as code and emits two statements from
-the 12 bytes `bios/natfeat.S:73-76` defines (magic `0x20021021`, `nfID`, `nfCall`). Naming the
-record is one more `EmutosRomData` object of the #602 kind (`IsDataSymbol` stops the seed) and
-moves the CFG census — the only reason #622 item 5 did not do it.
+**#620 — a struct field plus a constant in an address term.** Its brief is
+`the-st-620-field-plus-constant.md` (written by this sitting). The premise is re-proved on
+`4d4804de`: with one line of a scratch copy of the `the-st-software` body project changed to
+`d4 = *(u8*)(entity_array[1].y + 1);`, `analysis-cli compile --verify` answers
+`statements.c:3296: unsupported term in an address expression`; the unmodified copy is
+`equal: true`. The flat literal `*(u8*)0x0003C341` (the low byte of `Entity.y`) stands at six
+statements in `player_update_handler`.
 
-## 0. the one thing first
+The parallel alternatives are unchanged: the guide track in `the-st-software` — **#566**
+(interactive maps, follows #574), then #567, #568, #570, #562, #576, #577 — and **#475** (this
+repo's `book/`: 5 stale bus sentences, docs-only). The Reverse-C notation tickets
+**#595/#612/#616/#597** are filed without briefs.
 
-```sh
-export TMPDIR=/opt/data/cache/scratch-654; mkdir -p "$TMPDIR"
-export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH \
-       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-git -C /opt/data/the-st fetch -q origin
-git -C /opt/data/the-st worktree add -b 654-natfeat-cookie /opt/data/the-st-wt/654-natfeat-cookie origin/main
-cd /opt/data/the-st-wt/654-natfeat-cookie
-ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
-bash scripts/fetch-m68000-microcode.sh | tail -1     # pin 26f21525 … -> research/vendor/m68000 (none of the readings below reads it)
-dotnet build TheST.sln -c Debug -v q -nologo | tail -3          # Build succeeded.
-dotnet build tools/validation-harness/validation-harness.csproj -c Debug -v q -nologo | tail -2  # 0 Error(s)
-H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-python3 scripts/census-emutos-unknown.py | tail -1         # residue census PASS
-for c in check-machine-vocabulary check-emutos-reversible check-emutos-step; do
-    printf '%-26s %s ok\n' "$c" "$($H $c | grep -cE '^ *ok ' || true)"
-done                                                       # 21 / 18 / 18 ok
-python3 scripts/check-emutos-continuations.py | tail -1    # continuations PASS
-grep -o 'u8 _natfeat_cookie() @ 0x00E0A552' roms/emutos-1.4/etos256uk-reversec/project.json | head -1
-# u8 _natfeat_cookie() @ 0x00E0A552  — the bogus function this ticket removes
-```
+## 1. what the tree hands you (re-taken on `4d4804de`)
 
-## 1. what the tree hands you (readings on `e22d5fc9`)
-
-- `.sym`: `0x00e0a552 T _natfeat_cookie` (one `T` row in the image at a data address; the four
-  `#602` data symbols are already in `EmutosRomData.IsDataSymbol`: `_fnt_st_6x6` 0x00E149C0,
-  `_fnt_st_8x8` 0x00E14E9C, `_fnt_st_8x16` 0x00E156F8, `_version` 0x00E16754).
-- image `0x00E0A552`: `20 02 10 21` (magic), then `00E0A55E` and `00E0A562` — the two stubs
-  `73 00 4e 75` and `73 01 4e 75` (`nfID` / `nfCall`, `bios/natfeat.S:78-85`).
-- statements today: `u8 _natfeat_cookie() @ 0x00E0A552 { d0 = d2l; … }` (two statements); the two
-  pointer words are already named by #622 item 5: `u32 natfeat_cookie_nfID @ 0x00E0A556;` and
-  `u32 natfeat_cookie_nfCall @ 0x00E0A55A;` (the only use site: `u32 _natfeats_inquire()
-  uses(_get_xhdi_nfid, natfeat_cookie_nfCall)`).
-- source: `bios/natfeat.h:16-22` `typedef struct { long magic; long (* nfID)(const char *); long
-  (* nfCall)(long ID, ...); } NatFeatCookie;` (12 bytes); `bios/natfeat.S:73-76` `_natfeat_cookie:`
-  `.dc.l 0x20021021 / nfID / nfCall`.
-- #622 item 5's pins that will move: `scripts/census-emutos-unknown.py`'s `PINNED` (`census`,
-  `pieces`, `classes`, `labeled`, `named` — the `named data (natfeat)` check expects
-  `natfeatWords 2`); `CheckEmutosReversible.cs` (shipped artifact sizes/shas, statement count);
-  `CheckMachineVocabulary.cs` (piece counts 486/54/10 759 + 432/73 467 and the named declaration
-  strings); `README.md`; design; guide ch11/ch12; schema 21.
-- `src/TheST.Machine` untouched: tooling-only, `scripts/validate.sh` not run end to end.
-
-## 2. the asks
-
-1. `EmutosRomData`: a 12-byte `struct NatFeatCookie { u32 magic; u32 nfID; u32 nfCall; }` (text
-   beside `FontHead`/`KeyTbl`/`Command`, size added to `Structs`), one object `(0x00E0A552, 12,
-   "_natfeat_cookie", "struct NatFeatCookie", ReverseCType.StructOf("NatFeatCookie"), 0, "…")`
-   replacing `natfeat_cookie_nfID`/`natfeat_cookie_nfCall`; the address in `Objects` makes
-   `IsDataSymbol` true so the `T` row stops seeding code. Keep the source comment (`bios/natfeat.S:73-76`,
-   `bios/natfeat.h:16`).
-2. Re-run `scripts/census-emutos-unknown.py --no-pin` (and `check-emutos-reversible`'s own output)
-   **before** editing pins: the seed change removes 1 function, 2 statements, 2 instructions and
-   turns those bytes into data — measure the real deltas (`functions` 1 283 → 1 282, `statements`
-   54 171 → 54 169 expected; `unknownBytes` and `dataBytes` move; piece census 486 → 485 if the
-   struct replaces 3 pieces — it replaces the two u32s and the 2 bytes of the bogus function's
-   own decode; **take the numbers from the run**).
-3. Update the census script's `verify_named_data` natfeat check (magic `0x20021021` at +0 and the
-   two stub pointers at +4/+8 — one struct, not two words) and its `PINNED` dict.
-4. Regenerate with `scripts/build-emutos-reversec.sh`, twice (`sha256sum` equal);
-   `compile --verify` `equal: true`; move every pin above in the same commit series.
-5. `check-reversec`, `check-emutos-reversible`, `check-emutos-step`, `check-machine-vocabulary`,
-   `check-lowering-table`, `check-citations`, `check-st-calls`, `check-emutos-continuations.py`,
-   `census-emutos-unknown.py`, `check-layers.sh` green; Debug + Release build 0 errors.
-
-Witnesses: `_natfeat_cookie()` absent from the statements and `struct NatFeatCookie _natfeat_cookie
-@ 0x00E0A552;` present in the declarations; the census script PASS with its pins moved (the
-natfeat struct re-read from the image: magic and the two stub pointers); `_natfeats_inquire()`
-still spells its use (`uses(_get_xhdi_nfid, _natfeat_cookie)` — the struct name, or the statement
-rewrites to a cast if it reads a field; record which form the emitter chose).
-
-## 3. the bar (on `e22d5fc9`, before the change)
-
-| witness | expected |
+| bullet | the tree today |
 |---|---|
-| `cfg` on the ROM | coverage 177 948 / 1 262 / 82 934, 439 ranges, 1 287 functions; reasons 252 / 149 / 38 |
-| `project.json` census | 54 521 / 54 171 / 1 283; code 177 918, data 84 226, unknown 82 962 |
-| piece census | 486 pieces, 84 226 B, 0 overlap, 0 gap; 54 named (10 759 B) + 432 `d_` views (73 467 B) |
-| artifact | `project.json` 3 973 319 B `10fdda77…`; `.gz` 836 683 B `7b7d3ec1…`; rebuild twice identical |
-| `compile --verify` | `equal: true` |
-| `check-reversec` / `check-emutos-reversible` / `check-emutos-step` | 155 / 18 / 18 `ok` |
-| `check-machine-vocabulary` / `check-lowering-table` / `check-citations` / `check-st-calls` | 21 / 17 / 15 / 48 `ok` |
-| `check-emutos-continuations.py` / `census-emutos-unknown.py` / `check-layers.sh` | PASS / PASS / PASS |
+| the NatFeat cookie | `struct NatFeatCookie _natfeat_cookie @ 0x00E0A552;` in the declarations (`u32 magic; u32 nfID; u32 nfCall`, 12 bytes, `bios/natfeat.h:16`); `u8 _natfeat_cookie()` gone; `EmutosRomData.Objects` carries the object, `Structs` has `(NatFeatCookie, 12)`, `NatFeatCookieStructText` is appended with the other ROM structs |
+| the cookie's readers | 17 statements spell the raw address (`*(u32*)0x00E0A556` ×6 in `_natfeat_init`, `*(u32*)0x00E0A55A` ×11 across the `_nf*` helpers and `_disk_*`); `_fill_cookie_jar` has `pea(_natfeat_cookie)` and `uses(…, _natfeat_cookie, …)`; no `uses(...)` clause names `natfeat_cookie_nfID`/`nfCall` |
+| decompiler census | 54 519 instructions (tier 1 25 592, tier 2 28 442, tier 3 485), 54 169 statements, 1 282 functions, code 177 914, data 84 230, unknown 82 966; symbols 1 019 / 1 199 |
+| `cfg` on the ROM | 177 948 / 1 262 / 82 934, 439 ranges, 1 287 functions, reasons 252 / 149 / 38 (unmoved: the `cfg` verb seeds every `T` row) |
+| legacy `--notation old` census | 54 528 / 54 178 / 1 287, 84 198 data, unknown 82 934 — unmoved (`romData` is V2-only) |
+| piece census | 485 pieces, 84 230 B, 0 overlap, 0 gap; 53 named (10 763 B) + 432 `d_` views (73 467 B) |
+| view classes (predicates in the script) | other 297 / 69 450 B; printable 82 / 3 908 B; zero 53 / 109 B; pointer table 0 |
+| labels | 5 298 definitions, 5 310 names, 0 at a `.sym` address — stay generated |
+| the 32-byte instrument delta | `cfg` 82 934 vs decompile 82 966: the five `T`-spelled data records the decompiler skips (three font headers, `_version`, `_natfeat_cookie`) |
+| artifact | `project.json` 3 973 004 B sha256 `623711c656066ff42a0a8c471295b44b53fc8d32e5425ec3eb926b49ab158d09`; `.gz` 836 701 B sha256 `48c9918ddbede64fd59c7f80569f88c1c246d09dd27b819f8bf1f36514124a20`; rebuild twice byte-identical; `compile --verify` `equal: true` |
+| witnesses on `ad5561c0` (identical tree to the merge) | `check-reversec` 155, `check-emutos-reversible` 18, `check-emutos-step` 18, `check-machine-vocabulary` 21, `check-lowering-table` 17, `check-citations` 15, `check-st-calls` 48; guide citations row 14 files / 228 address tokens / 58 mentions / 0 unresolved; `check-emutos-continuations.py` PASS; `census-emutos-unknown.py` PASS; `check-layers.sh` PASS; Debug and Release build 0 errors; `src/TheST.Machine` untouched; `scripts/validate.sh` not run end to end (tooling-only) |
+| the guide and the design | ch1's census line, ch11's last paragraph and figure 11.1's caption, ch12's typed-data and unknown-bytes bullets, schemas 21 and 22 (artifact sizes, statement/function counts); design's `#654` paragraph, the examples' tree line, worked split 3, the check table's three rows, the derived paragraph and artifact sizes |
 
-After the change this table moves only where the seed change reaches it: quote each moved number
-from its own run.
+**What #654 settles for the next sittings.**
 
-## 4. traps
+- **A new ROM struct type must be added to two dictionaries**: `EmutosRomData.Structs`,
+  `scripts/census-emutos-unknown.py`'s `STRUCT_SIZES` and `tools/validation-harness/CheckMachineVocabulary.cs`'s
+  `dataSizes` — each silently skips a struct it does not know (without it the census read 484
+  pieces / 84 218 B, the harness row 484 / 52 / 10 751 B).
+- **A `T` row at a data address is a seed**: the fix is the `EmutosRomData.Objects` entry, never
+  a statement edit or a `.sym` filter; the legacy `--notation old` census stays frozen.
+- **The emitter has no field access into a typed ROM object**: an access inside a declared struct
+  spells the raw absolute address (`*(u32*)0x00E0A55A`), not a member.
+- **Schema 22 and ch1 carried stale pre-#622 counts** and were corrected here — a figure's
+  numbers are worth grepping when the artifact moves.
 
-1. **A `T` row at a data address is a seed**: the fix is the `EmutosRomData.Objects` entry (its
-   address joins `IsDataSymbol`), not a statement edit and not a `.sym` filter.
-2. **The piece partition must place the struct before the two old u32s are gone**: remove
-   `natfeat_cookie_nfID`/`natfeat_cookie_nfCall` from `Objects` in the same edit, or the
-   partition reports an extent overlap (the compiler refuses overlapping placements).
-3. **The census script's `STRUCT_SIZES`** needs `NatFeatCookie: 12` — the piece census silently
-   drops a struct type it does not know (it read 485 / 83 786 instead of 486 / 84 226 when
-   `Command` was missing).
-4. **Move the legacy `--notation old` pins only if they move**: the old emitter's census is its
-   own (54 528 / 54 178 / 1 287, `unknownBytes` 82 934) and `EmutosRomData.IsDataSymbol` is read
-   by both emitter paths — check what the plain/legacy rows read before assuming; `check-emutos-reversible`
-   pins them.
-5. **The `uses(...)` clause follows the declaration name**: `_natfeats_inquire()` reads the third
-   word of the record; after the merge it spells the struct's name (or the bytes at the name's
-   address); look at what the emitter writes and pin that spelling in `check-machine-vocabulary`.
+## 2. residue (not #654's)
 
-## 5. reading list
-
-- Ticket **#654** (its body is the measurement); `the-st-622-after-unknown-data.md` (the record
-  that found it) and `the-st-622-emutos-residue.md` (the closing state).
-- `src/TheST.Emulator/Analysis/ReverseC/EmutosRomData.cs` (the #602 data symbols and #622's
-  objects), `Decompiler.cs` `DecompileRom` (`IsDataSymbol`), `Decompiler.V2.cs` `BuildProjectV2`.
-- `roms/emutos-1.4/src/bios/natfeat.S` (`_natfeat_cookie:`, `nfID`, `nfCall`), `bios/natfeat.h`
-  (`NatFeatCookie`).
-- `scripts/census-emutos-unknown.py` (`PINNED`, `verify_named_data`), `scripts/build-emutos-reversec.sh`,
-  `tools/validation-harness/CheckEmutosReversible.cs` (`Shipping`), `CheckMachineVocabulary.cs`
-  (the #622 item 5 row), `roms/emutos-1.4/etos256uk-reversec/README.md`, guide ch11/ch12, schema 21.
+- **#620** — a struct field plus a constant in an address term (`*(u8*)(entity_array[1].y + 1)`
+  refused); the brief is `the-st-620-field-plus-constant.md`.
+- **#595** — the v2 emitter does not emit register-alias locals (`@ dN`) for single-width
+  registers; **#612** — three spellings naming a data symbol in a value/address position (pointer
+  store value, `cmpa` bound, `lea` destination); **#616** — a second label in one function cannot
+  carry a store row; **#597** — a hex literal ending in a lowercase `b` is read as a typed byte
+  literal (Rick `rickprg` no longer round-trips).
+- **#475** — this repo's `book/`: 5 stale bus sentences (docs-only).
+- The guide track in `the-st-software`: **#566**, #567, #568, #570, #562, #576, #577.
+- The residue #622 item 5 named and no source names: the generated `.rsc` blocks (`desk_rsc.o`,
+  `gem_rsc.o`), the unreached code (`nova.o`, `vdi_gdp.o`, the printer/serial/SCC/MIDI paths), the
+  196 unmatched printable runs, and the 1 751 in-image longwords in unknown ranges (a measurement
+  for the owner's Q3 decision; no seed pass has been taken from them).
