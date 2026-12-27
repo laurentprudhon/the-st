@@ -265,6 +265,14 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the moved tip and those numbers, amend the unpushed record commit and push `HEAD:main`. The proof taken on
   the merge commit is then a number about a tree that is no longer the tip.
 
+- **The post-merge docs follow-up is rebased onto the merged tip, never committed on the branch's own
+  merge.** After the landing local HEAD is the branch (its `--no-ff origin/main` merge, or the pre-merge
+  tip if you pushed `HEAD:main` with nothing inbound), not the merged `origin/main` — a follow-up
+  committed there pushes non-fast-forward (`hint: Updates were rejected`). `git fetch && git rebase
+  origin/main`, then `git push origin HEAD:main` and the ticket branch at that same sha. Quote the
+  merged tip's `git ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum` beside main-before-merge's:
+  equal means the landing moved no source even when the merge brought a sibling's source commits in;
+  the docs commit's own hash belongs to its base, not to the merged tree.
 - **An owner's ruling on a question a landed ticket left open is a follow-up landing, not an edit of the merged
   history.** Cut a new branch from `origin/main`, land the default/behaviour change with its witness (the default
   and its off-switch exercised both ways: API parameter and CLI flag), update the docs the ruling touches (design
@@ -377,6 +385,11 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the merge lands it on `main`, and the live copy at `/opt/data/skills/<name>/` still carries the old
   text until someone re-mirrors it: the next session reads the profile copy, so the mirror runs in the
   same sitting as the edit (both files, one docs commit), not after the merge.
+- **The profile copy of a skill can be AHEAD of the repo's `.hermes/skills/`.** Run `diff -rq` both ways
+  before a mirror: a curator edit or a sibling's profile-only sync can leave `/opt/data/skills/<name>`
+  holding text the repo never got, and a repo→profile copy alone does not bring it back — the mirror
+  then commits the stale repo copy and the newer rules are lost from the tree. Copy the newer profile
+  files back into `.hermes/skills` in the same docs commit and say in the record which files came back.
 - **A `git reset --hard origin/main` in the ticket worktree reverts the mirrored `.hermes/skills` edits.**
   Only the *untracked* mirror files survive (a new `references/*.md`), while the edits to tracked
   `SKILL.md` and reference files go back to the old tip — so when `origin/main` moved mid-sitting and

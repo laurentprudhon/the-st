@@ -10,21 +10,22 @@ the game body's project at scale and the naming pass. The records with the full 
 
 - Repository: `design/game-revival.md` (pipeline, campaign map, missing-tooling register), this
   skill, `docs/handoffs/` (records and briefs).
-- Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/`
+- Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/` — the session store
+  (`store/analyses/05a43357dff2f9ab.json`) and the ledgers stay here; the projects and the guide
+  live in `the-st-software` (`revivals/rick-dangerous/project/{body,unpacked,rickdat,rickprg}` and
+  `revivals/rick-dangerous/guide/`, S8). The analysis workspace keeps its historic working dirs:
   - `project/disks/`, `work/*/disks/` — the owner's image copy, inside each `init`'d project
     (`project/disks/05a43357dff2f9ab.st`); there is no top-level `disks/` (S7);
   - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, `s3-assets.md`,
     `s4-inputs.md`, `s5-rebuild.md`, `s6-*.json`, the CLI answers (`verify-*.json`, `s2-*.json`,
-    `s3-*.json`, `session-*.json`, `s5-*`), the session store document;
-  - `guide/` — S6's mechanics guide (11 markdown files + `rick-dangerous-guide.html`);
-  - `project/` — the #431 `RICK.PRG` reversible-C project;
+    `s3-*.json`, `session-*.json`, `s5-*`), `s8-guide-citations.txt`;
   - `work/` — S1: `files/` (extracted), `depack-rick.py`, `rick-unpacked.prg`,
     `unpacked-project/` (the unpacked bootstrap project), `rickdat-project/` (packed `RICK.DAT`
-    round trip), `probe/` (1 MiB RAM dumps), `loader/` (the loader decompile JSON); S2:
-    `body-015C5A.bin` (the 226 120-byte block at file offset 0x486 of `rick-unpacked.prg`),
-    `body-seeds3.sym` (31 `T` seeds), `body-project/` (the body's reversible-C project); S3:
-    `body-project/assets/` (`screens/` — the four PNG round trips, `sound/` — the 8 070-byte engine
-    and the wrapped SNDH, `raw/` — the raw slices with their sha256s).
+    round trip), `probe/` (1 MiB RAM dumps), `loader/` (the loader decompile JSON),
+    `sound-record/` (the emulator's own WAV capture); S2: `body-015C5A.bin` (the 226 120-byte block
+    at file offset 0x486 of `rick-unpacked.prg`), `body-seeds3.sym` (31 `T` seeds), `body-project/`
+    (the body's reversible-C project, moved to the-st-software); S3: the raw slices with their
+    sha256s.
 - Analysis CLI: `tools/analysis-cli/bin/Release/net11.0/analysis-cli` (build it; the harness checks
   are `tools/validation-harness/...` and need an explicit
   `dotnet build tools/validation-harness/validation-harness.csproj -c Debug`).
@@ -237,9 +238,18 @@ grep -E 'type_frame|type_bytes|frames_to_desktop' boot-type/run.state
 # frames_to_desktop=never, type_frame=never, type_bytes=0 — --type is gated on the desktop.
 ```
 
-**The missing instrument (#490)**: no CLI verb injects into a floppy boot. S4 measured with a
-scratch driver outside the-st (`work/s4-injector/s4inject.csproj` + `Program.cs`, referencing the
-worktree's `TheST.Emulator`):
+**The instrument (landed #490, with #519's conditions)**: S4 measured with a scratch driver outside
+the-st (`work/s4-injector/s4inject.csproj` + `Program.cs`, referencing the worktree's
+`TheST.Emulator`); the tree now carries the same schedule:
+
+```sh
+$CLI keys roms/emutos-1.4/etos256uk.img --floppy 05a43357…st --frames 2400 \
+  --scancode 14:1300:1302 --stick 1:80:1700:1701 --peek 1399:3AE16:4 --expect 3C33A:FF:1 --stop-when 3C33C:FF:3
+```
+
+`--scancode MAKE:DOWN:UP` and `--stick PORT:LEVELS:DOWN:UP` post the raw schedule on the frame
+clock; `--expect`/`--stop-when ADDR:MASK:VALUE`, `--stop-when-pc LO:HI`, `--peek FRAME:ADDR:LEN`
+and `--peek-diff <file>` watch the frame boundary. The scratch driver's recipe, kept for the record:
 
 - `Machine(TheST.Machine.Monitor.Colour)` + `LoadRom(emutos)` + `Disk.Drive(0).Insert(DiskImageLoader.Open(st).Media, 0)` + `Start()`;
 - `MachineDebugger(machine.Engine, machine.View)` and `RunTo(frame * Ticks.Frame)` one harness
@@ -494,10 +504,37 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
   sha256, so the rebuild needs no packer for byte-identical files. Run `./verify` on a project
   first (`equal: true`) — the rebuild compiles the same C.
 - Guide: S6 wrote the mechanics document cited into the reversible C — see §4.5 for its shape,
-  citation rule, checker, the driver-with-peeks recipe and the store revisions it made; its
-  self-contained HTML edition (`guide/rick-dangerous-guide.html`, embedded asset previews) is
-  built per §4.6. The guide was rewritten for a human reader (#505) — §4.9.
+  citation rule, checker, the driver-with-peeks recipe and the store revisions it made; it lives
+  in `the-st-software` `revivals/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), its
+  citations are graded by the tree's `analysis-cli check-citations`, and its self-contained HTML
+  edition (`guide/rick-dangerous-guide.html`) is the 2026-12-22 build per §4.6 (no builder in the
+  tree yet, #565). The guide was rewritten for a human reader (#505) — §4.9.
 
+
+## 5.1 The v2 migration and the naming passes (#554–#560)
+
+After the store and the guide checks landed, the two shipped projects were migrated to the ruled
+v2 notation (#554 EmuTOS, #555 the four Rick Dangerous projects, #556 the body's shared structs and
+tables) and the body was swept by four naming passes (N1 #557 boot/screens/input/sound, N2 #558
+levels/exits/collision/scroll, N3 #559 the cast, N4 #560 the player/score/lives/high scores). The
+body is now 132 functions, 4 563 statements, its 678-name store, all four `./verify` equal, no
+`field_` placeholder.
+
+- **The migration order**: `decompile --notation v2` (the default since #555), `compile --verify`
+  on the project, then `rename`/`retype` in slices; a legacy project (`--notation old`) is read,
+  never extended. The full v2 syntax is `the-st-disk-analysis/references/reversible-c.md` and
+  `design/analysis-toolchain.md` §5.5.
+- **A naming pass** is `the-st-analysis-toolchain/references/naming-passes.md` — read it before a
+  pass: the function set, the name table with its evidence, the CLI driver log, the scratch probe
+  (`scripts/apply-v2-edits.py`), the store rows corrected in place, the guide sweep and the drift
+  check. The traps index below and that file carry the measured spellings.
+- **The store is a second oracle**: `session --store store --lint` (a copy holding only the
+  analysis documents), 678 names `5a25d38d…` on the #560 tip; `--derive` rows tie a project's body
+  or PRG bytes to the spool's document.
+- **The readings move with every pass**: quote the run's own counts (`check-reversec` 147,
+  `check-citations` 15, `check-lowering-table` 17, `check-assets` 113, `check-sound-record` 33,
+  `check-probe` 49, `check-trace-diff` 34 on the #560 tip, 2026-12-27 — re-build
+  `tools/validation-harness` explicitly before quoting them).
 
 ## 4.9 The guide for a human reader (#505, 2026-12-22)
 
