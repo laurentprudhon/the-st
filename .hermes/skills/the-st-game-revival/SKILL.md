@@ -47,10 +47,12 @@ and brief, and writes down what it measured.
 - **Analysis and instrumentation only.** `src/TheST.Machine` stays untouched
   (`git diff --stat <base> HEAD -- src/TheST.Machine` empty); a machine defect found on the way is
   its own ticket. Analysis-layer code (Emulator/CLI/harness) is only landed by a ticket that owns it.
-- **The owner's images and the derived game code never enter `the-st`.** The project lives outside
-  the repository (`/opt/data/the-st-analysis/rick-dangerous/`: `work/`, `project/`, `analysis/`,
-  `guide/`; the image copy lives in a project's own `disks/` — `project/disks/05a43357dff2f9ab.st`).
-  `the-st` carries the tooling, the process, the records and the briefs.
+- **The owner's images and the derived game code never enter `the-st`.** The projects and the guide
+  live in `the-st-software` (`/opt/data/the-st-software/revivals/rick-dangerous/project/{body,unpacked,rickdat,rickprg}`
+  and `.../guide/`, tracked in that repo, so a migration's before-state is in its git history); the
+  session store and the ledgers stay under `/opt/data/the-st-analysis/` (`store/analyses/<image id>.json`).
+  The image copy lives in a project's own `disks/` — `project/disks/05a43357dff2f9ab.st`. `the-st`
+  carries the tooling, the process, the records and the briefs.
 - **No circumvention.** Copy protection is recorded as a fact, never defeated. Running the title's
   own depacker (the loader the packer put in the file) is the title's own code path — allowed and
   required.
@@ -244,6 +246,7 @@ and brief, and writes down what it measured.
 | `compile --verify` is not a decode witness | a wrong decode can round-trip; compare the decoded text with the RAM dump (0 diffs) | `witnesses.md` |
 | the check counts and the tree move | quote the check's own run (`grep -c '^  ok  '`), never arithmetic; the brief's bar constants may be stale after a landed CPU ticket — re-take on the tip | `witnesses.md` |
 | `verify` needs `ANALYSIS_CLI` | the project's `./verify` execs `analysis-cli` from `PATH` or `ANALYSIS_CLI`; set it to the worktree's Release binary | `process.md` |
+| re-decompiling a project loses the relocation stream | a PRG rebuilt from `manifest.original` without `relocations` decodes the pointer low-words as code and yields a plausible wrong text with no error (`manifest.relocations: []` in the output is the tell); concatenate header+text+data+relocations, or `image` for a ROM | `the-st-analysis-toolchain` |
 | a pointer into the code range is not a function | data tables point at variables and code operand immediates trial-decode to terminators; the trial gate alone accepts zeros/ASCII. Filter candidate storage sites to non-instruction bytes and targets to the code range (`0x367DA..0x3FB72` here), then gate and re-gate against the kept set | `process.md` §4.1 |
 | raw body entry is a symbol seed | `init --rom` records `entry = loadBase` (0x00CB04), not the real entry (0x00CC04); seed the entry and the `0x3C6CC` handler-table pointers plus the four `lea a2`/`jsr (a2)` callbacks as `T` rows, or pointer-table data gets decoded as code | `process.md` §4.1 |
 | rename a `d_` blob only when its extent is the object | the blob at `0xCC0A` is 170 960 B of font plus graphics, not the 8 KB `font_8x8` (256 glyphs × 32 B at `0xCC0A..0xEC0A`, followed by the two 8 KB tilesets `0xEC0A`/`0x10C0A`); renaming is free (verify proves it) but a misleading name sticks | `process.md` §5 |

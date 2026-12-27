@@ -7,10 +7,11 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `b9d35e1bbc00563028f72ceb04dd082728fc819ab7599c1a43bac14e254c9f3c` | 3 907 561 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `72088e9e285aaa0e8ca298c774267f73e47c1e075cded91ec19dfdb743b8a2b0`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 811 222 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `427dc04d7ed7081e224bd2dc7366e7156febe9e3a9e370af3d0d7ea86d9dee71` | 3 932 114 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `ada76bedc9b656613443da714c8061a0447947eb01770c21176d41f4bc544fae`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 818 056 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
+| `guide/` | the EmuTOS book — the machine's silicon, then what the EmuTOS functions do (`guide/README.md`) | — |
 
 ## Provenance and the verified facts
 
@@ -28,13 +29,29 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   function entry or data piece; names that are not C identifiers (object-name markers such as
   `startup.o`) are skipped, and the start-up stub's installed handlers (`0xE00074`, `0xE00088`) are
   recovered from its `move.l #handler,vector` instructions although no symbol names them.
-- Census: 54 528 instructions (tier 1 25 538, tier 2 28 505, tier 3 485: 90 OS-call sugars over
-  440 instructions — the three GEMDOS Super sites now sugars — and 45 machine idioms over 45) in
-  54 178 statements and 1 287 recovered function entries; data 84 198 bytes (the complement of the 177 946 code bytes); 82 934 CFG bytes unknown
+- The machine's vocabulary: the declarations open with the generated machine block — the
+  registers (`d0l`…, `sp`, `sr`), then 14 enums (272 enumerators) generated from the S7 catalogue
+  (`src/TheST.Emulator/Analysis/Annotations/HardwareRegisters.cs`, `VectorTable.cs`): every
+  `HardwareRegisters` row and its 68000 address (`HW_*`), the 16 palette words and 16 blitter
+  halftone words, every interrupt vector slot (`VEC_*`), the PSG register numbers, the 16 MFP
+  sources, the MFP register offsets, and the documented value sets (shifter mode, video sync,
+  MFP timer prescaler, DMA sample rate/mono, ACIA control, GPIP bits, blitter control, MFP VR,
+  trap numbers). The catalogue is the vocabulary — every register row is declared whether or not
+  EmuTOS touches it, so any reversible-C program can write the machine's names.
+- Typed data the ROM carries: `struct FontHead` (EmuTOS's own font header, 90 bytes packed) with
+  the three placed font headers `_fnt_st_6x6`, `_fnt_st_8x8`, `_fnt_st_8x16`; the two
+  `u16[258]` character-offset tables `_off_6x6_table` and `_off_8x8_table`; and
+  `u8 _version[4]` (`"1.4\0"`). Those four symbols are spelled `T` in the `.sym` (the whole ROM is
+  one text section) and were previously decoded as bogus one- or two-instruction functions; the v2
+  emitter knows their addresses from `EmutosRomData` and declares them as views.
+- Census: 54 521 instructions (tier 1 25 535, tier 2 28 501, tier 3 485: 90 OS-call sugars over
+  440 instructions and 45 machine idioms over 45) in 54 171 statements and 1 283 recovered function
+  entries; data 84 226 bytes (the complement of the 177 918 code bytes); 82 962 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
   `analysis-cli cfg roms/emutos-1.4/etos256uk.img --base 0x00e00000 --symbols
-  roms/emutos-1.4/etos256uk.sym` (439 ranges; the stub's `movec` at `0xE00070` is not a 68000
-  instruction).
+  roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
+  189 hardware-register operands and 41 vector-install slots are named by the vocabulary
+  (`HW_*`, `VEC_*`).
 - Round trip: `analysis-cli compile --verify project.json` exits 0, `equal: true`, the rebuilt
   image's sha256 is `3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0` (the
   image's). Two decompiles are byte-identical; a statement changed in the project is reported at
@@ -45,8 +62,9 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 `scripts/build-emutos-reversec.sh` regenerates `project.json`, `project.json.gz` and `LICENSE.txt`
 from the ROM and its `.sym`/`.src` (`analysis-cli` built, python3): rebuilds are byte-identical
 (`git diff --exit-code`). The decompile runs on the default v2 emitter (`decompile` since #553); the
-`--notation old` emitter stays in the CLI for the projects still on the legacy notation (#555), not
-for this artifact. `README.md` and `verify` are documentation and the gate, not generated.
+`--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
+§5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md`, `verify` and
+`guide/` are documentation and the gate, not generated.
 
 The debugger resolves a PC through this project with the seam's `debug-emutos` projection
 (`design/analysis-toolchain.md` §8): `{"function":…, "line":…, "address":…, "statement":…}` — one address per statement and one line per statement, the line in

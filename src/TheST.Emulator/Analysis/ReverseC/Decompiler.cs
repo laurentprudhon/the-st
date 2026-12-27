@@ -22,6 +22,9 @@ public sealed class NameTable
     readonly Dictionary<uint, string> _byAddress = new();
     readonly Dictionary<string, uint> _byName = new(StringComparer.Ordinal);
 
+    /// <summary>Whether a hardware-register address is spelled by the machine vocabulary's enumerator (v2 only).</summary>
+    public bool HardwareNames { get; init; }
+
     public string? Name(uint address) => _byAddress.TryGetValue(address, out string? name) ? name : null;
 
     public uint? Address(string name) => _byName.TryGetValue(name, out uint address) ? address : null;
@@ -133,11 +136,19 @@ public static partial class Decompiler
         Manifest manifest = Manifest.FromRom(image, loadBase);
         uint execStart = loadBase;
         uint execEnd = unchecked(loadBase + (uint)image.Length);
+        // The v2 emitter knows the EmuTOS ROM's data symbols the linker spells T (font headers,
+        // version string): they do not seed code. The legacy notation keeps its frozen census.
+        bool romData = notation == Notation.V2 && EmutosRomData.Matches(image, loadBase);
         var seeds = new List<uint>();
         if (symbols is not null)
         {
             foreach (SymbolEntry entry in symbols.Entries)
             {
+                if (romData && EmutosRomData.IsDataSymbol(entry.Address))
+                {
+                    continue;
+                }
+
                 if (entry.Type == "T" && entry.Address >= loadBase && (long)entry.Address + 2 <= execEnd &&
                     ((entry.Address - loadBase) & 1) == 0)
                 {
@@ -625,6 +636,11 @@ public static partial class Decompiler
                 Address = address,
                 Symbols = name => names?.Address(name) ?? AddressFromLabelName(name)
             };
+            if (names?.HardwareNames == true)
+            {
+                MachineVocabulary.ApplyConstants(env);
+            }
+
             var outcome = new LowerOutcome();
             Lowerer.LowerInto(statement, env, outcome);
             int wordCount = 0;
@@ -1203,8 +1219,11 @@ public static partial class Decompiler
                     return false;
                 }
 
+                RExpr slotExpr = names?.HardwareNames == true && MachineVocabulary.TryVectorName(target, out string? vectorName)
+                    ? new RIdent(vectorName)
+                    : Number(target);
                 return MatchVariants(new[] { "vector_install", "vector_install_l", "vector_install_l28", "vector_install_l32" },
-                    new RExpr[] { Number(target), handler }, run, index, 1, names, out statement, out entry, out consumed);
+                    new RExpr[] { slotExpr, handler }, run, index, 1, names, out statement, out entry, out consumed);
             }
 
             return false;
@@ -1589,7 +1608,12 @@ public static partial class Decompiler
                 return AddDisplacement(expr, operand.Displacement);
             }
             case OperandKind.AbsoluteShort:
-                return Number(AbsShortValue(operand));
+            {
+                uint address = AbsShortValue(operand);
+                return names?.HardwareNames == true && MachineVocabulary.TryRegisterName(address, out string? registerName)
+                    ? new RIdent(registerName)
+                    : Number(address);
+            }
             case OperandKind.AbsoluteLong:
                 return LongAddress(operand.Value, names);
             case OperandKind.PcDisplacement:

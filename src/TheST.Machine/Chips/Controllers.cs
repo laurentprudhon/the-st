@@ -1314,6 +1314,15 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
         return reply;
     }
 
+    /// <summary>
+    /// The two DR2 button lines as the firmware's own <c>$C0</c> byte (<c>$FB9E</c>: <c>DR2 &amp; $06</c>,
+    /// 0 = closed, stored inverted): bit 0 = the right button <b>or port 1's trigger</b>, bit 1 = the
+    /// left button <b>or port 0's trigger</b> — the stick's fire closes the mouse's button line, which
+    /// is why a pad's fire button reaches a program as the <c>$F8</c> header's low bit (#586, $F568
+    /// shifts <c>$C0</c> into the header's low two bits).
+    /// </summary>
+    int ButtonState => (RightButton || _trigger ? 0x01 : 0x00) | (LeftButton || _trigger0 ? 0x02 : 0x00);
+
     /// <summary>$F929 — the buffer clears after every command, complete or abandoned.</summary>
     void Abandon()
     {
@@ -1524,8 +1533,9 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
             StepAxis(1);
 
             // $FB9C: the buttons are on DR2, in the same pass — a press is a record with no motion
-            // in it, and it goes even when the ring is busy ($F581's own arm).
-            if (_buttons != _reportedButtons || (RingEmpty && ThresholdReached()))
+            // in it, and it goes even when the ring is busy ($F581's own arm). $FB9E reads the two
+            // DR2 lines, which a joystick's fire closes as a mouse button does (`ButtonState`).
+            if (ButtonState != _reportedButtons || (RingEmpty && ThresholdReached()))
             {
                 SendMouseRecord();
             }
@@ -1641,7 +1651,7 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
         {
             int dx = OneByte(_decoded[0]);
             int dy = OneByte(_decoded[1]);
-            bool buttonChange = _buttons != _reportedButtons;
+            bool buttonChange = ButtonState != _reportedButtons;
 
             // No progress — no motion left to spend, or below the threshold without a button
             // change — ends the loop: at threshold 0 a zero delta would otherwise build an empty
@@ -1651,14 +1661,14 @@ public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
                 return;
             }
 
-            if (QueueReport([(byte)(MouseHeader | _buttons), (byte)(sbyte)dx, (byte)(sbyte)(dy * _yOrigin)]))
+            if (QueueReport([(byte)(MouseHeader | ButtonState), (byte)(sbyte)dx, (byte)(sbyte)(dy * _yOrigin)]))
             {
                 MouseRecords++;
             }
 
             _decoded[0] -= dx;
             _decoded[1] -= dy;
-            _reportedButtons = _buttons;
+            _reportedButtons = ButtonState;
         }
     }
 

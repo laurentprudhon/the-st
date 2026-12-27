@@ -511,6 +511,12 @@ internal static class InputViewChecks
         bench.Chip.Stick(1, up: true, down: false, left: false, right: true, trigger: true, at);
 
         long cursor = at;
+
+        // The trigger is DR2's right-button line: the mouse's $F9 record is built in the same pass
+        // and goes first (#586); the stick's own $FF record follows it.
+        byte mouseHeader = Await(bench, ref cursor);
+        byte mouseDx = Await(bench, ref cursor);
+        byte mouseDy = Await(bench, ref cursor);
         byte header = Await(bench, ref cursor);
         byte body = Await(bench, ref cursor);
         var view = Projection.Of(bench.Chip.Sample(cursor)).Stick;
@@ -521,6 +527,9 @@ internal static class InputViewChecks
         Check(view.Trigger && (bench.Chip.ButtonLines & 0x04) == 0,
             "the trigger is DR2's bit 2 low, the line the mouse's right button shares",
             $"DR2 ${bench.Chip.ButtonLines:x2}");
+        Check(mouseHeader == 0xF9 && mouseDx == 0 && mouseDy == 0,
+            "the same press is the mouse's $F9 record first — one DR2 line, two records",
+            $"wire ${mouseHeader:x2} ${mouseDx:x2} ${mouseDy:x2} — expected $F9 $00 $00 (DR2 $04 = port 1's trigger, 0 = closed)");
         Check(header == 0xFF && body == 0x89 && view.Header == 0xFF && view.Body == 0x89,
             "and the record beside them is the chip's own $FF + %x000yyyy",
             $"wire ${header:x2} ${body:x2}; drawn ${view.Header:x2} ${view.Body:x2} — expected $FF $89");

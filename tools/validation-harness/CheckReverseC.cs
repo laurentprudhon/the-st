@@ -1021,8 +1021,8 @@ internal static class ReverseCChecks
             "mfp_ack_l(6);",
             "mfp_ack_bclr(6);",
             "mfp_ack_bclr_l(6);",
-            "vector_install(0x70, 0x00012340);",
-            "vector_install_l(0x70, 0x00012340);",
+            "vector_install(VEC_VBL_INTERRUPT_VECTOR, 0x00012340);",
+            "vector_install_l(VEC_VBL_INTERRUPT_VECTOR, 0x00012340);",
             "mfp_ack_bclr_l32(6);",
             "shifter_mode_clr_l32();",
             "palette_add_l32(0, 0x0123);",
@@ -2130,6 +2130,40 @@ internal static class ReverseCChecks
         Check(structArrayReport.Equal,
             "a packed struct array indexed by a constant folds into the absolute address: exits[0].side is move.w abs.l,d0",
             Mismatch(structArrayReport));
+
+        // a placed struct array whose element is larger than a scalar: the element's constant index
+        // folds into the absolute address (element base), and a struct field or array element is an
+        // address expression of its own (`*(u8*)s.f`, `lea(s.f, a0)`).
+        uint thingArrayAddress = V2Base + 28 + 38;
+        RoundTripReport structBaseReport = Mini(
+            [0x3039, (ushort)((thingArrayAddress + 12) >> 16), (ushort)(thingArrayAddress + 12),   // d0w = things[1].c
+             0x1039, (ushort)((thingArrayAddress + 2) >> 16), (ushort)(thingArrayAddress + 2),      // d0w = *(u8*)things[0].b
+             0x41F9, (ushort)((thingArrayAddress + 8) >> 16), (ushort)(thingArrayAddress + 8),      // lea(things[1].a, a0)
+             0x3028, 0x0002,                                                                        // d0w = p->b
+             0x3010,                                                                                // d0w = p->a
+             0x3028, 0x0000,                                                                        // d0w = *(u16*)(p + 0)
+             0x1028, 0x0004,                                                                        // d0w = *(u8*)p->c
+             0x41E8, 0x0002,                                                                        // lea(p->b, a0)
+             0x4E75],                                                                               // rts()
+            new byte[16], [],
+            "struct Thing {\n  u16 a;\n  u16 b;\n  u16 c;\n  u16 d;\n};\n" +
+            $"struct Thing things[2] @ {Hex8(thingArrayAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n" +
+            "  struct Thing* p @ a0;\n" +
+            "  d0w = things[1].c;\n" +
+            "  d0b = *(u8*)things[0].b;\n" +
+            "  lea(things[1].a, a0);\n" +
+            "  d0w = p->b;\n" +
+            "  d0w = p->a;\n" +
+            "  d0w = *(u16*)(p + 0);\n" +
+            "  d0b = *(u8*)p->c;\n" +
+            "  lea(p->b, a0);\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(structBaseReport.Equal,
+            "a placed struct array element is a field base (things[1].c, *(u8*)things[0].b, lea(things[1].a, a0)), a member is an address expression, p->a is (An) and *(u16*)(p + 0) keeps 0(An)",
+            Mismatch(structBaseReport));
 
         RoundTripReport indexRegisterReport = Mini(
             [0x1030, 0x1000, 0x4E75], [], [], string.Empty,

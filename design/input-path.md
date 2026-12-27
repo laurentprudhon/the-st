@@ -233,6 +233,14 @@ event directly; the three-byte mouse record, whose deltas are **the accumulator 
 with the button bits in the header's low two and the Y origin as the image set it (`$0F`/`$10`); the two-byte
 joystick record, built from the four lines the same pass sampled. Not repeats (TOS owns them, §6.5).
 
+**The mouse record's button bits are DR2's two lines, so a joystick's fire rides them too** (#586). `$FB9E`
+reads `DR2 & $06` into `$C0` (0 = closed, inverted) and `$F568` shifts it into the header's low two bits:
+bit 0 is the right button **or port 1's trigger**, bit 1 the left button **or port 0's trigger**. A pad's
+fire therefore reaches a program twice in the same pass — as the mouse header's bit (`$F9` for port 1's
+trigger, `$FA` for port 0's, built first) and as the stick record's bit 7 — and a program that reads its
+fire off the mouse record (`Gods`: `$1E5C1` is the header's low two bits, its confirm is `btst #0`) sees a
+pad button that never moves a mouse. `Controllers.ButtonState` is that `$C0` byte.
+
 **The two buffers.** The firmware's own depths, from the ROM, both modelled (the ruling above):
 
 | buffer | depth | the rule |

@@ -1306,7 +1306,20 @@ public static class Lowerer
             return op;
         }
 
-        if (expr is RMember or RArrow or RIndex)
+        if (expr is RIndex indexElement)
+        {
+            // A placed struct array's element is a struct base: `entities[1].x` folds the element's
+            // constant index into the absolute address before the field's offset is added.
+            ReverseCType element = ArrayElementInfo(indexElement, env, out _, out _);
+            if (element.Kind != ReverseCTypeKind.Struct)
+            {
+                Fail(env, $"'{element.Render()}' is not a struct");
+            }
+
+            return ResolveIndexedOperand(indexElement, env, wordOffset, out _, out _, out _);
+        }
+
+        if (expr is RMember or RArrow)
         {
             MemRef inner = ResolveMemoryAccess(expr, env, wordOffset);
             if (inner.Type.Kind != ReverseCTypeKind.Struct)
@@ -1440,7 +1453,27 @@ public static class Lowerer
 
         if (expr is RIndex index)
         {
-            ReverseCType elementType = ArrayElementInfo(index, env, out int stride, out int count);
+            Operand elementOperand = ResolveIndexedOperand(index, env, wordOffset, out ReverseCType elementType,
+                out _, out _);
+            int elementBytes = TypeBytes(elementType, env);
+            if (elementBytes is not (1 or 2 or 4))
+            {
+                Fail(env, $"element type '{elementType.Render()}' is {elementBytes} bytes — not a byte, word or long");
+            }
+
+            return new MemRef(elementOperand, elementType, elementBytes, elementType.Signed, "array element", false, null);
+        }
+
+        Fail(env, "not a memory operand");
+        return null!;
+    }
+
+    /// <summary>The element operand of one indexed access: a constant index folds into the base address, a register index only for a byte array.</summary>
+    static Operand ResolveIndexedOperand(RIndex index, LowerEnv env, int wordOffset, out ReverseCType elementType,
+        out int stride, out int count)
+    {
+        {
+            elementType = ArrayElementInfo(index, env, out stride, out count);
             RExpr b = index.Base;
             Operand baseOperand;
             if (b is RIdent id && env.Bindings.TryGetValue(id.Name, out Binding? binding))
@@ -1551,17 +1584,8 @@ public static class Lowerer
                     IndexRegister: indexReg, IndexAddress: indexAddr, IndexLong: indexLong);
             }
 
-            int elementBytes = TypeBytes(elementType, env);
-            if (elementBytes is not (1 or 2 or 4))
-            {
-                Fail(env, $"element type '{elementType.Render()}' is {elementBytes} bytes — not a byte, word or long");
-            }
-
-            return new MemRef(elementOperand, elementType, elementBytes, elementType.Signed, "array element", false, null);
+            return elementOperand;
         }
-
-        Fail(env, "not a memory operand");
-        return null!;
     }
 
     static void FailOperandWidth(LowerEnv env, MemRef reference, int sizeCode)
@@ -1755,6 +1779,19 @@ public static class Lowerer
             }
 
             Fail(env, $"'{ident.Name}' is neither a register, a constant nor a declared symbol");
+        }
+
+        // A placed struct field or array element names its own address: `lea(entities[1].type, a0)`
+        // and `*(u8*)entities[1].home_x` (the byte view of a word field) both take the operand the
+        // field or element resolves to.
+        if (expr is RMember or RArrow)
+        {
+            return ResolveFieldOperand(expr, env, wordOffset, out _, out _, out _);
+        }
+
+        if (expr is RIndex indexExpr)
+        {
+            return ResolveIndexedOperand(indexExpr, env, wordOffset, out _, out _, out _);
         }
 
         // A bare constant (or a constant sum) is an absolute address.

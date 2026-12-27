@@ -158,6 +158,7 @@ internal static class ControllersChecks
         TheTableIsHatariKeys();
         TheScanIsOneResumeAColumn();
         ThePointerRecord();
+        TheStickSharesTheButtonLine();
         TheYOrigin();
         TheSplitAndTheWholeDrop();
         TheGrayWalkAndTheFlick();
@@ -802,6 +803,53 @@ internal static class ControllersChecks
     }
 
     // =========================================================================================
+    // 15b. The stick's fire closes the mouse's button line (#586) — DR2's two lines feed both
+    // records: $FB9E reads them as $C0 and $F568 shifts that into the $F8 header's low two bits,
+    // so a pad in port 1 reaches a program as an $F9 record (and still as $FF's bit 7).
+    // =========================================================================================
+    static void TheStickSharesTheButtonLine()
+    {
+        Console.WriteLine();
+        Console.WriteLine("15b. The stick's fire is the mouse's button line — port 1's trigger is an $F9 record, port 0's an $FA");
+
+        var pad = new Bench();
+        pad.Program(1_000);
+
+        long cursor = 2 * Column;
+        pad.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: true, cursor);
+
+        byte header = Await(pad, ref cursor);
+        byte dx = Await(pad, ref cursor);
+        byte dy = Await(pad, ref cursor);
+
+        Check(header == 0xF9 && dx == 0 && dy == 0 && pad.Chip.MouseRecords == 1,
+            "port 1's trigger alone is one $F9 record with two zero deltas — the right-button line is the header's bit 0",
+            $"read ${header:x2} ${dx:x2} ${dy:x2}, records={pad.Chip.MouseRecords} " +
+            $"(DR2 = ${pad.Chip.ButtonLines:x2} — bit 2 is port 1's trigger, 0 = closed; $FB9E, $F568)");
+
+        byte stickHeader = Await(pad, ref cursor);
+        byte stickLevel = Await(pad, ref cursor);
+
+        Check(stickHeader == 0xFF && stickLevel == 0x80,
+            "and the same press is still the stick's own record — $FF $80 right after it",
+            $"read ${stickHeader:x2} ${stickLevel:x2} — expected $FF $80 (the trigger is the stick record's bit 7 too)");
+
+        var other = new Bench();
+        other.Program(1_000);
+        other.Chip.Stick(0, up: false, down: false, left: false, right: false, trigger: true, 2 * Column);
+
+        long cursor2 = 2 * Column;
+        byte header2 = Await(other, ref cursor2);
+        byte dx2 = Await(other, ref cursor2);
+        byte dy2 = Await(other, ref cursor2);
+
+        Check(header2 == 0xFA && dx2 == 0 && dy2 == 0 && other.Chip.MouseRecords == 1,
+            "port 0's trigger is the left-button line — an $FA record (port 0 is still the mouse, so no $FE)",
+            $"read ${header2:x2} ${dx2:x2} ${dy2:x2}, records={other.Chip.MouseRecords} " +
+            "(DR2's bit 1 is port 0's trigger, the line the mouse's left button shares)");
+    }
+
+    // =========================================================================================
     // 16. ΔY's sign: $10 (the default) reports the host's downward dy, $0F negates it.
     // =========================================================================================
     static void TheYOrigin()
@@ -1010,8 +1058,18 @@ internal static class ControllersChecks
             $"read ${header:x2} ${level:x2} — expected $FF $02 (up, down, left, right are bits 0–3)");
 
         bench.Chip.Stick(1, up: true, down: false, left: false, right: false, trigger: true, cursor);
+
+        // The trigger closes DR2's right-button line, so the mouse's $F9 record is built in the same
+        // pass and goes first (#586, $FB9E / $F568); the stick's own record follows it.
+        byte mouseHeader = Await(bench, ref cursor);
+        byte mouseDx = Await(bench, ref cursor);
+        byte mouseDy = Await(bench, ref cursor);
         byte header2 = Await(bench, ref cursor);
         byte level2 = Await(bench, ref cursor);
+
+        Check(mouseHeader == 0xF9 && mouseDx == 0 && mouseDy == 0,
+            "the trigger press is the mouse's $F9 record too — one DR2 line, the mouse record first",
+            $"read ${mouseHeader:x2} ${mouseDx:x2} ${mouseDy:x2} — expected $F9 $00 $00 (a stick trigger shares the button line)");
 
         Check(header2 == 0xFF && level2 == 0x81 && bench.Chip.StickRecords == 2,
             "and up with the trigger is $FF $81 — the trigger is bit 7, and the change is reported at the pass",
@@ -1039,9 +1097,19 @@ internal static class ControllersChecks
 
         long lands = 50_001 + Char;
         long cursor = lands;
+
+        // The press holds the trigger, which is DR2's right-button line: the mouse's $F9 record goes
+        // ahead of the interrogation's reply (#586).
+        byte mouseHeader = Await(bench, ref cursor);
+        byte mouseDx = Await(bench, ref cursor);
+        byte mouseDy = Await(bench, ref cursor);
         byte header = Await(bench, ref cursor);
         byte port0 = Await(bench, ref cursor);
         byte port1 = Await(bench, ref cursor);
+
+        Check(mouseHeader == 0xF9 && mouseDx == 0 && mouseDy == 0,
+            "the trigger press is the mouse's $F9 record, ahead of the reply",
+            $"read ${mouseHeader:x2} ${mouseDx:x2} ${mouseDy:x2} — expected $F9 $00 $00 (the trigger closes DR2's button line)");
 
         Check(header == 0xFD && port0 == 0x00 && port1 == 0x84,
             "$16 answers $FD, an empty port 0 and port 1's own level — left and the trigger",
@@ -1085,7 +1153,9 @@ internal static class ControllersChecks
             "its trigger is the record's bit 7 and DR2's bit 1 — the line the mouse's left button shares",
             $"read ${triggerHeader:x2} ${triggerLevel:x2}, DR2=${bench.Chip.ButtonLines:x2} (bit 1 = port 0's trigger)");
 
-        // $16 in interrogation mode: one data byte a port, port 0's first.
+        // $16 in interrogation mode: one data byte a port, port 0's first. The mouse is still on here,
+        // so port 0's trigger also closes DR2's left-button line: the $FA record goes ahead of the
+        // interrogator's reply (#586).
         var pair = new Bench();
         pair.Program(1_000);
         SendCommand(pair, 2_000, [0x15]);
@@ -1095,9 +1165,16 @@ internal static class ControllersChecks
 
         long lands = 50_001 + Char;
         long reply = lands;
+        byte mouseHeader = Await(pair, ref reply);
+        byte mouseDx = Await(pair, ref reply);
+        byte mouseDy = Await(pair, ref reply);
         byte replyHeader = Await(pair, ref reply);
         byte firstPort = Await(pair, ref reply);
         byte secondPort = Await(pair, ref reply);
+
+        Check(mouseHeader == 0xFA && mouseDx == 0 && mouseDy == 0,
+            "port 0's trigger with the mouse on is the mouse's $FA record, ahead of the reply",
+            $"read ${mouseHeader:x2} ${mouseDx:x2} ${mouseDy:x2} — expected $FA $00 $00 (DR2's left-button line)");
 
         Check(replyHeader == 0xFD && firstPort == 0x81 && secondPort == 0x04,
             "$16 answers $FD with two data bytes — port 0's level and trigger, then port 1's",
