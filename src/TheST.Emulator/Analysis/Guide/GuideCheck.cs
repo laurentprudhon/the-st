@@ -24,6 +24,7 @@ public sealed record GuideCheckReport(
     int CollapsedLists,
     int BannedTokens,
     int BannedRules,
+    int Svgs,
     string Decode,
     ImmutableArray<GuideCheckFailure> Failures)
 {
@@ -72,6 +73,16 @@ public static class GuideCheck
     static readonly Regex DataUriPattern = new(@"^data:([^;,]*)(;base64)?,(.*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline);
     static readonly Regex SwGridTagPattern = new(@"class=""sw-grid""([^>]*)>", RegexOptions.CultureInvariant);
     static readonly Regex IdAttributePattern = new(@"\bid=""([^""]*)""", RegexOptions.CultureInvariant);
+    static readonly Regex SvgHrefPattern = new(@"\b(?:xlink:)?href\s*=\s*""([^""]*)""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex SvgUrlPattern = new(@"url\(\s*['""]?([^)'""]*)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex SvgImagePattern = new(@"<image\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex SvgFontPattern = new(@"@font-face|@import", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex FigureFenceCodePattern = new(
+        @"class=""language-(?:blocks|edges|layout|figure|bands|records|bits|grid|signals)""",
+        RegexOptions.CultureInvariant);
+    static readonly Regex FigureFenceTextPattern = new(
+        @"^```(?:blocks|edges|layout|figure|bands|records|bits|grid|signals)\b",
+        RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     /// <summary>Check the built page of a guide directory (the manifest's output, else the one page).</summary>
     public static GuideCheckReport Check(string guideDirectory)
@@ -233,6 +244,61 @@ public static class GuideCheck
             failures.Add(new GuideCheckFailure("collapsed-list", snippet.Length > 60 ? snippet[..60] : snippet, "a list is nested inside a paragraph (the 2026-12-22 rewrite's pitfall)"));
         }
 
+        // the figures (#571): an inline <svg> carries no external reference, and no figure fence is
+        // left unrendered in the page
+        int svgs = 0;
+        int scanAt = 0;
+        while ((scanAt = html.IndexOf("<svg", scanAt, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            int close = html.IndexOf("</svg>", scanAt, StringComparison.OrdinalIgnoreCase);
+            if (close < 0)
+            {
+                break;
+            }
+
+            svgs++;
+            string region = html[scanAt..(close + 6)];
+            foreach (Match match in SvgHrefPattern.Matches(region))
+            {
+                string target = match.Groups[1].Value;
+                if (!target.StartsWith('#'))
+                {
+                    failures.Add(new GuideCheckFailure("svg-external", Snippet(target), "an inline svg carries an href that is not an in-page anchor"));
+                }
+            }
+
+            foreach (Match match in SvgUrlPattern.Matches(region))
+            {
+                string target = match.Groups[1].Value.Trim();
+                if (!target.StartsWith('#'))
+                {
+                    failures.Add(new GuideCheckFailure("svg-external", Snippet(target), "an inline svg references a url that is not an id in the page"));
+                }
+            }
+
+            foreach (Match match in SvgImagePattern.Matches(region))
+            {
+                failures.Add(new GuideCheckFailure("svg-external", "<image>", "an inline svg carries an <image> element: the page must stay one file"));
+            }
+
+            foreach (Match match in SvgFontPattern.Matches(region))
+            {
+                failures.Add(new GuideCheckFailure("svg-external", match.Value, "an inline svg carries a webfont rule"));
+            }
+
+            scanAt = close + 6;
+        }
+
+        foreach (Match match in FigureFenceCodePattern.Matches(html))
+        {
+            failures.Add(new GuideCheckFailure("figure-unexpanded", match.Value, "a figure fence was left to render as a code block"));
+        }
+
+        foreach (Match match in FigureFenceTextPattern.Matches(html))
+        {
+            failures.Add(new GuideCheckFailure("figure-unexpanded", match.Value.Trim(), "a figure fence was left unrendered in the page"));
+        }
+
         int bannedTokens = 0;
         int bannedRules = 0;
         if (banned is not null)
@@ -283,6 +349,7 @@ public static class GuideCheck
             collapsed,
             bannedTokens,
             bannedRules,
+            svgs,
             DecodeStatement,
             [.. failures]);
     }

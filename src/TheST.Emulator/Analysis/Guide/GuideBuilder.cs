@@ -21,6 +21,7 @@ public sealed record GuideBuildReport(
     int Palettes,
     int PaletteCells,
     int Directives,
+    int Figures,
     int AddressSpans,
     int CitationSpans,
     ImmutableArray<GuideIssue> Issues)
@@ -127,6 +128,7 @@ public static class GuideBuilder
         int audioPlayers = 0;
         int downloads = 0;
         int directives = 0;
+        int figures = 0;
         int addressSpans = 0;
         int citationSpans = 0;
         foreach (GuideChapter chapter in manifest.Chapters)
@@ -152,6 +154,7 @@ public static class GuideBuilder
             audioPlayers += render.AudioPlayers;
             downloads += render.Downloads;
             directives += render.Directives;
+            figures += render.Figures;
             addressSpans += render.AddressSpans;
             citationSpans += render.CitationSpans;
         }
@@ -194,6 +197,7 @@ public static class GuideBuilder
             palettes,
             cells,
             directives,
+            figures,
             addressSpans,
             citationSpans,
             [.. issues]);
