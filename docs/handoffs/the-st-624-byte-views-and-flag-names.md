@@ -36,7 +36,7 @@ dotnet build TheST.sln -c Debug 2>&1 | tail -3
 dotnet build tools/validation-harness/validation-harness.csproj -c Debug 2>&1 | tail -2   # the harness's own build
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
 $H check-reversec 2>&1 | tail -1             # PASS — 147 ok
-$H check-machine-vocabulary 2>&1 | tail -1   # PASS — 14 ok
+$H check-machine-vocabulary 2>&1 | tail -1   # PASS — 15 ok
 $H check-citations 2>&1 | tail -1            # PASS — 15 ok
 scripts/check-layers.sh                      # PASS — Host -> Emulator -> Machine, no edge up
 ```
@@ -45,15 +45,15 @@ Tooling-only ticket: `src/TheST.Machine` does not move, no `scripts/validate.sh`
 
 ## 3. what the tree hands you
 
-Artifact on `e5dce9c0`: `project.json` **3 955 941 B** sha256
-`4ce27757522e0f1ccf74c82e5533aca5a87092b0814e6d6821488ef1f77d39e7`; `project.json.gz` **829 431 B**
-sha256 `e90994e3a8c9493f958f6400876eb7a931bf76e54e54d3b6effd66c6281cbd11`; `compile --verify`
+Artifact on `d83ae00b` (after #623's landing moved it): `project.json` **3 954 509 B** sha256
+`4d977b4b7d51bd09bae857f92e15940eb72695a0e0dc7936d38cab7943aff796`; `project.json.gz` **830 084 B**
+sha256 `fc05467da2a78fb0707f0d68a9f940cf56dbc384a796c77bebd9d79c0d04e6b7`; `compile --verify`
 `equal: true`. Census: 54 521 instructions / 54 171 statements / 1 283 functions, 1 428 heads,
 84 226 data bytes (82 962 unknown), 19 enums / 311 enumerators.
 
-Body slot locals: 1 909 = **1 361 named + 548 positional**; the 548 split 364 `sub_` / 62 assembly /
-53 continuation / **28 flag-named** / **17 sub-word** / 13 beyond-parameter / 11 other. Head
-parameters: 153 `out`/`inout` in 93 heads, **57** positional of the 153.
+Body slot locals: 1 909 = **1 524 named + 385 positional**; the 385 split 196 `sub_` / 62 assembly /
+53 continuation / **28 flag-named** / **17 sub-word** / 13 beyond-parameter / 16 other. Head
+parameters: 154 `out`/`inout` in 93 heads, **52** positional of the 154.
 
 | class | on `e5dce9c0` | examples | where |
 |---|---|---|---|
@@ -164,7 +164,7 @@ empty, no `scripts/validate.sh` end to end (say so in the record).
 | `check-reversec` | 147 ok + the new fixtures/refusals |
 | `check-emutos-reversible` | 18 ok, pins moved together |
 | `check-emutos-step` | 18 ok |
-| `check-machine-vocabulary` | 14 ok (+ the new pass's rows if counts move) |
+| `check-machine-vocabulary` | 15 ok (+ the new pass's rows if counts move) |
 | `check-lowering-table` | 17 ok (plus a row if the spelling table grows) |
 | `check-citations` | 15 ok (14 files, 221 address tokens, 26 mentions, 0 unresolved before new prose) |
 | `check-st-calls` | 48 ok |
