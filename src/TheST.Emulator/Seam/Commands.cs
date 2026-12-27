@@ -271,6 +271,14 @@ public sealed partial class CommandSet
             return CommandResult.Refused($"disk-insert: no entry '{handle}' in the store");
         }
 
+        // **A TOS 1.62 image in the store is the operating-system selector's, not a floppy** (#334):
+        // its bytes are the boot image's, and the drive would show a disk that is not one.
+        if (entry.IsTos)
+        {
+            return CommandResult.Refused(
+                $"disk-insert: '{entry.Handle}' is a TOS 1.62 image, not a disk — choose it in the operating-system selector");
+        }
+
         // One file, one store: two drives over the same file would each flush their own copy of it, and
         // the last one to leave would win. The other drive's eject is one verb away.
         for (int other = 0; other < 2; other++)
@@ -411,6 +419,9 @@ public sealed partial class CommandSet
             return CommandResult.Refused("boot-image: a start-up input — chosen while the machine is off");
         }
 
+        // The selector shows what the store holds, and `ImagesJson` re-reads it at every ask (#334):
+        // refresh here too, so a `boot-image` sent right behind an upload sees the same list the page does.
+        BootImages.Refresh();
         if (!BootImages.Select(argument ?? string.Empty, out string refusal))
         {
             return CommandResult.Refused(refusal);

@@ -121,10 +121,12 @@ pictures). They govern this guide and should be built into the next title's from
    loop flag, duration, call sites). Render from the tracker engine over the whole booking table
    rather than recording each clip by hand. The channel table's own decode is the catalogue's
    authority (on the first title: 29 bookings = 9 music + 17 effect bookings + 3 timer lanes over a
-   20-record effect table, and song→booking is not in order), and the current engine port covers
-   `sound_play`/`sound_tick` only: an effect booking writes its initial channel and the
-   continuation is the Timer A ISR `sound_timer_isr`, so port it (or record from a machine run)
-   before claiming an effect clip.
+   20-record effect table, and song→booking is not in order). **The renderer is a verb since #561**:
+   `analysis-cli assets sndh render <driver> --body <project> --wavs <dir> --catalogue <file>`
+   renders all 29 through the ported engine — songs, effects (continued by `sound_mix_update`) and
+   the timer lanes (the ported Timer A ISR `sound_timer_isr`, which is command 2's, at the MFP rate
+   its TACR/TADR bytes name) — and an analysis PSG synth; the title's own naming table and clip
+   encode live with the guide (`guide/audio/render.py`). Do not record a clip by hand.
 4. **Level maps are assembled, not listed.** Stitch the sub-screen maps per level from the exit
    data. The alignment rule: an exit on side S at row r goes to the destination screen; the
    destination's entry-scroll field (the exit record's `+8`) is the map position where the
