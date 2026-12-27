@@ -62,7 +62,6 @@ public static partial class Cli
             throw new ReverseCException("rename", "rename", 0, "the renamed project does not round-trip equal");
         }
 
-        WriteProject(projectPath, outcome.Project);
         string? storeState = null;
         if (storeDirectory is not null)
         {
@@ -76,6 +75,10 @@ public static partial class Cli
                 outcome.AnchorAddress.ToString("X8", CultureInfo.InvariantCulture), outcome.NewName, outcome.Kind,
                 row, outcome.Location, outcome.Scope, outcome.Offset));
         }
+
+        // The row is recorded before the project is written: a store refusal (or a missing
+        // --evidence) leaves the project untouched instead of rewritten with no row (#616).
+        WriteProject(projectPath, outcome.Project);
 
         var json = new JsonOut();
         json.BeginObject();
@@ -197,7 +200,6 @@ public static partial class Cli
             throw new ReverseCException("retype", "retype", 0, "the retyped project does not round-trip equal");
         }
 
-        WriteProject(projectPath, outcome.Project);
         string? storeState = null;
         if (storeDirectory is not null)
         {
@@ -210,6 +212,9 @@ public static partial class Cli
             storeState = RecordName(storeDirectory, outcome.Project.Manifest, new SessionName(
                 outcome.Address.ToString("X8", CultureInfo.InvariantCulture), outcome.Name, outcome.Kind, row));
         }
+
+        // Record the row before the project is written (#616): a refused store leaves the C untouched.
+        WriteProject(projectPath, outcome.Project);
 
         var json = new JsonOut();
         json.BeginObject();
