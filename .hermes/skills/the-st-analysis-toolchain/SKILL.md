@@ -531,7 +531,7 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 955 941 B, gzip 829 431 B since #622, regenerated
+  run the default emitter (`project.json` 3 960 792 B, gzip 831 624 B since #625, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
@@ -613,7 +613,18 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
   KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
   file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
-  `check-machine-vocabulary` 14 ok. A statement
+  `check-machine-vocabulary` 16 ok. **#625 names the TOS low-memory sysvars.** `EmutosSourceNames.Sysvars`
+  (generated from `roms/emutos-1.4/src/tosvars.ld`: 84 symbols over 83 addresses, the symbol
+  stripped of `_` and upper-cased, the ambiguous `0x400` left out so it keeps its raw number) and
+  the sixth EmuTOS enum `TosSysvar` (82 enumerators, collision-free with the other enums) are constants,
+  not declarations (the compiler refuses a declaration outside TEXT+DATA); the emitter spells an
+  absolute low address by its name through `Decompiler.TryRewriteSysvarAddresses` in the address
+  positions only — cast `*(u32*)0x042A` → `*(u32*)RESVECTOR`, `abs_l(0x…)`, `pea(0x…)`, `lea(0x…, aN)`,
+  `jsr`/`jmp` — never a value equal to the address (a movem mask `0x040C`); the candidate is kept
+  only through the same re-parse + `LowerMatchesV2` proof, so a form that flips abs.w/abs.l is
+  refused (bare `*(u32*)DSKBUFP` lowers `2838 04C6`, not `abs_l`'s `2839 000004C6`). 267 statements,
+  69 names, census unchanged; the Line-A block (`lineavars.S`, offsets from a block base) stays raw.
+  `check-reversec` section 13 (5 rows, 152 ok), `check-machine-vocabulary` +2 rows (16 ok). A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113

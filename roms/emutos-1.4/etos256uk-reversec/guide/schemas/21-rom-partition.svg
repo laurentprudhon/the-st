@@ -28,5 +28,5 @@
 <text x="510" y="380.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">address, length and reason; the v2 declarations still cover</text>
 <text x="510" y="395.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">the bytes as d_XXXX views so compile --verify reproduces the</text>
 <text x="510" y="409.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">whole image. Naming them would be a new fact, not a rename.</text>
-<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">54 521 instructions → 54 171 statements in 1 283 functions; 19 enums / 311 enumerators; 1 359 source-named stack slots.</text>
+<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">54 521 instructions → 54 171 statements in 1 283 functions; 20 enums / 393 enumerators; 1 361 source-named stack slots.</text>
 </svg>

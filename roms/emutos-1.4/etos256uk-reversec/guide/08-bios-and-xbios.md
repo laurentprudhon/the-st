@@ -42,13 +42,13 @@ u32 _vsync() uses(_stop_until_interrupt) @ 0x00E0AC6C {
   movem_l_from(0x040C, *(u32*)(--sp));  // 0x00E0AC6C  movem.l d2/d3/a2,-(sp)
   move_from_sr(d2w);  // 0x00E0AC70  move.w sr,d2
   move_to_sr(0x2300);  // 0x00E0AC72  move.w #$2300,sr
-  d3 = *(u32*)abs_l(0x0466);  // 0x00E0AC76  move.l $00000466,d3  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
+  d3 = *(u32*)abs_l(FRCLOCK);  // 0x00E0AC76  move.l $00000466,d3  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
   lea(_stop_until_interrupt, a2);  // 0x00E0AC7C  lea $FFE13C78,a2
   goto.s L_00E0AC86;  // 0x00E0AC82  bra.s $00E0AC86
 L_00E0AC84:
   jsr(a2);  // 0x00E0AC84  jsr (a2)
 L_00E0AC86:
-  d0 = *(u32*)abs_l(0x0466);  // 0x00E0AC86  move.l $00000466,d0  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
+  d0 = *(u32*)abs_l(FRCLOCK);  // 0x00E0AC86  move.l $00000466,d0  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
   sr = d3l == d0l;  // 0x00E0AC8C  cmp.l d0,d3
   if (sr.eq) goto.s L_00E0AC84;  // 0x00E0AC8E  beq.s $00E0AC84
   move_from_sr(d0w);  // 0x00E0AC90  move.w sr,d0

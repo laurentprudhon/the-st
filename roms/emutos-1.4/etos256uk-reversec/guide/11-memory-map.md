@@ -13,7 +13,7 @@ the ones the code annotates with their name and address in every comment **(stat
 
 | address | name | what it holds |
 |---|---|---|
-| `$400` | `_memvalid` | the checksum the boot writes to mark memory valid |
+| `$420` | `_memvalid` | the checksum the boot writes to mark memory valid |
 | `$42E` | `_phystop` | the top of physical RAM |
 | `$432` | `_membot` | the bottom of the TPA (free memory) |
 | `$436` | `_memtop` | the top of the TPA |
@@ -28,8 +28,14 @@ the ones the code annotates with their name and address in every comment **(stat
 | `$649C` | `_run` | the current process descriptor |
 
 The exact addresses above are the ones the code's own comments carry (`_; _vblsem (~tosvars.ld:56
-_vblsem = 0x452; …)`) — the reversible C has no declarations for them, so they appear as raw
-numbers in the statements, but the annotations name them wherever they are touched.
+_vblsem = 0x452; …)`). Since #625 the reversible C spells them by name: the declarations carry
+`enum TosSysvar` (82 names: the addresses `tosvars.ld` names once, the symbol without its leading
+underscore and upper-cased; `0x400` has two symbols and stays a number), and the statements
+address them through those constants — `d0 = *(u32*)RESVECTOR;`
+for the reset vector, `a1 = *(u32*)SAVPTR;` for the save-block pointer, `(*(u16*)VBLSEM)--;` for the
+VBL gate, `*(u16*)abs_l(BOOTDEV) = d0;` where the instruction encodes the long absolute form. The
+names live in the declarations, not at a ROM address: no image byte is added (`compile --verify`
+reproduces the image). The annotation beside each statement keeps the `tosvars.ld` symbol and line.
 
 ## The ROM image
 
@@ -101,10 +107,13 @@ Beside those machine enums the declarations carry EmuTOS's own constants, also d
 source tree: `CookieTag` (the 19 cookie tags, `COOKIE_CPU` = 0x5F435055 = `_CPU`, `COOKIE_MCH`,
 `COOKIE_VDO`, …), `MachineId` (`MCH_ST`, `MCH_STE`, `MCH_MSTE`, …), `VideoId` (`VDO_ST`,
 `VDO_STE`, …), `MemoryValidityMagic` (`MEMVALID_MAGIC`, `RESVALID_MAGIC`, `MEMVAL2_MAGIC`,
-`MEMVAL3_MAGIC`) and `Trap2Opcode` (`TRAP2_VDI_OPCODE`, `TRAP2_AES_OPCODE`,
-`TRAP2_AES_TRAP_OPCODE`). The statements use them where the source makes the value unambiguous,
-so the cookie jar writes in `_fill_cookie_jar` read as `COOKIE_CPU = …` and the memory-validity
-checks as `MEMVALID_MAGIC` **(static)**.
+`MEMVAL3_MAGIC`), `Trap2Opcode` (`TRAP2_VDI_OPCODE`, `TRAP2_AES_OPCODE`,
+`TRAP2_AES_TRAP_OPCODE`) and `TosSysvar` (82 low-memory addresses of `tosvars.ld`, `MEMVALID`
+`$420`, `RESVECTOR` `$42A`, `V_BAS_AD` `$44E`, `P_COOKIES` `$5A0`, …; `$400` has two names and keeps
+its raw number). The statements use them where
+the source makes the value unambiguous, so the cookie jar writes in `_fill_cookie_jar` read as
+`COOKIE_CPU = …`, the memory-validity checks as `MEMVALID_MAGIC`, and a system-variable access as
+`d0 = *(u32*)RESVECTOR;` or `*(u32*)abs_l(DSKBUFP)` **(static)**.
 
 The keyboard record is a struct: `struct KeyTbl _keytbl_uk` at `0x00E03F2E` (30 bytes, seven
 pointers and a feature word, `bios/ikbd.h`), with the six tables it points at placed separately

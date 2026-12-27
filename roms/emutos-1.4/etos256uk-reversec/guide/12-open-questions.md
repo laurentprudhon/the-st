@@ -28,14 +28,15 @@ settled, what is not, and where a reader can check either.
   types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
   two widths sharing the slot, and matching 25 static C functions to their source by stack
   signature and named calls (`_just_draw`, `_menu_select`, `_win_blt`, `_execute`, …).
-- **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic` and
-  `Trap2Opcode` are enums in the declarations, derived from `include/cookie.h`, `tosvars.ld` and
-  the trap entries; the statements spell the cookie writes, the memory-validity checks and the
-  `TRAP #2` opcode tests with those names, and 20 `MCH_`/`VDO_` comparisons spell the machine and
-  video type tests (`MCH_STE`, `MCH_MSTE`, `MCH_TT`, `MCH_FALCON`, `VDO_STE`, …). The unnamed entry
-  at `0x00E1ECF8` is `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`; 25 static C
-  functions matched by signature and calls took their source names too (`_flopcmd`, `_just_draw`,
-  `_menu_select`, `_win_blt`, `_execute`, …).
+- **The source-named constants.** `CookieTag`, `MachineId`, `VideoId`, `MemoryValidityMagic`,
+  `Trap2Opcode` and `TosSysvar` are enums in the declarations, derived from `include/cookie.h`,
+  `tosvars.ld` and the trap entries; the statements spell the cookie writes, the memory-validity
+  checks, the `TRAP #2` opcode tests and the low-memory system-variable addresses with those names
+  (chapter 11), and 20 `MCH_`/`VDO_` comparisons spell the machine and video type tests (`MCH_STE`,
+  `MCH_MSTE`, `MCH_TT`, `MCH_FALCON`, `VDO_STE`, …). The unnamed entry at `0x00E1ECF8` is
+  `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S`; 25 static C functions matched by
+  signature and calls took their source names too (`_flopcmd`, `_just_draw`, `_menu_select`,
+  `_win_blt`, `_execute`, …).
 - **The book's citations.** Every name and address quoted here exists in the project: the guide is
   checked by `analysis-cli check-citations`, zero unresolved rows.
 
@@ -94,12 +95,15 @@ settled, what is not, and where a reader can check either.
   notation has no byte-view spelling (a ruling, not a generator edit); the 28 flag-named slots
   stay positional because `x`, `n`, `c`, `v` and `z` are condition-code registers in the
   notation.
-- **The low memory variables.** They have names in the code's annotations (`_frclock`, `_vblsem`,
-  `_savptr`, `_colorptr` …) and appear as raw addresses in the statements; they are not declared
-  objects of the project, because they are not part of the image. A program that wants the names
-  must take them from the annotations or from the machine's own headers. Declaring them needs a
-  form that names an absolute RAM sysvar and adds no image byte to the rebuilt ROM (#622 left
-  this decision open rather than invent one).
+- **The low memory variables.** They are named since #625: the declarations carry `enum TosSysvar`
+  — 82 names for the addresses `tosvars.ld` names once (the linker symbol without its leading
+  underscore and upper-cased; `0x400` carries two symbols and keeps its raw number) — and the
+  statements address them by those constants (`d0 = *(u32*)RESVECTOR;`, `(*(u16*)VBLSEM)--;`,
+  `*(u16*)abs_l(BOOTDEV) = d0;`), 69 of the 82 names used across 267 statements. The name is a
+  constant, not a declared object: no byte is added to the rebuilt ROM, and the `tosvars.ld`
+  symbol stays in the annotation beside each statement. The remaining low
+  addresses are the Line-A block (`lineavars.S`), whose labels are offsets from a block base rather
+  than fixed addresses — a second table with its own rule, left open.
 - **The guide's coverage.** Part II walks the main paths — boot, trap dispatch, BIOS, XBIOS,
   GEMDOS, the filesystem, VDI and AES — through the functions that carry the system's weight; the
   ROM also holds the printer, serial, RTC, SCC, MIDI and network-adjacent code (the Atari

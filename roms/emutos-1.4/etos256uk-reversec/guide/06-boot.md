@@ -72,7 +72,7 @@ u32 _cookie_init() @ 0x00E133E4 {
   clr_l(*(u32*)a0);  // 0x00E133EA  clr.l (a0)
   d0 = 0x14;  // 0x00E133EC  moveq #$14,d0
   *(u32*)abs_l(0x74E4) = d0;  // 0x00E133EE  move.l d0,$000074E4
-  *(u32*)abs_l(0x05A0) = a0;  // 0x00E133F4  move.l a0,$000005A0  ; _p_cookies (~tosvars.ld:106 _p_cookies      = 0x5a0;        /* pointer to cookie jar */)
+  *(u32*)abs_l(P_COOKIES) = a0;  // 0x00E133F4  move.l a0,$000005A0  ; _p_cookies (~tosvars.ld:106 _p_cookies      = 0x5a0;        /* pointer to cookie jar */)
   rts();  // 0x00E133FA  rts
 }
 ```
