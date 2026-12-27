@@ -157,6 +157,37 @@ second witness. This file is the procedure and the traps, measured on the Rick D
   separate, small sweep over the pass's function set, mapping each literal to the declared object
   it starts (or `obj + k`) and leaving only the offsets that are not object starts, each named in
   the record.
+- **`lea(symbol + N, aN)` spells a base a previous pass misnamed**: `lea(bonus_timer_step_bcd, a0)`
+  walked a0 (pre-decremented) into `bonus_timer_value`, because the symbol sat two bytes past the
+  value; `lea(bonus_timer_value + 2, a0)` and `lea(bonus_timer_step_bcd + 2, a1)` both round-trip.
+  An element index past the array's end is refused (`index 2 is outside the array (0..1)`):
+  write `symbol + N`, not `symbol[N]`.
+- **An address-register binding may be a routine pointer**: `u32 callback @ a2;` compiles (a
+  `u16 @ a2` is refused "an address register holds an address; declare a pointer or u32"), which
+  names an implicit argument a caller loads with `lea` and the callee runs with `jsr(a2)`.
+- **A typed `+=`/`-=` picks addq/subq for a small constant**: `next_x -= 2` on a `u16` local lowers
+  shorter than the original `subi.w #$0002,d2` and the next statement overlaps ("no statement or
+  data declaration covers address …"); spell `subi_w(2, next_x)` / `addi_w(5, coord)` — the
+  intrinsic takes a named local and reproduces the words — and `coord += 0x0D` (addi class) is
+  accepted. `x = 0` is the moveq case: keep `d4 = 0;` raw.
+- **A cast of a named symbol works where a literal stood**: `*(u16*)game_over_flag` (the word test
+  over a u8 global and its pad), `test(player_moving[0])`, `bset(0, player_moving[0])`,
+  `clr_b(player_moving[0])` all round-trip; add the symbol to the head's `uses(...)` list (it
+  must name an existing symbol) and drop a symbol from `uses(...)` when the literal that named it
+  was rewritten away.
+- **A field plus a constant is not an address term**: `*(u8*)(entity_array[1].y + 1)` fails
+  "unsupported term in an address expression" — the low byte of a word field stays a literal
+  address, and the same #612 limit (a data symbol as an operand value) keeps a sprite-frame
+  pointer store literal; list both in the record as residue.
+- **A named local may be mixed with the raw register**: with `u8 joy_byte @ d0`, `u8 count @ d1`,
+  `u16 next_x @ d2`, `u16 next_y @ d3` — `joy_byte = ikbd_byte_after_ff;`, `count = bullets_left;`,
+  `btst(2, joy_byte)`, `d1 = joy_byte;`, `d4 = joy_byte;`, `d6 = next_x;`, `d7 = next_y;`,
+  `subi_w(2, next_x)`, `entity_array[1].x = next_x;`, `sr = next_x == d6w;`, `addi_w(1, frame_index)`,
+  `bclr(0, frame_index)`, `frame_index += frame_index`, and `*(u32*)(a0 + frame_index)` in a
+  `move_l` all round-trip; leave the 16.16 swap dance (`ext_l(d3l)`, `d3l <<= 8`, `d3 += d1l`,
+  `swap(d3l)`) and the comparisons raw where a named register is ambiguous.  Two locals on one
+  location may be declared in sequence (`point_x @ d0` then `point_y @ d0` as in `check_level_exit`),
+  but the store's place key allows one row for them.
 
 ## The typed struct a naming pass creates
 
@@ -193,6 +224,13 @@ and then `jmp`-ed is a routine, and the record says the brief's reading was supe
   it (a struct field such as `ObjectTypeDef.handler_arg`), which tells you the owner; do not call
   it a residue. Conversely a zero block reached by nothing, and a dead code fragment reached by
   no call/branch/table entry, are named as such with that sentence as the evidence.
+- **A table's numbers are its bytes and the compare rule, not the prose that quotes them**: a high
+  score entry compares the first two digit glyphs as a word (`score_high`, +0x02) and the last
+  four as a long (`score_low`, +0x04); the shipped bytes `00 00 08 00 00 00` therefore read
+  `008000` = 8 000, not the 800 000 an earlier reading of the guide printed. Decode the glyphs
+  against the digit tiles (tiles 0..9 of `font_8x8` are the digits, 0x5E the blank) and check the
+  compare rule from the writer (the unpack of score_add_bcd's digits) before repeating a figure;
+  fix the guide chapters and the field rows in the same pass.
 - A `dbf dN` whose register was just loaded with a character loops on the character code, not on
   the counter set a line above — when a loop looks like it overruns, read the encoded branch
   (`dbf` = `0x51C8 | reg`); if it is in the original bytes, the game's own defect is faithfully
@@ -207,6 +245,9 @@ and then `jmp`-ed is a routine, and the record says the brief's reading was supe
   the old `fn_…`/`sub_…` or the dropped region row — those are unresolved citations; sweep the
   chapters in the same pass, and replace a stale fenced excerpt with `analysis-cli excerpt
   <project> <function>` (the block is copied verbatim from the statements).
+- **A retired store row is a guide citation**: dropping `player_type_word` @ 0x3C33A turned the two
+  backticked mentions in chapters 5 and 9 into unresolved citations; reword them to the C view
+  (`entity_array[1].type`) instead of keeping a row the C does not carry, and re-run the check.
 - The guide's single-file HTML edition has no builder in the tree: editing the markdown leaves it
   stale; say so where the guide is described (`revivals/rick-dangerous/README.md`) rather than
   claiming it matches.

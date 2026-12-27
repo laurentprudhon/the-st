@@ -122,10 +122,18 @@ and brief, and writes down what it measured.
   address (`decl/declarations.c`), a data-vocabulary name + address (the store), or a bare
   address — body addresses at base `0x00CB04`, loader addresses at `0x0157D4` named as such, never
   mixed — and each paragraph says **(static)** (the C and tables) or **(measured)** (the run
-  named). Check it with `analysis-cli check-citations <guide-dir> --project <project> --store
+  named). **A chapter that presents a packaged program says that the file on disk is not the
+  program in memory**: the packer stub, the algorithm (the bit stream and the token kinds in
+  words), the decompiled unpacker quoted from the packer's own project, and the proof that
+  unpacking from the file alone yields the unpacked project's image; the section that describes
+  what the loader does then says which program does it. A chapter that skips the unpack step reads
+  as if the packed file ran as written. Check it with `analysis-cli check-citations <guide-dir> --project <project> --store
   <store>/analyses/<id>.json --ledger <analysis>/keys.json` (and `analysis-cli excerpt <project>
   <function>` for a fenced block) — the scratch `work/guide-citations.py` was the first version of
-  the same check. **Pass both `--store` and `--ledger`: without them every symbol and address reads
+  the same check. **Sweep the guide after every naming pass**: a renamed function or a corrected
+  store row's name leaves the prose naming the old `fn_…`/`sub_…` or a dropped region row, and
+  those read as unresolved citations; replace each stale fenced block with a fresh `excerpt`, and
+  reword region rows that name no C symbol to the symbols the C carries. **Pass both `--store` and `--ledger`: without them every symbol and address reads
   unresolved (storeNames 0, ledgers 0, 72 gaps on the Rick Dangerous guide, against 2 with them)**, and
   take the verdict from this tool, not from the scratch checker's old 0 — a value written `0x…`
   outside the image (the top-of-RAM limit) is a gap here and is fixed by writing it `$…`. It must print
@@ -226,11 +234,14 @@ and brief, and writes down what it measured.
     boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
     scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
     Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
-    checker `work/guide-citations.py` prints its own counts (**address tokens 201, name+address
-    pairs 0, symbol mentions 289, unresolved 0** over the 17 markdown files); the reading is
-    `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML edition
-    `process.md` §4.6 (images, audio and the SNDH embedded as data URIs; palette swatches; sidebar
-    TOC built from the `h2`s).
+    grader is the tree's `analysis-cli check-citations <guide-dir> --project <p>… --store
+    <analysis.json>` (the scratch `work/guide-citations.py` was its first version): quote its own
+    run — the token/mention counts move with every naming pass and every prose edit, so a pinned
+    figure goes stale; the reading is `design/game-revival.md` §4.7 and §4.8, the witness
+    `witnesses.md`, the HTML edition `process.md` §4.6 (images, audio and the SNDH embedded as data
+    URIs; palette swatches; sidebar TOC built from the `h2`s) — **and no HTML builder ships in the
+    tree today**, so a markdown edit leaves the edition stale: say so in the `revivals/` README,
+    do not claim the two match, and do not block a chapter's landing on the rebuild.
 
 ## Traps index (all measured; the mechanism is in the reference)
 
