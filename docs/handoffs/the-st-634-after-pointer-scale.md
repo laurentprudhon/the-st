@@ -75,8 +75,9 @@ signature they fail by name and number.
 
 The gate's own Debug boot at the same stamp reads the colour fold (`digest_sha256=82335cea…`,
 `stream_sha256=8c4f675e…`, `frames_to_desktop=1121`, `pops_per_frame=68251.5`); the mono fold was
-taken on the same commit with one Debug `boot --frames 1400 --monitor mono` into
-`/opt/data/cache/scratch-634/mono-fold2` (`12c25539… / 7ab87ff8… / 1191`, pops 73 460.0). An earlier
+taken on the same commit with one Debug `boot --frames 1400 --monitor mono` (its `run.state` and
+`run.report` copied into the main checkout's `runs/20261227T160619Z/mono-fold`:
+`12c25539… / 7ab87ff8… / 1191`, pops 73 460.0). An earlier
 run on `beacf65a` (before #564's merge) read 4 088 ok, 0 FAIL, G8 10.77 ms, stamp
 `runs/20261227T151824Z`; it is superseded because #564 added a `validate.sh` row and moved the
 compiled sources — the stamp quoted above is the merged tree's.
