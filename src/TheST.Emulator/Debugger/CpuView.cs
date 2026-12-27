@@ -63,6 +63,12 @@ public sealed class CpuView
     public uint PC => _view.Cpu.PC;
     public ushort SR => _view.Cpu.SR;
 
+    /// <summary>
+    /// The instruction's own address (the CPU's AT latch): its opcode is IRD, and at an instruction
+    /// boundary it is <c>PC − 4</c> — <c>PC</c> is the 68000's address adder (#531, #588).
+    /// </summary>
+    public uint InstructionAddress => _view.Cpu.InstructionAddress;
+
     /// <summary>The five condition codes, named.</summary>
     public ConditionCodes Codes => new(
         Carry: (SR & 0x0001) != 0,
@@ -95,8 +101,13 @@ public sealed class CpuView
 
     // ---- the next instruction, in text ----------------------------------------------------------
 
-    /// <summary>The instruction at PC, formatted by the debugger's small disassembler.</summary>
-    public DecodedInstruction NextInstruction => InstructionText.Format(_view, _view.Cpu.PC);
+    /// <summary>
+    /// The instruction the CPU is at — formatted at its own address (the AT latch), whose word is
+    /// IRD — by the debugger's small disassembler. Not at <c>PC</c>: the adder sits four bytes past
+    /// an instruction's opcode at an instruction boundary, so formatting there decoded the word
+    /// after the opcode (#531, #588).
+    /// </summary>
+    public DecodedInstruction NextInstruction => InstructionText.Format(_view, _view.Cpu.InstructionAddress);
 
     /// <summary>The next instruction's text alone.</summary>
     public string NextInstructionText => NextInstruction.Text;

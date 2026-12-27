@@ -315,6 +315,7 @@ public static partial class Cli
         string imagePath = arguments[0];
         string storeDirectory = Path.Combine(AppContext.BaseDirectory, "store");
         string? mergePath = null;
+        var derives = new List<string>();
         for (int index = 1; index < arguments.Count; index++)
         {
             switch (arguments[index])
@@ -328,14 +329,22 @@ public static partial class Cli
                 case "--merge":
                     mergePath = Next(arguments, ref index, "--merge");
                     break;
+                case "--derive":
+                    derives.Add(Next(arguments, ref index, "--derive"));
+                    break;
                 default:
-                    throw new ArgumentException($"unknown session option '{arguments[index]}'; session <image> [--store <dir>] [--lint] [--merge <file>]");
+                    throw new ArgumentException($"unknown session option '{arguments[index]}'; session <image> [--store <dir>] [--lint] [--merge <file>] [--derive <file>]...");
             }
         }
 
         if (lint && mergePath is not null)
         {
             throw new ArgumentException("session takes --lint or --merge <file>, not both");
+        }
+
+        if (derives.Count > 0 && (lint || mergePath is not null))
+        {
+            throw new ArgumentException("session takes --derive <file> with the image alone (no --lint, no --merge)");
         }
 
         byte[] bytes = File.ReadAllBytes(imagePath);
@@ -366,6 +375,72 @@ public static partial class Cli
             }
 
             json.EndArray();
+            json.EndObject();
+            return json;
+        }
+
+        if (derives.Count > 0)
+        {
+            // --derive <file>...: the images this one produced — their content ids, recorded in this
+            // document so a project decompiled from one of them lands its names here (#606).
+            SessionDocument document = SessionStore.Load(storeDirectory, id, sha256, format, out bool present);
+            var added = new List<SessionDerived>();
+            foreach (string derivePath in derives)
+            {
+                if (!File.Exists(derivePath))
+                {
+                    throw new FileNotFoundException($"derive: no file at '{Path.GetFileName(derivePath)}'");
+                }
+
+                byte[] derivedBytes = File.ReadAllBytes(derivePath);
+                string derivedId = SessionStore.IdOf(derivedBytes);
+                string derivedSha256 = SessionStore.Sha256Of(derivedBytes);
+                if (string.Equals(derivedSha256, sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ArgumentException($"derive: '{Path.GetFileName(derivePath)}' is the session's own image");
+                }
+
+                SessionDerived? known = document.Derived.FirstOrDefault(item =>
+                    string.Equals(item.Id, derivedId, StringComparison.OrdinalIgnoreCase));
+                if (known is not null)
+                {
+                    if (!string.Equals(known.Sha256, derivedSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ArgumentException($"derive: image {derivedId} is already listed with sha256 {known.Sha256}");
+                    }
+
+                    continue;
+                }
+
+                var row = new SessionDerived(derivedId, derivedSha256, derivedBytes.Length);
+                document = document with { Derived = [.. document.Derived, row] };
+                added.Add(row);
+            }
+
+            if (added.Count > 0)
+            {
+                SessionLint verdict = SessionStore.Lint(document);
+                if (!verdict.Clean)
+                {
+                    throw new ReverseCException("derive", "store", 0,
+                        "the store lint flags the derived row: " + string.Join("; ", verdict.Flagged.Select(flag => flag.Name + ": " + flag.Reason)));
+                }
+
+                SessionStore.Save(storeDirectory, document);
+            }
+
+            json.Prop("action", "derive").Prop("present", present);
+            WriteSessionImage(json, document);
+            json.BeginArray("derived");
+            foreach (SessionDerived row in document.Derived)
+            {
+                json.BeginObject();
+                json.Prop("id", row.Id).Prop("sha256", row.Sha256).Prop("bytes", row.Bytes);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.Prop("added", added.Count);
             json.EndObject();
             return json;
         }

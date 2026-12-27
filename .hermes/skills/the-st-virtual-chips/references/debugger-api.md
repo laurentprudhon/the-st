@@ -64,7 +64,8 @@ in the `TheST.Machine` layer):
 ## Debugger views and the BasePage/InstructionText traps
 
 - **The debugger's five views sit in `TheST.Emulator.Debugger` over `MachineView`**: `CpuView`
-  (registers, PC/SR, `NextInstruction`, stack), `MemoryView` (dump, search, cell history, base page,
+  (registers, PC/SR, `InstructionAddress` — the instruction's own address — `NextInstruction` at it,
+  stack), `MemoryView` (dump, search, cell history, base page,
   screen), `DiskView` (FDC/drive state, sector-read ledger, sector facts), `InputView` (ACIA bytes with
   reading PCs, vector installs), `VideoView` (palette latches, planar decode). `MachineDebugger` owns them
   and the observation loop: `RunTo(endInstant)` installs its own `BreakCondition`, drains the ledgers at

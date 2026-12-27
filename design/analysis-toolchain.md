@@ -429,7 +429,7 @@ surface** (the view, the logs, the control) — it is the one product project th
 
 | view | answers | reads |
 |---|---|---|
-| `CpuView` | registers, the next instruction in text, the stack from the active SP, step-instruction | `view.Cpu` + the disassembler (§5.2) |
+| `CpuView` | registers, the instruction's own address (`InstructionAddress`) and the next instruction in text at it, the stack from the active SP, step-instruction | `view.Cpu` + the disassembler (§5.2) |
 | `MemoryView` | dump, word/long/ASCII, search, a cell's history (value, setAt, previous, previousSetAt), the base page, the TPA, the screen at the video base | `view.Memory`, `view.Video`, `view.Scu` |
 | `DiskView` | the FDC and the drives in the drive's terms; **the sector-read ledger** — one row per sector read (instant, track, side, sector, DMA address, PC); the protection facts beside the bytes | `view.Disk`, FDC records, the DMA's registers |
 | `InputView` | each byte received on the keyboard ACIA with its instant and the PC that read it; the vectors installed (`$118`, `$70`, `$454/6`) and when | ACIA receive records + CPU `PC` records, the vector writes as memory history |
@@ -453,17 +453,23 @@ DmaStart, DmaEnd, Tracks, Sides, Sectors, FirstInstant, LastInstant, Reads)`. Wi
 Sector commands matched by sector and DMA address, the destination bytes through
 `MemoryView.Dump`, the desktop's base page read back at the `_run` breakpoint (Dump == RAM, `p_xdta =
 base + $80`, `p_tbase` = `_ui_start`), TOS's own ACIA bytes and vector installs, and the five
-views answering the live machine (36 assertions).
+views answering the live machine (38 assertions), the counter's next-instruction projection on a
+literal ROM (#588).
 
-**The PC a view reads (2026-12-26, #531).** `CpuView.PC` is `MachineView.Cpu.PC` = `_au`, the
+**The PC a view reads (2026-12-26, #531, #588).** `CpuView.PC` is `MachineView.Cpu.PC` = `_au`, the
 address adder — the same sample `probe` and the seam projections take (`design/machine-debugging.md`
-§4.1): at an instruction boundary the next opcode is at `_at` = `PC − 4`; inside an instruction it
-is the stream's read position, and inside an exception entry a leftover. `CpuView.NextInstruction`,
-`debug-cpu`'s `next` and `debug-emutos` with no argument read that sample
-(`InstructionText.Format(view, Cpu.PC)`, `EmutosProject.Containing(PC)`): `next` therefore formats
-the word after the opcode at a boundary — a projection to fix (#588: it needs the instruction's own
-address, which `ICpuView` does not carry) — and `debug-emutos` answers the statement whose range
-contains the adder.
+§4.1): at an instruction boundary the opcode is at `_at` = `PC − 4`; inside an instruction `PC` is
+the stream's read position, and inside an exception entry a leftover. `ICpuView.InstructionAddress`
+is `_at`, the decode's own latch of the instruction's address (`AT`, `AtEqualsConsumed`;
+implemented explicitly on `M68000`, so the frozen public surface is unmoved, #588); `CpuView`
+exposes it as `InstructionAddress`, and `CpuView.NextInstruction` — which the seam's `debug-cpu`
+`next` carries — formats there: at an instruction boundary the line is the instruction whose word
+is `IRD` (`E03016: 60FE bra.s $E03016`), not the word at the adder (`E0301A` was the pad `4E71`).
+Inside the shift, multiply and divide loops the part borrows `AT` for the stream position it is
+about to spend (`AtEqualsAu`), so a pause taken there is not an instruction address — the same
+limit as the `PC` sample. `debug-emutos` with no argument still resolves `Cpu.PC` (the adder)
+through `EmutosProject.Containing` — the statement whose range contains it, not necessarily the
+executing one — and `debug-cpu`'s `pc` stays the adder beside `next.address`.
 
 ### 4.2 The pipeline (`TheST.Emulator.Analysis`)
 
@@ -500,6 +506,16 @@ written before the fields existed parse unchanged and lint clean, and the writer
 so an old document re-serialises byte-identically. `session --store <dir> --lint` without an image
 lints every document in the store (exit 1 while anything is flagged); the `rename` and `retype` verbs
 record their row with the evidence the caller passes (`--store <dir> --evidence <text>`).
+
+`derived` **The document a project's names land in (#606).** A document lists the images derived
+from its image: `derived` rows `{id, sha256, bytes}` — each the derived file's own content handle,
+recorded by `session <image> --store <dir> --derive <file>...`, idempotent; the lint requires the
+16-hex id, the 64-hex sha256 and a byte count, and flags an image listed twice. `rename --store` and
+`retype --store` resolve the document by content: the document whose `image` owns the bytes, or the
+one whose `derived` rows carry them — one claim required, two refused by name (`more than one
+document`), no claim falling back to a document keyed by the project's own bytes as before. A
+revival project (its manifest holds an unpacked body or program, not the disk image) therefore lands
+its rows in the disk image's document; `session --merge` unions the `derived` rows too.
 
 `derived` The store is the tool's own record. The **decompiled project's** names live in its C
 declarations (§6, §7.3) — a name that survived verification is written there; the store keeps why.
@@ -551,6 +567,14 @@ u32 d0l, d1l, … d7l;   u16 d0w, … d7w;   u8 d0b, … d7b;    /* the register
 u32 a0, a1, … a6, sp;                                     /* sp = the active a7 */
 u8  n, z, v, c, x;                                        /* the condition codes, 0 or 1 */
 ```
+
+After them the same block carries **the machine's hardware names** as enums generated from the S7
+catalogue (`MachineVocabulary`, #602): `MachineRegister` (every `HardwareRegisters` row at its
+68000 address, the 16 palette and 16 blitter halftone words), `MachineVector` (every vector slot),
+and the value sets (`MachinePsgRegister`, `MachineMfpSource`, `MachineMfpRegister`,
+`MachineShifterMode`, `MachineVideoSync`, `MachineMfpTimer`, `MachineDmaRate`,
+`MachineAciaControl`, `MachineMfpGpip`, `MachineBlitterControl`, `MachineMfpVr`,
+`MachineTrapNumber`) — 14 enums, 272 enumerators, declared whether or not any program uses them.
 
 **Placement** (the one extension): a top-level declaration may carry `@ expression` —
 `extern struct Player player @ 0x00123456;`, `void ReadByte @ 0x00012345;` — which the compiler binds
@@ -707,8 +731,8 @@ functions, **4 563 statements** (5 391 file lines: 4 563 statements, 428 labels,
 closing braces, 132 blank lines and 4 header comments — the #551 brief's "5 391 statement lines"
 counted file lines), 2 393 `*(T*)` casts, 28 placed data declarations in
 17 452 declaration lines, the main blob `d_0000CC0A[170960]` holding 14 249 of them; the EmuTOS
-project — 1 287 functions, 54 178 statements, 399 placed data declarations (all `u8`), 84 198 data
-bytes in 8 018 declaration lines; the session store `05a43357dff2f9ab.json` — 181 names (94
+project — 1 283 functions, 54 171 statements, 420 placed data declarations (typed views and scalars
+plus the `FontHead` structs and the two `u16[258]` tables, #602), 84 226 data bytes; the session store `05a43357dff2f9ab.json` — 181 names (94
 function, 53 data, 29 variable, 3 trap, 1 struct, 1 label), `session --lint` clean.
 
 **One rule above the rest.** A declaration never lowers to an instruction. A statement still lowers
@@ -1412,11 +1436,37 @@ level/sprite records. Its partition leaves exactly one residue:
 | `u8 highscore_table[240] @ 0x0003AA12;` | 0x3AA12..0x3AB02 | 240 (8 × 30) |
 | | | **14 326** |
 
-**Worked split 3 — EmuTOS.** 399 placed declarations, every one a `u8` blob, 84 198 bytes over
-8 018 declaration lines; the largest `d_00E3766E[13754]`. #554 converts it first: the named pieces
-(strings, tables, structures it can ground) become typed declarations/views and the one residue
-declaration keeps the rest; the same coverage check proves the partition, and `verify` /
-`check-emutos-reversible` prove the bytes.
+**Worked split 3 — EmuTOS.** The v2 emitter partitions the ROM's 84 226 data bytes (1 283
+functions, 54 171 statements): typed scalars where every access agrees on a width, `u8` views for
+the unreferenced blobs, and — since #602 — the typed objects the ROM is known to carry
+(`struct FontHead _fnt_st_6x6`, `_fnt_st_8x8`, `_fnt_st_8x16`; `u16 _off_6x6_table[258]` and
+`u16 _off_8x8_table[258]`; `u8 _version[4]`), grounded in `EmutosRomData` from EmuTOS's own
+sources; the same coverage check proves the partition, and `verify` / `check-emutos-reversible`
+prove the bytes.
+
+**The machine's hardware names as the notation's own vocabulary (#602).** The machine block
+(`MachineObjects.Header()`, `declarations.c` and `init`'s `decl/machine.h`) opens with the
+registers and then with `MachineVocabulary`'s generated enums, taken from the S7 catalogue
+(`HardwareRegisters.cs`, `VectorTable.cs`) — never from an EmuTOS header (GPL-2, C for TOS, not
+the reversible notation): every `HardwareRegisters` row at the 68000 address the CPU computes
+(`0xFF000000 | low word`, so the enum reproduces an abs.w operand's words), the 16 palette and 16
+blitter halftone words, every `LowMemoryMap` vector row at its slot (`VEC_*`, u16), the PSG
+register numbers, the 16 MFP sources, the MFP register offsets, and the documented value sets
+(`MachineShifterMode`, `MachineVideoSync`, `MachineMfpTimer`, `MachineDmaRate`,
+`MachineAciaControl`, `MachineMfpGpip`, `MachineBlitterControl`, `MachineMfpVr`,
+`MachineTrapNumber`): 14 enum types, 272 enumerators. Every register row is declared whether or
+not a program touches it — the vocabulary is a reference for any reversible-C program, not a
+list of what EmuTOS happened to use. The v2 emitter renders an abs.w operand that names a
+register as its enumerator (`*(u16*)HW_FDC_DMA_MFD_DMA_CONTROL_STATUS = 0x0080w;`), a
+`vector_install` slot as its vector (`vector_install(VEC_ILLEGAL_INSTRUCTION_VECTOR, …)`), and
+verifies each candidate through the compiler's own lowering with the vocabulary bound as typed
+constants; a register the enum cannot reproduce stays raw. `check-machine-vocabulary` grades the
+catalogue against the vocabulary (every row, every vector, every table, no duplicate name) and
+the shipped project's use of it. The EmuTOS ROM's four data symbols the linker spells `T` (the
+three font headers and the version string) no longer seed code in the v2 emitter
+(`EmutosRomData.Matches` keys on the image's base, length and those bytes): 54 528 → 54 521
+instructions, 54 178 → 54 171 statements, 1 287 → 1 283 functions, data 84 198 → 84 226 bytes;
+the legacy `--notation old` emitter keeps its frozen census.
 
 **Emission.** The decompiler keeps emitting one declaration per piece (a view with `@ addr` and an
 explicit count or structured type where the store/analysis knows one; a residue for the rest; an
@@ -1698,7 +1748,7 @@ stable for an agent to script (S3–S6):
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map. `assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>] [--tile-width N --tile-height N] --map <offset> --cols <n> --rows <n> [--cell 2] [--index-mask M] [--scale 1] [--palette <16 words>] [--png <path>] [--png-roundtrip] [--rows-out <path>]` is the tilemap renderer (#518): tiles read through `Tiles.Decode` in the layout's own rule (tile shape derived from `--tile-bytes` and the layout: 8 px wide for `plane-byte-rows`, 16 for `word-interleaved`/`contiguous-planes`), cells big-endian in `--cell` bytes with the tile index their low `--index-mask` bits, composed cols × rows at `--scale` into a `PlanarImage` written through `Png`/`PictureAsset` (`--png-roundtrip` re-reads the PNG's metadata and pixels) and `--rows-out` one text line a cell row (the masked tile indices in hex, `2 × --cell` digits) — the brief's `--rows <n>` and `--rows <path>` collide, so the text path is `--rows-out` |
 | `keys <rom> [--floppy <image>] [--frames N] [--type <text> --type-frame F --layouts <file> --layout <id>\|--image <name>] [--scancode MAKE:DOWN:UP]… [--stick PORT:LEVELS:DOWN:UP]… [--expect ADDR:MASK:VALUE]… [--stop-when ADDR:MASK:VALUE]… [--stop-when-pc LO:HI]… [--peek FRAME:ADDR:LEN]… [--peek-diff <file>]` | the input map with the raw IKBD instrument (#490, the S4 witness row): `--type` resolves characters through the image's own keyboard table; `--floppy` mounts the image in drive 0 before `Start` (the mount `ReplayProbe` makes: `DiskImageLoader.Open` → `Disk.Drive(0).Insert`); each `--scancode` (make byte ≤ `$7F`) closes and opens one matrix cell (`Controllers.Press`/`Release`) and each `--stick` (port 0–1, levels bits 0–3 up/down/left/right and bit 7 trigger) offers a port's record then releases it to all-false (`Controllers.Stick`), repeatable in argument order on the machine's `Ticks.Frame` clock (byte fields hex, frames decimal inside `[0, frames)`, down < up); the payload is the `keys` envelope unchanged and `injected[]` adds `{kind:"scancode",make,downFrame,upFrame}` / `{kind:"stick",port,levels,downFrame,upFrame}` rows after the `--type` rows; the run's conditions (#519): `--expect ADDR:MASK:VALUE` (repeatable — a word test the run must reach), `--stop-when ADDR:MASK:VALUE` (repeatable — ends the run without failing), `--stop-when-pc LO:HI` (repeatable), `--peek FRAME:ADDR:LEN` (repeatable, the `probe --peek` form, frames `[1, frames]`) and `--peek-diff <file>` (a text file beside the JSON). A word test is 16 bits, `(word & MASK) == (VALUE & MASK)`, read at an even ADDR through the RAM window `$000000–$0FFFFF`; `LO <= HI`; every refusal names its field (the grammar, the RAM window, the width, an odd address, a `LEN` of 0, a frame outside `[1, frames]`, `--peek-diff` with no `--peek`). Frames run `1..--frames` (frame `f` = instant `f x Ticks.Frame`), the schedule's frame-0 events posted before the first boundary: at each boundary the events due there are posted first, then the peeks read and the conditions evaluated; the run stops at the first boundary any condition holds (the first in option order named). `--stop-when-pc LO:HI` holds on `machine.Cpu.PC` — the 68000's address adder at that boundary, not an executing address (`design/machine-debugging.md` §4.1, #531): the next fetch address (opcode + 4) at an instruction boundary, the stream's read position inside an instruction and a leftover inside an exception entry, so a range test can hold mid-entry and can miss a handler that ran between two boundaries (the #519 `--stop-when-pc` witness rows use the spin guest: no interrupts, at a boundary). The envelope adds `peeks[]` (`{frame, address, bytes}`, option order then frame order) and `stop {reached, frame, kind, condition}` always present (`kind` `expect`|`stop-when`|`stop-when-pc`; `null`s when the run reached `--frames`; spelled as the payload's own `Hex()` — `expect 0003C33E:FFFF:000A`, `stop-when-pc 0003F968:0003F990`); `reached` stays the reached instant (`Engine.Run` leaves it at its last event inside the frame); `ok:false` and exit 1 iff an `--expect` was given and no `--expect` held (a `--stop-when`/`--stop-when-pc` that holds is success; an expect cut short is a failure). `--peek-diff` writes `<frame> <addr:x6> -- -> <value>` for each watched word's first reading, then `<frame> <addr:x6> <old> -> <new>` per change, in frame order, ending with a newline |
-| `session [--store <dir>] [--lint] [--merge <file>]` | the session store for an image: show, lint (evidence; including `location`/`scope`/`offset` rows, #553), merge; `session --store <dir> --lint` without an image lints the whole store (exit 1 while flagged) |
+| `session [--store <dir>] [--lint] [--merge <file>] [--derive <file>]...` | the session store for an image: show, lint (evidence; including `location`/`scope`/`offset` rows, #553), merge, `--derive <file>` (record an image derived from this one: its `{id, sha256, bytes}` in the document's `derived` rows, #606); `session --store <dir> --lint` without an image lints the whole store (exit 1 while flagged) |
 | `init <dir>` | the decompiled project's shape (§7.3): `--prg <file> [--base <addr>]` or `--rom <file> --base <addr> [--symbols <sym>] [--src <src>] [--notation v2\|old]` |
 | `library [calls\|registers\|vectors] [--family <F>]` | the Atari ST standard library catalogue (#442): the TOS trap rows with signature, argument locations, result, clobbers and provenance plus the four family conventions; the chip register rows with direction, value fields, source link, reset and provenance, beside the 16 PSG registers and 16 MFP sources; the vector and sysvar rows with source, enable, ack, handler and the handler convention |
 | `probe --rom <file> [--floppy <file>] [--insert-at FRAME[:PATH]] --frames N --dir DIR [--frames-csv] [--ram-at F,…] [--ram-hit H,…] [--peek F:ADDR:LEN]… [--call-lo HEX --call-hi HEX --call-max N --call-from F --ring N] [--trace F0:F1] [--no-digest] [--picture-at F,…] [--fdc-log] [--read-watch LO:HI --write-watch LO:HI --watch-from F --watch-to F]` | the deterministic replay probe (#472, `design/machine-debugging.md` §4): `ReplayProbe` drives a `TheST.Machine.Machine` frame by frame (`Engine.Run(frame * Ticks.Frame)`), writes `trace.txt`, `calls.txt`, `frames.csv`, `ram-F.bin` / `ram-hit-H.bin`, `picture-F.ppm`, `peek.txt`, `fdc.txt` and (Debug only) `cycles.txt` under `--dir`; the cycle watch is a Release refusal named in the payload; `--out` stays the CLI payload file |
@@ -1784,11 +1834,11 @@ Emulator types only — no `TheST.Machine` type crosses the seam (ADR 0016 §2, 
 | projection | answers |
 |---|---|
 | `debug-state` | powered, the host pause, the condition pause, where it stopped, the machine time, the frame count |
-| `debug-cpu` | the registers, SR, PC, the next instruction (text + words), the stack's top words |
+| `debug-cpu` | the registers, SR, PC (the adder), the next instruction at the CPU's own address (`AT`: address + words + text), the stack's top words |
 | `debug-mem` | a window around an address: bytes, words, per-cell history |
 | `debug-disk` | the FDC's registers, both drives, the last rows of the sector ledger |
 | `debug-input` | the last bytes received on the keyboard ACIA with their instants and reading PCs; the installed vectors |
-| `debug-emutos` | the PC (or `debug-emutos <addr>`) resolved into the booted image's reversible C project (#447, S9): the function name, the statement's line in the project's statements, its address and text; `emutos: null` when the address is not a placed statement or the booted image has no matching project; no host path |
+| `debug-emutos` | the PC (`Cpu.PC`, the adder) or `debug-emutos <addr>` resolved into the booted image's reversible C project (#447, S9): the function name, the statement's line in the project's statements, its address and text; `emutos: null` when the address is not a placed statement or the booted image has no matching project; no host path |
 
 `derived` The seam's contract stays what it was: `pause`/`resume` are the host loop's; `resume` also
 clears a condition pause; `reset` refuses while paused (unchanged); a debug verb that the route does not
@@ -1803,7 +1853,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 |---|---|---|
 | `check-machine-api` | a run paused by a condition and resumed to the same instant folds to the same digest words as the plain run; each `Breaks` factory fires at its expected instant; the counters equal the chips' resumes; `Paused` stops the machine until `Resume()`; the view reads every chip's sample and the logs at the instant | S1 |
 | `check-mem-history` | word and byte writes stamp `SetAt` with the slot's instant, move the old pair into `Previous`/`PreviousSetAt`, leave the untouched lane alone; `-1` reads as never written; the G8 measurement of the write path's cost is recorded | S1 |
-| `check-debugger` | boot of a real image: the sector ledger matches the sectors the boot sector's code names and the DMA destinations; dumps at a breakpoint sit at the true base (the base page reads back) | S2 |
+| `check-debugger` | boot of a real image: the sector ledger matches the sectors the boot sector's code names and the DMA destinations; dumps at a breakpoint sit at the true base (the base page reads back); the next-instruction projection on a literal ROM (#588) | S2 |
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
 | `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
@@ -1822,8 +1872,9 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-rebuild` | literal fixtures only (`#478`, S5): a 368 640-byte FAT12 `.st` at the owner image's geometry (80×1×9×512, BPB 512/2/1/2/112/720/$F8/5/9/1) with a contiguous file (`HELLO.BIN`, chain 2→3), a fragmented one (`FRAG.BIN`, chain 8→5), a same-named copy in `AUTO`, sentinel tails: `VolumeWriter.ReplaceFile` reads back equal through a fresh volume, the diff census keeps every changed byte inside the file's own clusters below its Size, the boot sector / both FAT copies / root directory / other files byte-identical, the last partial cluster's tail kept, the fragmented chain written at cluster 8 then 5 with its contiguous neighbour untouched, the refusals (size change 1499/1501, missing path, directory) leaving the image byte-identical; `StWriter.Encode` verbatim and refusing 368 639 bytes, round-tripping through the reader; `rebuild` end to end (init + compile --verify, both same-named entries replaced, three files preserved, image sha256 equal, geometry, no host path, byte-stable, `--write` equals the input, `--path` selects one, missing entry and size-change volume `ok:false` exit 1 with no output) — 39 `  ok  ` | #478 |
 | `check-depack` | literal fixtures only (`#479`): a hand-built packed GEMDOS PRG (TEXT 60 B, absflag `$FFFF`, 4-byte trailer) whose stream covers all six tokens (short/long literal runs, copies of 2/3/4/longer bytes, overlapping copies, the refill sentinel crossed eight words deep, 11 words consumed) decodes to a literal 52-byte PRG (bytes, sha256 `3483f003…`, header magic `601A`/tlen 20, `PrgFile.Parse` clean, a different dead second seed at `text_end - 8` decoding identically); `analysis-cli depack` envelope, determinism, no host path, `--out` writing the PRG with stdout keeping the depack object; eight named refusals (not a PRG, TEXT length not fitting, outlen below a header, stream past TEXT, copy beyond the written output, literal past outlen, decoded magic not `601A`, decoded sizes too big) through `InvalidDataException` and the CLI's `ok:false` exit 1 — 22 `  ok  ` | #479 |
 | `check-reversec` section 10 | a literal ROM: a decoded `move.l #handler,vector` seeds the CFG, the unknown bytes carry reasons, the ROM manifest carries the whole image, the round trip equals the 24 bytes, a symbol names a function entry or data piece (RAM sysvars name nothing), two decompiles equal, the manifest round-trips through the JSON, a wrong statement is reported at its address, the CLI `decompile --symbols` / `compile --verify` / `init --rom` path | S9 |
-| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), the census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (3 907 561 B v2 project, 811 222 B gzip, GPL-2 notice) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 40 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
-| `check-emutos-step` | the project's address ↔ line bijection over 54 178 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named legacy decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (3 932 114 B v2 project, 818 056 B gzip, GPL-2 notice, 54 171 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 42 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602 |
+| `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 enum types, names 189 hardware operands and 41 vector slots and declares `FontHead`/the typed tables — 9 `ok` | #602 |
+| `check-emutos-step` | the project's address ↔ line bijection over 54 171 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
 `derived` The G8 frame budget is re-measured in S1 after the memory history lands: the write path is the
@@ -1897,26 +1948,31 @@ statements, 63 idioms); `check-reversec`'s fixture reports tier 3 = 64 of 70 (35
 calls / 27 idioms). The programs that poke `$FFxxxx` addresses directly are the second half of the
 library, not an afterthought.
 
-`derived` The EmuTOS 1.4 reversible C project (#447, S9; landed 2026-12-20). The 256 KB UK image
+`derived` The EmuTOS 1.4 reversible C project (#447, S9; landed 2026-12-20; #554 the v2 migration;
+#602 the machine vocabulary, typed ROM data and the guide). The 256 KB UK image
 (`roms/emutos-1.4/etos256uk.img`, 262 144 B, base `0x00E00000`, sha256 `3bfdc561…`) is decompiled from
 its own symbol table (`etos256uk.sym`/`.src`): the symbol-seeded CFG covers 177 948 code bytes, 1 262
 data bytes and 82 934 unknown bytes (439 ranges, listed with address and reason; the start-up stub's
 `movec` at `0xE00070` is not a 68000 instruction), with 1 287 recovered functions; the two vector
 handlers `0xE00074` and `0xE00088` come from the stub's own `move.l #handler,vector` instructions (no
-symbol names them). The project has 54 528 instructions (tier 1 25 538, tier 2 28 505, tier 3 485:
-90 OS-call sugars over 440 instructions — the three GEMDOS Super sites #461 turned into sugars —
-and 45 machine idioms) in 54 178 statements, 84 198 data bytes
-(177 946 code bytes), 1 019 of the 1 199 image symbols resolved to a function entry or data piece,
-and two decompiles are byte-identical. `compile --verify` rebuilds the image byte-identically (one
-`image` segment; rebuilt sha256 `3bfdc561…`, 0.75 s; decompile 6.5 s) on both the plain and the
-symbol-named project, and the init directory verifies equal. The shipped artifact is
-`roms/emutos-1.4/etos256uk-reversec/` — `project.json` in the v2 notation since #554, 3 907 561 B
-(sha256 `b9d35e1b…`), `project.json.gz` 811 222 B (sha256 `72088e9e…`) embedded in
-`TheST.Emulator`, `LICENSE.txt`
-(GPL-2, 17 987 B) and `README.md` — regenerated byte-identically by
-`scripts/build-emutos-reversec.sh`. The seam projection `debug-emutos` resolves a PC through it
-(54 178-statement address ↔ line bijection; a boot-sector `trap #13` step lands on `_biostrap`
-0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per
+symbol names them). The shipped v2 project has 54 521 instructions (tier 1 25 535, tier 2 28 501,
+tier 3 485: 90 OS-call sugars over 440 instructions — the three GEMDOS Super sites #461 turned into
+sugars — and 45 machine idioms) in 54 171 statements, 84 226 data bytes (177 918 code bytes), 1 283
+functions (the four data symbols EmuTOS's linker spells `T` — the three font headers and the
+version string — are declared as views instead of decoded as bogus functions since #602), 1 019 of
+the 1 199 image symbols resolved to a function entry or data piece, and two decompiles are
+byte-identical; the legacy `--notation old` emitter keeps its own 54 528/54 178/1 287 census. The
+declarations carry the machine vocabulary (14 enums, 272 enumerators: every hardware register,
+vector and documented value set from the S7 catalogue) and the ROM's `FontHead` structs, typed
+tables and version bytes; 189 hardware operands and 41 vector slots are spelled by the enums.
+`compile --verify` rebuilds the image byte-identically (one `image` segment; rebuilt sha256
+`3bfdc561…`) on the shipped project, the plain and symbol-named legacy projects, and the init
+directory. The shipped artifact is `roms/emutos-1.4/etos256uk-reversec/` — `project.json` in the
+v2 notation since #554, 3 932 114 B (sha256 `427dc04d…`), `project.json.gz` 818 056 B (sha256
+`ada76bed…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,
+`guide/` (the EmuTOS book) — regenerated byte-identically by `scripts/build-emutos-reversec.sh`. The
+seam projection `debug-emutos` resolves a PC through it (54 171-statement address ↔ line bijection;
+a boot-sector `trap #13` step lands on `_biostrap` 0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per
 tick (a fixed four-tick horizon never reached a multi-clock instruction's next schedule and spun
 frozen), and a sugar variant whose span crosses a function boundary is refused instead of indexing
 past the run. **Licence (owner's ruling, 2026-12-20):** the reversible C of EmuTOS stays under

@@ -556,6 +556,17 @@ else
     bad "emutos-step — see $stampdir/check-emutos-step.log"
 fi
 
+# ---- #602: the machine's hardware names as the notation's own enums -----------------------------
+# The S7 catalogue is the vocabulary: every HardwareRegisters row (used or not), every vector row,
+# the PSG/MFP tables and the documented value sets are enumerated once with unique names; the
+# machine header carries the block; the shipped EmuTOS project carries and uses it.
+step "machine-vocabulary — #602: every hardware register, vector and value set as a declared enum"
+if harness Debug check-machine-vocabulary | tee "$stampdir/check-machine-vocabulary.log"; then
+    ok "machine-vocabulary: $(grep -c '^  ok  ' "$stampdir/check-machine-vocabulary.log") assertions"
+else
+    bad "machine-vocabulary — see $stampdir/check-machine-vocabulary.log"
+fi
+
 # ---- the assets and the input map (#430) -------------------------------------------------------
 # Literal fixtures only: a planar screen and palette decode compared against the committed tube
 # face, masked sprites and tiles, the own PNG writer's binary -> PNG -> binary, a scripted PSG

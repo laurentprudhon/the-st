@@ -1021,8 +1021,8 @@ internal static class ReverseCChecks
             "mfp_ack_l(6);",
             "mfp_ack_bclr(6);",
             "mfp_ack_bclr_l(6);",
-            "vector_install(0x70, 0x00012340);",
-            "vector_install_l(0x70, 0x00012340);",
+            "vector_install(VEC_VBL_INTERRUPT_VECTOR, 0x00012340);",
+            "vector_install_l(VEC_VBL_INTERRUPT_VECTOR, 0x00012340);",
             "mfp_ack_bclr_l32(6);",
             "shifter_mode_clr_l32();",
             "palette_add_l32(0, 0x0123);",
@@ -2581,6 +2581,76 @@ internal static class ReverseCChecks
               ambiguousExit == 1 && ambiguousRename.Contains("more than one struct", StringComparison.Ordinal),
             "CLI rename refuses an unknown name and an ambiguous field with ok:false and exit 1",
             unknownRename + " | " + ambiguousRename);
+
+        // ---- #606: the document a project's names land in — the image's own or the one it was derived from --
+        Console.WriteLine("12d. the store document a project's names land in (#606): --derive, the derived claim, the ambiguity");
+
+        byte[] projectBytes = [.. manifest.HeaderBytes, .. manifest.OriginalText, .. manifest.OriginalData, .. manifest.OriginalSymbols, .. manifest.OriginalRelocations];
+        string projectImageId = SessionStore.IdOf(projectBytes);
+        string projectImageSha = SessionStore.Sha256Of(projectBytes);
+        string derivedStore = Path.Combine(Path.GetTempPath(), "reverse-c-derive-store-fixture");
+        if (Directory.Exists(derivedStore))
+        {
+            Directory.Delete(derivedStore, recursive: true);
+        }
+
+        string derivedDiskPath = Path.Combine(Path.GetTempPath(), "reverse-c-derive-disk.st");
+        File.WriteAllBytes(derivedDiskPath, new byte[80 * 2 * 9 * 512]);
+        string derivedFilePath = Path.Combine(Path.GetTempPath(), "reverse-c-derive-project.prg");
+        File.WriteAllBytes(derivedFilePath, projectBytes);
+        string derivedDiskId = SessionStore.IdOf(File.ReadAllBytes(derivedDiskPath));
+
+        string deriveOutput = RunCli($"session {derivedDiskPath} --store {derivedStore} --derive {derivedFilePath}", out int deriveExit);
+        string deriveAgain = RunCli($"session {derivedDiskPath} --store {derivedStore} --derive {derivedFilePath}", out int deriveAgainExit);
+        string derivedDocumentPath = SessionStore.PathOf(derivedStore, derivedDiskId);
+        using (JsonDocument document = JsonDocument.Parse(deriveOutput))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement row = root.GetProperty("derived")[0];
+            Check(deriveExit == 0 && root.GetProperty("ok").GetBoolean() && root.GetProperty("action").GetString() == "derive" &&
+                  root.GetProperty("added").GetInt32() == 1 && row.GetProperty("id").GetString() == projectImageId &&
+                  row.GetProperty("sha256").GetString() == projectImageSha && row.GetProperty("bytes").GetInt32() == projectBytes.Length &&
+                  deriveAgainExit == 0 && deriveAgain.Contains("\"added\":0", StringComparison.Ordinal) &&
+                  File.Exists(derivedDocumentPath),
+                "CLI session --derive records the derived image's id, sha256 and byte count in the image's document; a second run adds nothing",
+                deriveOutput);
+        }
+
+        string derivedRename = RunCli($"rename {projectDirectory} v2_unknown v2_renamed --store {derivedStore} --evidence derived-image-row", out int derivedRenameExit);
+        Check(derivedRenameExit == 0 && derivedRename.Contains("\"store\":\"saved\"", StringComparison.Ordinal) &&
+              File.ReadAllText(derivedDocumentPath).Contains("\"name\":\"v2_renamed\"", StringComparison.Ordinal) &&
+              !File.Exists(SessionStore.PathOf(derivedStore, projectImageId)),
+            "CLI rename --store lands the row in the document that claims the project's bytes as a derived image, not in a document keyed by the project's bytes",
+            derivedRename + " | " + derivedStore);
+
+        string secondDocumentPath = SessionStore.PathOf(derivedStore, "cafebabe12345678");
+        string secondDocument =
+            "{\"schema\":\"the-st/analysis/1\",\"image\":{\"id\":\"cafebabe12345678\",\"sha256\":\"" + new string('a', 64) + "\",\"format\":\"st\"}," +
+            "\"derived\":[{\"id\":\"" + projectImageId + "\",\"sha256\":\"" + projectImageSha + "\",\"bytes\":" + projectBytes.Length.ToString(CultureInfo.InvariantCulture) + "}]," +
+            "\"names\":[],\"comments\":[],\"labels\":[],\"findings\":[],\"notes\":[],\"phases\":[]}\n";
+        File.WriteAllText(secondDocumentPath, secondDocument);
+        string claimedTwice = RunCli($"rename {projectDirectory} v2_renamed v2_twice --store {derivedStore} --evidence second-claim", out int claimedTwiceExit);
+        Check(claimedTwiceExit == 1 && claimedTwice.Contains("\"ok\":false", StringComparison.Ordinal) &&
+              claimedTwice.Contains("more than one document", StringComparison.Ordinal) &&
+              claimedTwice.Contains(derivedDiskId, StringComparison.Ordinal) && claimedTwice.Contains("cafebabe12345678", StringComparison.Ordinal),
+            "CLI rename refuses a project whose bytes two documents claim, naming both documents",
+            claimedTwice);
+        File.Delete(secondDocumentPath);
+
+        var derivedBadStore = SessionDocument.Empty(derivedDiskId, "", "st") with
+        {
+            Derived = [new SessionDerived("short", new string('b', 64), 10)]
+        };
+        var derivedTwiceStore = SessionDocument.Empty(derivedDiskId, "", "st") with
+        {
+            Derived = [new SessionDerived(projectImageId, projectImageSha, 10), new SessionDerived(projectImageId, projectImageSha, 10)]
+        };
+        SessionLint derivedBadLint = SessionStore.Lint(derivedBadStore);
+        SessionLint derivedTwiceLint = SessionStore.Lint(derivedTwiceStore);
+        Check(!derivedBadLint.Clean && derivedBadLint.Flagged.Any(flag => flag.Reason.Contains("16-hex id and its 64-hex sha256", StringComparison.Ordinal)) &&
+              !derivedTwiceLint.Clean && derivedTwiceLint.Flagged.Any(flag => flag.Reason.Contains("listed twice", StringComparison.Ordinal)),
+            "the lint flags a derived row without its 16-hex id and 64-hex sha256, and the same derived image twice",
+            string.Join(" | ", derivedBadLint.Flagged.Concat(derivedTwiceLint.Flagged).Select(flag => flag.Name + ": " + flag.Reason)));
     }
 
     static string RunCli(string arguments, out int exitCode)

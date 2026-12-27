@@ -726,7 +726,8 @@ public static partial class Decompiler
     // the v2 project: typed views, named labels, signatures, locals, canonical statements
     // =========================================================================================
 
-    sealed record V2DataDecl(uint Address, int Length, string Kind, string Name, int Width, bool Signed, uint Value);
+    sealed record V2DataDecl(uint Address, int Length, string Kind, string Name, int Width, bool Signed, uint Value,
+        string? TypeText = null, ReverseCType? DeclType = null, int ArrayLength = 0, string? Comment = null);
 
     static string RenderPlacement(RPlacement place) => place.Kind switch
     {
@@ -880,6 +881,7 @@ public static partial class Decompiler
     {
         int execLength = image.Length;
         uint execEnd = unchecked(execStart + (uint)execLength);
+        bool romData = EmutosRomData.Matches(image, manifest.LoadBase);
         var instructionByAddress = new Dictionary<uint, Instruction>();
         foreach (Instruction instruction in instructions)
         {
@@ -945,7 +947,7 @@ public static partial class Decompiler
             }
         }
 
-        var names = new NameTable();
+        var names = new NameTable { HardwareNames = true };
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
 
         string DeclareName(uint address, string desired)
@@ -1167,6 +1169,11 @@ public static partial class Decompiler
                 continue;
             }
 
+            if (romData && EmutosRomData.Overlaps(address, width))
+            {
+                continue;
+            }
+
             if (!exactSlot)
             {
                 accepted.Add((address, width, signed));
@@ -1191,6 +1198,15 @@ public static partial class Decompiler
             while (cursor < end)
             {
                 uint address = unchecked(execStart + (uint)cursor);
+                if (romData && EmutosRomData.At(address) is { } romObject)
+                {
+                    string typedName = DeclareName(address, romObject.Name);
+                    dataDecls.Add(new V2DataDecl(address, romObject.Length, "typed", typedName, 0, false, 0,
+                        romObject.TypeText, romObject.Type, romObject.ArrayLength, romObject.Comment));
+                    cursor += romObject.Length;
+                    continue;
+                }
+
                 if (fixupSlots.Contains(address) && cursor + 4 <= end)
                 {
                     string name = DeclareName(address, DataDesiredName(address));
@@ -1259,6 +1275,13 @@ public static partial class Decompiler
                 }
 
                 int length = next - cursor;
+                if (romData)
+                {
+                    int reserved = (int)(EmutosRomData.NextAfter(address, end, execStart) - execStart);
+                    next = Math.Min(next, reserved);
+                    length = next - cursor;
+                }
+
                 string viewName = DeclareName(address, DataDesiredName(address));
                 dataDecls.Add(new V2DataDecl(address, length, "view", viewName, 1, false, 0));
                 cursor = next;
@@ -1281,6 +1304,11 @@ public static partial class Decompiler
         // ---- declarations text ------------------------------------------------------------------
         var declarationsText = new StringBuilder();
         declarationsText.Append(MachineObjects.Header());
+        if (romData)
+        {
+            declarationsText.Append(EmutosRomData.StructText);
+        }
+
         declarationsText.Append("// placed data — a declaration without '=' is a view (the image's bytes at its extent);\n");
         declarationsText.Append("// a u32 with '=' spells a relocated longword (an original relocation slot): the address the code runs with.\n");
         foreach (uint labelAddress in globalLabelAddresses)
@@ -1297,6 +1325,10 @@ public static partial class Decompiler
                             FixupValueText(declaration.Value, declaration.Address, names) + ";\n",
                 "scalar" => V2ScalarType(declaration.Width, declaration.Signed) + " " + declaration.Name + " @ 0x" +
                             Hex8(declaration.Address) + ";\n",
+                "typed" => (declaration.TypeText ?? "u8") + " " + declaration.Name +
+                           (declaration.ArrayLength > 0 ? "[" + declaration.ArrayLength.ToString(CultureInfo.InvariantCulture) + "]" : string.Empty) +
+                           " @ 0x" + Hex8(declaration.Address) + ";" +
+                           (declaration.Comment is null ? string.Empty : "  // " + declaration.Comment) + "\n",
                 _ => "u8 " + declaration.Name + "[" + declaration.Length.ToString(CultureInfo.InvariantCulture) + "] @ 0x" +
                      Hex8(declaration.Address) + ";\n"
             });
@@ -1312,15 +1344,24 @@ public static partial class Decompiler
             File = Parser.DeclarationsFile,
             IsKnownName = name => names.Address(name) is not null
         };
+        MachineVocabulary.ApplyConstants(env);
+        if (romData)
+        {
+            env.StructSizes[EmutosRomData.FontHeadName] = 90;
+            env.Structs[EmutosRomData.FontHeadName] = new RStruct(EmutosRomData.FontHeadName, ImmutableArray<RField>.Empty);
+        }
+
         foreach (V2DataDecl declaration in dataDecls)
         {
             ReverseCType type = declaration.Kind switch
             {
                 "fixup" => ReverseCType.U32,
                 "scalar" => V2ScalarTypeValue(declaration.Width, declaration.Signed),
+                "typed" => declaration.DeclType ?? ReverseCType.U8,
                 _ => ReverseCType.U8
             };
-            var dataDecl = new RDataDecl(declaration.Name, type, declaration.Kind == "view" ? declaration.Length : 0,
+            var dataDecl = new RDataDecl(declaration.Name, type,
+                declaration.Kind == "view" ? declaration.Length : declaration.ArrayLength,
                 declaration.Address, declaration.Kind == "fixup" ? new RInitExpr(Number(declaration.Value)) : null,
                 false, 1, new RPlacement(RPlacementKind.Absolute, Address: declaration.Address));
             Lowerer.DeclareGlobal(dataDecl, env);

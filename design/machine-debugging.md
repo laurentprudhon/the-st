@@ -297,8 +297,9 @@ per-line sweep of one frame: `000008` ×253, `000006` ×30, `000004` ×29, one r
 `--trace` / `trace.txt` is the instruction stream — its `pc` is `_at`, the instruction's own address
 (the corpus's `ir_addr`) — and a reader that needs the instruction address reads none of the boundary
 cells: the machine's latch for it is `_at` (the decode's `AtEqualsConsumed`, at a boundary
-`_au − 4`), which the debugger's `next` line does not read yet (#588). The readings, and the
-per-reader call, are `docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md`.
+`_au − 4`), which `ICpuView.InstructionAddress` exposes and the debugger's `next` line formats at
+(#588). The readings, and the per-reader call, are
+`docs/handoffs/the-st-531-after-cpu-pc-at-frame-boundary.md`.
 
 The envelope (`ok`, `verb`, `frames`, `pc`, `instructions`, `machineTime`, `callHits`,
 `traceLines`) is the only stdout output; no host path appears in it. In a Release build
@@ -492,8 +493,8 @@ no Hatari; `check-probe` runs it.
   `pc` reading `000008` on the #519 counter guest was a vector-4 illegal-instruction entry after an
   unhandled level-2 HBL (`$68`) — the guest's own `move.w #$2000,sr` with no `$68` handler — while
   the level-4 VBL handler counted from the storm (mask 2 < 4: the counter row was true). The fixture
-  now masks level 2; `CpuView.NextInstruction` formats at `Cpu.PC` (the word after the opcode) and
-  is #588.
+  now masks level 2; `CpuView.NextInstruction` formats at the view's `InstructionAddress` (`_at` —
+  `ICpuView.InstructionAddress`, #588), not at `Cpu.PC`.
 
 ## 5. Witnesses, invariants, and the bar
 

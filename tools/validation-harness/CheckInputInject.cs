@@ -937,7 +937,7 @@ internal static class InputInjectChecks
     /// handler still counted from the storm (mask 2 < 4; #531).
     /// </para>
     /// </summary>
-    static byte[] BuildCounterRom()
+    internal static byte[] BuildCounterRom()
     {
         ushort[] words =
         [

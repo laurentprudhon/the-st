@@ -17,7 +17,12 @@
 //   3. the input ledger: TOS's own boot-time ACIA receives with their reading PCs, and the vector
 //      installs at $118 / $70 / $454 / $456;
 //   4. the live views: every view answers the machine's own state (CPU registers, memory history,
-//      FDC/drives, palette latches, planar decode, sector protection facts).
+//      FDC/drives, palette latches, planar decode, sector protection facts);
+//   5. the desktop: the boot the witness ran reached EmuTOS's own event wait;
+//   6. the next-instruction projection on a literal ROM: on the #519 counter guest a frame
+//      boundary sits on its `bra.s *` — CpuView.NextInstruction is the instruction at the CPU's
+//      own address (AT: $E03016, IRD $60FE), not the word after the opcode that PC (the adder,
+//      $E0301A) names (#588).
 //
 // Debug and Release: the check reads no digest; it boots the machine through the public API.
 // ============================================================================================
@@ -156,6 +161,7 @@ internal static class DebuggerChecks
             TheInput(input, machine, desktopReached);
             TheViews(debugger, machine, diskState, fdcState, basePageSnapshot);
             TheDesktop(machine, desktopReached, desktopInstant, desktopFrame);
+            TheNextInstruction();
         }
         finally
         {
@@ -355,11 +361,13 @@ internal static class DebuggerChecks
             "the memory view's base page at the desktop breakpoint is the same process (lowtpa, hitpa, tbase); its p_xdta has since moved to the desktop's own DTA",
             $"low ${live.LowTpa:X6}, hitpa ${live.HighTpa:X6}, tbase ${live.TextBase:X6}, dta ${live.Dta:X6}");
 
-        string nextAtPc = debugger.Cpu.NextInstruction.Text;
-        string formatted = InstructionText.Format(machine.View, debugger.Cpu.PC).Text;
-        Check(nextAtPc == formatted && !string.IsNullOrEmpty(nextAtPc),
-            "CpuView.NextInstruction at the desktop breakpoint is the disassembler's line for the PC",
-            $"{formatted} at ${debugger.Cpu.PC:X6}");
+        DecodedInstruction next = debugger.Cpu.NextInstruction;
+        MachineView liveView = machine.View;
+        Check(next.Address == liveView.Cpu.InstructionAddress
+              && next.Words.Length > 0 && next.Words[0] == liveView.Cpu.Ird
+              && !string.IsNullOrEmpty(next.Text),
+            "CpuView.NextInstruction at the desktop breakpoint is the machine's own instruction — the instruction address latch (AT) and the word being executed (IRD)",
+            $"{next} at ${next.Address:X6}, ird ${liveView.Cpu.Ird:X4}, pc ${debugger.Cpu.PC:X6}");
 
         var stack = debugger.Cpu.Stack(4);
         Check(stack.Length == 4,
@@ -500,6 +508,40 @@ internal static class DebuggerChecks
         Check(apid != 0,
             "the AES handed the desktop application its id (_gl_apid non-zero)",
             $"${apid.ToString("X8", CultureInfo.InvariantCulture)}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 6. The next-instruction projection on a literal ROM — the instruction's own address, not
+    //    the word at the adder PC (#588). The #519 counter guest spins in `bra.s *` at $E03016:
+    //    at a frame boundary the adder PC is $E0301A and the word there is the pad $4E71.
+    // =========================================================================================
+
+    static void TheNextInstruction()
+    {
+        Console.WriteLine("6. the next-instruction projection — a frame boundary on the #519 counter guest sits on its bra.s *");
+
+        var machine = new MachineModel(TheST.Machine.Monitor.Colour);
+        machine.LoadRom(InputInjectChecks.BuildCounterRom());
+        machine.Start();
+        machine.Engine.Run(2L * Ticks.Frame);
+        MachineView view = machine.View;
+        var cpu = new CpuView(view);
+
+        uint instructionAddress = view.Cpu.InstructionAddress;
+        ushort word = view.Cpu.Ird;
+        DecodedInstruction next = cpu.NextInstruction;
+        DecodedInstruction atPc = InstructionText.Format(view, view.Cpu.PC);
+
+        Check(instructionAddress == 0x00E0_3016 && word == 0x60FE && view.Cpu.PC == 0x00E0_301A,
+            "the machine's own latches at frame 2's boundary: the instruction's address is the bra.s * at $E03016 and IRD is its word $60FE, while PC (the adder) is $E0301A",
+            $"instruction ${instructionAddress:X6}, ird ${word:X4}, pc ${view.Cpu.PC:X6}");
+
+        Check(next.Address == instructionAddress && next.Words.Length > 0 && next.Words[0] == word
+              && next.Text == "bra.s $E03016",
+            "CpuView.NextInstruction is that instruction — its address ($E03016), its word ($60FE), its text — and not the word after the opcode that PC names",
+            $"{next} (at PC: {atPc})");
 
         Console.WriteLine();
     }

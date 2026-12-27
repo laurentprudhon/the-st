@@ -132,6 +132,9 @@ internal static class Program
             case "check-emutos-reversible":
                 return EmutosReversibleChecks.Run(args[1..]);
 
+            case "check-machine-vocabulary":
+                return MachineVocabularyChecks.Run();
+
             case "check-assets":
                 return AssetsChecks.Run();
 
