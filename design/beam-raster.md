@@ -158,13 +158,29 @@ anything a trick produced), whatever its line lengths and plane modes, the pictu
 |---|---|---|
 | line rate | 15 kHz class (colour timing) | 28 µs line (high-res timing) |
 | face grid | **1024 × 758** cells (2 ticks per column) | **896 × 555** cells (1 tick per column) |
-| aspect / area | 216 × 160 mm (square cells at 4.74/mm) | 210 × 130 mm (square cells at 4.27/mm) |
+| aspect / area | Display 640 × 484.3 cells = **216 × 160 mm** — 0.3375 × 0.33037 mm a cell (cells 2.15 % wider than tall); glass 240 × 180 mm | Display 640 × 443.2 cells = **210 × 130 mm** — 0.328125 × 0.29332 mm a cell (cells 11.86 % wider than tall) |
 | reference sweep | 2048 ticks | 896 ticks |
 | `OutOfRange` when | field lines ∉ {263, 313} or a line's ticks ∉ {2032, 2048} | field lines ≠ 501 or ticks ≠ 896 |
 
 The grids are chosen so the tick→column scale is an integer (colour 2 ticks/column: a low-res pixel is 2
-columns, a medium pixel 1; mono 1 tick/column) and the cells are square on the tube's mm area. They are
-`TheST.Machine` constants of the tube device; the host only zooms the picture.
+columns, a medium pixel 1; mono 1 tick/column). They are `TheST.Machine` constants of the tube device;
+the host only zooms the picture.
+
+**The one rule (owner's ruling 2026-12-26, #415 → #603): the Display rectangle is the monitor's display
+size.** The display size the monitors' manuals give is the **active picture**, not the whole raster
+(blanking included): the SC1224 VERSION 2 owner's manual p.10 gives Screen Size 240 × 180 mm, Display
+Format 640 × 200 dots, **Display Size 216 × 160 mm**; the SM124 service manual MT-21 §4 gives **Display
+Area 210 × 130 mm**, Display character 80 × 50 (640 × 400). The millimetres per face cell are therefore per
+axis — colour 216 ÷ 640 = 0.3375 mm a column, 160 ÷ 484.3 = 0.33037 mm a row; mono 210 ÷ 640 = 0.328125,
+130 ÷ 443.2 = 0.29332 — and the cells are not square. The pixel aspects that fall out are the monitors'
+own (hatariB's `core/core.c` derives the same from the same manuals): **PAR 0.844 low, 0.422 medium
+(640 × 200 on 216 × 160 mm), 1.010 mono (640 × 400 on 210 × 130 mm)**; picture aspect 1.35 : 1 colour,
+1.615 : 1 mono. The host page draws face cells at the table's `CellAspect` (`MmPerColumn` : `MmPerRow`):
+the `screen-geometry` projection carries `cell.mmPerColumn` / `cell.mmPerRow` / `cell.aspect` and
+`ui/main.js`'s `layout()` fits the canvas uniformly in millimetres, so its CSS box is non-uniform in device
+pixels. The spec number is the nominal target: real monitors had H/V size pots, and a well-adjusted ST can
+show more than 216 × 160 mm (DoIt ST's 420 × 284 overscan) — the picture is the monitor's shape at its
+nominal setting, not a hard guarantee.
 
 ### 6.3 What the tube does with the sweep (its internal buffer)
 
@@ -225,7 +241,8 @@ committed field with the block covering the same machine time — no tick-equali
 `OutOfRange`, `Fields`) + the sound block. The Emulator copies the machine's committed tube picture into
 its view types; it has **no monitor model and no projection** — no `FrameRaster`, no `FrameMonitor`, no
 `Coherent`, no 840 × 284 / 736 × 501 constants. `ScreenGeometry` uses the picture's `Width`/`Height` and
-the tube's mm area; `PointerScale` reads the plane latch live as today (ADR 0017 §3.4); the seam
+the monitor geometry table's Display rectangle mapped onto the monitor's display size (§6.2, §6.6);
+`PointerScale` reads the plane latch live as today (ADR 0017 §3.4); the seam
 projections and `check-view` are re-based on the picture; the host paints the rectangle at its zoom.
 
 ### 6.6 The monitor geometries — the border crops the host chooses from
@@ -254,14 +271,21 @@ tube, 501 for mono — so the same crop works whatever the field's line count or
   hardware's largest display), `Standard`, `Maximum` (the whole face). A host may also
   grow the crop size between the three and keep its centre on `Display`, clamped to the face; the
   Emulator offers `MonitorGeometry.Crop(view)` and `CropCentred(w, h)` for that.
-- **The host's default window is the Display centred with equal borders** (owner's sitting 2026-12-19,
-  #412, #413): design/host-layer.md §5's "fix the frame" in face cells — the Display grown by the smaller
-  border `Standard` offers on each axis (`2 × border + the picture`), centred on `Display` and clamped
-  to the face. Colour: 56 columns and 94.5 rows of border a side → 752 × 673.3 cells; mono: 16 columns
-  and 38.7 rows → 672 × 520.6 cells. `Standard` itself is asymmetric (colour 56 columns left against
-  144 right, mono 16 against 80) and leaves the picture off-centre, which is what the sitting
-  reported; the three named crops stay as the table states them, and `ScreenGeometry.DefaultCrop` is
-  the equal-border default.
+- **The host's default window is the monitor's visible glass** (owner's ruling 2026-12-27, #603 Q1):
+  colour — the SC1224's 240 × 180 mm (manual p.10 Screen Size) at the display's own per-axis scale
+  (0.3375 × 0.33037 mm a cell) = 711.1 × 544.8 face cells, centred on `Display` and clamped to the face
+  (Display + 35.6 columns / 30.3 rows a side), rounded out to 712 × 545 cells at (76, 122); mono — the SM124's
+  manual gives no glass size (only the 210 × 130 mm display area; its 640 × 400 picture sits in an observed
+  black surround of about 0.5 in or more), so the Display centred with equal borders stays: the smaller
+  border `Standard` offers on each axis (16 columns and 38.7 rows) → 672 × 520.6 cells at (0, 34).
+  `Standard` itself is asymmetric (colour 56 columns left against 144 right, mono 16 against 80) and leaves
+  the picture off-centre; the three named crops stay as the table states them, and
+  `ScreenGeometry.DefaultCrop` is that window (the glass where `MonitorGeometryTable.GlassWidthMm` is set,
+  else `EqualBorderCrop`).
+- **The page draws face cells at their physical ratio**: the `screen-geometry` projection carries `cell`
+  (`mmPerColumn`, `mmPerRow`, `aspect`); `ui/main.js` sizes the canvas non-uniformly from them and fits the
+  available area in millimetres, keeping hard pixels only when both axes are exact integer multiples. The
+  offscreen buffer stays device pixels 1:1, so `theStCanvas()`'s digest is unmoved by the stretch.
 - **Where it lives:** `TheST.Emulator/Host/MonitorGeometry.cs` (a static table keyed by the `Monitor`
   the machine was started with: the colour and the mono tube), consumed by `ScreenGeometry` and exposed
   in the `screen-geometry` seam projection; the host UI reads it instead of hardcoding numbers.

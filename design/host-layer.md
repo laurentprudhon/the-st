@@ -227,35 +227,43 @@ alpha 255 (§3).
 
 ## 5. The screen — the rule, as one function
 
-`ScreenGeometry.For(raster, monitor, availableHeight, availableWidth)` is a pure function; its output is the whole
-of this section, and `check-geometry` asserts it.
+`ScreenGeometry.For(raster, monitor, availableWidth, availableHeight)` is a pure function; its output is the
+whole of this section, `design/beam-raster.md` §6.6 is the table it reads, and `check-geometry` asserts it.
+The face is the tube's whole raster (1024 × 758 face cells colour, 896 × 555 mono); the host chooses which
+crop of it to show and how large, in face cells.
 
-1. **Fix the cell.** Colour: repeat each line twice (840 × 284 → 840 × 568). Mono: unchanged (its cells are
-   already 1.0095 : 1).
-2. **Fix the frame.** Take the smaller border on each axis, size the window to `2 × that border + the picture`,
-   let the monitor's area set the other axis, and slide the picture until every border shown is equal. The
-   narrower constraint wins where the buffer's width binds.
-3. **Scale by an integer**: `Z` is the largest multiple that fits the available space; both axes multiply by the
-   same `Z`, so no pixel is ever resampled. **On the SM124 `Z` is the largest *even* multiple, never below 2** —
-   the mono cell is square and, at the table's base, costs 2Z × 2Z like a low-res one, so the mono picture is
-   twice the size class it takes at `Z` 1 and 1344 × 832 where the colour one is 750 × 556 (#273).
-
-| | colour (SC1224, 216 × 160 mm) | mono (SM124, 210 × 130 mm) |
+| | colour (SC1224) | mono (SM124) |
 |---|---|---|
-| committed buffer | 840 × 284 words | 736 × 501 words |
-| picture in it | 640 × 200 at columns 100–739, rows 39–238 | 640 × 400 at columns 16–655, rows 66–465 |
-| ① after the doubling | 840 × 568 | 736 × 501 |
-| ② window | **750 × 556** (borders 55 columns, 78 rows) | **672 × 416** (borders 16 columns, 8 rows) |
-| area aspect | 1.3489 : 1 | 1.6154 : 1 |
-| cells | 0.2880 × 0.2878 mm | 0.3125 × 0.3125 mm |
-| cropped | 90 columns, 12 rows (all from the bottom) | 64 columns (right), 85 rows (58 above, 27 below) |
-| ③ zoom | 750Z × 556Z | 672Z × 416Z, **Z even and at least 2** (1344 × 832 at Z 2) |
+| face | 1024 × 758 cells | 896 × 555 cells |
+| **Display** — the picture | 640 × 484.3 cells = **216 × 160 mm** | 640 × 443.2 cells = **210 × 130 mm** |
+| cell | 0.3375 × 0.33037 mm (2.15 % wider than tall) | 0.328125 × 0.29332 mm (11.86 % wider than tall) |
+| **default window** | **712 × 545** at (76, 122) — the SC1224 glass | **672 × 521** at (0, 34) — equal borders |
+| ③ zoom | 712Z × 545Z | 672Z × 521Z |
 
-**Two residuals, recorded rather than hidden.** (a) The colour picture is drawn 180.2 × 112.7 mm where the
-SC1224 shows 164.5 × 112.6 — **9.53% wider**, the arithmetic of 2 against the true 2.1909; it is the VGA
-line-doubling look and reads as a monitor whose H size is set a little tight. (b) The mono picture is drawn
-**4.8% smaller** than the tube's area (0.3125 mm a cell instead of 0.3281), because §5.1 of `video.md` puts the
-mono border outside the 210 × 130 mm and this window brings 16 columns and 8 rows of it inside.
+1. **The Display rectangle is the monitor's display size** (#603): the display size the manuals give is the
+   active picture, not the whole raster — so the millimetres per cell are per axis and the pixel aspects are
+   the monitors' own: **PAR 0.844 low, 0.422 medium (a 640 × 200 picture on 216 × 160 mm), 1.010 mono
+   (640 × 400 on 210 × 130 mm)**; picture aspect 1.35 : 1 colour, 1.615 : 1 mono.
+2. **The default window** (#603's owner ruling, 2026-12-27): colour — the SC1224's visible glass 240 × 180 mm
+   (manual p.10 Screen Size) at the display's own per-axis scale = 711.1 × 544.8 face cells, centred on
+   `Display` and clamped to the face (Display + 35.6 columns / 30.3 rows a side) → 712 × 545 cells at
+   (76, 122). Mono — the SM124's manual gives no glass size (only the 210 × 130 mm display area), so the
+   Display centred with equal borders stays: the smaller border `Standard` offers on each axis (16 columns
+   and 38.7 rows) → 672 × 520.6 cells at (0, 34). `Standard` itself is asymmetric (colour 56 columns left
+   against 144 right, mono 16 against 80) and leaves the picture off-centre; the three named crops
+   (`Minimum`, `Standard`, `Maximum`) stay as §6.6's table states them.
+3. **Scale by an integer**: `Z` is the largest multiple the window fits the drawing area at; both axes
+   multiply by the same `Z`, so no cell is ever resampled (`check-geometry`'s table: Z 1 … 4, and the Z 1
+   floor that may overflow by design).
+4. **The page fits the window it is given, at the cells' physical ratio** (#321, and #603): the
+   `screen-geometry` projection carries `cell` (`mmPerColumn`, `mmPerRow`, `aspect`); the **page** CSS-scales
+   the canvas uniformly in millimetres — x and y by the same mm scale, so the non-square cell is drawn at
+   its physical shape — and takes the space the window leaves (a filtered fractional fit when the fit is
+   not an exact integer multiple on both axes; `pixelated` when both are). The offscreen buffer stays
+   device pixels 1:1, so `theStCanvas()`'s digest is the machine's picture, unchanged by the stretch. When
+   the column does not fit beside the picture it wraps below it, the two drives on one line; the keyboard
+   panel collapses automatically when the window has not enough vertical space and its toggle is the
+   owner's override.
 
 **The pointer.** The pointer is *locked*, not merely captured (#272). The page asks for the Pointer Lock API
 on the first click over the picture, so `movementX/Y` keep arriving past the canvas' edge and the host's cursor
@@ -263,19 +271,10 @@ is hidden by the lock itself (the `cursor: none` of #263 is the fallback); captu
 `pointerdown` or `pointermove` over the canvas, never only on the transition into it, because a page that loads
 with the cursor already on the picture gets no entry event; `Escape` releases the lock and a lock lost any other
 way ends capture the same way, so the page never believes it has the pointer when the browser has taken it back.
-The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own
-0.46 : 1 cell, faithfully), the mono picture Z × Z — and since §5 gives mono an even zoom of at least 2, that
-cell is the 2Z × 2Z a low-res one has: **one rule, read twice**. `counts += Δhost / scale` with the fraction
-carried, per axis (ADR 0017 §3.4, amended).
-
-**The page fits the window it is given** (#321, owner's ruling of 2026-12-14). §5's integer `Z` is the
-device's own raster zoom and the projection does not change; the **page** CSS-scales the canvas as a whole
-to the space the window leaves — a fractional, filtered scale when the fit is not an integer multiple — so
-the picture takes the available vertical or horizontal space instead of overflowing. When the column does
-not fit beside the picture it wraps below it, the two drives on one line; the keyboard panel collapses
-automatically when the window has not enough vertical space and its toggle is the owner's override. A CSS
-pixel of pointer motion is `1 / fitted scale` host pixels: the page carries that fraction before the
-seam's own `PointerAccumulator` divides by the mode's `scale`.
+The scale follows the mode (`PointerScale.Of`): a low-res pixel is 2Z × 2Z host pixels, a medium one **Z × 2Z**,
+the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per axis (ADR 0017 §3.4,
+amended): a CSS pixel of pointer motion is `1 / displayScaleX` (or `Y`) host pixels, and the page carries that
+fraction before the seam's own `PointerAccumulator` divides by the mode's `scale`.
 
 ## 6. Input
 
