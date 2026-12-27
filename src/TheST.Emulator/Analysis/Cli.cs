@@ -22,14 +22,15 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, depack, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, trace-spans, ram-diff, rebuild, check-citations, excerpt, rename or retype", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, depack, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, trace-spans, ram-diff, rebuild, check-citations, excerpt, guide, rename or retype", "args");
         }
 
         string verb = args[0];
         var arguments = args[1..].ToList();
         string? outFile = null;
-        // extract and depack own their --out: a directory for extract, the decoded PRG for depack.
-        if (verb != "extract" && verb != "depack")
+        // extract and depack own their --out: a directory for extract, the decoded PRG for depack;
+        // guide build's --out is the page it writes, not the CLI's payload file (#565).
+        if (verb != "extract" && verb != "depack" && verb != "guide")
         {
             for (int i = 0; i < arguments.Count; i++)
             {
@@ -70,6 +71,7 @@ public static partial class Cli
                 "rebuild" => RebuildVerb(arguments),
                 "check-citations" => CheckCitationsVerb(arguments),
                 "excerpt" => ExcerptVerb(arguments),
+                "guide" => GuideVerb(arguments),
                 "rename" => RenameVerb(arguments),
                 "retype" => RetypeVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
@@ -90,6 +92,11 @@ public static partial class Cli
             else if (verb == "check-citations" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
             {
                 // A guide with an unresolved citation is a failed check: exit 1, the payload still on stdout.
+                exitCode = 1;
+            }
+            else if (verb == "guide" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
+            {
+                // #565: a guide build with unresolved issues, or a page that fails a guide check rule: exit 1.
                 exitCode = 1;
             }
             else if (verb == "keys" && json.ToString().Contains("\"ok\":false", StringComparison.Ordinal))
