@@ -64,6 +64,11 @@ interrupt), and it restores the interrupt mask it found on entry (`move_from_sr`
 The `and`-mask `$2300` raises the priority mask to 3 so the VBL (level 4) can still interrupt **(static)**.
 `_vsync` is what a program calls between animation frames.
 
+
+![struct FontHead — the 90-byte font record](schemas/07-fonthead.svg)
+
+*Figure 8.1 — a font header: its character-offset table points at the glyph data; the system fonts are placed at their addresses in the ROM image.*
+
 ## XBIOS: interrupts and timers
 
 The XBIOS exposes the MFP directly **(static)**:
@@ -73,11 +78,12 @@ The XBIOS exposes the MFP directly **(static)**:
 - `_mfpint` installs a handler for a source — the function of chapter 2 and 4 **(static)**:
 
 ```c
-void _mfpint() uses(_jdisint, _jenabint) @ 0x00E0A19E {
+void _mfpint(inout u16 num @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
   push(d3l);  // 0x00E0A19E  move.l d3,-(sp)
   push(d2l);  // 0x00E0A1A0  move.l d2,-(sp)
-  d3 = *(u32*)(sp + 0x0E);  // 0x00E0A1A2  move.l 14(sp),d3
-  d2 = *(u16*)(sp + 0x0C);  // 0x00E0A1A6  move.w 12(sp),d2
+  u32 vector @ sp + 6;
+  d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
+  d2 = num;  // 0x00E0A1A6  move.w 12(sp),d2
   d2w &= 0x0F;  // 0x00E0A1AA  andi.w #$000F,d2
   push(d2w);  // 0x00E0A1AE  move.w d2,-(sp)
   jsr(pc + _jdisint);  // 0x00E0A1B0  jsr $00E0A102(pc)  ; _jdisint (bios/mfp.c:43 num &= 0x0F;)
@@ -86,18 +92,32 @@ void _mfpint() uses(_jdisint, _jenabint) @ 0x00E0A19E {
   adda_l(a0, a0);  // 0x00E0A1BA  adda.l a0,a0
   *(u32*)(a0 + a0l) = d3;  // 0x00E0A1BC  move.l d3,0(a0,a0.l)
   sp += 2;  // 0x00E0A1C0  addq.l #2,sp
-  *(u16*)(sp + 0x0C) = d2;  // 0x00E0A1C2  move.w d2,12(sp)
+  num = d2;  // 0x00E0A1C2  move.w d2,12(sp)
   pop(d2l);  // 0x00E0A1C6  move.l (sp)+,d2
   pop(d3l);  // 0x00E0A1C8  move.l (sp)+,d3
   goto.s _jenabint;  // 0x00E0A1CA  bra.s $00E0A156  ; _jenabint (bios/mfp.c:63 num &= 0x0F;)
 }
 ```
 
+The head shows EmuTOS 1.4's frameless calling convention as the reversible C now reads it:
+`_mfpint` takes a word argument at entry offset `sp + 4` and writes it back (`inout u16 num`),
+and the handler — the long at entry offset `sp + 6` — is read-only, so it is declared as a local
+`u32 vector @ sp + 6;` at its first use. The names are EmuTOS's own (`bios/mfp.c`: `void
+mfpint(WORD num, LONG vector)`), which is why the head calls the source `num` and the handler
+`vector` **(static)**. After the two pushes the same slots are `12(sp)` and
+`14(sp)`; the compiler rebases each use to the entry offset and the bytes are the original ones
+**(static)**.
+
 `_mfpint` takes the vector number (the source) and the handler; it disables the source, computes
 the vector slot at `(16 + source) × 4` — that is, `$40 + source` times 4: the default VR base
 `$40` — stores the handler longword there, and tail-calls `_jenabint` to enable it. (The `add.l
 a0,a0` twice is the multiply by four.) `_xbtimer` sets a timer's prescaler and reload value, and
 `_timeout_gpip` and `_init_system_timer` configure the tick **(static)**.
+
+
+![_mfpint flow](schemas/15-mfpint-flow.svg)
+
+*Figure 8.2 — _mfpint(num, vector): mask the source, disable it, compute the vector slot at (0x40 + source) × 4, store the handler and tail-call _jenabint.*
 
 ## XBIOS: input, sound and the machine
 

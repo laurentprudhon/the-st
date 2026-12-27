@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="520" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">Where the names in the reversible C come from</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 7 / 12</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Every identifier is either measured from the image, catalogued from the machine, or read from EmuTOS's source</text>
+<rect x="30" y="120" width="220" height="140" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">the image &amp; its tables</text>
+<text x="40" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">roms/emutos-1.4/etos256uk.img</text>
+<text x="40" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">etos256uk.sym (1 695 rows)</text>
+<text x="40" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">etos256uk.src (file:line)</text>
+<text x="40" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">the 256 KB ROM bytes</text>
+<text x="40" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">the S7 hardware catalogue</text>
+<rect x="30" y="290" width="220" height="150" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="40" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">the EmuTOS source tree</text>
+<text x="40" y="326" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">roms/emutos-1.4/src/</text>
+<text x="40" y="340.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">854 C signatures + 25 static</text>
+<text x="40" y="355.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">matches = 914 functions,</text>
+<text x="40" y="369.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">1 577 parameter rows</text>
+<text x="40" y="384.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">cookie.h, tosvars.ld,</text>
+<text x="40" y="398.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">vdi_asm.S, gemdosif.S,</text>
+<text x="40" y="413.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">ikbd.h, fonthdr.h</text>
+<path d="M 250 190 L 310 190" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 250 365 L 310 250" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="310" y="120" width="270" height="150" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="320" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">generators (scripts + C#)</text>
+<text x="320" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">scripts/derive-emutos-source.py</text>
+<text x="320" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">  -&gt; EmutosSourceNames.cs</text>
+<text x="320" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">MachineVocabulary.cs</text>
+<text x="320" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosRomData.cs</text>
+<text x="320" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosSourceNames: 914 functions,</text>
+<text x="320" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">1 577 rows, 5 enums, 25 renames,</text>
+<text x="320" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">19 cookie tags + literals</text>
+<path d="M 580 195 L 640 195" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="640" y="120" width="290" height="150" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="650" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">the v2 emitter</text>
+<text x="650" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">Decompiler.V2.BuildProjectV2</text>
+<text x="650" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">slot name if offset+width match;</text>
+<text x="650" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">literal rewritten and lower-verified;</text>
+<text x="650" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">data placed with typed views;</text>
+<text x="650" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">machine block = S7 catalogue;</text>
+<text x="650" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">candidate statement accepted only</text>
+<text x="650" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">when LowerMatchesV2 reproduces words</text>
+<path d="M 785 270 L 785 320" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="640" y="320" width="290" height="120" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="650" y="340" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">project.json + project.json.gz</text>
+<text x="650" y="356" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">declarations + statements + census</text>
+<text x="650" y="370.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">3 954 456 B · gzip 829 195 B</text>
+<text x="650" y="385.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">54 171 statements, 1 283 functions</text>
+<text x="650" y="399.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">19 enums / 311 enumerators</text>
+<text x="650" y="414.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">compile --verify: equal: true</text>
+<rect x="30" y="460" width="590" height="40" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
+<text x="40" y="480" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">witnesses</text>
+<text x="40" y="496" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.5" font-weight="400" fill="#1e1b16" text-anchor="start">check-machine-vocabulary · check-emutos-reversible · check-emutos-step · check-citations · check-reversec · validate.sh re-runs the generator and diffs the table</text>
+<path d="M 640 440 L 620 480" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)" stroke-dasharray="4 3"/>
+</svg>

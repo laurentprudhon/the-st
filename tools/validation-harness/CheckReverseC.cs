@@ -69,6 +69,9 @@ internal static class ReverseCChecks
         Console.WriteLine();
         ReverseCV2Section();
 
+        Console.WriteLine();
+        SpRelativeSection();
+
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
     }
@@ -2651,6 +2654,93 @@ internal static class ReverseCChecks
               !derivedTwiceLint.Clean && derivedTwiceLint.Flagged.Any(flag => flag.Reason.Contains("listed twice", StringComparison.Ordinal)),
             "the lint flags a derived row without its 16-hex id and 64-hex sha256, and the same derived image twice",
             string.Join(" | ", derivedBadLint.Flagged.Concat(derivedTwiceLint.Flagged).Select(flag => flag.Name + ": " + flag.Reason)));
+    }
+
+    // =========================================================================================
+    // 11. the frameless function (#604): sp-relative parameters at their entry slot
+    // =========================================================================================
+    static void SpRelativeSection()
+    {
+        Console.WriteLine("11. the frameless function (#604) — sp-relative parameters named at their entry slot and rebased as sp moves");
+
+        static int? Delta(params ushort[] words)
+        {
+            byte[] bytes = WordsToBytes(words);
+            Instruction? instruction = InstructionReader.Read(bytes, 0, 0);
+            return instruction is null ? int.MinValue : Lowerer.StackDeltaChange(instruction);
+        }
+
+        Check(Delta(0x2F03) == -4 && Delta(0x261F) == 4 && Delta(0x548F) == 2 && Delta(0x4FEF, 0xFFFC) == -4 &&
+              Delta(0x48E7, 0x7FFF) == -60 && Delta(0x4EB9, 0x0001, 0x0000) == 0 && Delta(0x4E75) == 0 &&
+              Delta(0x4E5E) is null,
+            "the sp rule: push -4, pop +4, addq.l #2,sp +2, lea -4(sp),sp -4, movem.l d0-d7/a0-a6,-(sp) -60, jsr and rts 0; unlk a6 unknown (null)",
+            $"push {Delta(0x2F03)}, pop {Delta(0x261F)}, addq {Delta(0x548F)}, lea {Delta(0x4FEF, 0xFFFC)}, movem {Delta(0x48E7, 0x7FFF)}, jsr {Delta(0x4EB9, 0x0001, 0x0000)}, rts {Delta(0x4E75)}, unlk {Delta(0x4E5E)?.ToString() ?? "null"}");
+
+        ushort[] spWords = [0x2F03, 0x302F, 0x0008, 0x3F40, 0x000C, 0x261F, 0x4E75];
+        byte[] spText = WordsToBytes(spWords);
+        var spManifest = new Manifest(Base, Base + 28, spText.Length, 0, 0, 0, 0, 0, 0,
+            ImmutableArray<uint>.Empty, Header(spText.Length, 0, 0, 0, 0, 0, 0), spText, [], [], [0, 0, 0, 0]);
+        string spStatements =
+            "u16 f_sp(u16 arg_04 @ sp + 4, out u16 arg_08 @ sp + 8) @ 0x0001001C {\n" +
+            "  push(d3l);\n" +
+            "  d0w = arg_04;\n" +
+            "  arg_08 = d0w;\n" +
+            "  pop(d3l);\n" +
+            "  rts();\n" +
+            "}\n";
+        CompileResult spCompiled = Compiler.Compile(new ProjectDocument(spManifest, string.Empty, spStatements, null));
+        ushort[] spActual = spCompiled.Ok ? spCompiled.Text.Chunk(2).Select(pair => (ushort)((pair[0] << 8) | pair[1])).ToArray() : [];
+        Check(spCompiled.Ok && spActual.SequenceEqual(spWords),
+            "a frameless function's sp-relative parameters lower to (entry offset - current sp delta): after push(d3l) the slot at sp + 4 is 8(sp) and sp + 8 is 12(sp) — 2F03 302F 0008 3F40 000C 261F 4E75",
+            spCompiled.Ok ? string.Join(" ", spActual.Select(word => word.ToString("X4", CultureInfo.InvariantCulture))) : spCompiled.Error?.Locate() ?? string.Empty);
+
+        var spRefusals = new (string Statements, string Fragment)[]
+        {
+            ("void f_bad(u16 bad @ sp + 2) @ 0x0001001C {\n  rts();\n}\n", "overlaps the return address frame"),
+            ("void f_unk(u16 arg_04 @ sp + 4) @ 0x0001001C {\n  enter_frame(a6, -4);\n  leave_frame(a6);\n  d0w = arg_04;\n  rts();\n}\n", "not known at this line")
+        };
+        var spRefusalErrors = new List<string>();
+        var spEmpty = new Manifest(Base, Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
+            Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
+        foreach ((string statements, string fragment) in spRefusals)
+        {
+            CompileResult refusal = Compiler.Compile(new ProjectDocument(spEmpty, string.Empty, statements, null));
+            if (refusal.Ok || refusal.Error is null || refusal.Error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0)
+            {
+                spRefusalErrors.Add(fragment + " -> " + (refusal.Ok ? "compiled ok" : refusal.Error?.Locate() ?? string.Empty));
+            }
+        }
+
+        Check(spRefusalErrors.Count == 0,
+            "an sp slot overlapping the return address frame (sp + 2) is refused, and an sp-relative parameter used after an unknown sp adjustment (unlk) is refused at its line",
+            string.Join(" | ", spRefusalErrors));
+
+        ushort[] spRunWords = [0x2F03, 0x2F02, 0x262F, 0x000E, 0x342F, 0x000C, 0x3F02, 0x548F, 0x3F42, 0x000C, 0x241F, 0x261F, 0x4E75];
+        byte[] spRom = WordsToBytes(spRunWords);
+        SymbolTable spSymbols = SymbolTable.Load("0x00010000 T sp_frameless\n");
+        DecompiledProject spDecompiled = Decompiler.DecompileRom(spRom, 0x00010000, spSymbols);
+        string spBody = spDecompiled.Statements;
+        bool spNamed = spBody.Contains("inout u16 arg_04 @ sp + 4", StringComparison.Ordinal) &&
+                       spBody.Contains("u32 arg_06 @ sp + 6;", StringComparison.Ordinal) &&
+                       spBody.Contains("d3 = arg_06;", StringComparison.Ordinal) &&
+                       spBody.Contains("d2 = arg_04;", StringComparison.Ordinal) &&
+                       spBody.Contains("arg_04 = d2;", StringComparison.Ordinal) &&
+                       spBody.Contains("sp += 2;", StringComparison.Ordinal);
+        RoundTripReport spReport = RoundTrip.Verify(spDecompiled);
+        Check(spNamed && spReport.Equal,
+            "the emitter names a frameless function's arguments at their entry slot (inout u16 arg_04 @ sp + 4 in the head, the read-only u32 arg_06 @ sp + 6 local, d2 = arg_04, arg_04 = d2 after sp += 2) and the ROM round-trips equal",
+            string.Join(" | ", spBody.Split('\n').Where(line => line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
+
+        ushort[] spUnknownWords = [0x2F03, 0x302F, 0x000A, 0x4E5E, 0x302F, 0x000A, 0x251F, 0x4E75];
+        byte[] spUnknownRom = WordsToBytes(spUnknownWords);
+        DecompiledProject spUnknown = Decompiler.DecompileRom(spUnknownRom, 0x00010000, SymbolTable.Load("0x00010000 T sp_unknown\n"));
+        RoundTripReport spUnknownReport = RoundTrip.Verify(spUnknown);
+        string[] spUnknownLines = spUnknown.Statements.Split('\n');
+        int namedBefore = Array.FindIndex(spUnknownLines, line => line.Contains("d0 = arg_06;", StringComparison.Ordinal));
+        int rawAfter = Array.FindIndex(spUnknownLines, line => line.Contains("d0 = *(u16*)(sp + 0x0A);", StringComparison.Ordinal));
+        Check(namedBefore >= 0 && rawAfter > namedBefore && spUnknownReport.Equal,
+            "after an unlk a6 the stack offset is unknown: the same 10(sp) access is named before it (d0 = arg_06) and stays raw after it — and the ROM still round-trips equal",
+            string.Join(" | ", spUnknownLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
     }
 
     static string RunCli(string arguments, out int exitCode)

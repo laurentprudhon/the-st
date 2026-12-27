@@ -871,7 +871,7 @@ outputs):
 | absolute memory | `u16 player_x @ 0x0003C33E;` | a 2-byte variable at that address (`= value` / `= { … }` is static image data, below) |
 | data register | `s16 frame @ d4;` | a 16-bit variable in the low word of `d4`; operations through `frame` are word-sized |
 | address register | `u32 screen @ a0;` / `struct Entity* self @ a0;` | a 32-bit address variable; operations are long, a word-typed source gives `movea.w`/`adda.w` |
-| stack slot | `u16 drive @ a6 + 8;` / `u8 info[2] @ a6 - 2;` / `u16 tmp @ sp + 4;` | an offset from a fixed address register (frame) or from `sp`; the access is the `(d16,An)` mode |
+| stack slot | `u16 drive @ a6 + 8;` / `u8 info[2] @ a6 - 2;` / `u16 tmp @ sp + 4;` | an offset from a fixed address register (frame) or, entry-relative, from `sp` (#604, rebased as sp moves); the access is the `(d16,An)` mode |
 
 Rules that make the placement one rule rather than four:
 
@@ -897,9 +897,16 @@ Rules that make the placement one rule rather than four:
   fixed for the function: EmuTOS's C frames have the first argument at `a6 + 8` and the next at
   `a6 + 10` (word) or `a6 + 12` (long), locals below it (`a6 - 2`, `a6 - 4`, …). The location is
   the variable's lowest address; the access uses `(d16,An)` at that displacement, and the zero
-  displacement is written `a6 + 0` (never bare `a6`, which is `(An)`). `@ sp ± k` is accepted for
-  a sequence that addresses off `sp`, but its offset is the compiler's assumption about `sp` at the
-  point of use and is not checked — prefer the frame.
+  displacement is written `a6 + 0` (never bare `a6`, which is `(An)`). **An `@ sp ± k` slot is
+  entry-relative (#604):** `k` is the offset from the value `sp` has on the function's first
+  instruction, and the compiler tracks the running stack-pointer offset statement by statement
+  (a `push` of a long is −4, a word/byte push −2, a `pop`/`addq`/`lea` the same backwards, `movem`
+  by its register count, `link`/`pea` −4, a call/trap/branch 0) and lowers a use of the name to
+  `(k − delta, sp)` where delta is the current sp minus the entry sp. An instruction whose sp
+  effect is not statically known (an `unlk`, a computed adjustment, a load into an address
+  register) makes the offset unknown for the rest of the body, and a use of an sp-relative slot
+  there is a named refusal at its line. An sp slot must sit at `sp + 4` or above (below that is
+  the return-address frame). Prefer the frame in hand-written code when there is one.
 - **The width of a register variable is its declared type**, not an alias: `u16 frame @ d4;` gives
   word encodings on `d4`, `u32 screen @ a0;` long encodings; the word forms of Addq/Adda/Movea are
   ordinary inferences from the declared width.
@@ -1118,6 +1125,13 @@ pattern is one line, §5.5.11). Rules:
   - `u16 _valid_drive() @ 0x00E35624` — EmuTOS: the word argument at `a6 + 8` is read-only
     (`in u16 drive @ a6 + 8` written by hand, or a local `u16 drive @ a6 + 8;` at first use);
     result word in `d0`.
+  - A **frameless** function (#604): EmuTOS 1.4 was compiled without frame pointers, so an
+    argument read off `sp` after pushes is named at its entry-relative slot —
+    `void _mfpint(inout u16 arg_04 @ sp + 4) uses(…) @ 0x00E0A19E` with the read-only
+    `u32 arg_06 @ sp + 6;` declared at its first use (`d3 = arg_06;` lowers to `14(sp)` after
+    two long pushes). 93 EmuTOS heads carry 153 `out`/`inout` stack parameters (head params) and 1 909 read-only
+    argument slots are named; the remaining 559 raw `(sp + 0x…)` accesses are slots after an
+    unknown sp change or inside the 4-byte return-address frame.
   - `void sound_play() uses(sound_channel_table, sound_booking, sound_replay_flag, sound_engine_mode,
     sound_engine_state, sound_effects) @ 0x000368BA` — the booking id is read in `d0b` and the
     replay flag in `d1b` (inputs: omitted), no output; the `uses` names are the SoundTracker cells
@@ -1442,7 +1456,72 @@ the unreferenced blobs, and — since #602 — the typed objects the ROM is know
 (`struct FontHead _fnt_st_6x6`, `_fnt_st_8x8`, `_fnt_st_8x16`; `u16 _off_6x6_table[258]` and
 `u16 _off_8x8_table[258]`; `u8 _version[4]`), grounded in `EmutosRomData` from EmuTOS's own
 sources; the same coverage check proves the partition, and `verify` / `check-emutos-reversible`
-prove the bytes.
+prove the bytes. Since #614 the same table also types the data the source names: `u16 bios_ent`
+(12) and `u32 bios_vecs[12]`, `u16 xbios_ent` (142) and `u32 xbios_vecs[142]`, and the UK keyboard
+record `struct KeyTbl _keytbl_uk @ 0x00E03F2E` (30 bytes) with its six tables (`_keytbl_uk_norm`,
+`_shft`, `_caps` as `u8[128]`, three 1-byte alternates), so `_biostrap`/`_xbiostrap` read `lea(bios_vecs, a0)`
+and `_get_keytbl` returns the record's address.
+
+**Frameless functions name their parameters (#604).** The v2 emitter's argument-slot inference
+(§5.5.6) used to name only `LINK`-framed functions; EmuTOS 1.4 is frameless (131 of 1 428 heads
+contain `link`). The emitter now simulates the stack-pointer offset from the function entry
+across the run (`Lowerer.StackDeltaChange`: push/pop/addq/subq/addi/subi/lea/pea/link/movem/……,
+calls/traps/branches 0, `unlk` and computed adjusters unknown) and maps every `(d16,sp)` access
+back to its entry-relative slot: `out`/`inout` parameters go in the head, read-only arguments
+become `@ sp + k` locals at first use. The compiler (`Lowerer.StackDelta`, `AdvanceStackDelta`)
+rebases a slot at entry offset k to `(k − delta, sp)` statement by statement, refuses a slot
+overlapping the return-address frame (`sp + 0..3`) and refuses a use after an unknown sp change.
+The EmuTOS project gained 72 frameless heads (125 `out`/`inout` parameters) and 1 638 read-only
+argument locals; raw `(sp + 0x…)` accesses dropped 1 863 → 559; census tiers moved 25 535 → 25 594
+(tier 1) and 28 501 → 28 442 (tier 2) with the statements, instructions and functions unchanged,
+and `compile --verify` stays `equal: true`. `check-reversec` gains section 11 (five rows:
+the delta rule, the compiler fixture, two refusals, the emitter fixture and the unknown-delta
+fallback).
+
+**EmuTOS's own names and constants (#614).** The stack slots the emitter has named since #604
+were positional (`arg_04`, `arg_06`, …). Now they carry EmuTOS's own parameter names where the
+source is unambiguous: `scripts/derive-emutos-source.py` reads the tracked 1.4 source tree,
+finds each C function's signature (16-bit `int`, `WORD`/`UWORD` 16 bits, `LONG`/`ULONG`/pointers
+32 bits, `char`/`UBYTE` promoted to a 2-byte slot) and writes `EmutosSourceNames.cs` — 854
+functions, 1 377 parameters keyed by function address, entry-relative offset and width. In the
+v2 emitter a slot takes a source name only when offset and width match (`TryParameter`), the row
+is not a register, flag or global name, and the name is not already used in the function; 1 200 of
+the 1 909 slot locals are renamed, the remaining 550 keep `arg_XX` (assembly entries, sub-word views of
+a larger argument). The same generated table adds five domain enums and the constant uses they
+unlock: `CookieTag` (19 `COOKIE_*` tags of `include/cookie.h`), `MachineId`, `VideoId`,
+`MemoryValidityMagic` (the four magic numbers of `tosvars.ld`) and `Trap2Opcode` (the `0x73`/
+`0xC8`/`0xC9` opcodes of `vdi/vdi_asm.S`, `aes/gemdosif.S`, `aes/gsx2.c`), all in the EmuTOS
+declarations only (`EmutosRomData.Matches`). A candidate statement's long/word literals are
+rewritten to those names (19 cookie tags, 7 magic numbers, 6 TRAP #2 opcodes, 3 MVID values) and
+re-parsed and verified through the compiler's own lowering before the rewrite is kept, so the
+round trip is unchanged. One unnamed entry is renamed from the source: `sub_00E1ECF8` is
+`_aestrap` (`aes/gemdosif.S:222`), leaving 389 generated `sub_`/`run_` names. `check-machine-vocabulary`
+grades the table against the source tree (four signatures read from the files, the cookie tag
+and `struct keytbl`), the shipped project's declared types and uses, and the guide citations.
+
+**The EmuTOS third pass (#618): the residue explained and shrunk.** Comparing the reversible C
+with the tracked source showed why 1 200 slots had no source name: the signature reader skipped a
+brace on the next line, typedef'd types (`RECNO`, `CLNO`, `AESPD`, function-pointer typedefs),
+variadic parameters and implicit `int`; and it could not name a source parameter when the slot
+also carried a tail call's different-width store. The reader now blanks `#` lines, walks balanced
+parentheses, resolves typedefs and function-pointer returns, stops at `...`, and reads 914 C
+functions (854 symbol-named + 25 static matches) into 1 577 parameter rows. In the emitter, a
+source parameter's width wins when one offset sees several widths (`_disk_rw`'s `rw` and `count`:
+the word parameter is named and the long tail-call store stays raw); an access inside a named
+parameter's byte range is not declared as a second parameter (so `_disk_rw` lists three head
+parameters and two locals instead of six parameters for what is really a tail call). 25 unnamed
+static C functions were matched to their source by stack signature and the set of named functions
+they call (`_flopcmd`, `_vkprintf`, `_gr_stilldn`, `_update_fcb`, `_just_draw`, `_menu_select`,
+`_win_blt`, `_execute`, …) and carry their source names and parameters; `_MCH`/`_VDO` comparisons
+at 17 more instruction addresses name `MCH_*`/`VDO_*` (20 references in all). EmuTOS now has 1 359
+named + 550 positional body slots (the 550 split 364 sub_, 62 assembly, 53 run_, 28 flag-named,
+17 sub-word, 13 beyond-parameter, 13 other), 93 heads / 153 head parameters, 244 `sub_` + 145
+`run_` generated names, 552 raw sp accesses; the census (instructions, statements, functions,
+tiers, data/unknown bytes) does not move and `compile --verify` stays `equal: true`. The guide
+gains a schema directory (`guide/schemas/`, 22 SVG diagrams of the structures and code paths,
+embedded in the chapters) and `00-first-steps.md` remains the newcomer's entry. `check-machine-vocabulary`
+gains the #618 row (counts, static names, `_disk_rw` signature, `MCH_`/`VDO_` references,
+parameter rows) and the source agreement check reads `floppy.c` and `gemoblib.c` too.
 
 **The machine's hardware names as the notation's own vocabulary (#602).** The machine block
 (`MachineObjects.Header()`, `declarations.c` and `init`'s `decl/machine.h`) opens with the
@@ -1602,7 +1681,8 @@ the ruled text.
 2. **Register side spelling** — *bare* `d0` when a declaration or the other side carries the width
    (§5.5.1).
 3. **Typed literals** — *ok* (§5.5.1).
-4. **Stack-slot syntax** — *ok*: `@ aN ± k` for the frame and `@ sp ± k` raw (§5.5.3).
+4. **Stack-slot syntax** — *ok*: `@ aN ± k` for the frame and `@ sp ± k` entry-relative, rebased
+   with the compiler's running stack-pointer offset (#604, §5.5.3).
 5. **Parameters** — *`in` optional and omitted during decompilation; only `out` mandatory; some
    parameters are `inout`* (§5.5.6).
 6. **Array forms** — *`[until S]` replaces `[sentinel S]`* (§5.5.9).
@@ -1857,7 +1937,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
 | `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
-| `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address; the v2 emitter (statements, heads, views, structs, enums, `[until S]`) round-trips; the rename and retype passes cover every declaration kind, refuse unknown/ambiguous names by name, and keep the project directory `compile --verify` `equal: true` with store rows lint-clean — 137 `  ok  ` | S4, #553 |
+| `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address; the v2 emitter (statements, heads, views, structs, enums, `[until S]`) round-trips; the rename and retype passes cover every declaration kind, refuse unknown/ambiguous names by name, and keep the project directory `compile --verify` `equal: true` with store rows lint-clean; section 11 (#604) grades the frameless sp rule — 143 `  ok  ` | S4, #553, #604 |
 | catalogue sugars (§8, §11 of `check-reversec`) | the 856-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines; section 11: the four EmuTOS-sourced GEMDOS rows (Cconos 0x10, Cprnos 0x11, Cauxos 0x13, Super 0x20) and the packed-Pea BIOS/XBIOS calls (`_selpack`/`_pack`, both shapes, prefix-pushed form, five stack adjusts) compile to hand-written words, decompile to one statement each and round-trip equal; GEMDOS 0x16 / XBIOS 11 / XBIOS 255 stay unrowed named refusals — 102 `ok` | S8, #461 |
 | `check-lowering-table` | the instruction equivalence table (#550, `design/reverse-c-notation.md`): 1 839 rows over 77 decodable families (726 operator, 1 113 intrinsic; the v2 templates add the typed literals, bare registers and `sr` conditions of #553), derived from the 65 536 first words × 12 extension probes through reader → `RenderStatement` → `Lowerer` → `InstructionEncoder`; the 15 modes are `OperandKind`; every row's spelling lowers to its witness and its fallback lowers too; the census agrees with `LoweringTable`; the zero-extension sweep lands on a row; the document's generated block parses back and is byte-identical to the generator's — 17 `  ok  ` | #550 |
 | `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player; the tilemap renderer (`#518`: a literal two-tile tileset and a 3 × 2 cell grid — composed pixel sha256, the PNG read back pixel for pixel and `--png-roundtrip`, the rows text, byte-identical second run, `--scale 2`, `--index-mask 1`, the refusals); `Channels.PsgRegisters` equals the bus-wire capture's writes in register and value, and `check-sound` compares the anchors with the decoded bus-wire cycles record for record, instant for instant (#451); the STE DMA capture (#450): a literal 68000 program's 15 programmed-state writes, three completed `FrameBlock`s equal to `FrameSnapshotProjection.Of`, the literal buffer's `SREQ`/`SLOAD` words and the Microwire/LMC commands, the reset 60 Hz field's block cut at 534 416 ticks — 109 `  ok  ` | S5, #450, #451, #518 |
@@ -1872,8 +1952,9 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-rebuild` | literal fixtures only (`#478`, S5): a 368 640-byte FAT12 `.st` at the owner image's geometry (80×1×9×512, BPB 512/2/1/2/112/720/$F8/5/9/1) with a contiguous file (`HELLO.BIN`, chain 2→3), a fragmented one (`FRAG.BIN`, chain 8→5), a same-named copy in `AUTO`, sentinel tails: `VolumeWriter.ReplaceFile` reads back equal through a fresh volume, the diff census keeps every changed byte inside the file's own clusters below its Size, the boot sector / both FAT copies / root directory / other files byte-identical, the last partial cluster's tail kept, the fragmented chain written at cluster 8 then 5 with its contiguous neighbour untouched, the refusals (size change 1499/1501, missing path, directory) leaving the image byte-identical; `StWriter.Encode` verbatim and refusing 368 639 bytes, round-tripping through the reader; `rebuild` end to end (init + compile --verify, both same-named entries replaced, three files preserved, image sha256 equal, geometry, no host path, byte-stable, `--write` equals the input, `--path` selects one, missing entry and size-change volume `ok:false` exit 1 with no output) — 39 `  ok  ` | #478 |
 | `check-depack` | literal fixtures only (`#479`): a hand-built packed GEMDOS PRG (TEXT 60 B, absflag `$FFFF`, 4-byte trailer) whose stream covers all six tokens (short/long literal runs, copies of 2/3/4/longer bytes, overlapping copies, the refill sentinel crossed eight words deep, 11 words consumed) decodes to a literal 52-byte PRG (bytes, sha256 `3483f003…`, header magic `601A`/tlen 20, `PrgFile.Parse` clean, a different dead second seed at `text_end - 8` decoding identically); `analysis-cli depack` envelope, determinism, no host path, `--out` writing the PRG with stdout keeping the depack object; eight named refusals (not a PRG, TEXT length not fitting, outlen below a header, stream past TEXT, copy beyond the written output, literal past outlen, decoded magic not `601A`, decoded sizes too big) through `InvalidDataException` and the CLI's `ok:false` exit 1 — 22 `  ok  ` | #479 |
 | `check-reversec` section 10 | a literal ROM: a decoded `move.l #handler,vector` seeds the CFG, the unknown bytes carry reasons, the ROM manifest carries the whole image, the round trip equals the 24 bytes, a symbol names a function entry or data piece (RAM sysvars name nothing), two decompiles equal, the manifest round-trips through the JSON, a wrong statement is reported at its address, the CLI `decompile --symbols` / `compile --verify` / `init --rom` path | S9 |
-| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named legacy decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (3 932 114 B v2 project, 818 056 B gzip, GPL-2 notice, 54 171 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 42 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602 |
-| `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 enum types, names 189 hardware operands and 41 vector slots and declares `FontHead`/the typed tables — 9 `ok` | #602 |
+| `check-reversec` section 11 | a frameless function's sp-relative parameters (#604): the sp delta rule (push −4, pop +4, addq.l #2,sp +2, lea −4(sp),sp −4, movem d0-d7/a0-a6 −60, jsr/rts 0, unlk unknown), the compiler rebasing a slot at entry offset k to k − delta (hand words 2F03 302F 0008 3F40 000C 261F 4E75), the refusals (sp + 2 return-address overlap, a use after unlk), the emitter naming `inout u16 arg_04 @ sp + 4` and the `u32 arg_06 @ sp + 6;` local from a literal ROM, and the raw fallback after an unknown sp change — 5 `ok` | #604 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named legacy decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (3 953 900 B v2 project, 829 469 B gzip, GPL-2 notice, 54 171 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 42 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602 |
+| `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 machine enum types and the 5 EmuTOS domain enums (311 enumerators), names 189 hardware operands and 41 vector slots, declares `FontHead`/the typed tables, `bios_ent`/`bios_vecs`/`xbios_ent`/`xbios_vecs`, `struct KeyTbl _keytbl_uk` and its six tables, 1 359 source-named body stack slots (550 `arg_XX` left), `_aestrap` and the cookie/magic/TRAP #2 names; #618: 25 static C functions named (244 `sub_` + 145 `run_` left), 1 577 parameter rows, 20 `MCH_`/`VDO_` references, 153 `out`/`inout` head parameters, `_disk_rw`'s three head parameters with the tail-call stores raw; the generated table agrees with the source tree (six files) — 13 `ok` | #602, #614, #618 |
 | `check-emutos-step` | the project's address ↔ line bijection over 54 171 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
@@ -1955,7 +2036,7 @@ its own symbol table (`etos256uk.sym`/`.src`): the symbol-seeded CFG covers 177 
 data bytes and 82 934 unknown bytes (439 ranges, listed with address and reason; the start-up stub's
 `movec` at `0xE00070` is not a 68000 instruction), with 1 287 recovered functions; the two vector
 handlers `0xE00074` and `0xE00088` come from the stub's own `move.l #handler,vector` instructions (no
-symbol names them). The shipped v2 project has 54 521 instructions (tier 1 25 535, tier 2 28 501,
+symbol names them). The shipped v2 project has 54 521 instructions (tier 1 25 594, tier 2 28 442,
 tier 3 485: 90 OS-call sugars over 440 instructions — the three GEMDOS Super sites #461 turned into
 sugars — and 45 machine idioms) in 54 171 statements, 84 226 data bytes (177 918 code bytes), 1 283
 functions (the four data symbols EmuTOS's linker spells `T` — the three font headers and the
@@ -1964,12 +2045,16 @@ the 1 199 image symbols resolved to a function entry or data piece, and two deco
 byte-identical; the legacy `--notation old` emitter keeps its own 54 528/54 178/1 287 census. The
 declarations carry the machine vocabulary (14 enums, 272 enumerators: every hardware register,
 vector and documented value set from the S7 catalogue) and the ROM's `FontHead` structs, typed
-tables and version bytes; 189 hardware operands and 41 vector slots are spelled by the enums.
+tables and version bytes, `bios_vecs`/`xbios_vecs` and the UK `KeyTbl`; 189 hardware operands and
+41 vector slots are spelled by the machine enums, and the frameless functions name their stack
+arguments (#604; #614; #618: 1 359 of 1 909 body slots carry the EmuTOS source parameter name,
+550 keep `arg_XX`, 93 heads carry 153 `out`/`inout` parameters, 552 raw sp accesses left, 25 static
+C names matched, 244 `sub_` + 145 `run_` generated names left).
 `compile --verify` rebuilds the image byte-identically (one `image` segment; rebuilt sha256
 `3bfdc561…`) on the shipped project, the plain and symbol-named legacy projects, and the init
 directory. The shipped artifact is `roms/emutos-1.4/etos256uk-reversec/` — `project.json` in the
-v2 notation since #554, 3 932 114 B (sha256 `427dc04d…`), `project.json.gz` 818 056 B (sha256
-`ada76bed…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,
+v2 notation since #554, 3 953 900 B (sha256 `e55a3852…`), `project.json.gz` 829 469 B (sha256
+`963f80b0…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,
 `guide/` (the EmuTOS book) — regenerated byte-identically by `scripts/build-emutos-reversec.sh`. The
 seam projection `debug-emutos` resolves a PC through it (54 171-statement address ↔ line bijection;
 a boot-sector `trap #13` step lands on `_biostrap` 0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="560" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The chips the CPU talks to</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 3 / 4 / 5</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Three families of memory-mapped silicon behind the 68000 bus</text>
+<rect x="30" y="120" width="290" height="220" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
+<text x="40" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#a33c33" text-anchor="start">MFP 68901 — $FFFA01…$FFFA2F</text>
+<text x="40" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">GPIP $FFFA01   port A/B pins (inputs)</text>
+<text x="40" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">AER  $FFFA03   DDR $FFFA05</text>
+<text x="40" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">IERA $FFFA07   IERB $FFFA09</text>
+<text x="40" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">IPRA $FFFA0B   IPRB $FFFA0D</text>
+<text x="40" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">ISRA $FFFA0F   ISRB $FFFA11</text>
+<text x="40" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">IMRA $FFFA13   IMRB $FFFA15</text>
+<text x="40" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">VR   $FFFA17   vector base (0x40)</text>
+<text x="40" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TACR/TBCR/TCDCR $FFFA19..$FFFA1D</text>
+<text x="40" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TADR/TBDR/TCDR/TDDR $FFFA1F..$FFFA25</text>
+<text x="40" y="286.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">TSR  $FFFA2D   timer status</text>
+<rect x="350" y="120" width="270" height="220" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
+<text x="360" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#1f5f8b" text-anchor="start">PSG YM2149 — $FF8800/$FF8802</text>
+<text x="360" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">$FF8800 select register (0..15)</text>
+<text x="360" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">$FF8802 write/read data</text>
+<text x="360" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="360" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">registers 0-1  channel A tone</text>
+<text x="360" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           2-3  channel B tone</text>
+<text x="360" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           4-5  channel C tone</text>
+<text x="360" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           6    noise period</text>
+<text x="360" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           7    mixer (tone/noise)</text>
+<text x="360" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           8-10 volume A/B/C</text>
+<text x="360" y="286.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           11-12 envelope period</text>
+<text x="360" y="301.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           13   envelope shape</text>
+<text x="360" y="315.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">           14-15 I/O ports A/B</text>
+<rect x="650" y="120" width="280" height="220" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="660" y="140" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">ACIAs 6850 — $FFFC00…$FFFC07</text>
+<text x="660" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">IKBD ACIA:</text>
+<text x="660" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  $FFFC00 control/status</text>
+<text x="660" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  $FFFC02 data  (keyboard/mouse)</text>
+<text x="660" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">MIDI ACIA:</text>
+<text x="660" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  $FFFC04 control/status</text>
+<text x="660" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">  $FFFC06 data  (MIDI in/out)</text>
+<text x="660" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="660" y="257.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">IKBD serial rate: 500 kHz / 64 =</text>
+<text x="660" y="272.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">7 812.5 baud; MIDI 31 250 baud</text>
+<text x="660" y="286.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">an ACIA raises an interrupt through</text>
+<text x="660" y="301.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.0" font-weight="400" fill="#1e1b16" text-anchor="start">the MFP (source 0/1 for IKBD, 3/4 for MIDI)</text>
+<path d="M 320 200 L 350 200" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 620 200 L 650 200" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="370" width="440" height="150" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="40" y="390" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">From chip to CPU</text>
+<text x="40" y="406" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">Interrupt path: the MFP raises one of its 16 sources, the VR byte ($FFFA17) holds 0x40 (64),</text>
+<text x="40" y="420.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">so source n raises CPU vector 64+n, which sits at vector-table byte (64+n) × 4 = $100 + 4n.</text>
+<text x="40" y="435.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">_mfpint(num, vector) writes the handler at that slot and enables the source; the CPU then</text>
+<text x="40" y="449.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">pushes an exception frame and runs the handler. EmuTOS names all 16 source slots VEC_MFP_*.</text>
+</svg>

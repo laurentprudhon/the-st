@@ -60,6 +60,11 @@ handlers read it from the stack (the caller pushes it there, right below its arg
 to index a table of function addresses. Chapter 7 walks that dispatch, and chapter 2's last
 excerpt is the BIOS entry itself.
 
+
+![A trap call and the BIOS save block](schemas/03-trap-frame.svg)
+
+*Figure 2.1 — what a trap #13/#14 call leaves on the supervisor stack, and the _savptr block the BIOS entry uses to save the caller's registers.*
+
 ## The register save block
 
 A trap handler must not destroy the caller's registers, but the ROM's own functions need all of
@@ -70,9 +75,9 @@ restores everything and pops the frame back **(static)**. The start of the XBIOS
 two pieces: the selector is read from the stack, and `_savptr` is the pointer to the block.
 
 ```c
-void _xbiostrap() uses(d_00E0183A, d_00E0183C) @ 0x00E00BC0 {
-  d1 = d_00E0183A;  // 0x00E00BC0  move.w $FFE0183A,d1
-  lea(d_00E0183C, a0);  // 0x00E00BC6  lea $FFE0183C,a0
+void _xbiostrap() uses(xbios_ent, xbios_vecs) @ 0x00E00BC0 {
+  d1 = *(u16*)xbios_ent;  // 0x00E00BC0  move.w $FFE0183A,d1
+  lea(xbios_vecs, a0);  // 0x00E00BC6  lea $FFE0183C,a0
 L_00E00BCC:
   a1 = *(u32*)0x04A2;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
   pop(d0w);  // 0x00E00BD0  move.w (sp)+,d0

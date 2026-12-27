@@ -31,6 +31,15 @@ single-ticket brief's, with these changes.
   and why — so the next session executes the answer rather than re-litigating it. A question about a
   complete oracle-derived test suite, for example, gets a scope decision (small per-mechanism fixture
   matrix plus the existing oracle spine, not a mirror of two disagreeing emulators), not a deferred note.
+- **A batch whose tickets themselves carry open rulings (a body that says "decision needed (owner's
+  taste)" or "the owner's ruling asked") gets a numbered rulings section before §0.** One `Q<n>` per
+  such ticket: its question quoted from the body, a **direct recommendation** with its reason, and what
+  each answer means for the tree. The `A<n>` for a ruling ticket is *the ruling* — his sentence lands
+  beside the measured numbers in the design doc and the ticket closes, or, when he picks the option that
+  carries code, a new ticket is filed naming what he approved and the old number closes pointing at it —
+  never an option built on the session's guess. Tell the session to put the questions in its **first**
+  message, since the `A<n>`s that depend on them wait; the recommendation is what to propose, not a
+  verdict cell (the rulings are the owner's).
 - **When the owner says "ask me all questions you need, before writing the handoff", stop and ask them
   before drafting.** Put every ruling question in one numbered list/form, with a recommended choice and its
   reason per question. A timed-out or unanswered form is **not** an answer: do not write the brief; restate

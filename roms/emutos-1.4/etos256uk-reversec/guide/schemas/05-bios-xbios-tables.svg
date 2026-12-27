@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a5348"/></marker></defs>
+<rect x="0" y="0" width="960" height="460" fill="#fcfbf7"/>
+<text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">The BIOS and XBIOS dispatch tables</text>
+<text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 7 / 11</text>
+<rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Two count words and two arrays of 32-bit function addresses</text>
+<rect x="60" y="140" width="190" height="56" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="155" y="162" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="700" fill="#1e1b16" text-anchor="middle">bios_ent @ 0xE0173E</text>
+<text x="155" y="182" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="13" font-weight="700" fill="#b3541e" text-anchor="middle">u16 = 12</text>
+<path d="M 70 250 L 310 250" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="60" y="238" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11" font-weight="400" fill="#6b655a" text-anchor="start">selector 0..11</text>
+<rect x="60" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="126" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[0]</text>
+<text x="126" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">getmpb</text>
+<rect x="202" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="268" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[1]</text>
+<text x="268" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">bconstat</text>
+<rect x="344" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="410" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[2]</text>
+<text x="410" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">bconin</text>
+<rect x="486" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="552" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[3]</text>
+<text x="552" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">bconout</text>
+<rect x="628" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="694" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[4]</text>
+<text x="694" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">lrwabs</text>
+<rect x="770" y="268" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="836" y="286" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[5]</text>
+<text x="836" y="301" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">setexc</text>
+<rect x="60" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="126" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[6]</text>
+<text x="126" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">tickcal</text>
+<rect x="202" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="268" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[7]</text>
+<text x="268" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">getbpb</text>
+<rect x="344" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="410" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[8]</text>
+<text x="410" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">bcostat</text>
+<rect x="486" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="552" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[9]</text>
+<text x="552" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">mediach</text>
+<rect x="628" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="694" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[10]</text>
+<text x="694" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">drvmap</text>
+<rect x="770" y="322" width="132" height="42" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
+<text x="836" y="340" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="400" fill="#6b655a" text-anchor="middle">[11]</text>
+<text x="836" y="355" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1e1b16" text-anchor="middle">kbshift</text>
+<text x="60" y="400" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="400" fill="#b3541e" text-anchor="start">bios_vecs: u32[12] @ 0xE01740 — each entry is a 32-bit address of the handler</text>
+<rect x="60" y="420" width="520" height="30" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="70" y="440" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start"></text>
+<text x="70" y="456" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.2" font-weight="400" fill="#1e1b16" text-anchor="start">the table and the count are ordinary data in the ROM image: the boot built 12 entries and 142 entries respectively</text>
+<rect x="620" y="140" width="290" height="180" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
+<text x="630" y="160" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">XBIOS</text>
+<text x="630" y="176" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">xbios_ent  @ 0xE0183A: u16 = 142</text>
+<text x="630" y="190.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">xbios_vecs @ 0xE0183C: u32[142]</text>
+<text x="630" y="205.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start"></text>
+<text x="630" y="219.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">selector 0..141; the first entries:</text>
+<text x="630" y="234.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">[0] Initmous   [1] ssbrk</text>
+<text x="630" y="248.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">[2] physbase   [3] logbase</text>
+<text x="630" y="263.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">[4] getrez     [5] setscreen</text>
+<text x="630" y="277.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">[6] setpalette [7] setcolor</text>
+<text x="630" y="292.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.1" font-weight="400" fill="#1e1b16" text-anchor="start">[8] floprd     [9] flopwr …</text>
+<path d="M 810 320 L 810 360" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="630" y="380" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">the shared dispatcher walks a0 = table, d1 = count; an out-of-range selector reaches xbios_unimpl</text>
+</svg>

@@ -88,8 +88,9 @@ words. Read it as a compiler error. Never edit the machine-code bytes to make it
 
 ## References
 
-- `references/reversible-c.md` — the language, the placement extension, the three tiers, the lowering contract.
+- `references/reversible-c.md` — the language, the placement extension, the three tiers, the lowering contract (the OLD notation as shipped; the ruled v2 declaration/function syntax is `design/analysis-toolchain.md` §5.5, landed but not yet implemented by the compiler).
 - `references/naming-with-evidence.md` — the anchors, the evidence rule, the store's document shape, the rename pass.
 - `references/pitfalls.md` — the traps: relocation `1` bytes, desync-augmented censuses, decimal XBIOS selectors, `_dskbuf`.
 - `references/recipes.md` — the per-step command recipes and the reading order.
-- `design/analysis-toolchain.md` — §4.3 the session store, §5 the reversible C, §6 assets, §7 the kit, §8 the seam.
+- `design/analysis-toolchain.md` — §4.3 the session store, §5 the reversible C (§5.5 the ruled v2 syntax: types/typed literals/width rule, enums, placement and function scope, `enter_frame`/`leave_frame`/`push`/`pop`, comparisons/conditions/branches/named labels, parameters, locals, structs, `[until S]` arrays, blob split, comment rule), §6 assets, §7 the kit, §8 the seam.
+- Before trusting a v2 migration or compiler ticket body, read §5.5 and §5.5.14: the ticket bodies predate the owner's rulings (comment placement, function scope, `out`/`inout`, `[until S]`) and §5.5 wins.
