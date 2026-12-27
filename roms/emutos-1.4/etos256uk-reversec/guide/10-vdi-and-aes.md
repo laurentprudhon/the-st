@@ -65,4 +65,8 @@ arguments live in the `_contrl`/`_intin`/`_ptsin` blocks, which are different fo
 statements stay raw **(static)**. What a call looks like is a sequence of stores into the
 workstation's control block (`*(u16*)… = function`), the `d1` pointer load, and `trap(2)`. The
 `_GSX_ENTRY` function at `0x00E167F4` reads `d0` and the control word and jumps to the VDI
-function; the AES entry reads `d0.w` for 200/201 and takes the function code from the same block.
+function. The trap entry `_vditrap` compares `d0.w` with `TRAP2_VDI_OPCODE` (0x73, 115) before
+calling it; `_aestrap` compares `d0.w` with `TRAP2_AES_OPCODE` (200) and `TRAP2_AES_TRAP_OPCODE`
+(201), and `_super` — the C entry that receives the AES control block — switches on the same
+two opcodes. The names are enums in the declarations, so the comparisons read as protocol
+constants rather than bare numbers **(static)**.

@@ -49,8 +49,9 @@ The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the o
 | `0x00E00BC0` | `_xbiostrap`, the XBIOS trap #14 entry |
 | `0x00E00D14` | `_int_acia`, the keyboard/MIDI ACIA interrupt |
 | `0x00E0111E` | `_biosmain`, the BIOS main loop |
-| `0x00E0173E`, `0x00E01740` | the BIOS selector count and dispatch table |
-| `0x00E0183A`, `0x00E0183C` | the XBIOS selector count and dispatch table |
+| `0x00E0173E`, `0x00E01740` | `bios_ent` (the count, 12) and `bios_vecs[12]` (the BIOS dispatch table) |
+| `0x00E0183A`, `0x00E0183C` | `xbios_ent` (the count, 142) and `xbios_vecs[142]` (the XBIOS dispatch table) |
+| `0x00E03F2E` | `struct KeyTbl _keytbl_uk`, the UK keyboard layout record; its three 128-byte scan-code tables start at `0x00E03F4C`, followed by three 1-byte alternate tables |
 | `0x00E068B4` | `_font_init`, loading the ROM's system fonts |
 | `0x00E08BFE` | `_kbd_init`, the IKBD set-up |
 | `0x00E09E2C` | `_machine_init` |
@@ -76,8 +77,10 @@ The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the o
 Between those named landmarks the image is 84 226 data bytes (strings, tables, the fonts'
 bitmaps) and 177 918 code bytes; the rest of the 262 144 is unknown to the recovery, 82 962 bytes
 in the CFG's list **(static)**. The data declarations name every piece; where the ROM's own
-symbols give a name the declaration uses it (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), and
-where the bytes were only reached as an operand the declaration is a `d_…` view at its address.
+symbols give a name the declaration uses it (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), the
+names EmuTOS's own source gives an object are used where the image confirms them (`bios_vecs`,
+`xbios_vecs`, `_keytbl_uk`), and where the bytes were only reached as an operand the declaration
+is a `d_…` view at its address.
 
 ## The machine's registers
 
@@ -88,6 +91,20 @@ the DMA/FDC at `$FF8604`/`$FF8606`, the ACIAs at `$FFFC00`…, the STE sound and
 the 68000 address the CPU computes (`$FFFFxxxx` sign-extended, low 24 bits `$00FFxxxx`). The
 vectors are `MachineVector` slots `$00`–`$3FC`; the traps are `MachineTrapNumber`
 (`TRAP_GEMDOS` = 1, `TRAP_AES_VDI` = 2, `TRAP_BIOS` = 13, `TRAP_XBIOS` = 14).
+
+Beside those machine enums the declarations carry EmuTOS's own constants, also derived from the
+source tree: `CookieTag` (the 19 cookie tags, `COOKIE_CPU` = 0x5F435055 = `_CPU`, `COOKIE_MCH`,
+`COOKIE_VDO`, …), `MachineId` (`MCH_ST`, `MCH_STE`, `MCH_MSTE`, …), `VideoId` (`VDO_ST`,
+`VDO_STE`, …), `MemoryValidityMagic` (`MEMVALID_MAGIC`, `RESVALID_MAGIC`, `MEMVAL2_MAGIC`,
+`MEMVAL3_MAGIC`) and `Trap2Opcode` (`TRAP2_VDI_OPCODE`, `TRAP2_AES_OPCODE`,
+`TRAP2_AES_TRAP_OPCODE`). The statements use them where the source makes the value unambiguous,
+so the cookie jar writes in `_fill_cookie_jar` read as `COOKIE_CPU = …` and the memory-validity
+checks as `MEMVALID_MAGIC` **(static)**.
+
+The keyboard record is a struct: `struct KeyTbl _keytbl_uk` at `0x00E03F2E` (30 bytes, seven
+pointers and a feature word, `bios/ikbd.h`), with the six tables it points at placed separately
+(`_keytbl_uk_norm[128]`, `_keytbl_uk_shft[128]`, `_keytbl_uk_caps[128]` and the three 1-byte
+alternates). `_get_keytbl` returns its address.
 
 ## Reading the map
 

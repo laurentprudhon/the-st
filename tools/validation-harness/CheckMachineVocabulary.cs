@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 // carries the block and uses it in its statements.
 // ============================================================================================
 
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using TheST.Emulator.Analysis.Annotations;
 using TheST.Emulator.Analysis.Guide;
@@ -112,16 +113,75 @@ internal static class MachineVocabularyChecks
 
         string projectPath = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "project.json");
         string projectText = File.Exists(projectPath) ? File.ReadAllText(projectPath) : string.Empty;
-        int declaredEnums = Regex.Matches(projectText, "enum Machine[A-Za-z]+ :").Count;
-        int usedRegisters = Regex.Matches(projectText, @"\bHW_[A-Z0-9_]+").Count;
-        int usedVectors = Regex.Matches(projectText, @"\bVEC_[A-Z0-9_]+").Count;
-        bool structPresent = projectText.Contains("struct FontHead {", StringComparison.Ordinal) &&
-                             projectText.Contains("struct FontHead _fnt_st_6x6 @ 0x00E149C0;", StringComparison.Ordinal) &&
-                             projectText.Contains("u16 _off_6x6_table[258] @ 0x00E145B8;", StringComparison.Ordinal) &&
-                             projectText.Contains("u8 _version[4] @ 0x00E16754;", StringComparison.Ordinal);
-        Check(declaredEnums == 14 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
-            "the shipped EmuTOS project carries the 14 enum types, names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
-            $"enums {declaredEnums}, HW_ refs {usedRegisters}, VEC_ refs {usedVectors}, FontHead/tables {structPresent}");
+        string declarationsText = string.Empty;
+        string statementsText = string.Empty;
+        if (projectText.Length > 0)
+        {
+            using JsonDocument project = JsonDocument.Parse(projectText);
+            declarationsText = project.RootElement.GetProperty("declarations").GetString() ?? string.Empty;
+            statementsText = project.RootElement.GetProperty("statements").GetString() ?? string.Empty;
+        }
+
+        int declaredEnums = Regex.Matches(declarationsText, "^enum Machine(?:Register|Vector|PsgRegister|MfpSource|MfpRegister|ShifterMode|VideoSync|MfpTimer|DmaRate|AciaControl|MfpGpip|BlitterControl|MfpVr|TrapNumber) :", RegexOptions.Multiline).Count;
+        int emutosEnums = Regex.Matches(declarationsText, "^enum (CookieTag|MachineId|VideoId|MemoryValidityMagic|Trap2Opcode) :", RegexOptions.Multiline).Count;
+        int enumerators = Regex.Matches(declarationsText, "^  [A-Z][A-Z0-9_]+ = 0x", RegexOptions.Multiline).Count;
+        int usedRegisters = Regex.Matches(statementsText, @"\bHW_[A-Z0-9_]+").Count;
+        int usedVectors = Regex.Matches(statementsText, @"\bVEC_[A-Z0-9_]+").Count;
+        bool structPresent = declarationsText.Contains("struct FontHead {", StringComparison.Ordinal) &&
+                             declarationsText.Contains("struct FontHead _fnt_st_6x6 @ 0x00E149C0;", StringComparison.Ordinal) &&
+                             declarationsText.Contains("u16 _off_6x6_table[258] @ 0x00E145B8;", StringComparison.Ordinal) &&
+                             declarationsText.Contains("u8 _version[4] @ 0x00E16754;", StringComparison.Ordinal);
+        Check(declaredEnums == 14 && emutosEnums == 5 && enumerators == 311 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
+            "the shipped EmuTOS project carries the 14 machine enums and the 5 EmuTOS domain enums (311 enumerators), names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
+            $"machine enums {declaredEnums}, EmuTOS enums {emutosEnums}, enumerators {enumerators}, HW_ refs {usedRegisters}, VEC_ refs {usedVectors}, FontHead/tables {structPresent}");
+
+        bool sourceTypes = declarationsText.Contains("struct KeyTbl {", StringComparison.Ordinal) &&
+                           declarationsText.Contains("struct KeyTbl _keytbl_uk @ 0x00E03F2E;", StringComparison.Ordinal) &&
+                           declarationsText.Contains("u8 _keytbl_uk_norm[128] @ 0x00E03F4C;", StringComparison.Ordinal) &&
+                           declarationsText.Contains("u32 bios_vecs[12] @ 0x00E01740;", StringComparison.Ordinal) &&
+                           declarationsText.Contains("u16 bios_ent @ 0x00E0173E;", StringComparison.Ordinal) &&
+                           declarationsText.Contains("u32 xbios_vecs[142] @ 0x00E0183C;", StringComparison.Ordinal) &&
+                           declarationsText.Contains("u16 xbios_ent @ 0x00E0183A;", StringComparison.Ordinal);
+        MatchCollection slotMatches = Regex.Matches(statementsText, @"(?:out |inout )?(?:u8|u16|u32|s8|s16|s32) ([A-Za-z_]\w*) @ (?:sp|a6) \+ (?:0x[0-9A-F]+|\d+);");
+        int namedSlots = slotMatches.Count(match => !match.Groups[1].Value.StartsWith("arg_", StringComparison.Ordinal));
+        int argSlots = slotMatches.Count(match => match.Groups[1].Value.StartsWith("arg_", StringComparison.Ordinal));
+        bool sourceNames = statementsText.Contains("void _mfpint(inout u16 num @ sp + 4)", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 vector @ sp + 6;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 amount @ sp + 4;", StringComparison.Ordinal) &&
+                           statementsText.Contains("void _aestrap()", StringComparison.Ordinal) &&
+                           statementsText.Contains("u16 cx @ a6 + 8;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 pcrys_blk @ a6 + 10;", StringComparison.Ordinal) &&
+                           statementsText.Contains("d2 = num;", StringComparison.Ordinal) &&
+                           Regex.Matches(statementsText, @"\bCOOKIE_[A-Z0-9_]+\b").Count >= 15 &&
+                           statementsText.Contains("MEMVALID_MAGIC", StringComparison.Ordinal) &&
+                           statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
+                           statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
+                           statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
+                           namedSlots >= 1100 && namedSlots + argSlots >= 1900;
+        Check(sourceTypes && sourceNames,
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1200 source-named stack slots (710 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
+
+        string sourceMfp = File.Exists("roms/emutos-1.4/src/bios/mfp.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/mfp.c") : string.Empty;
+        string sourceUmem = File.Exists("roms/emutos-1.4/src/bdos/umem.c") ? File.ReadAllText("roms/emutos-1.4/src/bdos/umem.c") : string.Empty;
+        string sourceSuper = File.Exists("roms/emutos-1.4/src/aes/gemsuper.c") ? File.ReadAllText("roms/emutos-1.4/src/aes/gemsuper.c") : string.Empty;
+        string sourceCookie = File.Exists("roms/emutos-1.4/src/include/cookie.h") ? File.ReadAllText("roms/emutos-1.4/src/include/cookie.h") : string.Empty;
+        string sourceIkbd = File.Exists("roms/emutos-1.4/src/bios/ikbd.h") ? File.ReadAllText("roms/emutos-1.4/src/bios/ikbd.h") : string.Empty;
+        bool sourceAgrees = sourceMfp.Contains("void mfpint(WORD num, LONG vector)", StringComparison.Ordinal) &&
+                            sourceUmem.Contains("void *xmalloc(long amount)", StringComparison.Ordinal) &&
+                            sourceSuper.Contains("LONG super(WORD cx, AESPB *pcrys_blk)", StringComparison.Ordinal) &&
+                            sourceCookie.Contains("COOKIE_CPU", StringComparison.Ordinal) &&
+                            sourceCookie.Contains("0x5f435055L", StringComparison.Ordinal) &&
+                            sourceIkbd.Contains("struct keytbl {", StringComparison.Ordinal) &&
+                            EmutosSourceNames.TryParameter(0x00E0A19E, 4, 2, out string mfpNum) && mfpNum == "num" &&
+                            EmutosSourceNames.TryParameter(0x00E0A19E, 6, 4, out string mfpVector) && mfpVector == "vector" &&
+                            EmutosSourceNames.TryParameter(0x00E1325C, 4, 4, out string mallocAmount) && mallocAmount == "amount" &&
+                            EmutosSourceNames.TryParameter(0x00E27C30, 4, 2, out string superCx) && superCx == "cx" &&
+                            EmutosSourceNames.TryFunctionName(0x00E1ECF8, out string aestrap) && aestrap == "_aestrap" &&
+                            EmutosSourceNames.Parameters.Length >= 1300;
+        Check(sourceAgrees,
+            "the source-derived table agrees with the EmuTOS 1.4 source tree (mfp.c mfpint(WORD num, LONG vector), umem.c xmalloc(long amount), gemsuper.c super(WORD cx, AESPB *pcrys_blk), cookie.h COOKIE_CPU, ikbd.h struct keytbl)",
+            $"mfp {sourceMfp.Length} B, umem {sourceUmem.Length} B, gemsuper {sourceSuper.Length} B, cookie {sourceCookie.Length} B, ikbd {sourceIkbd.Length} B, parameter rows {EmutosSourceNames.Parameters.Length}");
 
         string guideDirectory = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "guide");
         CitationReport guide = Directory.Exists(guideDirectory)

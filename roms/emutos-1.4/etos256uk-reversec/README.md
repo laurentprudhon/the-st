@@ -7,11 +7,11 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `f50464629832be81a93b1caa1d66933e03bda4d8dae94abefb082e02acc5b84d` | 3 953 940 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `145e27221775fbcc2bc98416c4086c0cc4d0c3d2b3a96f1765dc115a66864bc2`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 822 222 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `175b1498e5d7650c8d73480c9c5bc035d45c897a630856edab07d5d26ef77ee7` | 3 954 576 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `3d65bd0ced3b08cd2ff6566b52a48659adc076b7d0da75e3c916e6e7adc3cf7e`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 828 859 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
-| `guide/` | the EmuTOS book — the machine's silicon, then what the EmuTOS functions do (`guide/README.md`) | — |
+| `guide/` | the EmuTOS book, 14 files — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do (`guide/README.md`) | — |
 
 ## Provenance and the verified facts
 
@@ -38,12 +38,25 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   MFP timer prescaler, DMA sample rate/mono, ACIA control, GPIP bits, blitter control, MFP VR,
   trap numbers). The catalogue is the vocabulary — every register row is declared whether or not
   EmuTOS touches it, so any reversible-C program can write the machine's names.
+- EmuTOS's own vocabulary (#614): beside the machine block the declarations carry five enums
+  derived from `roms/emutos-1.4/src` — `CookieTag` (the 19 `COOKIE_*` tags of `include/cookie.h`),
+  `MachineId` (`MCH_*`) and `VideoId` (`VDO_*`), `MemoryValidityMagic` (`MEMVALID_MAGIC`,
+  `RESVALID_MAGIC`, `MEMVAL2_MAGIC`, `MEMVAL3_MAGIC` from `tosvars.ld`), `Trap2Opcode`
+  (`TRAP2_VDI_OPCODE`, `TRAP2_AES_OPCODE`, `TRAP2_AES_TRAP_OPCODE` from `vdi/vdi_asm.S`,
+  `aes/gemdosif.S`, `aes/gsx2.c`). The statements use them where the value is unambiguous: 19
+  cookie-tag references, 7 memory-validity references, 6 `TRAP #2` opcode references and 3
+  machine/video cookie values. They are generated with the parameter table by
+  `scripts/derive-emutos-source.py` into `EmutosSourceNames.cs`.
 - Typed data the ROM carries: `struct FontHead` (EmuTOS's own font header, 90 bytes packed) with
   the three placed font headers `_fnt_st_6x6`, `_fnt_st_8x8`, `_fnt_st_8x16`; the two
   `u16[258]` character-offset tables `_off_6x6_table` and `_off_8x8_table`; and
   `u8 _version[4]` (`"1.4\0"`). Those four symbols are spelled `T` in the `.sym` (the whole ROM is
   one text section) and were previously decoded as bogus one- or two-instruction functions; the v2
-  emitter knows their addresses from `EmutosRomData` and declares them as views.
+  emitter knows their addresses from `EmutosRomData` and declares them as views. The same table
+  carries the data EmuTOS's source names: `u16 bios_ent` (12), `u32 bios_vecs[12]`,
+  `u16 xbios_ent` (142), `u32 xbios_vecs[142]`, and the UK keyboard record `struct KeyTbl
+  _keytbl_uk @ 0x00E03F2E` (30 bytes, `bios/ikbd.h`) with its three 128-byte scan-code tables
+  `_keytbl_uk_norm`/`_shft`/`_caps` and three 1-byte alternates.
 - Census: 54 521 instructions (tier 1 25 594, tier 2 28 442, tier 3 485: 90 OS-call sugars over
   440 instructions and 45 machine idioms over 45) in 54 171 statements and 1 283 recovered function
   entries; data 84 226 bytes (the complement of the 177 918 code bytes); 82 962 CFG bytes unknown
@@ -52,13 +65,21 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
   189 hardware-register operands and 41 vector-install slots are named by the vocabulary
   (`HW_*`, `VEC_*`).
-- Frameless functions (#604): 72 function heads carry 125 `out`/`inout` parameters at their
-  entry-relative `sp` slots (`_mfpint(inout u16 arg_04 @ sp + 4)`), and 1 638 read-only argument
-  slots are named as `@ sp + k` locals at first use (`_xmalloc`'s `u32 arg_04 @ sp + 4;`). The
-  emitter tracks the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/
-  `movem`, so an argument read as `14(sp)` after two pushes is `arg_06`. 559 raw `(sp + 0x..)`
-  accesses remain where the stack pointer's motion is not statically known (a computed
-  adjustment, an `unlk`, or a trap frame word below `sp + 4`), down from 1 863.
+- Frameless functions (#604) and source names (#614): 72 function heads carry 125 `out`/`inout`
+  parameters at their entry-relative `sp` slots, and 1 785 read-only slots are declared as
+  `@ sp + k` locals at first use; 1 910 stack slots in all. The emitter tracks the running
+  stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an argument read
+  as `14(sp)` after two pushes is rebased to its entry offset. Since #614, 1 200 of those slots
+  carry the parameter name of EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, its
+  handler local `u32 vector @ sp + 6;`, `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and
+  `pcrys_blk` at `a6 + 8`/`+ 10`): the table comes from the 854 C functions of the tracked source
+  tree whose signatures the generator can read (1 377 parameters), matched slot by slot on
+  offset and width. 710 slots keep the positional `arg_XX` name — assembly entries and sub-word
+  views of a larger argument. One unnamed entry took its source name: `sub_00E1ECF8` is
+  `_aestrap`, the `TRAP #2` AES entry of `aes/gemdosif.S` (414 `sub_`/`run_` names remain,
+  down from 415). 559 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
+  statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`),
+  down from 1 863.
 - Round trip: `analysis-cli compile --verify project.json` exits 0, `equal: true`, the rebuilt
   image's sha256 is `3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0` (the
   image's). Two decompiles are byte-identical; a statement changed in the project is reported at
@@ -68,7 +89,10 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 `scripts/build-emutos-reversec.sh` regenerates `project.json`, `project.json.gz` and `LICENSE.txt`
 from the ROM and its `.sym`/`.src` (`analysis-cli` built, python3): rebuilds are byte-identical
-(`git diff --exit-code`). The decompile runs on the default v2 emitter (`decompile` since #553); the
+(`git diff --exit-code`). `scripts/derive-emutos-source.py` regenerates `EmutosSourceNames.cs`
+(the parameter table, the five source-derived enums, the function rename and the constant
+rewrites) from the tracked EmuTOS source tree and `.sym`/`.src`; the generated file is committed
+and `check-machine-vocabulary` grades it against the source tree. The decompile runs on the default v2 emitter (`decompile` since #553); the
 `--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
 §5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md`, `verify` and
 `guide/` are documentation and the gate, not generated.

@@ -62,7 +62,28 @@ public static class EmutosRomData
         "  u16 form_height;        // +0x52\n" +
         "  u32 next_font;          // +0x54  Fonthead *, null at the end of the list\n" +
         "  u16 reserved;           // +0x58  Atari-reserved\n" +
+        "};\n" +
+        "// EmuTOS's UK keyboard layout record (roms/emutos-1.4/src/bios/ikbd.h), 30 bytes\n" +
+        "// (seven pointers, then the feature word): _get_keytbl returns the address of _keytbl_uk.\n" +
+        "struct KeyTbl {\n" +
+        "  u32 norm;               // +0x00  const UBYTE *norm:  128-entry scancode -> ASCII, unshifted\n" +
+        "  u32 shft;               // +0x04  const UBYTE *shft:  shifted\n" +
+        "  u32 caps;               // +0x08  const UBYTE *caps:  caps lock\n" +
+        "  u32 altnorm;            // +0x0C  alternate layout (empty in the UK layout)\n" +
+        "  u32 altshft;            // +0x10\n" +
+        "  u32 altcaps;            // +0x14\n" +
+        "  u32 dead;               // +0x18  const UBYTE * const *dead: dead-key tables (null here)\n" +
+        "  u16 features;           // +0x1C  WORD features (DUAL_KEYBOARD 0x0001; 0 here)\n" +
         "};\n";
+
+    /// <summary>The struct types the EmuTOS declarations carry, with their byte sizes.</summary>
+    public static readonly ImmutableArray<(string Name, int Size)> Structs =
+    [
+        (FontHeadName, 90),
+        (KeyTblName, 30),
+    ];
+
+    public const string KeyTblName = "KeyTbl";
 
     public static readonly ImmutableArray<EmutosRomDataObject> Objects =
     [
@@ -78,6 +99,28 @@ public static class EmutosRomData
             "the 8x16 system font header (bios/fnt_st_8x16.c)"),
         new(0x00E16754, 4, "_version", "u8", ReverseCType.U8, 4,
             "the version string bytes: \"1.4\\0\""),
+        new(0x00E0173E, 2, "bios_ent", "u16", ReverseCType.U16, 0,
+            "12 = the number of BIOS commands (bios/bios.c:1262 const UWORD bios_ent = ARRAY_SIZE(bios_vecs))"),
+        new(0x00E01740, 48, "bios_vecs", "u32", ReverseCType.U32, 12,
+            "the 12 BIOS command vectors (bios/bios.c:1247 const PFLONG bios_vecs[]: getmpb, bconstat, bconin, bconout, lrwabs, setexc, tickcal, getbpb, bcostat, mediach, drvmap, kbshift)"),
+        new(0x00E0183A, 2, "xbios_ent", "u16", ReverseCType.U16, 0,
+            "142 = the number of XBIOS commands (bios/xbios.c:1517 const UWORD xbios_ent = ARRAY_SIZE(xbios_vecs))"),
+        new(0x00E0183C, 568, "xbios_vecs", "u32", ReverseCType.U32, 142,
+            "the 142 XBIOS command vectors (bios/xbios.c:1285 const PFLONG xbios_vecs[]: Initmous, ssbrk, physbase, logbase, getrez, setscreen, setpalette, setcolor, floprd, ...)"),
+        new(0x00E03F2E, 30, "_keytbl_uk", "struct KeyTbl", ReverseCType.StructOf(KeyTblName), 0,
+            "the UK keyboard layout record (bios/keyb_uk.h:84 static const struct keytbl keytbl_uk; _get_keytbl returns its address)"),
+        new(0x00E03F4C, 128, "_keytbl_uk_norm", "u8", ReverseCType.U8, 128,
+            "128-entry scancode -> ASCII table, unshifted (bios/keyb_uk.h:17 keytbl_uk_norm)"),
+        new(0x00E03FCC, 128, "_keytbl_uk_shft", "u8", ReverseCType.U8, 128,
+            "128-entry scancode -> ASCII table, shifted (bios/keyb_uk.h keytbl_uk_shft)"),
+        new(0x00E0404C, 128, "_keytbl_uk_caps", "u8", ReverseCType.U8, 128,
+            "128-entry scancode -> ASCII table, caps lock (bios/keyb_uk.h keytbl_uk_caps)"),
+        new(0x00E040CC, 1, "_keytbl_uk_altnorm", "u8", ReverseCType.U8, 1,
+            "alternate layout table, empty in the UK layout (bios/keyb_uk.h:72)"),
+        new(0x00E040CD, 1, "_keytbl_uk_altshft", "u8", ReverseCType.U8, 1,
+            "alternate layout table, empty in the UK layout (bios/keyb_uk.h:76)"),
+        new(0x00E040CE, 1, "_keytbl_uk_altcaps", "u8", ReverseCType.U8, 1,
+            "alternate layout table, empty in the UK layout (bios/keyb_uk.h:80)"),
     ];
 
     static readonly HashSet<uint> DataSymbolAddresses = Objects.Select(item => item.Address).ToHashSet();
