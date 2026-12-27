@@ -6,8 +6,10 @@
 > **PR #<n>**. Slices: `23293913` (code: the markdown-subset renderer, the manifest, the builder, the
 > checker, `check-guide`, `scripts/guide-check.sh`, the README beside the builder, the design rows),
 > `cd762a2a` (`guide check <page.html>` reads the `banned-tokens.txt` beside the page — the silent
-> pass — and its row: `check-guide` 33 → 34), `0f26d934` (the merge with `origin/main`), the docs
-> commit above the graded tree (this record, the brief as the closing state, the #564 brief's count).
+> pass — and its row: `check-guide` 33 → 34), `0f26d934` (the merge with `origin/main`), `2d7ec1b3`
+> (the docs commit: this record, the brief as the closing state, the #564 brief's count),
+> `1dc90396` (a second `Merge origin/main` after the gate: #603, #634, #636 and #571's brief —
+> disjoint files; `check-guide` 34 and `guide check` re-run clean on it, `check-geometry` PASS).
 > `the-st-software` `0f103ae` on `main`: `revivals/rick-dangerous/guide/guide.json` and the rebuilt
 > `revivals/rick-dangerous/guide/rick-dangerous-guide.html` of the #569 standalone markdown (its
 > merge `d8bcdbf`, the guide slices `b949ddc`; #624's `68a920d` on top of `0f103ae` touches the
