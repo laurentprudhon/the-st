@@ -2115,6 +2115,7 @@ public static class Lowerer
             bool indexLong = false;
             long constant = 0;
             bool hasConstant = false;
+            Operand? addressTerm = null;
             string? structBaseName = null;
             int structBaseSize = 0;
 
@@ -2216,6 +2217,23 @@ public static class Lowerer
                     }
                 }
 
+                // A struct field or array element is an address term of its own: resolve it through
+                // the same top-level resolver an address uses (`entity_array[1].y` folds the
+                // element's index and the field's offset), and fold the rest of the sum's constant
+                // displacement into the operand it produces (`entity_array[1].y + 1`).
+                if (t is RMember or RArrow or RIndex)
+                {
+                    if (s < 0 || addressTerm is not null)
+                    {
+                        Fail(env, "an address expression takes one field or element term, with a plus sign");
+                    }
+
+                    addressTerm = t is RMember or RArrow
+                        ? ResolveFieldOperand(t, env, wordOffset, out _, out _, out _)
+                        : ResolveIndexedOperand((RIndex)t, env, wordOffset, out _, out _, out _);
+                    continue;
+                }
+
                 if (!TryEvalValue(t, env, true, out long termValue))
                 {
                     Fail(env, "unsupported term in an address expression");
@@ -2223,6 +2241,22 @@ public static class Lowerer
 
                 constant += s * termValue;
                 hasConstant = true;
+            }
+
+            if (addressTerm is not null)
+            {
+                if (hasPc || hasIndex || baseReg >= 0)
+                {
+                    Fail(env, "a field or element address term takes only a constant displacement (no base register, index or pc)");
+                }
+
+                long fieldDisplacement = hasConstant ? constant : 0;
+                if (fieldDisplacement < int.MinValue || fieldDisplacement > int.MaxValue)
+                {
+                    Fail(env, $"the field displacement {fieldDisplacement} is too large");
+                }
+
+                return AddOffset(addressTerm, (int)fieldDisplacement, env);
             }
 
             if (hasPc)

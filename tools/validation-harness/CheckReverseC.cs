@@ -2171,6 +2171,38 @@ internal static class ReverseCChecks
             "a placed struct array element is a field base (things[1].c, *(u8*)things[0].b, lea(things[1].a, a0)), a member is an address expression, p->a is (An) and *(u16*)(p + 0) keeps 0(An)",
             Mismatch(structBaseReport));
 
+        // a field or array element plus a constant displacement is an address term of its own
+        // (#620): the term resolves through the same field/element resolver as the bare form and
+        // the displacement folds into the operand it produces — abs.l for a placed struct, d16(An)
+        // for a pointer in an address register, and a negative displacement is the same arithmetic.
+        uint fieldOffsetArrayAddress = V2Base + 28 + 34;
+        uint fieldOffsetBytesAddress = fieldOffsetArrayAddress + 16;
+        RoundTripReport fieldOffsetReport = Mini(
+            [0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0b = *(u8*)(things[1].b + 1)
+             0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0b = *(u8*)(things[1].c - 1)
+             0x13C0, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // *(u8*)(things[1].b + 1) = d0b
+             0x1028, 0x0003,                                                                                 // d0b = *(u8*)(p->b + 1)
+             0x1140, 0x0003,                                                                                 // *(u8*)(p->b + 1) = d0b
+             0x1039, (ushort)((fieldOffsetBytesAddress + 2) >> 16), (ushort)(fieldOffsetBytesAddress + 2),   // d0b = *(u8*)(bytes[1] + 1)
+             0x4E75],                                                                                        // rts()
+            new byte[20], [],
+            "struct Thing {\n  u16 a;\n  u16 b;\n  u16 c;\n  u16 d;\n};\n" +
+            $"struct Thing things[2] @ {Hex8(fieldOffsetArrayAddress)};\n" +
+            $"u8 bytes[4] @ {Hex8(fieldOffsetBytesAddress)};\n",
+            "void f(struct Thing* p @ a0) @ " + miniStart + " {\n" +
+            "  d0b = *(u8*)(things[1].b + 1);\n" +
+            "  d0b = *(u8*)(things[1].c - 1);\n" +
+            "  *(u8*)(things[1].b + 1) = d0b;\n" +
+            "  d0b = *(u8*)(p->b + 1);\n" +
+            "  *(u8*)(p->b + 1) = d0b;\n" +
+            "  d0b = *(u8*)(bytes[1] + 1);\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(fieldOffsetReport.Equal,
+            "a field or element plus a constant is an address term (#620): things[1].b + 1 and things[1].c - 1 both fold to abs.l 0x3C341-style (1839 hi lo read, 13C0 hi lo write), p->b + 1 is d16(a0) 3(a0) (1028 0003 / 1140 0003), bytes[1] + 1 is abs.l",
+            Mismatch(fieldOffsetReport));
+
         RoundTripReport indexRegisterReport = Mini(
             [0x1030, 0x1000, 0x4E75], [], [], string.Empty,
             "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0b = p[i];\n  rts();\n}\n",
@@ -2298,7 +2330,25 @@ internal static class ReverseCChecks
              "scc's target is a byte", "compile"),
             (string.Empty,
              "void f(void) @ " + errorBase + " {\n  d0 = d1;\n  rts();\n}\n",
-             "'d0' has no width: declare it or write d0w", "compile")
+             "'d0' has no width: declare it or write d0w", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + 40000);\n  rts();\n}\n",
+             "the displacement 40002 is outside -32768..32767", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + a0 + 1);\n  rts();\n}\n",
+             "a field or element address term takes only a constant displacement (no base register, index or pc)", "compile"),
+            ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
+             "void f(struct Entity* e @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + i + 1);\n  rts();\n}\n",
+             "a field or element address term takes only a constant displacement (no base register, index or pc)", "compile"),
+            ("struct Buf {\n  u8 data[4];\n};\n",
+             "void f(struct Buf* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0b = *(u8*)(p->data[i] + 200);\n  rts();\n}\n",
+             "the indexed displacement 200 is outside -128..127", "compile"),
+            (string.Empty,
+             "void f(void) @ " + errorBase + " {\n  d0b = *(u8*)(d0w.y + 1);\n  rts();\n}\n",
+             "a field access needs a struct, found 'u16'", "compile"),
+            ("struct Empty {\n};\nstruct Empty e @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  rts();\n}\n",
+             "struct 'Empty' has no fields", "parse")
         };
         var refusalFailures = new List<string>();
         var zeroText = new Manifest(V2Base, V2Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
