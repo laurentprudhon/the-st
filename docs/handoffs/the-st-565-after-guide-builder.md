@@ -3,7 +3,7 @@
 > **Executed and landed 2026-12-27** on `origin/main` `b51235ef` merged into the branch in `0f26d934`
 > (the branch was cut at `e5dce9c0`, 31 commits behind at the merge — #562–#638, including #569's
 > standalone book and #624's `sr.<bit>` notation), host `7aecd6e9d21c`. Ticket **#565**, one sitting,
-> **PR #642**. Slices: `23293913` (code: the markdown-subset renderer, the manifest, the builder, the
+> **PR #642**, merged as `1825cc34`. Slices: `23293913` (code: the markdown-subset renderer, the manifest, the builder, the
 > checker, `check-guide`, `scripts/guide-check.sh`, the README beside the builder, the design rows),
 > `cd762a2a` (`guide check <page.html>` reads the `banned-tokens.txt` beside the page — the silent
 > pass — and its row: `check-guide` 33 → 34), `0f26d934` (the merge with `origin/main`), `2d7ec1b3`
