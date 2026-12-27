@@ -3055,6 +3055,123 @@ public static class EmutosSourceNames
         "  WARM_MAGIC = 0x000006FC,  // tosvars.ld:119 _warm_magic\n" +
         "  PMMUTREE = 0x00000700,  // tosvars.ld:128 _pmmutree\n" +
         "};\n" +
+        "\n" +
+        "// Line-A variables: the bios/lineavars.S block, its labels at the addresses accumulated from\n" +
+        "// the base _v_planes (0x000020C6; lineavars.S fixes no address itself).\n" +
+        "enum LineAVar : u32 {\n" +
+        "  CUR_FONT = 0x00001D3C,  // bios/lineavars.S:100 _CUR_FONT -906\n" +
+        "  M_POS_HY = 0x00001D70,  // bios/lineavars.S:106 _m_pos_hy -854\n" +
+        "  M_PLANES = 0x00001D72,  // bios/lineavars.S:107 _m_planes -852\n" +
+        "  M_CDB_BG = 0x00001D74,  // bios/lineavars.S:108 _m_cdb_bg -850\n" +
+        "  M_CDB_FG = 0x00001D76,  // bios/lineavars.S:109 _m_cdb_fg -848\n" +
+        "  MASK_FORM = 0x00001D78,  // bios/lineavars.S:110 _mask_form -846\n" +
+        "  INQ_TAB = 0x00001DB8,  // bios/lineavars.S:114 _INQ_TAB -782\n" +
+        "  DEV_TAB = 0x00001E12,  // bios/lineavars.S:118 _DEV_TAB -692\n" +
+        "  GCURY = 0x00001E6E,  // bios/lineavars.S:124 _GCURY -600\n" +
+        "  HIDE_CNT = 0x00001E70,  // bios/lineavars.S:125 _HIDE_CNT -598\n" +
+        "  MOUSE_BT = 0x00001E72,  // bios/lineavars.S:126 _MOUSE_BT -596\n" +
+        "  REQ_COL = 0x00001E74,  // bios/lineavars.S:129 _REQ_COL -594\n" +
+        "  SIZ_TAB = 0x00001ED4,  // bios/lineavars.S:132 _SIZ_TAB -498\n" +
+        "  TERM_CH = 0x00001EF2,  // bios/lineavars.S:134 _TERM_CH -468\n" +
+        "  CHC_MODE = 0x00001EF4,  // bios/lineavars.S:135 _chc_mode -466\n" +
+        "  CUR_WORK = 0x00001EF6,  // bios/lineavars.S:136 _CUR_WORK -464\n" +
+        "  DEF_FONT = 0x00001EFA,  // bios/lineavars.S:137 _def_font -460\n" +
+        "  FONT_RING = 0x00001EFE,  // bios/lineavars.S:138 _font_ring -456\n" +
+        "  FONT_COUNT = 0x00001F0E,  // bios/lineavars.S:139 _font_count -440\n" +
+        "  LINE_CW = 0x00001F10,  // bios/lineavars.S:141 _line_cw -438\n" +
+        "  LOC_MODE = 0x00001F12,  // bios/lineavars.S:142 _loc_mode -436\n" +
+        "  NUM_QC_LINES = 0x00001F64,  // bios/lineavars.S:144 _num_qc_lines -354\n" +
+        "  STR_MODE = 0x00001F66,  // bios/lineavars.S:146 _str_mode -352\n" +
+        "  VAL_MODE = 0x00001F68,  // bios/lineavars.S:147 _val_mode -350\n" +
+        "  CUR_MS_STAT = 0x00001F6A,  // bios/lineavars.S:148 _cur_ms_stat -348\n" +
+        "  DISAB_CNT = 0x00001F6C,  // bios/lineavars.S:150 _disab_cnt -346\n" +
+        "  NEWX = 0x00001F6E,  // bios/lineavars.S:151 _newx -344\n" +
+        "  NEWY = 0x00001F70,  // bios/lineavars.S:152 _newy -342\n" +
+        "  DRAW_FLAG = 0x00001F72,  // bios/lineavars.S:153 _draw_flag -340\n" +
+        "  MOUSE_FLAG = 0x00001F73,  // bios/lineavars.S:154 _mouse_flag -339\n" +
+        "  SAV_CUR_X = 0x00001F74,  // bios/lineavars.S:156 _sav_cur_x -338\n" +
+        "  SAV_CUR_Y = 0x00001F76,  // bios/lineavars.S:157 _sav_cur_y -336\n" +
+        "  RETSAV = 0x00001F78,  // bios/lineavars.S:158 retsav -334\n" +
+        "  SAVE_ADDR = 0x00001F7E,  // bios/lineavars.S:163 _save_addr -328\n" +
+        "  SAVE_STAT = 0x00001F82,  // bios/lineavars.S:164 _save_stat -324\n" +
+        "  SAVE_AREA = 0x00001F84,  // bios/lineavars.S:166 _save_area -322\n" +
+        "  TIM_ADDR = 0x00002084,  // bios/lineavars.S:169 _tim_addr -66\n" +
+        "  TIM_CHAIN = 0x00002088,  // bios/lineavars.S:170 _tim_chain -62\n" +
+        "  USER_BUT = 0x0000208C,  // bios/lineavars.S:171 _user_but -58\n" +
+        "  USER_CUR = 0x00002090,  // bios/lineavars.S:172 _user_cur -54\n" +
+        "  USER_MOT = 0x00002094,  // bios/lineavars.S:173 _user_mot -50\n" +
+        "  V_CEL_HT = 0x00002098,  // bios/lineavars.S:176 _v_cel_ht -46\n" +
+        "  V_CEL_MX = 0x0000209A,  // bios/lineavars.S:177 _v_cel_mx -44\n" +
+        "  V_CEL_MY = 0x0000209C,  // bios/lineavars.S:178 _v_cel_my -42\n" +
+        "  V_CEL_WR = 0x0000209E,  // bios/lineavars.S:179 _v_cel_wr -40\n" +
+        "  V_COL_BG = 0x000020A0,  // bios/lineavars.S:180 _v_col_bg -38\n" +
+        "  V_COL_FG = 0x000020A2,  // bios/lineavars.S:181 _v_col_fg -36\n" +
+        "  V_CUR_AD = 0x000020A4,  // bios/lineavars.S:182 _v_cur_ad -34\n" +
+        "  V_CUR_OF = 0x000020A8,  // bios/lineavars.S:183 _v_cur_of -30\n" +
+        "  V_CUR_CX = 0x000020AA,  // bios/lineavars.S:184 _v_cur_cx -28\n" +
+        "  V_CUR_CY = 0x000020AC,  // bios/lineavars.S:185 _v_cur_cy -26\n" +
+        "  V_PERIOD = 0x000020AE,  // bios/lineavars.S:186 _v_period -24\n" +
+        "  V_CUR_TIM = 0x000020AF,  // bios/lineavars.S:187 _v_cur_tim -23\n" +
+        "  V_FNT_AD = 0x000020B0,  // bios/lineavars.S:188 _v_fnt_ad -22\n" +
+        "  V_FNT_ND = 0x000020B4,  // bios/lineavars.S:189 _v_fnt_nd -18\n" +
+        "  V_FNT_ST = 0x000020B6,  // bios/lineavars.S:190 _v_fnt_st -16\n" +
+        "  V_FNT_WR = 0x000020B8,  // bios/lineavars.S:191 _v_fnt_wr -14\n" +
+        "  V_REZ_HZ = 0x000020BA,  // bios/lineavars.S:192 _V_REZ_HZ -12\n" +
+        "  V_OFF_AD = 0x000020BC,  // bios/lineavars.S:193 _v_off_ad -10\n" +
+        "  V_STAT_0 = 0x000020C0,  // bios/lineavars.S:194 _v_stat_0 -6\n" +
+        "  V_REZ_VT = 0x000020C2,  // bios/lineavars.S:196 _V_REZ_VT -4\n" +
+        "  BYTES_LIN = 0x000020C4,  // bios/lineavars.S:197 _BYTES_LIN -2\n" +
+        "  V_LIN_WR = 0x000020C8,  // bios/lineavars.S:269 _v_lin_wr +2\n" +
+        "  INTIN = 0x000020CE,  // bios/lineavars.S:273 _INTIN +8\n" +
+        "  PTSIN = 0x000020D2,  // bios/lineavars.S:274 _PTSIN +12\n" +
+        "  INTOUT = 0x000020D6,  // bios/lineavars.S:275 _INTOUT +16\n" +
+        "  PTSOUT = 0x000020DA,  // bios/lineavars.S:276 _PTSOUT +20\n" +
+        "  COLBIT0 = 0x000020DE,  // bios/lineavars.S:283 _COLBIT0 +24\n" +
+        "  COLBIT1 = 0x000020E0,  // bios/lineavars.S:284 _COLBIT1 +26\n" +
+        "  COLBIT2 = 0x000020E2,  // bios/lineavars.S:285 _COLBIT2 +28\n" +
+        "  COLBIT3 = 0x000020E4,  // bios/lineavars.S:286 _COLBIT3 +30\n" +
+        "  LSTLIN = 0x000020E6,  // bios/lineavars.S:288 _LSTLIN +32\n" +
+        "  LN_MASK = 0x000020E8,  // bios/lineavars.S:289 _LN_MASK +34\n" +
+        "  WRT_MODE = 0x000020EA,  // bios/lineavars.S:290 _WRT_MODE +36\n" +
+        "  X1 = 0x000020EC,  // bios/lineavars.S:293 _X1 +38\n" +
+        "  Y1 = 0x000020EE,  // bios/lineavars.S:294 _Y1 +40\n" +
+        "  X2 = 0x000020F0,  // bios/lineavars.S:295 _X2 +42\n" +
+        "  Y2 = 0x000020F2,  // bios/lineavars.S:296 _Y2 +44\n" +
+        "  PATPTR = 0x000020F4,  // bios/lineavars.S:297 _PATPTR +46\n" +
+        "  PATMSK = 0x000020F8,  // bios/lineavars.S:298 _PATMSK +50\n" +
+        "  MFILL = 0x000020FA,  // bios/lineavars.S:299 _MFILL +52\n" +
+        "  CLIP = 0x000020FC,  // bios/lineavars.S:301 _CLIP +54\n" +
+        "  XMINCL = 0x000020FE,  // bios/lineavars.S:302 _XMINCL +56\n" +
+        "  YMINCL = 0x00002100,  // bios/lineavars.S:303 _YMINCL +58\n" +
+        "  XMAXCL = 0x00002102,  // bios/lineavars.S:304 _XMAXCL +60\n" +
+        "  YMAXCL = 0x00002104,  // bios/lineavars.S:305 _YMAXCL +62\n" +
+        "  XDDA = 0x00002106,  // bios/lineavars.S:307 _XDDA +64\n" +
+        "  DDAINC = 0x00002108,  // bios/lineavars.S:308 _DDAINC +66\n" +
+        "  SCALDIR = 0x0000210A,  // bios/lineavars.S:309 _SCALDIR +68\n" +
+        "  MONO = 0x0000210C,  // bios/lineavars.S:310 _MONO +70\n" +
+        "  SOURCEX = 0x0000210E,  // bios/lineavars.S:311 _SOURCEX +72\n" +
+        "  SOURCEY = 0x00002110,  // bios/lineavars.S:312 _SOURCEY +74\n" +
+        "  DESTX = 0x00002112,  // bios/lineavars.S:313 _DESTX +76\n" +
+        "  DESTY = 0x00002114,  // bios/lineavars.S:314 _DESTY +78\n" +
+        "  DELX = 0x00002116,  // bios/lineavars.S:315 _DELX +80\n" +
+        "  DELY = 0x00002118,  // bios/lineavars.S:316 _DELY +82\n" +
+        "  FBASE = 0x0000211A,  // bios/lineavars.S:317 _FBASE +84\n" +
+        "  FWIDTH = 0x0000211E,  // bios/lineavars.S:318 _FWIDTH +88\n" +
+        "  STYLE = 0x00002120,  // bios/lineavars.S:319 _STYLE +90\n" +
+        "  LITEMASK = 0x00002122,  // bios/lineavars.S:320 _LITEMASK +92\n" +
+        "  SKEWMASK = 0x00002124,  // bios/lineavars.S:321 _SKEWMASK +94\n" +
+        "  WEIGHT = 0x00002126,  // bios/lineavars.S:322 _WEIGHT +96\n" +
+        "  ROFF = 0x00002128,  // bios/lineavars.S:323 _ROFF +98\n" +
+        "  LOFF = 0x0000212A,  // bios/lineavars.S:324 _LOFF +100\n" +
+        "  SCALE = 0x0000212C,  // bios/lineavars.S:325 _SCALE +102\n" +
+        "  CHUP = 0x0000212E,  // bios/lineavars.S:326 _CHUP +104\n" +
+        "  TEXTFG = 0x00002130,  // bios/lineavars.S:327 _TEXTFG +106\n" +
+        "  SCRTCHP = 0x00002132,  // bios/lineavars.S:328 _SCRTCHP +108\n" +
+        "  SCRPT2 = 0x00002136,  // bios/lineavars.S:329 _SCRPT2 +112\n" +
+        "  TEXTBG = 0x00002138,  // bios/lineavars.S:330 _TEXTBG +114\n" +
+        "  COPYTRAN = 0x0000213A,  // bios/lineavars.S:331 _COPYTRAN +116\n" +
+        "  SEEDABORT = 0x0000213C,  // bios/lineavars.S:332 _SEEDABORT +118\n" +
+        "};\n" +
         "\n";
 
     /// <summary>Cookie tag values written as long constants (width 4), by value.</summary>
@@ -3203,6 +3320,123 @@ public static class EmutosSourceNames
         (0x00000700, "PMMUTREE"),  // tosvars.ld:128 _pmmutree
     ];
 
+    /// <summary>The Line-A variables: the addresses bios/lineavars.S gives one label, from its base _v_planes.</summary>
+    public static readonly ImmutableArray<(uint Address, string Name)> LineAVars =
+    [
+        (0x00001D3C, "CUR_FONT"),  // bios/lineavars.S:100 _CUR_FONT
+        (0x00001D70, "M_POS_HY"),  // bios/lineavars.S:106 _m_pos_hy
+        (0x00001D72, "M_PLANES"),  // bios/lineavars.S:107 _m_planes
+        (0x00001D74, "M_CDB_BG"),  // bios/lineavars.S:108 _m_cdb_bg
+        (0x00001D76, "M_CDB_FG"),  // bios/lineavars.S:109 _m_cdb_fg
+        (0x00001D78, "MASK_FORM"),  // bios/lineavars.S:110 _mask_form
+        (0x00001DB8, "INQ_TAB"),  // bios/lineavars.S:114 _INQ_TAB
+        (0x00001E12, "DEV_TAB"),  // bios/lineavars.S:118 _DEV_TAB
+        (0x00001E6E, "GCURY"),  // bios/lineavars.S:124 _GCURY
+        (0x00001E70, "HIDE_CNT"),  // bios/lineavars.S:125 _HIDE_CNT
+        (0x00001E72, "MOUSE_BT"),  // bios/lineavars.S:126 _MOUSE_BT
+        (0x00001E74, "REQ_COL"),  // bios/lineavars.S:129 _REQ_COL
+        (0x00001ED4, "SIZ_TAB"),  // bios/lineavars.S:132 _SIZ_TAB
+        (0x00001EF2, "TERM_CH"),  // bios/lineavars.S:134 _TERM_CH
+        (0x00001EF4, "CHC_MODE"),  // bios/lineavars.S:135 _chc_mode
+        (0x00001EF6, "CUR_WORK"),  // bios/lineavars.S:136 _CUR_WORK
+        (0x00001EFA, "DEF_FONT"),  // bios/lineavars.S:137 _def_font
+        (0x00001EFE, "FONT_RING"),  // bios/lineavars.S:138 _font_ring
+        (0x00001F0E, "FONT_COUNT"),  // bios/lineavars.S:139 _font_count
+        (0x00001F10, "LINE_CW"),  // bios/lineavars.S:141 _line_cw
+        (0x00001F12, "LOC_MODE"),  // bios/lineavars.S:142 _loc_mode
+        (0x00001F64, "NUM_QC_LINES"),  // bios/lineavars.S:144 _num_qc_lines
+        (0x00001F66, "STR_MODE"),  // bios/lineavars.S:146 _str_mode
+        (0x00001F68, "VAL_MODE"),  // bios/lineavars.S:147 _val_mode
+        (0x00001F6A, "CUR_MS_STAT"),  // bios/lineavars.S:148 _cur_ms_stat
+        (0x00001F6C, "DISAB_CNT"),  // bios/lineavars.S:150 _disab_cnt
+        (0x00001F6E, "NEWX"),  // bios/lineavars.S:151 _newx
+        (0x00001F70, "NEWY"),  // bios/lineavars.S:152 _newy
+        (0x00001F72, "DRAW_FLAG"),  // bios/lineavars.S:153 _draw_flag
+        (0x00001F73, "MOUSE_FLAG"),  // bios/lineavars.S:154 _mouse_flag
+        (0x00001F74, "SAV_CUR_X"),  // bios/lineavars.S:156 _sav_cur_x
+        (0x00001F76, "SAV_CUR_Y"),  // bios/lineavars.S:157 _sav_cur_y
+        (0x00001F78, "RETSAV"),  // bios/lineavars.S:158 retsav
+        (0x00001F7E, "SAVE_ADDR"),  // bios/lineavars.S:163 _save_addr
+        (0x00001F82, "SAVE_STAT"),  // bios/lineavars.S:164 _save_stat
+        (0x00001F84, "SAVE_AREA"),  // bios/lineavars.S:166 _save_area
+        (0x00002084, "TIM_ADDR"),  // bios/lineavars.S:169 _tim_addr
+        (0x00002088, "TIM_CHAIN"),  // bios/lineavars.S:170 _tim_chain
+        (0x0000208C, "USER_BUT"),  // bios/lineavars.S:171 _user_but
+        (0x00002090, "USER_CUR"),  // bios/lineavars.S:172 _user_cur
+        (0x00002094, "USER_MOT"),  // bios/lineavars.S:173 _user_mot
+        (0x00002098, "V_CEL_HT"),  // bios/lineavars.S:176 _v_cel_ht
+        (0x0000209A, "V_CEL_MX"),  // bios/lineavars.S:177 _v_cel_mx
+        (0x0000209C, "V_CEL_MY"),  // bios/lineavars.S:178 _v_cel_my
+        (0x0000209E, "V_CEL_WR"),  // bios/lineavars.S:179 _v_cel_wr
+        (0x000020A0, "V_COL_BG"),  // bios/lineavars.S:180 _v_col_bg
+        (0x000020A2, "V_COL_FG"),  // bios/lineavars.S:181 _v_col_fg
+        (0x000020A4, "V_CUR_AD"),  // bios/lineavars.S:182 _v_cur_ad
+        (0x000020A8, "V_CUR_OF"),  // bios/lineavars.S:183 _v_cur_of
+        (0x000020AA, "V_CUR_CX"),  // bios/lineavars.S:184 _v_cur_cx
+        (0x000020AC, "V_CUR_CY"),  // bios/lineavars.S:185 _v_cur_cy
+        (0x000020AE, "V_PERIOD"),  // bios/lineavars.S:186 _v_period
+        (0x000020AF, "V_CUR_TIM"),  // bios/lineavars.S:187 _v_cur_tim
+        (0x000020B0, "V_FNT_AD"),  // bios/lineavars.S:188 _v_fnt_ad
+        (0x000020B4, "V_FNT_ND"),  // bios/lineavars.S:189 _v_fnt_nd
+        (0x000020B6, "V_FNT_ST"),  // bios/lineavars.S:190 _v_fnt_st
+        (0x000020B8, "V_FNT_WR"),  // bios/lineavars.S:191 _v_fnt_wr
+        (0x000020BA, "V_REZ_HZ"),  // bios/lineavars.S:192 _V_REZ_HZ
+        (0x000020BC, "V_OFF_AD"),  // bios/lineavars.S:193 _v_off_ad
+        (0x000020C0, "V_STAT_0"),  // bios/lineavars.S:194 _v_stat_0
+        (0x000020C2, "V_REZ_VT"),  // bios/lineavars.S:196 _V_REZ_VT
+        (0x000020C4, "BYTES_LIN"),  // bios/lineavars.S:197 _BYTES_LIN
+        (0x000020C8, "V_LIN_WR"),  // bios/lineavars.S:269 _v_lin_wr
+        (0x000020CE, "INTIN"),  // bios/lineavars.S:273 _INTIN
+        (0x000020D2, "PTSIN"),  // bios/lineavars.S:274 _PTSIN
+        (0x000020D6, "INTOUT"),  // bios/lineavars.S:275 _INTOUT
+        (0x000020DA, "PTSOUT"),  // bios/lineavars.S:276 _PTSOUT
+        (0x000020DE, "COLBIT0"),  // bios/lineavars.S:283 _COLBIT0
+        (0x000020E0, "COLBIT1"),  // bios/lineavars.S:284 _COLBIT1
+        (0x000020E2, "COLBIT2"),  // bios/lineavars.S:285 _COLBIT2
+        (0x000020E4, "COLBIT3"),  // bios/lineavars.S:286 _COLBIT3
+        (0x000020E6, "LSTLIN"),  // bios/lineavars.S:288 _LSTLIN
+        (0x000020E8, "LN_MASK"),  // bios/lineavars.S:289 _LN_MASK
+        (0x000020EA, "WRT_MODE"),  // bios/lineavars.S:290 _WRT_MODE
+        (0x000020EC, "X1"),  // bios/lineavars.S:293 _X1
+        (0x000020EE, "Y1"),  // bios/lineavars.S:294 _Y1
+        (0x000020F0, "X2"),  // bios/lineavars.S:295 _X2
+        (0x000020F2, "Y2"),  // bios/lineavars.S:296 _Y2
+        (0x000020F4, "PATPTR"),  // bios/lineavars.S:297 _PATPTR
+        (0x000020F8, "PATMSK"),  // bios/lineavars.S:298 _PATMSK
+        (0x000020FA, "MFILL"),  // bios/lineavars.S:299 _MFILL
+        (0x000020FC, "CLIP"),  // bios/lineavars.S:301 _CLIP
+        (0x000020FE, "XMINCL"),  // bios/lineavars.S:302 _XMINCL
+        (0x00002100, "YMINCL"),  // bios/lineavars.S:303 _YMINCL
+        (0x00002102, "XMAXCL"),  // bios/lineavars.S:304 _XMAXCL
+        (0x00002104, "YMAXCL"),  // bios/lineavars.S:305 _YMAXCL
+        (0x00002106, "XDDA"),  // bios/lineavars.S:307 _XDDA
+        (0x00002108, "DDAINC"),  // bios/lineavars.S:308 _DDAINC
+        (0x0000210A, "SCALDIR"),  // bios/lineavars.S:309 _SCALDIR
+        (0x0000210C, "MONO"),  // bios/lineavars.S:310 _MONO
+        (0x0000210E, "SOURCEX"),  // bios/lineavars.S:311 _SOURCEX
+        (0x00002110, "SOURCEY"),  // bios/lineavars.S:312 _SOURCEY
+        (0x00002112, "DESTX"),  // bios/lineavars.S:313 _DESTX
+        (0x00002114, "DESTY"),  // bios/lineavars.S:314 _DESTY
+        (0x00002116, "DELX"),  // bios/lineavars.S:315 _DELX
+        (0x00002118, "DELY"),  // bios/lineavars.S:316 _DELY
+        (0x0000211A, "FBASE"),  // bios/lineavars.S:317 _FBASE
+        (0x0000211E, "FWIDTH"),  // bios/lineavars.S:318 _FWIDTH
+        (0x00002120, "STYLE"),  // bios/lineavars.S:319 _STYLE
+        (0x00002122, "LITEMASK"),  // bios/lineavars.S:320 _LITEMASK
+        (0x00002124, "SKEWMASK"),  // bios/lineavars.S:321 _SKEWMASK
+        (0x00002126, "WEIGHT"),  // bios/lineavars.S:322 _WEIGHT
+        (0x00002128, "ROFF"),  // bios/lineavars.S:323 _ROFF
+        (0x0000212A, "LOFF"),  // bios/lineavars.S:324 _LOFF
+        (0x0000212C, "SCALE"),  // bios/lineavars.S:325 _SCALE
+        (0x0000212E, "CHUP"),  // bios/lineavars.S:326 _CHUP
+        (0x00002130, "TEXTFG"),  // bios/lineavars.S:327 _TEXTFG
+        (0x00002132, "SCRTCHP"),  // bios/lineavars.S:328 _SCRTCHP
+        (0x00002136, "SCRPT2"),  // bios/lineavars.S:329 _SCRPT2
+        (0x00002138, "TEXTBG"),  // bios/lineavars.S:330 _TEXTBG
+        (0x0000213A, "COPYTRAN"),  // bios/lineavars.S:331 _COPYTRAN
+        (0x0000213C, "SEEDABORT"),  // bios/lineavars.S:332 _SEEDABORT
+    ];
+
     public static bool TryParameter(uint function, int offset, int width, out string name)
     {
         foreach (EmutosParameter parameter in Parameters)
@@ -3270,6 +3504,11 @@ public static class EmutosSourceNames
             env.Consts[sysvar.Name] = sysvar.Address;
             env.ConstWidths[sysvar.Name] = 4;
         }
+        foreach ((uint Address, string Name) lineavar in LineAVars)
+        {
+            env.Consts[lineavar.Name] = lineavar.Address;
+            env.ConstWidths[lineavar.Name] = 4;
+        }
     }
 
     public static bool TrySysvar(uint address, out string name)
@@ -3279,6 +3518,21 @@ public static class EmutosSourceNames
             if (sysvar.Address == address)
             {
                 name = sysvar.Name;
+                return true;
+            }
+        }
+
+        name = string.Empty;
+        return false;
+    }
+
+    public static bool TryLineAVar(uint address, out string name)
+    {
+        foreach ((uint Address, string Name) lineavar in LineAVars)
+        {
+            if (lineavar.Address == address)
+            {
+                name = lineavar.Name;
                 return true;
             }
         }

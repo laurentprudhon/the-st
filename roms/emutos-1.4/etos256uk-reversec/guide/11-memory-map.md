@@ -37,6 +37,17 @@ VBL gate, `*(u16*)abs_l(BOOTDEV) = d0;` where the instruction encodes the long a
 names live in the declarations, not at a ROM address: no image byte is added (`compile --verify`
 reproduces the image). The annotation beside each statement keeps the `tosvars.ld` symbol and line.
 
+The Line-A variable block is named too, since #636: `enum LineAVar` carries 112 names of the
+`bios/lineavars.S` block, whose labels are offsets from the block base `_v_planes` at `$20C6`
+rather than fixed addresses — `V_REZ_HZ` `$20BA` (-12, horizontal resolution), `V_LIN_WR` `$20C8`
+(+2), `INTIN` `$20CE` (+8), `V_CUR_AD` `$20A4` (-34), `SEEDABORT` `$213C` (+118) — and the
+statements spell them the same way: `d4 = *(u16*)abs_l(V_REZ_HZ);`,
+`move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(V_CUR_AD));`, 104 of the 112 names across 642
+statements (647 references). An address two labels share keeps its raw number, as `$400` does:
+`$20C6` (`line_a_vars` and `_v_planes`), `$20CA` (`_local_pb` and `_CONTRL`), `$1E6C` (`_mdata` and
+`_GCURX`) and `$1D6E` (`_mouse_cdb` and `_m_pos_hx`) stay `0x20C6`… in 73 statements. The
+annotation beside each statement keeps the `lineavars.S` label and line.
+
 ## The ROM image
 
 The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the order they appear
@@ -108,9 +119,11 @@ source tree: `CookieTag` (the 19 cookie tags, `COOKIE_CPU` = 0x5F435055 = `_CPU`
 `COOKIE_VDO`, …), `MachineId` (`MCH_ST`, `MCH_STE`, `MCH_MSTE`, …), `VideoId` (`VDO_ST`,
 `VDO_STE`, …), `MemoryValidityMagic` (`MEMVALID_MAGIC`, `RESVALID_MAGIC`, `MEMVAL2_MAGIC`,
 `MEMVAL3_MAGIC`), `Trap2Opcode` (`TRAP2_VDI_OPCODE`, `TRAP2_AES_OPCODE`,
-`TRAP2_AES_TRAP_OPCODE`) and `TosSysvar` (82 low-memory addresses of `tosvars.ld`, `MEMVALID`
+`TRAP2_AES_TRAP_OPCODE`), `TosSysvar` (82 low-memory addresses of `tosvars.ld`, `MEMVALID`
 `$420`, `RESVECTOR` `$42A`, `V_BAS_AD` `$44E`, `P_COOKIES` `$5A0`, …; `$400` has two names and keeps
-its raw number). The statements use them where
+its raw number) and `LineAVar` (112 addresses of the `bios/lineavars.S` block, accumulated from
+its base `_v_planes` `$20C6`: `V_REZ_HZ` `$20BA`, `V_LIN_WR` `$20C8`, `SEEDABORT` `$213C`, …; the
+four two-label addresses keep their raw number). The statements use them where
 the source makes the value unambiguous, so the cookie jar writes in `_fill_cookie_jar` read as
 `COOKIE_CPU = …`, the memory-validity checks as `MEMVALID_MAGIC`, and a system-variable access as
 `d0 = *(u32*)RESVECTOR;` or `*(u32*)abs_l(DSKBUFP)` **(static)**.

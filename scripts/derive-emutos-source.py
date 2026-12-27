@@ -13,11 +13,14 @@ emitter consults:
   * EmutosSourceNames.VocabularyText - the EmuTOS domain enums (cookie tags and values from
     include/cookie.h, the memory-validity magic numbers from tosvars.ld/bios/memory.S, the
     TRAP #2 opcodes from vdi/vdi_asm.S, aes/gemdosif.S and aes/gsx2.c, the TOS low-memory
-    system variables from tosvars.ld) and the KeyTbl struct (bios/ikbd.h);
+    system variables from tosvars.ld, the Line-A variables from bios/lineavars.S) and the
+    KeyTbl struct (bios/ikbd.h);
   * EmutosSourceNames.Literals / AddressLiterals - the constants the emitter may write by
     name, and the instruction addresses where an opcode literal is unambiguous;
   * EmutosSourceNames.Sysvars - the low-memory addresses tosvars.ld names, for the address
     spelling (a cast, abs_l(...), pea(...), lea(...) at one of those addresses);
+  * EmutosSourceNames.LineAVars - the addresses of the bios/lineavars.S block, accumulated
+    from its base _v_planes (lineavars.S fixes none), for the same address spelling;
   * EmutosSourceNames.FunctionRenames - the one unnamed entry the source identifies
     (0x00E1ECF8 = _aestrap, aes/gemdosif.S:222).
 
@@ -323,6 +326,135 @@ def parse_tosvars():
     return rows
 
 
+def parse_lineavars():
+    """The Line-A variable block: bios/lineavars.S's labels at the addresses accumulated from the base.
+
+    lineavars.S fixes no address: a label is attached to a `.ds.b/.w/.l <n>` row (1/2/4 x n bytes), a
+    label standing alone is a marker or alias at the next row's address (size 0), and the unnamed
+    `.ds` gaps occupy space like the named rows. The block base is `_v_planes` (which `line_a_vars`
+    also names), read from the build's own symbol table; the negative block is accumulated backwards
+    from it and the positive block forwards. The `#if EXTENDED_PALETTE` block is not in the 256 KB UK
+    build and is skipped. Two cross-checks, both fatal: the `// -N` offset comments where the source
+    carries one (69 rows) must equal the accumulated offset, and every B row of etos256uk.sym in the
+    block's range must be the file's label at the accumulated address (116 symbols / 112 addresses).
+    An address two labels share (5 here: the 4 used ones and 0x1F7C) is ambiguous and keeps its raw
+    number in the statements (the owner's ruling, #625): no name is chosen for it.
+    """
+    sym_rows = []
+    for line in open(SYMFILE):
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].startswith('0x') and parts[1] == 'B':
+            sym_rows.append((int(parts[0], 16), parts[2]))
+    bases = {address for address, symbol in sym_rows if symbol == '_v_planes'}
+    if len(bases) != 1:
+        raise SystemExit('etos256uk.sym: _v_planes is not one B row (%d)' % len(bases))
+    base = bases.pop()
+    for address, symbol in sym_rows:
+        if symbol == 'line_a_vars' and address != base:
+            raise SystemExit('etos256uk.sym: line_a_vars (0x%X) and _v_planes (0x%X) disagree' % (address, base))
+
+    path = os.path.join(SRCROOT, 'bios', 'lineavars.S')
+    raw = open(path, errors='replace').read()
+    offsets = {}
+    for no, line in enumerate(raw.splitlines(), 1):
+        m = re.match(r'^\s*([A-Za-z_]\w*):\s*\.ds\.[bwl]\s+\d+\s*//\s*([+-]\d+)', line)
+        if m:
+            offsets[no] = int(m.group(2))
+    text = strip_comments(raw)
+    entries = []      # (label or None, size in bytes, line number)
+    pending = []      # standalone labels waiting for the next .ds row: (label, line)
+    sizes = {'b': 1, 'w': 2, 'l': 4}
+    skip = 0
+    for no, line in enumerate(text.splitlines(), 1):
+        source = line.strip()
+        if source.startswith('#if'):
+            if skip:
+                skip += 1
+            elif 'EXTENDED_PALETTE' in source:
+                skip = 1
+            continue
+        if source.startswith('#endif'):
+            if skip:
+                skip -= 1
+            continue
+        if skip or not source:
+            continue
+        m = re.match(r'^([A-Za-z_]\w*):\s*(.*)$', source)
+        if m:
+            label, rest = m.group(1), m.group(2).strip()
+            if rest.startswith('.ds.'):
+                for pending_label, pending_no in pending:
+                    entries.append((pending_label, 0, pending_no))
+                pending = []
+                size = re.match(r'\.ds\.([bwl])\s+(\d+)', rest)
+                if not size:
+                    raise SystemExit('bios/lineavars.S:%d: cannot read the size of %s' % (no, rest))
+                entries.append((label, sizes[size.group(1)] * int(size.group(2)), no))
+            else:
+                pending.append((label, no))
+            continue
+        if source.startswith('.ds.'):
+            size = re.match(r'\.ds\.([bwl])\s+(\d+)', source)
+            if not size:
+                raise SystemExit('bios/lineavars.S:%d: cannot read the size of %s' % (no, source))
+            size_bytes = sizes[size.group(1)] * int(size.group(2))
+            if pending:
+                entries.append((pending[0][0], size_bytes, pending[0][1]))
+                for pending_label, pending_no in pending[1:]:
+                    entries.append((pending_label, 0, pending_no))
+                pending = []
+            else:
+                entries.append((None, size_bytes, no))
+    if pending:
+        raise SystemExit('bios/lineavars.S: a label at the end of the file is attached to nothing')
+
+    base_index = next((i for i, entry in enumerate(entries) if entry[0] == '_v_planes'), None)
+    if base_index is None:
+        raise SystemExit('bios/lineavars.S: the block base _v_planes is not a label in the file')
+    negative, positive = entries[:base_index], entries[base_index:]
+
+    by_address = {}
+    address = base - sum(size for _, size, _ in negative)
+    for label, size, no in negative:
+        if label is not None:
+            by_address.setdefault(address, []).append((label, no))
+        address += size
+    if address != base:
+        raise SystemExit('bios/lineavars.S: the negative block ends at 0x%X, not at the base 0x%X' % (address, base))
+    for label, size, no in positive:
+        if label is not None:
+            by_address.setdefault(address, []).append((label, no))
+        address += size
+
+    for no, offset in offsets.items():
+        labels = [lab for lab, lab_no in (by_address.get(base + offset, [])) if lab_no == no]
+        if not labels:
+            raise SystemExit('bios/lineavars.S:%d: the offset comment %+d does not meet its label at 0x%X' % (no, offset, base + offset))
+
+    first, last = min(by_address), max(by_address)
+    checked = 0
+    for sym_address, symbol in sym_rows:
+        if not (first <= sym_address <= last):
+            continue
+        labels = {label for label, _ in by_address.get(sym_address, [])}
+        if symbol not in labels:
+            raise SystemExit('etos256uk.sym: %s at 0x%06X is not the file label there (%s)'
+                             % (symbol, sym_address, ', '.join(sorted(labels)) or 'none'))
+        checked += 1
+
+    rows = []
+    for address in sorted(by_address):
+        names = {label for label, _ in by_address[address]}
+        if len(names) != 1:
+            continue
+        label, no = by_address[address][0]
+        name = label.lstrip('_').upper()
+        if not re.match(r'^[A-Z][A-Z0-9_]*$', name):
+            continue
+        rows.append((address, name, label, no))
+    return rows, base, checked
+
+
 STATIC_C_FUNCTIONS = [
     # Unnamed C function entries whose source function matches uniquely on both the stack
     # signature and the set of named functions the body calls (compared over the whole 1.4 tree).
@@ -484,12 +616,17 @@ def build():
 
     cookies, machine, video = parse_cookie_header()
     sysvars = parse_tosvars()
+    lineavars, lineavars_base, lineavars_checked = parse_lineavars()
     taken = {macro for macro, *_ in cookies} | {macro for macro, *_ in machine} | {macro for macro, *_ in video}
     taken |= {'MEMVALID_MAGIC', 'RESVALID_MAGIC', 'MEMVAL2_MAGIC', 'MEMVAL3_MAGIC',
               'TRAP2_VDI_OPCODE', 'TRAP2_AES_OPCODE', 'TRAP2_AES_TRAP_OPCODE'}
     for address, name, symbol, no in sysvars:
         if name in taken or name.startswith(('HW_', 'VEC_')):
             raise SystemExit('tosvars.ld:%d %s: the name %s collides with the vocabulary' % (no, symbol, name))
+        taken.add(name)
+    for address, name, symbol, no in lineavars:
+        if name in taken or name.startswith(('HW_', 'VEC_')):
+            raise SystemExit('bios/lineavars.S:%d %s: the name %s collides with the vocabulary' % (no, symbol, name))
         taken.add(name)
 
     lines = []
@@ -603,6 +740,13 @@ def build():
         v('  %s = 0x%08X,  // tosvars.ld:%d %s' % (name, address, no, symbol))
     v('};')
     v('')
+    v('// Line-A variables: the bios/lineavars.S block, its labels at the addresses accumulated from')
+    v('// the base _v_planes (0x%08X; lineavars.S fixes no address itself).' % lineavars_base)
+    v('enum LineAVar : u32 {')
+    for address, name, symbol, no in lineavars:
+        v('  %s = 0x%08X,  // bios/lineavars.S:%d %s %+d' % (name, address, no, symbol, address - lineavars_base))
+    v('};')
+    v('')
     w('    public static readonly string VocabularyText =')
     for idx, line in enumerate(vocab):
         esc = line.replace('\\', '\\\\').replace('"', '\\"')
@@ -657,6 +801,13 @@ def build():
     w('    [')
     for address, name, symbol, no in sysvars:
         w('        (0x%08X, "%s"),  // tosvars.ld:%d %s' % (address, name, no, symbol))
+    w('    ];')
+    w('')
+    w('    /// <summary>The Line-A variables: the addresses bios/lineavars.S gives one label, from its base _v_planes.</summary>')
+    w('    public static readonly ImmutableArray<(uint Address, string Name)> LineAVars =')
+    w('    [')
+    for address, name, symbol, no in lineavars:
+        w('        (0x%08X, "%s"),  // bios/lineavars.S:%d %s' % (address, name, no, symbol))
     w('    ];')
     w('')
     w('    public static bool TryParameter(uint function, int offset, int width, out string name)')
@@ -726,6 +877,11 @@ def build():
     w('            env.Consts[sysvar.Name] = sysvar.Address;')
     w('            env.ConstWidths[sysvar.Name] = 4;')
     w('        }')
+    w('        foreach ((uint Address, string Name) lineavar in LineAVars)')
+    w('        {')
+    w('            env.Consts[lineavar.Name] = lineavar.Address;')
+    w('            env.ConstWidths[lineavar.Name] = 4;')
+    w('        }')
     w('    }')
     w('')
     w('    public static bool TrySysvar(uint address, out string name)')
@@ -735,6 +891,21 @@ def build():
     w('            if (sysvar.Address == address)')
     w('            {')
     w('                name = sysvar.Name;')
+    w('                return true;')
+    w('            }')
+    w('        }')
+    w('')
+    w('        name = string.Empty;')
+    w('        return false;')
+    w('    }')
+    w('')
+    w('    public static bool TryLineAVar(uint address, out string name)')
+    w('    {')
+    w('        foreach ((uint Address, string Name) lineavar in LineAVars)')
+    w('        {')
+    w('            if (lineavar.Address == address)')
+    w('            {')
+    w('                name = lineavar.Name;')
     w('                return true;')
     w('            }')
     w('        }')
@@ -763,8 +934,9 @@ def build():
     text = '\n'.join(lines)
     with open(OUTFILE, 'w') as handle:
         handle.write(text)
-    print('wrote %s: %d functions, %d parameter rows, %d cookie tags, %d sysvars'
-          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies), len(sysvars)))
+    print('wrote %s: %d functions, %d parameter rows, %d cookie tags, %d sysvars, %d lineavars (%d sym symbols checked)'
+          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies),
+             len(sysvars), len(lineavars), lineavars_checked))
 
 
 if __name__ == '__main__':

@@ -631,8 +631,16 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   `jsr`/`jmp` — never a value equal to the address (a movem mask `0x040C`); the candidate is kept
   only through the same re-parse + `LowerMatchesV2` proof, so a form that flips abs.w/abs.l is
   refused (bare `*(u32*)DSKBUFP` lowers `2838 04C6`, not `abs_l`'s `2839 000004C6`). 267 statements,
-  69 names, census unchanged; the Line-A block (`lineavars.S`, offsets from a block base) stays raw.
-  `check-reversec` section 13 (5 rows, 154 ok), `check-machine-vocabulary` +2 rows (18 ok). A statement
+  69 names, census unchanged. **#636 names the Line-A block**: `bios/lineavars.S` fixes no address, so
+  `parse_lineavars()` accumulates its `.ds` sizes from the base `_v_planes` (0x20C6, the `.sym`'s own B
+  row) backwards and forwards, skips the absent `#if EXTENDED_PALETTE` block, and cross-checks the
+  source's 69 offset comments and the `.sym`'s 116 B symbols over 112 addresses (fatal on mismatch);
+  117 labelled addresses / 122 labels, the 5 two-label ones (`0x1D6E`, `0x1E6C`, `0x1F7C`, `0x20C6`,
+  `0x20CA`) ambiguous and raw under the #625 rule; 112 rows in `EmutosSourceNames.LineAVars` and enum
+  `LineAVar` (the seventh EmuTOS enum), `SysvarName` consulting `TryLineAVar` beside `TrySysvar` — the
+  same rewrite paths and the same `LowerMatchesV2` proof; 642 statements spell 104 names (647 refs),
+  73 refs at the 4 used ambiguous addresses stay raw. `check-reversec` section 13 (6 rows, 155 ok),
+  `check-machine-vocabulary` +2 rows (20 ok; row 2: 21 enums / 505 enumerators). A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
