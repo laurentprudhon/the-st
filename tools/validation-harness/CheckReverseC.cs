@@ -2203,6 +2203,67 @@ internal static class ReverseCChecks
             "a field or element plus a constant is an address term (#620): things[1].b + 1 and things[1].c - 1 both fold to abs.l 0x3C341-style (1839 hi lo read, 13C0 hi lo write), p->b + 1 is d16(a0) 3(a0) (1028 0003 / 1140 0003), bytes[1] + 1 is abs.l",
             Mismatch(fieldOffsetReport));
 
+        // a declared object's address as a value (#612): an array or struct that is not a scalar
+        // operand names its own address as a long immediate — a pointer store `move.l #imm,abs.l`
+        // (23FC), also spelled through a (u32) cast; the manifest's relocation slots are empty so
+        // the longword is stored absolute.
+        uint objectCellAddress = V2Base + 28 + 22;
+        uint objectTilesAddress = objectCellAddress + 4;
+        RoundTripReport objectAddressReport = Mini(
+            [0x23FC, (ushort)(objectTilesAddress >> 16), (ushort)objectTilesAddress,     // map_tiles_ptr = tiles_level_a (move.l #$0000EC0A,$0003B1BC)
+             (ushort)(objectCellAddress >> 16), (ushort)objectCellAddress,
+             0x23FC, (ushort)(objectTilesAddress >> 16), (ushort)objectTilesAddress,     // map_tiles_ptr = (u32)tiles_level_a (same words)
+             (ushort)(objectCellAddress >> 16), (ushort)objectCellAddress,
+             0x4E75],                                                                   // rts()
+            new byte[] { 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }, [],
+            "struct Tile {\n  u8 row[4];\n  u8 pad[4];\n};\n" +
+            $"u32 map_tiles_ptr @ {Hex8(objectCellAddress)};\n" +
+            $"struct Tile tiles_level_a[2] @ {Hex8(objectTilesAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n  map_tiles_ptr = tiles_level_a;\n  map_tiles_ptr = (u32)tiles_level_a;\n  rts();\n}\n",
+            out _);
+        Check(objectAddressReport.Equal,
+            "a declared object's address is a value (#612): map_tiles_ptr = tiles_level_a (and the (u32) cast) lower to move.l #$imm,$abs.l (23FC + imm.l + abs.l), stored absolute with no relocation slot",
+            Mismatch(objectAddressReport));
+
+        // a symbol in a cmpa bound (#612): an address comparison's bound is an address — a placed
+        // struct array member or element folds to an abs.l and lowers to cmpa.l #imm,aN (B3FC),
+        // never to the memory compare B2F9; a data-register compare of the same member still reads
+        // memory (cmp.w abs.l,d0 = B079).
+        uint boundArrayAddress = V2Base + 28 + 26;
+        uint boundMemberAddress = boundArrayAddress + 12;
+        uint boundElementAddress = boundArrayAddress + 16;
+        RoundTripReport namedBoundReport = Mini(
+            [0x43F9, (ushort)(boundMemberAddress >> 16), (ushort)boundMemberAddress,    // lea(entity_array[3], a1)
+             0xB3FC, (ushort)(boundMemberAddress >> 16), (ushort)boundMemberAddress,    // sr = a1 >= entity_array[3].type (cmpa.l #$0003C59A,a1)
+             0xB3FC, (ushort)(boundElementAddress >> 16), (ushort)boundElementAddress,  // sr = a1 == entity_array[4] (cmpa.l #$0003C67E-style)
+             0xB079, (ushort)(boundMemberAddress >> 16), (ushort)boundMemberAddress,    // sr = d0w >= entity_array[3].type (cmp.w abs.l,d0)
+             0x4E75],                                                                  // rts()
+            new byte[] { 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0, 9, 0, 10, 0 }, [],
+            "struct Entity {\n  u16 type;\n  u16 x;\n};\n" +
+            $"struct Entity entity_array[5] @ {Hex8(boundArrayAddress)};\n",
+            "void f(void) @ " + miniStart + " {\n" +
+            "  lea(entity_array[3], a1);\n" +
+            "  sr = a1 >= entity_array[3].type;\n" +
+            "  sr = a1 == entity_array[4];\n" +
+            "  sr = d0w >= entity_array[3].type;\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(namedBoundReport.Equal,
+            "a named address in a cmpa bound is the long immediate (#612): entity_array[3].type and entity_array[4] lower to cmpa.l #$addr,a1 (B3FC + imm.l), not the word memory compare B2F9; a data-register compare of the field still reads memory (cmp.w abs.l,d0 = B079)",
+            Mismatch(namedBoundReport));
+
+        // a bound pointer as a lea destination (#612): the address-register binding names its
+        // register, the same one the address term uses — lea(screen_row + 0x500, screen_row) is
+        // lea 1280(a1),a1 (43E9 0500).
+        RoundTripReport leaDestinationReport = Mini(
+            [0x43E9, 0x0500, 0x4E75], [], [], string.Empty,
+            "void f(u8* screen_row @ a1) @ " + miniStart + " {\n  lea(screen_row + 0x500, screen_row);\n  rts();\n}\n",
+            out _);
+        Check(leaDestinationReport.Equal,
+            "a bound pointer as lea's destination names its address register (#612): lea(screen_row + 0x500, screen_row) lowers to lea 1280(a1),a1 (43E9 0500)",
+            Mismatch(leaDestinationReport));
+
         RoundTripReport indexRegisterReport = Mini(
             [0x1030, 0x1000, 0x4E75], [], [], string.Empty,
             "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0b = p[i];\n  rts();\n}\n",
@@ -2346,6 +2407,12 @@ internal static class ReverseCChecks
             (string.Empty,
              "void f(void) @ " + errorBase + " {\n  d0b = *(u8*)(d0w.y + 1);\n  rts();\n}\n",
              "a field access needs a struct, found 'u16'", "compile"),
+            ("u32 map_tiles_ptr @ " + errorBase + ";\n",
+             "void f(void) @ " + errorBase + " {\n  u8 buf[2] @ a6 + 8;\n  map_tiles_ptr = buf;\n  rts();\n}\n",
+             "'buf' has no address value: it lives at a6 + 8, not at an absolute address", "compile"),
+            ("u32 map_tiles_ptr @ " + errorBase + ";\n",
+             "void f(u8* screen_row @ a1) @ " + errorBase + " {\n  lea(screen_row + 0x500, map_tiles_ptr);\n  rts();\n}\n",
+             "lea needs an address register (a0..a6 or sp)", "compile"),
             ("struct Empty {\n};\nstruct Empty e @ " + errorBase + ";\n",
              "void f(void) @ " + errorBase + " {\n  rts();\n}\n",
              "struct 'Empty' has no fields", "parse")
