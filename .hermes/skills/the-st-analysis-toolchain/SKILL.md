@@ -530,7 +530,7 @@ hygiene) are in `references/naming-passes.md`.
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 953 940 B, gzip 822 222 B since #604, regenerated
+  run the default emitter (`project.json` 3 953 900 B, gzip 829 469 B since #618, regenerated
   byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
@@ -543,8 +543,11 @@ hygiene) are in `references/naming-passes.md`.
   `_version`) as typed views instead of decoding them as bogus functions (v2-only, signature-
   matched on base/length/bytes). `check-machine-vocabulary` grades the catalogue against the
   vocabulary, the header and the shipped project, and the EmuTOS guide's citations. The EmuTOS
-  book lives at `roms/emutos-1.4/etos256uk-reversec/guide/` (13 files: Part I the machine,
-  Part II the functions; `analysis-cli check-citations guide --project …` clean). **#604 names
+  book lives at `roms/emutos-1.4/etos256uk-reversec/guide/` (14 files since #614, opening with
+  `00-first-steps.md` for a first-time ST reader: the machine and OS in five minutes, the
+  notation, a glossary; Part I the machine, Part II the functions; 22 schemas in `guide/schemas/`
+  since #618; `analysis-cli check-citations
+  guide --project …` clean). **#604 names
   frameless stack parameters.** `@ sp + k` is entry-relative (the offset from `sp` on the
   function's first instruction): `LowerEnv.StackDelta`/`StackDeltaKnown` (reset in
   `BindFunctionScope`, cloned with the env) is advanced after every lowered statement by
@@ -562,9 +565,46 @@ hygiene) are in `references/naming-passes.md`.
   on builder and env). Naming stops after an unknown change and the access stays raw. EmuTOS:
   72 frameless heads / 125 `out`/`inout` parameters, 1 638 read-only `@ sp + k` locals, raw
   `(sp + 0x…)` accesses 1 863 → 559; tier 1/2 move to 25 594 / 28 442 while instructions,
-  statements and functions do not; `check-reversec` 143 ok (section 11: the delta rule on literal
+  statements and functions do not;  `check-reversec` 143 ok (section 11: the delta rule on literal
   encodings, a compiler fixture lowering to hand words, the `sp + 2` and after-`unlk` refusals, a
-  literal-ROM emitter fixture, the unknown-delta raw fallback). A statement
+  literal-ROM emitter fixture, the unknown-delta raw fallback). **#614 derives the EmuTOS names
+  from the source tree.** `scripts/derive-emutos-source.py` reads `roms/emutos-1.4/src` plus the
+  `.sym`/`.src` and writes `EmutosSourceNames.cs`: every C function signature as entry-relative
+  parameter rows (16-bit `int`/WORD, 32-bit LONG/pointers, `char`/`UBYTE` promoted to a 2-byte
+  slot; skip `n/z/v/c/x` and register names), five domain enums (`CookieTag`, `MachineId`,
+  `VideoId`, `MemoryValidityMagic`, `Trap2Opcode`), `FunctionRenames` (`sub_00E1ECF8` →
+  `_aestrap`), and `Literals`/`AddressLiterals` with `ApplyConstants(LowerEnv)`. The emitter
+  accepts a source slot name only when `TryParameter` matches offset and width, the name is not
+  a global/flag/register and not repeated in the function; a candidate statement's long/word
+  literal is rewritten to a constant name and re-parsed + `LowerMatchesV2`-verified before it is
+  kept. Source-named data goes in `EmutosRomData` (`bios_ent`, `bios_vecs[12]`, `xbios_ent`,
+  `xbios_vecs[142]`, `struct KeyTbl _keytbl_uk` + six tables; `EmutosRomData.Structs` feeds the
+  env). EmuTOS: 1 200 of 1 910 stack slots source-named, 710 `arg_XX` left; 19 enums / 311
+  enumerators; 414 `sub_`/`run_` names; `check-machine-vocabulary` 12 ok (grades the table against
+  four source signatures read straight from the files); `validate.sh` reruns the generator and
+  diffs the generated file. When the source tree, the parameter rule or a name changes, rerun the
+  generator and commit the table with the artifact. **#618 compares the reversible C with the
+  source and names the residue.** The signature reader blanks `#` lines, walks balanced
+  parentheses, follows function-pointer returns (`LONG (*lookup_builtin(...))(...)`), resolves
+  typedefs from the source tree (`RECNO`/`CLNO`/`AESPD`/function-pointer typedefs), accepts
+  variadic `...` (fixed params only) and implicit `int`; that turned 39 failed C signatures into
+  35 more functions. A source parameter owns its slot by offset AND width: when one offset sees
+  two widths (a tail call writing the callee's argument frame over its own parameters, as in
+  `_disk_rw`), the width matching the parameter is named and the other access stays raw; an
+  access strictly inside a named parameter's byte range is not declared as a second parameter
+  (so `_disk_rw` has 3 head params + 2 locals, not 6 params). `STATIC_C_FUNCTIONS` in the
+  generator lists 25 unnamed static C functions matched by stack signature + the set of named
+  functions their body calls (`_flopcmd`, `_vkprintf`, `_gr_stilldn`, `_update_fcb`, `_just_draw`,
+  `_menu_select`, `_win_blt`, `_execute`, …); the generator adds them to `Parameters` and
+  `FunctionRenames`. `_MCH`/`_VDO` comparisons get `AddressLiterals` (20 refs, not global values:
+  `0x20000` is also a memory size and a division constant). EmuTOS after #618: 93 heads / 153
+  head params, 1 909 body slot locals = 1 359 named + 550 `arg_XX` (split 364 sub_ / 62 assembly /
+  53 run_ / 28 flag-named / 17 sub-word / 13 beyond / 13 other), 244 `sub_` + 145 `run_` generated
+  names left, 552 raw sp accesses; census unchanged. Guide: `guide/schemas/` 22 SVG diagrams
+  embedded in the chapters (memory map, boot flow, trap frame, dispatch tables, chips, FontHead,
+  KeyTbl, cookie jar, PD/MD, AESPB/VDIPB, bitplanes, FAT12, VBL chain, _mfpint, _disk_rw stack,
+  file read, VDI/AES call, stack slots, residue census, image partition, names pipeline);
+  `check-machine-vocabulary` 13 ok. A statement
   candidate is emitted only when the
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
