@@ -495,6 +495,16 @@ A directive in the middle:
               && rules.Any(rule => rule.StartsWith("banned-token|", StringComparison.Ordinal)),
             "the banned-token list: 3 rules read, the matching one red, the absent one green, the malformed one refused by its line (a rule is red only where it matches)",
             string.Join("; ", rules));
+
+        // the page named directly reads the list beside it: a page path must not pass what the
+        // directory check fails on
+        string directPayload = RunCli(["guide", "check", Path.Combine(bannedDirectory, "fixture-guide.html")], out int directExit);
+        using JsonDocument directDocument = JsonDocument.Parse(directPayload);
+        Check(directExit == 1
+              && directDocument.RootElement.GetProperty("bannedRules").GetInt32() == 3
+              && directDocument.RootElement.GetProperty("bannedTokens").GetInt32() >= 1,
+            "a page checked by its own path still reads the banned-tokens.txt beside it (no silent pass)",
+            directPayload);
     }
 
     static void Red(Fixture fixture, string name, string page, string rule, string token)

@@ -115,9 +115,19 @@ public static class GuideCheck
         };
     }
 
-    /// <summary>Check one page file, optionally against a banned-token list.</summary>
+    /// <summary>Check one page file, against the banned-token list beside it (or the one named).</summary>
     public static GuideCheckReport CheckFile(string pagePath, string? bannedTokensPath = null)
     {
+        string? banned = bannedTokensPath;
+        if (banned is null && Path.GetDirectoryName(Path.GetFullPath(pagePath)) is { } directory)
+        {
+            string beside = Path.Combine(directory, BannedTokensFile);
+            if (File.Exists(beside))
+            {
+                banned = beside;
+            }
+        }
+
         byte[] bytes = File.ReadAllBytes(pagePath);
         string html = System.Text.Encoding.UTF8.GetString(bytes);
         string file = Path.GetFileName(pagePath);
@@ -225,10 +235,10 @@ public static class GuideCheck
 
         int bannedTokens = 0;
         int bannedRules = 0;
-        if (bannedTokensPath is not null)
+        if (banned is not null)
         {
             string text = VisibleText(html);
-            string[] lines = File.ReadAllLines(bannedTokensPath);
+            string[] lines = File.ReadAllLines(banned);
             for (int lineNumber = 0; lineNumber < lines.Length; lineNumber++)
             {
                 string line = lines[lineNumber].Trim();
