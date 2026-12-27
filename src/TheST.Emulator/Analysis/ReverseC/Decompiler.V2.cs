@@ -2132,7 +2132,76 @@ public static partial class Decompiler
 
             return match.Value;
         });
+
+        if (TryRewriteSysvarAddresses(rewritten, out string addressed))
+        {
+            rewritten = addressed;
+            changed = true;
+        }
+
         return changed;
+    }
+
+    /// <summary>
+    /// The TOS low-memory system variables (<c>tosvars.ld</c>, #625): an absolute low address spelled by its
+    /// source name in the address contexts the notation has — a cast dereference (<c>*(u32*)0x042A</c>),
+    /// <c>abs_l(0x…)</c>, <c>pea(0x…)</c>, <c>lea(0x…, aN)</c>, <c>jsr(0x…)</c> and <c>jmp(0x…)</c>. A hex
+    /// number in a value position (a movem mask, a comparison constant) is left alone: the name is an
+    /// address, not the number. The candidate is only proposed here; the caller re-parses it and keeps it
+    /// only when the compiler's lowering reproduces the instruction's exact words.
+    /// </summary>
+    internal static bool TryRewriteSysvarAddresses(string text, out string rewritten)
+    {
+        bool changed = false;
+
+        string result = Regex.Replace(text, @"\b(abs_l|pea|jsr|jmp)\(\s*0x([0-9A-Fa-f]+)\s*\)", match =>
+        {
+            if (SysvarName(match.Groups[2].Value, out string name))
+            {
+                changed = true;
+                return match.Groups[1].Value + "(" + name + ")";
+            }
+
+            return match.Value;
+        });
+
+        result = Regex.Replace(result, @"\blea\(\s*0x([0-9A-Fa-f]+)\s*,", match =>
+        {
+            if (SysvarName(match.Groups[1].Value, out string name))
+            {
+                changed = true;
+                return "lea(" + name + ",";
+            }
+
+            return match.Value;
+        });
+
+        result = Regex.Replace(result, @"(\*\(\s*u(?:8|16|32)\s*\*\s*\)\s*)0x([0-9A-Fa-f]+)\b", match =>
+        {
+            if (SysvarName(match.Groups[2].Value, out string name))
+            {
+                changed = true;
+                return match.Groups[1].Value + name;
+            }
+
+            return match.Value;
+        });
+
+        rewritten = result;
+        return changed;
+    }
+
+    static bool SysvarName(string hex, out string name)
+    {
+        if (uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint value) &&
+            EmutosSourceNames.TrySysvar(value, out string found))
+        {
+            name = found;
+            return true;
+        }
+
+        name = string.Empty;
+        return false;
     }
 
     static bool LowerMatchesV2(RStmt statement, Instruction instruction, LowerEnv env)
