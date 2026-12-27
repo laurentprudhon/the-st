@@ -124,7 +124,7 @@ internal static class MachineVocabularyChecks
         }
 
         int declaredEnums = Regex.Matches(declarationsText, "^enum Machine(?:Register|Vector|PsgRegister|MfpSource|MfpRegister|ShifterMode|VideoSync|MfpTimer|DmaRate|AciaControl|MfpGpip|BlitterControl|MfpVr|TrapNumber) :", RegexOptions.Multiline).Count;
-        int emutosEnums = Regex.Matches(declarationsText, "^enum (CookieTag|MachineId|VideoId|MemoryValidityMagic|Trap2Opcode|TosSysvar) :", RegexOptions.Multiline).Count;
+        int emutosEnums = Regex.Matches(declarationsText, "^enum (CookieTag|MachineId|VideoId|MemoryValidityMagic|Trap2Opcode|TosSysvar|LineAVar) :", RegexOptions.Multiline).Count;
         int enumerators = Regex.Matches(declarationsText, "^  [A-Z][A-Z0-9_]+ = 0x", RegexOptions.Multiline).Count;
         int usedRegisters = Regex.Matches(statementsText, @"\bHW_[A-Z0-9_]+").Count;
         int usedVectors = Regex.Matches(statementsText, @"\bVEC_[A-Z0-9_]+").Count;
@@ -132,8 +132,8 @@ internal static class MachineVocabularyChecks
                              declarationsText.Contains("struct FontHead _fnt_st_6x6 @ 0x00E149C0;", StringComparison.Ordinal) &&
                              declarationsText.Contains("u16 _off_6x6_table[258] @ 0x00E145B8;", StringComparison.Ordinal) &&
                              declarationsText.Contains("u8 _version[4] @ 0x00E16754;", StringComparison.Ordinal);
-        Check(declaredEnums == 14 && emutosEnums == 6 && enumerators == 393 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
-            "the shipped EmuTOS project carries the 14 machine enums and the 6 EmuTOS domain enums (393 enumerators), names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
+        Check(declaredEnums == 14 && emutosEnums == 7 && enumerators == 505 && usedRegisters >= 189 && usedVectors >= 41 && structPresent,
+            "the shipped EmuTOS project carries the 14 machine enums and the 7 EmuTOS domain enums (505 enumerators), names hardware and vector operands in its statements and declares the ROM's FontHead struct and typed tables",
             $"machine enums {declaredEnums}, EmuTOS enums {emutosEnums}, enumerators {enumerators}, HW_ refs {usedRegisters}, VEC_ refs {usedVectors}, FontHead/tables {structPresent}");
 
         bool sourceTypes = declarationsText.Contains("struct KeyTbl {", StringComparison.Ordinal) &&
@@ -284,6 +284,185 @@ internal static class MachineVocabularyChecks
         Check(sysvarSpelling,
             "the shipped EmuTOS project declares enum TosSysvar (82 names from tosvars.ld; 0x400 stays raw) and spells the sysvar addresses by name in its statements (RESVECTOR, RESVALID, DSKBUFP, PROC_LIVES)",
             $"enum {sysvarEnum}, enumerators {sysvarEnumerators}, names used {sysvarsUsed} of {EmutosSourceNames.Sysvars.Length}");
+
+        // The Line-A block (#636): bios/lineavars.S fixes no address — each label is attached to a .ds
+        // row, a label standing alone sits at the next row's address, and the sizes accumulate from the
+        // base _v_planes (0x20C6, the .sym's own B row). Read back from the file and the .sym here.
+        string lineavarsPath = Path.Combine("roms", "emutos-1.4", "src", "bios", "lineavars.S");
+        string lineavarsRaw = File.Exists(lineavarsPath) ? File.ReadAllText(lineavarsPath) : string.Empty;
+        string symText = File.Exists("roms/emutos-1.4/etos256uk.sym") ? File.ReadAllText("roms/emutos-1.4/etos256uk.sym") : string.Empty;
+        uint lineavarBase = 0;
+        var symInRange = new List<(uint Address, string Symbol)>();
+        foreach (Match match in Regex.Matches(symText, @"^0x([0-9A-Fa-f]+)[ \t]+B[ \t]+(\S+)", RegexOptions.Multiline))
+        {
+            uint symAddress = uint.Parse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            string symSymbol = match.Groups[2].Value;
+            if (symSymbol == "_v_planes")
+            {
+                lineavarBase = symAddress;
+            }
+
+            if (symAddress >= 0x00001D3C && symAddress <= 0x0000213C)
+            {
+                symInRange.Add((symAddress, symSymbol));
+            }
+        }
+
+        static int DsSize(string row)
+        {
+            Match size = Regex.Match(row, @"\.ds\.([bwl])\s+(\d+)");
+            if (!size.Success)
+            {
+                return 0;
+            }
+
+            return (size.Groups[1].Value switch { "b" => 1, "w" => 2, _ => 4 }) * int.Parse(size.Groups[2].Value, CultureInfo.InvariantCulture);
+        }
+
+        string lineavarsText = Regex.Replace(lineavarsRaw, @"/\*.*?\*/", comment => new string('\n', comment.Value.Count(ch => ch == '\n')), RegexOptions.Singleline);
+        lineavarsText = Regex.Replace(lineavarsText, @"//[^\n]*", string.Empty);
+        var lineavarEntries = new List<(string? Label, int Size)>();
+        var pendingLabels = new List<string>();
+        int extendedPalette = 0;
+        foreach (string rawLine in lineavarsText.Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (line.StartsWith("#if", StringComparison.Ordinal))
+            {
+                if (extendedPalette > 0)
+                {
+                    extendedPalette++;
+                }
+                else if (line.Contains("EXTENDED_PALETTE", StringComparison.Ordinal))
+                {
+                    extendedPalette = 1;
+                }
+
+                continue;
+            }
+
+            if (line.StartsWith("#endif", StringComparison.Ordinal))
+            {
+                if (extendedPalette > 0)
+                {
+                    extendedPalette--;
+                }
+
+                continue;
+            }
+
+            if (extendedPalette > 0 || line.Length == 0)
+            {
+                continue;
+            }
+
+            Match label = Regex.Match(line, @"^([A-Za-z_]\w*):\s*(.*)$");
+            if (label.Success)
+            {
+                string rest = label.Groups[2].Value.Trim();
+                if (rest.StartsWith(".ds.", StringComparison.Ordinal))
+                {
+                    foreach (string pending in pendingLabels)
+                    {
+                        lineavarEntries.Add((pending, 0));
+                    }
+
+                    pendingLabels.Clear();
+                    lineavarEntries.Add((label.Groups[1].Value, DsSize(rest)));
+                }
+                else
+                {
+                    pendingLabels.Add(label.Groups[1].Value);
+                }
+
+                continue;
+            }
+
+            if (line.StartsWith(".ds.", StringComparison.Ordinal))
+            {
+                int dsSize = DsSize(line);
+                if (pendingLabels.Count > 0)
+                {
+                    lineavarEntries.Add((pendingLabels[0], dsSize));
+                    for (int i = 1; i < pendingLabels.Count; i++)
+                    {
+                        lineavarEntries.Add((pendingLabels[i], 0));
+                    }
+
+                    pendingLabels.Clear();
+                }
+                else
+                {
+                    lineavarEntries.Add((null, dsSize));
+                }
+            }
+        }
+
+        var lineavarByAddress = new Dictionary<uint, List<string>>();
+        int baseIndex = lineavarEntries.FindIndex(entry => entry.Label == "_v_planes");
+        uint lineavarCursor = baseIndex < 0 ? 0 : lineavarBase - (uint)lineavarEntries.Take(baseIndex).Sum(entry => entry.Size);
+        for (int i = 0; baseIndex >= 0 && i < lineavarEntries.Count; i++)
+        {
+            if (lineavarEntries[i].Label is string entryLabel)
+            {
+                if (!lineavarByAddress.TryGetValue(lineavarCursor, out List<string>? labelsAt))
+                {
+                    labelsAt = new List<string>();
+                    lineavarByAddress[lineavarCursor] = labelsAt;
+                }
+
+                labelsAt.Add(entryLabel);
+            }
+
+            lineavarCursor += (uint)lineavarEntries[i].Size;
+        }
+
+        int lineavarLabels = lineavarByAddress.Values.Sum(labelsAt => labelsAt.Count);
+        int lineavarLabelled = lineavarByAddress.Values.Count(labelsAt => labelsAt.Count > 0);
+        int lineavarNamed = lineavarByAddress.Values.Count(labelsAt => labelsAt.Distinct(StringComparer.Ordinal).Count() == 1);
+        int lineavarAmbiguous = lineavarLabelled - lineavarNamed;
+        int symAddressCount = symInRange.Select(row => row.Address).Distinct().Count();
+        bool lineavarSymAgrees = lineavarBase == 0x000020C6 && symInRange.Count == 116 && symAddressCount == 112 &&
+                                 lineavarCursor == 0x00002140 &&
+                                 symInRange.All(row => lineavarByAddress.TryGetValue(row.Address, out List<string>? labelsAt) &&
+                                                       labelsAt.Contains(row.Symbol, StringComparer.Ordinal));
+        var lineavarSysvarNames = new HashSet<string>(EmutosSourceNames.Sysvars.Select(row => row.Name), StringComparer.Ordinal);
+        int lineavarCollisions = EmutosSourceNames.LineAVars.Count(row => vocabularyNames.Contains(row.Name) || lineavarSysvarNames.Contains(row.Name));
+        bool lineavarTable = lineavarLabelled == 117 && lineavarLabels == 122 && lineavarNamed == 112 && lineavarAmbiguous == 5 &&
+                             EmutosSourceNames.LineAVars.Length == 112 &&
+                             EmutosSourceNames.LineAVars.All(row =>
+                                 lineavarByAddress.TryGetValue(row.Address, out List<string>? labelsAt) &&
+                                 labelsAt.Count == 1 && labelsAt[0].TrimStart('_').ToUpperInvariant() == row.Name);
+        bool lineavarLookups = EmutosSourceNames.TryLineAVar(0x000020BA, out string vrezHz) && vrezHz == "V_REZ_HZ" &&
+                               EmutosSourceNames.TryLineAVar(0x000020C2, out string vrezVt) && vrezVt == "V_REZ_VT" &&
+                               EmutosSourceNames.TryLineAVar(0x0000213C, out string seedAbort) && seedAbort == "SEEDABORT" &&
+                               !EmutosSourceNames.TryLineAVar(0x000020C6, out _) && !EmutosSourceNames.TryLineAVar(0x000020CA, out _) &&
+                               !EmutosSourceNames.TryLineAVar(0x00001E6C, out _) && !EmutosSourceNames.TryLineAVar(0x00001D6E, out _) &&
+                               !EmutosSourceNames.TryLineAVar(0x00001F7C, out _);
+        Check(lineavarsText.Length > 0 && lineavarTable && lineavarSymAgrees && lineavarCollisions == 0 && lineavarLookups,
+            "the Line-A block is bios/lineavars.S's labels accumulated from the base _v_planes (0x20C6): 117 labelled addresses / 122 labels, 112 names (5 ambiguous addresses, the 4 used ones refused), the .sym's 116 B symbols / 112 addresses agreeing at the accumulated address, collision-free with the machine vocabulary and the sysvars",
+            $"lineavars.S {lineavarLabelled} addresses, {lineavarLabels} labels, {lineavarNamed} named, {lineavarAmbiguous} ambiguous, table {EmutosSourceNames.LineAVars.Length}, sym {symInRange.Count}/{symAddressCount} agree {lineavarSymAgrees}, collisions {lineavarCollisions}, lookups {lineavarLookups}");
+
+        int lineavarEnum = Regex.Matches(declarationsText, @"^enum LineAVar : u32 \{$", RegexOptions.Multiline).Count;
+        int lineavarEnumerators = Regex.Matches(declarationsText, @"^  [A-Z][A-Z0-9_]+ = 0x0000[0-9A-F]{4},  // bios/lineavars\.S:\d+", RegexOptions.Multiline).Count;
+        var lineavarNames = new HashSet<string>(EmutosSourceNames.LineAVars.Select(row => row.Name), StringComparer.Ordinal);
+        int lineavarsUsed = Regex.Matches(statementsCode, @"\b[A-Z][A-Z0-9_]+\b")
+            .Select(match => match.Value)
+            .Where(lineavarNames.Contains)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        bool lineavarSpelling = lineavarEnum == 1 && lineavarEnumerators == 112 && lineavarsUsed == 104 &&
+                                statementsText.Contains("d4 = *(u16*)abs_l(V_REZ_HZ);", StringComparison.Ordinal) &&
+                                statementsText.Contains("a1 = *(u32*)abs_l(INTIN);", StringComparison.Ordinal) &&
+                                statementsText.Contains("a0 = *(u32*)abs_l(SEEDABORT);", StringComparison.Ordinal) &&
+                                statementsText.Contains("move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(V_CUR_AD));", StringComparison.Ordinal) &&
+                                statementsText.Contains("d2 = *(u16*)abs_l(0x20C6);", StringComparison.Ordinal) &&
+                                statementsText.Contains("a0 = *(u32*)abs_l(0x20CA);", StringComparison.Ordinal) &&
+                                statementsText.Contains("d0 = *(u16*)abs_l(0x1E6C);", StringComparison.Ordinal) &&
+                                statementsText.Contains("*(u16*)abs_l(0x1D6E) = d0;", StringComparison.Ordinal);
+        Check(lineavarSpelling,
+            "the shipped EmuTOS project declares enum LineAVar (112 names from bios/lineavars.S; the 4 used ambiguous addresses stay raw) and spells the Line-A addresses by name in its statements (V_REZ_HZ, INTIN, SEEDABORT, V_CUR_AD)",
+            $"enum {lineavarEnum}, enumerators {lineavarEnumerators}, names used {lineavarsUsed} of {EmutosSourceNames.LineAVars.Length}");
 
         string sourceMfp = File.Exists("roms/emutos-1.4/src/bios/mfp.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/mfp.c") : string.Empty;
         string sourceUmem = File.Exists("roms/emutos-1.4/src/bdos/umem.c") ? File.ReadAllText("roms/emutos-1.4/src/bdos/umem.c") : string.Empty;

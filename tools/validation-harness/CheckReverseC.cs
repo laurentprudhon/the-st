@@ -2792,7 +2792,7 @@ internal static class ReverseCChecks
 
     static void SysvarNamesSection()
     {
-        Console.WriteLine("13. the TOS low-memory sysvars (#625) — tosvars.ld names in address positions, values untouched");
+        Console.WriteLine("13. the TOS low-memory sysvars (#625) and the Line-A block (#636) — source names in address positions, values untouched");
 
         bool lookups = EmutosSourceNames.Sysvars.Length == 82 &&
                        EmutosSourceNames.TrySysvar(0x00000426, out string resvalid) && resvalid == "RESVALID" &&
@@ -2868,6 +2868,24 @@ internal static class ReverseCChecks
         Check(!bareWords.SequenceEqual(dskbufpExpected) && bareWords.SequenceEqual(new ushort[] { 0x2838, 0x04C6 }),
             "the proof refuses the wrong width: a bare name where the instruction is abs.l lowers shorter (2838 04C6, abs.w) and the word comparison rejects it — no special case",
             string.Join(" ", bareWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture))));
+
+        bool lineavarLookups = EmutosSourceNames.LineAVars.Length == 112 &&
+                               EmutosSourceNames.TryLineAVar(0x000020BA, out string vrezHz) && vrezHz == "V_REZ_HZ" &&
+                               EmutosSourceNames.TryLineAVar(0x0000213C, out string seedAbort) && seedAbort == "SEEDABORT" &&
+                               !EmutosSourceNames.TryLineAVar(0x000020C6, out _) &&
+                               !EmutosSourceNames.TryLineAVar(0x000020CA, out _);
+        bool lineavarRewrites = Decompiler.TryRewriteSysvarAddresses("d4 = *(u16*)abs_l(0x20BA);", out string vrezRewrite) &&
+                                vrezRewrite == "d4 = *(u16*)abs_l(V_REZ_HZ);" &&
+                                Decompiler.TryRewriteSysvarAddresses("move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(0x20A4));", out string bothRewrite) &&
+                                bothRewrite == "move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(V_CUR_AD));" &&
+                                !Decompiler.TryRewriteSysvarAddresses("d2 = *(u16*)abs_l(0x20C6);", out string ambiguousRewrite) &&
+                                ambiguousRewrite == "d2 = *(u16*)abs_l(0x20C6);" &&
+                                !Decompiler.TryRewriteSysvarAddresses("a0 = *(u32*)abs_l(0x20CA);", out _);
+        ushort[] vrezExpected = [0x3839, 0x0000, 0x20BA];
+        ImmutableArray<ushort> vrezWords = LowerWithSysvars("d4 = *(u16*)abs_l(V_REZ_HZ);");
+        Check(lineavarLookups && lineavarRewrites && vrezWords.SequenceEqual(vrezExpected),
+            "the Line-A block (#636): the generated table carries bios/lineavars.S's 112 single-label addresses (V_REZ_HZ 0x20BA, SEEDABORT 0x213C) and refuses the ambiguous ones (0x20C6, 0x20CA); the rewrite spells abs_l(0x20BA) as abs_l(V_REZ_HZ), names the Line-A half of the both-table statement (V_BAS_AD untouched, abs_l(0x20A4) -> abs_l(V_CUR_AD)), leaves 0x20C6 raw, and d4 = *(u16*)abs_l(V_REZ_HZ) lowers to the original words 3839 0000 20BA of move.w $000020BA,d4",
+            $"table {EmutosSourceNames.LineAVars.Length}, lookups {lineavarLookups}, rewrites {lineavarRewrites}, words {string.Join(" ", vrezWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
     }
 
     static string RunCli(string arguments, out int exitCode)
