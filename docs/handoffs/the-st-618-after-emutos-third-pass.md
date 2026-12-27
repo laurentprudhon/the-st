@@ -30,7 +30,7 @@ four Rick Dangerous `./verify` equal, `check-layers.sh` PASS, Release build succ
 
 Host `7aecd6e9d21c`, 2026-12-27. Base `3a03696f` (main after #559); branch
 `618-emutos-third-pass`, worktree `/opt/data/the-st-wt/618-emutos-third-pass`.
-**Landed as MERGE_SHA** (PR PR_NUMBER); branch commit BRANCH_SHA.
+**Landed as 38530e7f** (PR #619); branch commit 52d0f092.
 
 ## What landed
 

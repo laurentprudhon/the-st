@@ -3,7 +3,7 @@
 > **Closed 2026-12-27 on host `7aecd6e9d21c`**: the third pass landed in `the-st`; the record is
 > `docs/handoffs/the-st-618-after-emutos-third-pass.md`. Base `3a03696f` (main after #559).
 > Worktree `/opt/data/the-st-wt/618-emutos-third-pass`, branch `618-emutos-third-pass`.
-> Landed as **MERGE_SHA** (PR PR_NUMBER).
+> Landed as **38530e7f** (PR #619).
 
 ## What the ticket asked
 
