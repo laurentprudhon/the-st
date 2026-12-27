@@ -10,6 +10,8 @@ document `05a43357dff2f9ab.json` carries the four derived images of the spool (b
 Host `7aecd6e9d21c`, 2026-12-27. Base `the-st` `5f5cab1c`; branch `606-store-document`; worktree
 `/opt/data/the-st-wt/606-store-document`. `src/TheST.Machine` untouched; the machine gates were
 not run (tooling only — the affected `check-*` rows, `check-layers.sh` and the four builds were).
+Docs-only proof: `git ls-tree -r <tree-ish> -- src tools tests '*.sln' | sha256sum` =
+`364fbf57…` at the code commit `5b60df67` and at the docs commit `5216a9d1`.
 
 ## The rule
 
