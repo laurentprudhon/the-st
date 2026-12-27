@@ -1,17 +1,20 @@
 # #588 — the next-instruction line formats at the instruction's own address (AT), not at the adder PC — closed
 
-> **Executed and closed 2026-12-26/27.** Branch `588-debugger-next-instruction`, cut from
-> `origin/main` `d7b1246f` (Merge #585), merged with `a3cf8880` (#552–#554) as `83020d79`. Commits
-> `613b3fb9` (the accessor and the projection), `d1568165` (seam-debug's row), `c33f2401` (design
-> rows, record, this file), `83020d79` (merge), `b365462c` (fix #599, the inherited `check-volume`
-> crash) and the docs addendum; record `docs/handoffs/the-st-588-after-debugger-next-instruction.md`.
-> Quick readings on `b365462c` (the merged tree): `check-debugger` **38 `  ok  `, 0 FAIL**;
-> `check-seam-debug` **39 `   ok  `, 0 FAIL**; `check-volume` **64 `  ok  `, 0 FAIL**;
-> `scripts/validate.sh` **PASS — 3 926 `ok`, 0 FAIL** (`runs/20261227T004601Z`, G8 10.75 ms of
-> 20.03, budget 11.50, desktop 9.80); `scripts/cpu-shape-check.sh a3cf8880` →
-> `runs/20261227T012431Z/shape`: all five verdicts **PASS** (corpus 317 500 / 317 500, folds and
-> mono fold the blessed pairs, G8 delta +0.06 ms, interface `cpu-surface` PASS (frozen)). The
-> branch tree `d1568165` had its own PASS (`runs/20261226T220137Z`, 3 891 `ok`, G8 11.30 ms).
+> **Executed and closed 2026-12-26/27; merged as `7e24e52e` (PR #609).** Branch
+> `588-debugger-next-instruction`, cut from `origin/main` `d7b1246f` (Merge #585), merged with
+> `a3cf8880` (#552–#554) as `83020d79` and with `7f937f10` (#556, #557, #602) as `6fc3f09e`.
+> Commits `613b3fb9` (the accessor and the projection), `d1568165` (seam-debug's row), `c33f2401`
+> (design rows, record, this file), `83020d79` (merge), `b365462c` (fix #599, the inherited
+> `check-volume` crash), `a9e7ee0b` (docs addendum), `6fc3f09e` (merge);
+> record `docs/handoffs/the-st-588-after-debugger-next-instruction.md`.
+> Quick readings on the landed tree `6fc3f09e` (= `7e24e52e`'s): `check-debugger`
+> **38 `  ok  `, 0 FAIL**; `check-seam-debug` **39 `   ok  `, 0 FAIL**; `check-volume`
+> **64 `  ok  `, 0 FAIL**; `scripts/validate.sh` **PASS — 3 945 `ok`, 0 FAIL**
+> (`runs/20261227T014034Z`, G8 11.25 ms of 20.03, budget 11.50, desktop 9.89);
+> `scripts/cpu-shape-check.sh 7f937f10` → `runs/20261227T022140Z/shape`: all five verdicts
+> **PASS** (corpus 317 500 / 317 500, folds and mono fold the blessed pairs, G8 delta −0.06 ms,
+> interface `cpu-surface` PASS (frozen)). Earlier trees: `b365462c` PASS (`runs/20261227T004601Z`,
+> 3 926 `ok`, G8 10.75 ms), `d1568165` PASS (`runs/20261226T220137Z`, 3 891 `ok`, G8 11.30 ms).
 > **`src/TheST.Machine` touched** — one read-only view member (`ICpuView.InstructionAddress`,
 > implemented explicitly on `M68000`; `cpu-surface` PASS); no fold moved, no bless owed.
 > **#599** (filed from the merge: `check-volume` aborted on `origin/main`) fixed in `b365462c`.

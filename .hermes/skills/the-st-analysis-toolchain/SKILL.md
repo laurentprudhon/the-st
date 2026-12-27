@@ -282,6 +282,21 @@ PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
   no machine row), skip `scripts/validate.sh` end to end (no boot, G8, typed or mono chains): run the
   affected `check-*` rows, `scripts/check-layers.sh` and the two builds, and say in the record that
   the machine gates were not run because only tooling changed.
+- **A witness row that compares a projection with the expression the projection is built from is a
+  ta utology — grade it against the machine's own answer.** `check-debugger` compared
+  `CpuView.NextInstruction` with `InstructionText.Format(view, Cpu.PC)` (the same call the
+  projection makes), and `check-seam-debug` asserted `next.address == pc`; both were true of the
+  old line that decoded the word after the opcode and stayed green over it (#588). Grade a
+  projection against the machine's own latches (`view.Cpu.InstructionAddress`, `view.Cpu.Ird`) or a
+  `trace.txt` line, and grep every consumer (`git grep -n '"next"'`) before moving one. **The
+  landed vocabulary (#588):** `ICpuView.InstructionAddress` is the instruction's own address (`_at`,
+  the decode's `AT` latch), implemented explicitly on `M68000` (`uint ICpuView.InstructionAddress =>
+  _at;`) so a view member does not trip the `cpu-surface` freeze but is still a `src/TheST.Machine`
+  change (full gate); `CpuView.NextInstruction` formats at it, not at `Cpu.PC` (the adder);
+  `debug-cpu`'s `pc` stays the adder beside `next.address`, and `debug-emutos` with no argument
+  stays `Cpu.PC` by `EmutosProject.Containing`. Inside the shift/multiply/divide loops the part
+  borrows `AT` for the stream position (`AtEqualsAu`), so a pause taken there is not an instruction
+  address — the same family as #531's `PC` sample.
 - For reversible-C work, keep the same encoder as the lowering target, compile layouts in two passes,
   and make the round-trip gate compare TEXT, DATA, relocation stream and header fields, not only
   TEXT (see the section below).

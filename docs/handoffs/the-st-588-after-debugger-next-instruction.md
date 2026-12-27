@@ -5,8 +5,10 @@
 > `/opt/data/the-st-wt/588-debugger-next-instruction`. Commits: `613b3fb9` (the view member and the
 > projection), `d1568165` (seam-debug's row), `c33f2401` (design rows, this record's first
 > version, the closing brief), `83020d79` (merge of `origin/main` `a3cf8880`), `b365462c` (fix
-> #599, the inherited `check-volume` crash) and this docs addendum. Ticket **#588**, filed from
-> #531's record and closed this sitting; **#599** filed beside it and fixed in `b365462c`.
+> #599, the inherited `check-volume` crash) and this docs addendum. Merged as **`7e24e52e`** (PR
+> #609) after a second inbound range (`7f937f10`: #556, #557, #602) merged as `6fc3f09e`. Ticket
+> **#588**, filed from #531's record and closed this sitting; **#599** filed beside it and fixed
+> in `b365462c`.
 > **`src/TheST.Machine` touched** — one read-only view member (`ICpuView.InstructionAddress`,
 > implemented explicitly on `M68000`) — so the full gate was run: folds unmoved on both tubes, no
 > bless owed.
@@ -99,6 +101,20 @@ was `E0301A: 4E71 nop` — the pad word after the `bra.s *`.
   instructions, 73 460.0 pops; G8 **PASS** (parent 11.45 / 10.70 / 10.79 vs child 10.95 / 10.98 /
   10.73 ms, deltas −0.92 / +0.21 / +0.06, median +0.06 ms, frames median 10.95 ms); interface
   **PASS** (`cpu-surface` PASS (frozen); comment-states 0; gen.py Sync+Folded).
+- **Merge** of `origin/main` `7f937f10` (#556, #557, #602) → `6fc3f09e`: clean; the inbound
+  touches `src/TheST.Machine/Chips/Controllers.cs` (the fold constants unmoved on `origin/main`)
+  and other lines of `CheckInputInject.cs`; no conflict with this branch.
+- **Run 7**, `runs/20261227T014034Z` on `6fc3f09e`: **PASS — 3 945 `ok`, 0 FAIL**; G8 **11.25 ms**
+  of 20.03 (budget 11.50, desktop 9.89, n 1399, 68 251.5 pops, `g8=green`), quiet box
+  (`loadavg` 1.0).
+- **Landed** as `7e24e52e` (PR #609; its tree equals `6fc3f09e`'s).
+- **Shape check** `scripts/cpu-shape-check.sh 7f937f10` on `6fc3f09e` →
+  `runs/20261227T022140Z/shape`: **PASS** — corpus **317 500 / 317 500** both columns (127
+  files); folds `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops; mono fold `12c25539…` /
+  `7ab87ff8…`, desktop 1191, 17 802 497 instructions, 73 460.0 pops; G8 **PASS** (parent 11.22 /
+  10.99 / 10.73 vs child 11.36 / 10.87 / 10.77 ms, deltas −0.26 / −0.06 / +0.06, median
+  −0.06 ms, frames median 10.87 ms); interface **PASS** (`cpu-surface` PASS (frozen);
+  comment-states 0; gen.py Sync+Folded).
 
 ## 5. Findings beside the ticket
 
@@ -137,6 +153,10 @@ was `E0301A: 4E71 nop` — the pad word after the `bra.s *`.
 
 ## 7. The bar as it stands
 
+- **Landed tree** `6fc3f09e` (merged as `7e24e52e`): `scripts/validate.sh` **PASS — 3 945 `ok`,
+  0 FAIL** (`runs/20261227T014034Z`, G8 11.25 ms of 20.03, budget 11.50, desktop 9.89);
+  `scripts/cpu-shape-check.sh 7f937f10` → `runs/20261227T022140Z/shape`: corpus, folds, mono
+  fold, G8 and interface **PASS** (G8 deltas −0.26 / −0.06 / +0.06, median −0.06 ms).
 - `scripts/validate.sh` on `b365462c`: **PASS — 3 926 `ok`, 0 FAIL** (`runs/20261227T004601Z`);
   G8 10.75 ms of 20.03 (budget 11.50, desktop 9.80, 68 251.5 pops, `g8=green`); G1 8 397 719
   digest words identical, G2 identical.
