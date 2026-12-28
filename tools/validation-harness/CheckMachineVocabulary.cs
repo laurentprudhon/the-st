@@ -158,16 +158,16 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1577 && argSlots <= 332 && namedSlots + argSlots >= 1909;
+                           namedSlots >= 1611 && argSlots <= 297 && namedSlots + argSlots >= 1908;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 577 source-named body stack slots (332 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 611 source-named body stack slots (297 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
         int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
-        bool residue = subHeads == 165 && runHeads == 2 && mchRefs >= 20 && outInout >= 154 &&
+        bool residue = subHeads == 136 && runHeads == 2 && mchRefs >= 20 && outInout >= 154 &&
                        statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
                        statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
@@ -175,16 +175,16 @@ internal static class MachineVocabularyChecks
                        EmutosSourceNames.TryFunctionName(0x00E259BA, out string justDraw) && justDraw == "_just_draw" &&
                        EmutosSourceNames.TryFunctionName(0x00E05952, out string flopCmd) && flopCmd == "_flopcmd" &&
                        EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
-                       EmutosSourceNames.Parameters.Length >= 1757;
+                       EmutosSourceNames.Parameters.Length >= 1795;
         Check(residue,
-            "the #618 pass: 25 static C functions carry their source names (165 sub_ + 2 run_ generated names left after #623), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 154 out/inout parameters, 1 757 parameter rows",
+            "the #618 pass: 25 static C functions carry their source names (136 sub_ + 2 run_ generated names left after #690), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 154 out/inout parameters, 1 795 parameter rows",
             $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
 
         string sourceXbios = File.Exists("roms/emutos-1.4/src/bios/xbios.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/xbios.c") : string.Empty;
         string sourceStringH = File.Exists("roms/emutos-1.4/src/include/string.h") ? File.ReadAllText("roms/emutos-1.4/src/include/string.h") : string.Empty;
         string flopio = string.Empty;
         string strcpyCopy = string.Empty;
-        bool matcher = subHeads == 165 && runHeads == 2 &&
+        bool matcher = subHeads == 136 && runHeads == 2 &&
                        statementsText.Contains("u32 _flopio()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _strcpy() @ 0x00E0F4A6", StringComparison.Ordinal) &&
                        statementsText.Contains("void _conout()", StringComparison.Ordinal) &&
@@ -199,8 +199,36 @@ internal static class MachineVocabularyChecks
                        sourceStringH.Contains("static __inline__ char *strcpy", StringComparison.Ordinal) &&
                        (File.Exists("roms/emutos-1.4/src/bios/floppy.c") && File.ReadAllText("roms/emutos-1.4/src/bios/floppy.c").Contains("flopio(UBYTE *userbuf, WORD rw, WORD dev", StringComparison.Ordinal));
         Check(matcher,
-            "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 165 sub_ + 2 run_ generated names; the source tree still carries flopio/iorec/strcpy",
+            "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 136 sub_ + 2 run_ generated names after #690; the source tree still carries flopio/iorec/strcpy",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, flopio {flopio}, strcpy {strcpyCopy}");
+
+        string clockSource = File.Exists("roms/emutos-1.4/src/bios/clock.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/clock.c") : string.Empty;
+        string floppySource = File.Exists("roms/emutos-1.4/src/bios/floppy.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/floppy.c") : string.Empty;
+        string int2bcd = string.Empty;
+        string decodeError = string.Empty;
+        string getFdcReg = string.Empty;
+        string acsiDev = string.Empty;
+        string bcdA = string.Empty;
+        bool residue690 = subHeads == 136 && runHeads == 2 &&
+                          statementsText.Contains("u8 _int2bcd()", StringComparison.Ordinal) &&
+                          statementsText.Contains("u16 _bcd2int(in u8 a @ sp + 4)", StringComparison.Ordinal) &&
+                          statementsText.Contains("void _monstersetdt() uses(_extract_time, _int2bcd)", StringComparison.Ordinal) &&
+                          statementsText.Contains("u32 _convert_drive_and_side() uses(_convert_drive_and_side_cont)", StringComparison.Ordinal) &&
+                          statementsText.Contains("u16 _decode_error() uses(_get_fdc_reg)", StringComparison.Ordinal) &&
+                          statementsText.Contains("u32 _dummy_seek() uses(_flopcmd, _get_fdc_reg, _set_fdc_reg)", StringComparison.Ordinal) &&
+                          statementsText.Contains("void _nop() @ 0x00E0BC58", StringComparison.Ordinal) &&
+                          statementsText.Contains("void _invert_cell(inout u16 x @ sp + 4) uses(_cell_addr, _neg_cell)", StringComparison.Ordinal) &&
+                          EmutosSourceNames.TryFunctionName(0x00E02CF0, out int2bcd) && int2bcd == "_int2bcd" &&
+                          EmutosSourceNames.TryFunctionName(0x00E05BFE, out decodeError) && decodeError == "_decode_error" &&
+                          EmutosSourceNames.TryFunctionName(0x00E059FA, out getFdcReg) && getFdcReg == "_get_fdc_reg" &&
+                          EmutosSourceNames.TryParameter(0x00E01D86, 4, 2, out acsiDev) && acsiDev == "dev" &&
+                          EmutosSourceNames.TryParameter(0x00E02D1C, 4, 1, out bcdA) && bcdA == "a" &&
+                          EmutosSourceNames.Parameters.Length >= 1795 &&
+                          clockSource.Contains("static UBYTE int2bcd(UWORD a)", StringComparison.Ordinal) &&
+                          floppySource.Contains("static WORD decode_error(WORD writeflag)", StringComparison.Ordinal);
+        Check(residue690,
+            "the #690 pass: 29 more sub_ heads take their source names (the deeper matcher: complete bodies, macro-expanded calls and data, OS-call sugars, constants and instruction shape; the compiler's constant-propagation clones of get_fdc_reg/fdc_start_dma_read included), leaving 136 sub_ + 2 run_ generated names; 1 795 parameter rows",
+            $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, int2bcd {int2bcd}, decode_error {decodeError}");
 
         bool notation = statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal) &&
                         statementsText.Contains("u8 addr_b1 @ sp + 5;", StringComparison.Ordinal) &&
