@@ -2882,6 +2882,103 @@ public static class EmutosSourceNames
         new(0x00E30F8A, 4, 4, "pn"),
         new(0x00E30F8A, 8, 4, "pathname"),
         // 0x00E34FF2 _get_key  desk/desksupp.c  static WORD get_key(void) {
+        // 0x00E04F3C _write_microwire  bios/dmasound.c  static void write_microwire(UWORD data) {
+        new(0x00E04F3C, 4, 2, "data"),
+        // 0x00E06A4E _ide_device_type  bios/ide.c  static UWORD ide_device_type(WORD dev) {
+        new(0x00E06A4E, 4, 2, "dev"),
+        // 0x00E06AAC _wait_for_not_BSY  bios/ide.c  static int wait_for_not_BSY(volatile struct IDE *interface,LONG timeout) {
+        new(0x00E06AAC, 4, 4, "interface"),
+        new(0x00E06AAC, 8, 4, "timeout"),
+        // 0x00E06B82 _ide_put_data  bios/ide.c  static void ide_put_data(volatile struct IDE *interface,UBYTE *buffer,ULONG bufferlen,int need_byteswap) {
+        new(0x00E06B82, 4, 4, "interface"),
+        new(0x00E06B82, 8, 4, "buffer"),
+        new(0x00E06B82, 12, 4, "bufferlen"),
+        new(0x00E06B82, 16, 2, "need_byteswap"),
+        // 0x00E06C7E _get_disk_size  bios/ide.c  static ULONG get_disk_size(WORD dev) {
+        new(0x00E06C7E, 4, 2, "dev"),
+        // 0x00E06D82 _wait_for_not_BSY_not_DRQ  bios/ide.c  static int wait_for_not_BSY_not_DRQ(volatile struct IDE *interface,LONG timeout) {
+        new(0x00E06D82, 4, 4, "interface"),
+        new(0x00E06D82, 8, 4, "timeout"),
+        // 0x00E06DB8 _set_cylinder  bios/ide.c  static void set_cylinder(volatile struct IDE *interface,UWORD cylinder) {
+        new(0x00E06DB8, 4, 4, "interface"),
+        new(0x00E06DB8, 8, 2, "cylinder"),
+        // 0x00E06F1C _ide_select_device  bios/ide.c  static int ide_select_device(volatile struct IDE *interface,UWORD dev) {
+        new(0x00E06F1C, 4, 4, "interface"),
+        new(0x00E06F1C, 8, 2, "dev"),
+        // 0x00E06FCA _ide_read  bios/ide.c  static LONG ide_read(UBYTE cmd,UWORD ifnum,UWORD dev,ULONG sector,UWORD count,UBYTE *buffer,BOOL need_byteswap) {
+        new(0x00E06FCA, 4, 1, "cmd"),
+        new(0x00E06FCA, 6, 2, "ifnum"),
+        new(0x00E06FCA, 8, 2, "dev"),
+        new(0x00E06FCA, 10, 4, "sector"),
+        new(0x00E06FCA, 14, 2, "count"),
+        new(0x00E06FCA, 16, 4, "buffer"),
+        new(0x00E06FCA, 20, 2, "need_byteswap"),
+        // 0x00E08CC2 _set_margin  bios/initinfo.c  static void set_margin(void) {
+        // 0x00E08D2A _pair_start  bios/initinfo.c  static void pair_start(const char *left) {
+        new(0x00E08D2A, 4, 4, "left"),
+        // 0x00E08D78 _pair_end  bios/initinfo.c  static void pair_end(void) {
+        // 0x00E08D8E _set_line  bios/initinfo.c  static void set_line(void) {
+        // 0x00E0E100 _xgetver  bdos/bdosmain.c  static long xgetver(void) {
+        // 0x00E0E10C _freetree  bdos/bdosmain.c  static void freetree(DND *d) {
+        new(0x00E0E10C, 4, 4, "d"),
+        // 0x00E26A26 _get_ciconblkptr  aes/gemrslib.c  static CICONBLK **get_ciconblkptr(RSHDR *hdr) {
+        new(0x00E26A26, 4, 4, "hdr"),
+        // 0x00E26AB8 _rs_sglobe  aes/gemrslib.c  static void rs_sglobe(AESGLOBAL *pglobal) {
+        new(0x00E26AB8, 4, 4, "pglobal"),
+        // 0x00E2743C _set_default_desktop  aes/gemshlib.c  static void set_default_desktop(SHELL *psh) {
+        new(0x00E2743C, 4, 4, "psh"),
+        // 0x00E285F4 _w_setup  aes/gemwmlib.c  static void w_setup(AESPD *ppd, WORD w_handle, WORD kind) {
+        new(0x00E285F4, 4, 4, "ppd"),
+        new(0x00E285F4, 8, 2, "w_handle"),
+        new(0x00E285F4, 10, 2, "kind"),
+        // 0x00E28664 _w_getxptr  aes/gemwmlib.c  static GRECT *w_getxptr(WORD which, WORD w_handle) {
+        new(0x00E28664, 4, 2, "which"),
+        new(0x00E28664, 6, 2, "w_handle"),
+        // 0x00E286D6 _w_setsize  aes/gemwmlib.c  static void w_setsize(WORD which, WORD w_handle, GRECT *pt) {
+        new(0x00E286D6, 4, 2, "which"),
+        new(0x00E286D6, 6, 2, "w_handle"),
+        new(0x00E286D6, 8, 4, "pt"),
+        // 0x00E286FC _w_setcolor  aes/gemwmlib.c  static void w_setcolor(WINDOW *pw, WORD gadget, BOOL istop) {
+        new(0x00E286FC, 4, 4, "pw"),
+        new(0x00E286FC, 8, 2, "gadget"),
+        new(0x00E286FC, 10, 2, "istop"),
+        // 0x00E2874A _get_pwin  aes/gemwmlib.c  static WINDOW *get_pwin(WORD w_handle) {
+        new(0x00E2874A, 4, 2, "w_handle"),
+        // 0x00E28828 _w_obadd  aes/gemwmlib.c  static void w_obadd(OBJECT olist[], WORD parent, WORD child) {
+        new(0x00E28828, 4, 4, "olist"),
+        new(0x00E28828, 8, 2, "parent"),
+        new(0x00E28828, 10, 2, "child"),
+        // 0x00E2887C _w_adjust  aes/gemwmlib.c  static void w_adjust( WORD parent, WORD obj, WORD x, WORD y, WORD w, WORD h) {
+        new(0x00E2887C, 4, 2, "parent"),
+        new(0x00E2887C, 6, 2, "obj"),
+        new(0x00E2887C, 8, 2, "x"),
+        new(0x00E2887C, 10, 2, "y"),
+        new(0x00E2887C, 12, 2, "w"),
+        new(0x00E2887C, 14, 2, "h"),
+        // 0x00E2CFD0 _gem_if0  desk/gembind.c  static void gem_if0(UWORD ctrlcode) {
+        new(0x00E2CFD0, 4, 2, "ctrlcode"),
+        // 0x00E2D010 _gem_if  desk/gembind.c  static WORD gem_if(UWORD ctrlcode) {
+        new(0x00E2D010, 4, 2, "ctrlcode"),
+        // 0x00E2E45A _app_revit  desk/deskapp.c  static void app_revit(void) {
+        // 0x00E345BA _install_window_icon  desk/deskins.c  static WORD install_window_icon(FNODE *pf) {
+        new(0x00E345BA, 4, 4, "pf"),
+        // 0x00E183A4 _Isin  vdi/vdi_gdp.c  static UWORD Isin(WORD angle) {
+        new(0x00E183A4, 4, 2, "angle"),
+        // 0x00E1BDD6 _act_siz  vdi/vdi_text.c  static UWORD act_siz(Vwk * vwk, UWORD top) {
+        new(0x00E1BDD6, 4, 4, "vwk"),
+        new(0x00E1BDD6, 8, 2, "top"),
+        // 0x00E1CF04 _scaleup  vdi/vdi_textblit.c  static void scaleup(LOCALVARS *vars, UWORD *src, UWORD *dst) {
+        new(0x00E1CF04, 4, 4, "vars"),
+        new(0x00E1CF04, 8, 4, "src"),
+        new(0x00E1CF04, 12, 4, "dst"),
+        // 0x00E22FCE _gsx_setmb  aes/gemgsxif.c  static void gsx_setmb(PFVOID boff, PFVOID moff, PFVOID *pdrwaddr) {
+        new(0x00E22FCE, 4, 4, "boff"),
+        new(0x00E22FCE, 8, 4, "moff"),
+        new(0x00E22FCE, 12, 4, "pdrwaddr"),
+        // 0x00E0F458 _namlen  bdos/fsdir.c  static int namlen(char *s11) {
+        new(0x00E0F458, 4, 4, "s11"),
+        // 0x00E0F484 _contains_wildcard_characters  bdos/fsdir.c  static BOOL contains_wildcard_characters(const char *test) {
+        new(0x00E0F484, 4, 4, "test"),
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -3053,6 +3150,67 @@ public static class EmutosSourceNames
         new(0x00E30B44, "_fl_free", "desk/deskfpd.c static fl_free, matched by stack signature and the named functions it calls"),
         new(0x00E30F8A, "_build_selected_path", "desk/deskfun.c static build_selected_path, matched by stack signature and the named functions it calls"),
         new(0x00E34FF2, "_get_key", "desk/desksupp.c static get_key, matched by stack signature and the named functions it calls"),
+        new(0x00E04F3C, "_write_microwire", "bios/dmasound.c static write_microwire, matched by stack signature and the named functions it calls"),
+        new(0x00E06A4E, "_ide_device_type", "bios/ide.c static ide_device_type, matched by stack signature and the named functions it calls"),
+        new(0x00E06AAC, "_wait_for_not_BSY", "bios/ide.c static wait_for_not_BSY, matched by stack signature and the named functions it calls"),
+        new(0x00E06B82, "_ide_put_data", "bios/ide.c static ide_put_data, matched by stack signature and the named functions it calls"),
+        new(0x00E06C7E, "_get_disk_size", "bios/ide.c static get_disk_size, matched by stack signature and the named functions it calls"),
+        new(0x00E06D82, "_wait_for_not_BSY_not_DRQ", "bios/ide.c static wait_for_not_BSY_not_DRQ, matched by stack signature and the named functions it calls"),
+        new(0x00E06DB8, "_set_cylinder", "bios/ide.c static set_cylinder, matched by stack signature and the named functions it calls"),
+        new(0x00E06F1C, "_ide_select_device", "bios/ide.c static ide_select_device, matched by stack signature and the named functions it calls"),
+        new(0x00E06FCA, "_ide_read", "bios/ide.c static ide_read, matched by stack signature and the named functions it calls"),
+        new(0x00E08CC2, "_set_margin", "bios/initinfo.c static set_margin, matched by stack signature and the named functions it calls"),
+        new(0x00E08D2A, "_pair_start", "bios/initinfo.c static pair_start, matched by stack signature and the named functions it calls"),
+        new(0x00E08D78, "_pair_end", "bios/initinfo.c static pair_end, matched by stack signature and the named functions it calls"),
+        new(0x00E08D8E, "_set_line", "bios/initinfo.c static set_line, matched by stack signature and the named functions it calls"),
+        new(0x00E0E100, "_xgetver", "bdos/bdosmain.c static xgetver, matched by stack signature and the named functions it calls"),
+        new(0x00E0E10C, "_freetree", "bdos/bdosmain.c static freetree, matched by stack signature and the named functions it calls"),
+        new(0x00E26A26, "_get_ciconblkptr", "aes/gemrslib.c static get_ciconblkptr, matched by stack signature and the named functions it calls"),
+        new(0x00E26AB8, "_rs_sglobe", "aes/gemrslib.c static rs_sglobe, matched by stack signature and the named functions it calls"),
+        new(0x00E2743C, "_set_default_desktop", "aes/gemshlib.c static set_default_desktop, matched by stack signature and the named functions it calls"),
+        new(0x00E285F4, "_w_setup", "aes/gemwmlib.c static w_setup, matched by stack signature and the named functions it calls"),
+        new(0x00E28664, "_w_getxptr", "aes/gemwmlib.c static w_getxptr, matched by stack signature and the named functions it calls"),
+        new(0x00E286D6, "_w_setsize", "aes/gemwmlib.c static w_setsize, matched by stack signature and the named functions it calls"),
+        new(0x00E286FC, "_w_setcolor", "aes/gemwmlib.c static w_setcolor, matched by stack signature and the named functions it calls"),
+        new(0x00E2874A, "_get_pwin", "aes/gemwmlib.c static get_pwin, matched by stack signature and the named functions it calls"),
+        new(0x00E28828, "_w_obadd", "aes/gemwmlib.c static w_obadd, matched by stack signature and the named functions it calls"),
+        new(0x00E2887C, "_w_adjust", "aes/gemwmlib.c static w_adjust, matched by stack signature and the named functions it calls"),
+        new(0x00E2CFD0, "_gem_if0", "desk/gembind.c static gem_if0, matched by stack signature and the named functions it calls"),
+        new(0x00E2D010, "_gem_if", "desk/gembind.c static gem_if, matched by stack signature and the named functions it calls"),
+        new(0x00E2E45A, "_app_revit", "desk/deskapp.c static app_revit, matched by stack signature and the named functions it calls"),
+        new(0x00E345BA, "_install_window_icon", "desk/deskins.c static install_window_icon, matched by stack signature and the named functions it calls"),
+        new(0x00E183A4, "_Isin", "vdi/vdi_gdp.c static Isin, matched by stack signature and the named functions it calls"),
+        new(0x00E1BDD6, "_act_siz", "vdi/vdi_text.c static act_siz, matched by stack signature and the named functions it calls"),
+        new(0x00E1CF04, "_scaleup", "vdi/vdi_textblit.c static scaleup, matched by stack signature and the named functions it calls"),
+        new(0x00E22FCE, "_gsx_setmb", "aes/gemgsxif.c static gsx_setmb, matched by stack signature and the named functions it calls"),
+        new(0x00E0F458, "_namlen", "bdos/fsdir.c static namlen, matched by stack signature and the named functions it calls"),
+        new(0x00E0F484, "_contains_wildcard_characters", "bdos/fsdir.c static contains_wildcard_characters, matched by stack signature and the named functions it calls"),
+        new(0x00E00074, "_vbr_ok", "bios/startup.S:408 local label vbr_ok, matched by source order and instruction shape (the illegal-instruction return address after movec d0,vbr (0xE00070); body move.l #not_falcon,8 then the Falcon reset pair)"),
+        new(0x00E00088, "_not_falcon", "bios/startup.S:429 local label not_falcon, matched by source order and instruction shape (reset; the bus-error handler installed by 0xE00074; body reset then the diagnostic-cartridge check)"),
+        new(0x00E000B2, "_cache_done", "bios/startup.S:472 local label cache_done, matched by source order and instruction shape (the illegal-instruction return address after movec d0,cacr (0xE000AE); body move.l #not_68030,0x2c)"),
+        new(0x00E000D4, "_not_68030", "bios/startup.S:486 local label not_68030, matched by source order and instruction shape (the line-F handler installed by 0xE000B2; body move.l #mmu_done,0x10 then moveq #0,d0)"),
+        new(0x00E000F2, "_resetvec", "bios/startup.S:502 local label resetvec, matched by source order and instruction shape (cmpi.l #0x31415926,resvalid.w; also carries the mmu_done label (line 495) at the same address (no code between))"),
+        new(0x00E002F8, "_call_bzero_a0_a1", "bios/memory.S:628 local label call_bzero_a0_a1, matched by source order and instruction shape (suba.l a0,a1; move.l a1,-(sp); move.l a0,-(sp); jsr _bzero_nobuiltin; addq.l #8,sp; rts)"),
+        new(0x00E0033C, "_bus_detected", "bios/memory.S:669 local label bus_detected, matched by source order and instruction shape (moveq #1,d0 then end_detect_bus: move.l a2,sp; movem.l (sp)+,d2/a2-a4; rts)"),
+        new(0x00E00346, "_sync_data_cache", "bios/memory.S:677 local label sync_data_cache, matched by source order and instruction shape (pea 4.w; move.l a3,-(sp); jsr _flush_data_cache; then the mirror with a4 and _invalidate_data_cache; rts)"),
+        new(0x00E00364, "_detect_cpu", "bios/processor.S:63 local label _detect_cpu, matched by source order and instruction shape (object start; movem.l d2/a2-a3,-(sp); saves vectors 0x10/0x2c/0xf4, installs exit, moveq #0,d0, MOVEW_CCR_D0)"),
+        new(0x00E003E2, "_detect_fpu", "bios/processor.S:161 local label _detect_fpu, matched by source order and instruction shape (movem.l d2/a2,-(sp); move.l sp,a0; moveq #0,d0; saves 0x2c/0x08, installs fexit (0xE0045E) in both)"),
+        new(0x00E00646, "_buggy_jit_save_registers_before_bus_error", "bios/vectors.S:117 local label buggy_jit_save_registers_before_bus_error, matched by source order and instruction shape (rts alone (the shared RTS below _init_exc_vec))"),
+        new(0x00E006E4, "_any_vec", "bios/vectors.S:225 local label any_vec, matched by source order and instruction shape (move.w #0x2700,sr; movem.l d0-d7/a0-a6,_proc_dregs.w; move.l usp,a0; move.l a0,_proc_usp.w; pops the vector offset)"),
+        new(0x00E009E6, "_emulate_movep", "bios/vectors.S:997 local label emulate_movep, matched by source order and instruction shape (move.w UI_OPWORD(a6),d1; isolates Ay (andi #7, lsl #2), movea.l UI_AREGS(a6,d0.w),a0; adda.w UI_EXTWORD(a6),a0; btst #7,d1)"),
+        new(0x00E00A6A, "_movep_write_byte", "bios/vectors.S:1078 local label movep_write_byte, matched by source order and instruction shape (btst #5,UI_ISR(a6); jne mwb_sup; jbsr movep_check_prot; tst.l d1; jne mwb_exit)"),
+        new(0x00E00B20, "_movep_read_byte", "bios/vectors.S:1184 local label movep_read_byte, matched by source order and instruction shape (same head as movep_write_byte, reads (a0) into d0 instead of writing)"),
+        new(0x00E00B8A, "_movep_check_prot", "bios/vectors.S:1246 local label movep_check_prot, matched by source order and instruction shape (cmpa.l #0x800,a0; cmpa.l #0x00f00000,a0; cmpa.l #0x01000000,a0; cmpa.l #0xff000000,a0; flags 1 or 0)"),
+        new(0x00E0A53E, "_fail_natfeat", "bios/natfeat.S:55 local label fail_natfeat, matched by source order and instruction shape (move.l a1,sp; move.l a0,vec_illegal; rts; installed as the illegal vector by _detect_native_features)"),
+        new(0x00E12E32, "_fix_trap", "bdos/rwa.S:350 local label fix_trap, matched by source order and instruction shape (tst.w _longframe.w; shifts the trap frame words 8->10, 6->8, 4->6, 2->4, 0->2; addq.l #2,sp; rts)"),
+        new(0x00E16850, "_scrn_clip", "vdi/vdi_asm.S:187 local label scrn_clip, matched by source order and instruction shape (lea.l _DEV_TAB,a0; clips d0 against (a0) and d1 against 2(a0))"),
+        new(0x00E1DAE8, "_p1_update", "vdi/vdi_blit.S:119 local label p1_update, matched by source order and instruction shape (p1_update; swap d7; move.w d7,d0; add.w P_NXLN(a6) (-30),d7; swap d7; and.w P_MASK(a6) (-26),d0)"),
+        new(0x00E1DE62, "_bit_blt", "vdi/vdi_blit.S:828 local label bit_blt, matched by source order and instruction shape (moveq #0x0F,d5; and.w d5,d1; and.w d5,d3; four lsr.w #4; sub.w pairs; then the std_blt / word_blt choice)"),
+        new(0x00E1E0F8, "_get_fringe", "vdi/vdi_blit.S:1161 local label get_fringe, matched by source order and instruction shape (move.w D_XMAX(a6) (-10),d0; andi #0xF; add.w d0,d0; move.w fr_r_mask(pc,d0.w),d6; swap d6; then the left mask and not.w)"),
+        new(0x00E1E13C, "_s_xy2addr", "vdi/vdi_blit.S:1240 local label s_xy2addr, matched by source order and instruction shape (move.l S_FORM(a6) (-58),a0; move.w S_NXLN(a6),d3; lsr.w #4,d0; mulu S_NXWD(a6),d0; mulu d3,d1; adda.l d1,a0; rts)"),
+        new(0x00E1E152, "_d_xy2addr", "vdi/vdi_blit.S:1253 local label d_xy2addr, matched by source order and instruction shape (the destination twin: move.l D_FORM(a6) (-44),a1 with D_NXLN / D_NXWD)"),
+        new(0x00E1E340, "_norm_blt", "vdi/vdi_tblit.S:347 local label norm_blt, matched by source order and instruction shape (move.w tddad(a6),d1; sub.w tsdad(a6),d1; move.w d1,d0; jpl do_rot; neg.w d1; ori.w #0x8000,d1; lea lf_tab (0xE1E24E),a2)"),
+        new(0x00E1EC32, "_call_err", "aes/gemdosif.S:102 local label call_err, matched by source order and instruction shape (move.l d0,-(sp); move.w #0x0101,-(sp); move.w #5,-(sp); trap #13; addq.l #8,sp; rts (the BIOS Setexc sugar))"),
     ];
 
     /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>
