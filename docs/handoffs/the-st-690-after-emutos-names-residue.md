@@ -9,8 +9,8 @@ Still open: the remaining 120 heads, the 285 `arg_XX` slots, 432 `d_` views and 
 `git diff --stat faadfc2f..HEAD -- src/TheST.Machine` empty, no `scripts/validate.sh` end to end.
 
 Base `faadfc2f` (merge of the brief, #691); branch `690-emutos-names-residue`; first landing
-merged as `00ad9ee0` (#694); second landing `7571f022` (code) + `f3cf4740` (harness) + docs, on
-`12a2908a`. The ticket stays open; the closing brief for the residue is
+merged as `00ad9ee0` (#694); second landing `7571f022` (code) + `f3cf4740` (harness) + `bd78c5d3`
+(docs), on `12a2908a`, merged as **`0ca042a4`** (#713). The ticket stays open; the closing brief for the residue is
 `docs/handoffs/the-st-690-emutos-names-residue.md`.
 
 ## Commits

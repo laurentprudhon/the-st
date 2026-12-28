@@ -1,8 +1,9 @@
 # #690 — the EmuTOS names residue after #623: the handoff for the residue
 
 > **Brief for the next sitting.** Written 2026-12-28 after the #690 pass (45 heads named in two
-> sittings) on branch **`690-emutos-names-residue`** (`f3cf4740` harness, `7571f022` code), base
-> `faadfc2f`; the first landing merged as `00ad9ee0` (#694). The worktree
+> sittings) on branch **`690-emutos-names-residue`** (`f3cf4740` harness, `7571f022` code,
+> `bd78c5d3` docs), base `faadfc2f`; the first landing merged as `00ad9ee0` (#694), the second as
+> `0ca042a4` (#713). The worktree
 > `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not create one**; the branch is
 > behind `main` (it sits on `12a2908a`): `git fetch origin && git merge --ff-only origin/main`
 > first. Ticket **#690**, open, assigned. The landed slices and the measurements are in
