@@ -6,6 +6,11 @@
 > sitting #412). Branch: `686-wordplus-line-tail`. The sitting's probe scripts and dumps:
 > `/opt/data/cache/the-st-wordplus-sitting/` (README there names each file).
 > `faadfc2f` above it is docs-only (#690's brief): sources byte-identical, `ab6334d7…` both sides.
+>
+> **Revised after the search (2026-12-28, record `the-st-686-after-wordplus-line-tail.md`, readings re-taken on
+> `e58547bc`):** A1 is answered (the writer is EmuTOS's VDI `vro_cpyfm` → `bit_blt` on a screen-to-screen copy; the
+> blitter chip ruled out), A2 and A3 remain. The §1 table carries the answer; the record has the break, the
+> frames and the next step.
 
 ## Next ticket
 
@@ -49,25 +54,29 @@ Taken on `7aee8325` in a throwaway worktree (`/opt/data/the-st-wt/briefs-685-687
 | how the sitting reached the state | Release `TheST.Host` from the sitting's `bb719785` shell, `--port 8081 --store` a copy of the owner's, EmuTOS 1.4 UK, `monitor mono`: `power off`, `disk-insert 0:718297d3b38e787b`, `power on`, 12 s; drive the desktop by seam `pointer` posts (picture px, zoom 1, mono scale x 1 / y 1.108 host px per count): Disk A icon (33, 44) double-click ×2; window scroll-down arrow (308, 252) `×6`; `WORDPLUS.PRG` icon (218, 196) double-click; ~12 s to the OPEN FILE dialog, OK (252, 358), then the "This file does not exist" dialog OK (269, 232); type `key-down`/`key-up` posts. Scripts: `launch-mono.py`, `seam-client.py`, `screen-memory.py`, `blitter-toggle.py` in the sitting directory. |
 | the TOS 1.62 comparison is blocked | #687: the same disk under TOS 1.62 UK mono halts at `$00171A` before drawing. |
 | the search instruments in the tree | seam `debug-break mem:<addr>` fires on a RAM write and pauses (`Breaks.MemoryChanges`, `src/TheST.Machine/Breaks.cs:83–108`; parsed `src/TheST.Emulator/Seam/Debug.cs:140–151`); `debug-mem <addr>:<len>` returns each cell's `value/setAt/previous/previousSetAt` (`CellHistory`, `MemoryView.cs:12–17`) — `setAt` dates the write; `debug-cpu`/`debug-disasm` read the PC and the words; harness `boot --trace` writes `cpu.trace` (`tools/validation-harness/BootCommand.cs:166, 475, 564`) and `--ring` appends the last instructions. |
-| the harness has no door to launch the app | `--click X Y` is a single press-and-hold (`BootCommand.cs:150–162`), not a double-click sequence; the witness today is a seam-driven probe shell. |
+| the harness has no door to launch the app | `--click X Y` is a single press-and-hold (`BootCommand.cs:150–162`), not a double-click sequence; the witness today is a seam-driven probe shell. Filed as **#698** (the A3 instrument ticket). Note the sitting's icon coordinates are window-layout dependent — `WORDPLUS.PRG` was (225, 237) in another geometry, and the `OPEN FILE` selection must be checked (one run opened `A:\FORMATS\FORMAT.DOC`). |
+| **who writes the band (A1, answered)** | EmuTOS's VDI: the app calls `vro_cpyfm` (op 109 = `$6D`, block `CONTRL` `$38EF0`) and `bit_blt()` (`vdi_raster.o` `$E1B600`) drives the blitter (`$FF8A3C` BUSY write, `tas` poll at `$E1B806–$E1B80A`; the `debug-break mem:fbe90` pause sits at PC `$E1B80C`). Source and destination are the **screen** (`fd_addr = 0`, `s_form = d_form = $0F8000`), not an app buffer: the 8 px line-insertion shift (e.g. (32,120)-(612,135) → (40,120)) and the 16 px Return page scroll (`vdi_info` `$8474`: 597 × 256 from (24,72) to (24,88), `skew_idx=2`, skew byte `$C8`). The blitter flag off before launching gives the identical dotted page (`fast_bit_blt`, CPU), so the chip model is not the cause. Details on #686; the record has the figures. |
+| the blit runs with `_blitter_is_enabled` poked off **before** the launch | fresh boot, `$359A` 1 → 0, read back `0000`, then type `ABCD` + Return: same dotted page as the flag-on run (screen-memory non-zero count 6775 both). The earlier A/B (poked mid-run) only re-copied the band; this one is the clean pair. |
 
 ## 2. The asks, in the order to take them
 
-1. **A1 — name the writer.** Reproduce the state in a probe shell (the table's steps), then arm
-   `debug-break mem:f8a03` (or another band byte from the dump) and trigger the redraw (type a key; Return
-   redraws the page). On the condition pause read `debug-state`, `debug-cpu` (pc, next) and `debug-mem` of the
-   band cells (their `setAt`); if the PC is in TOS/EmuTOS resolve it with `debug-emutos`, if in the app disassemble
-   around it with `debug-disasm`. Deliverable: a comment on #686 naming the routine and what it reads (the
-   app's line buffer, a font/pattern source, or a VDI call) — the fix is not sized before this is answered.
-2. **A2 — cut the cause the search names.** If the writer is the app's own renderer reading a buffer, find why
-   the buffer holds garbage under this machine where the owner's real ST shows white (a TOS call's answer, a
-   hardware register's read, uninitialised memory we hand differently); if it is a TOS/EmuTOS VDI pattern fill,
-   the path is the VDI and the machine's part underneath it. Do not touch the paint.
+1. **A1 — name the writer. ANSWERED (comment on #686, 2026-12-28).** The writer is EmuTOS's VDI, not the app:
+   `vro_cpyfm` (op 109) → `cpy_raster` → `bit_blt` (`vdi_raster.o` `$E1B600`) drives the blitter (`$FF8A3C`), and the
+   pause on `debug-break mem:fbe90` sits at PC `$E1B80C`. Both forms are the screen (`$0F8000`): a screen-to-screen
+   copy. The blitter is ruled out (flag off before the launch → identical page through `fast_bit_blt`). Do not
+   redo the search; read the record's §1.
+2. **A2 — cut the cause the search names.** Now narrowed to the frame `bit_blt()` computes for the overlapping
+   copy: the 8 px line-insertion shift (PTSIN source (32,120)-(612,135) → dest (40,120)) picks `skew_idx=2`,
+   `src_x_inc = dst_x_inc = -2`, skew byte `$C8` (`FXSR|NFSR|8`), end masks `$00FF/$FFFF/$FFF8`; and the Return
+   scroll (24,72)-(620,327) → (24,88). Both VDI paths (U101 and the CPU `fast_bit_blt`) agree, so the suspect is
+   the `blit_frame` (`vdi_info` `$8474`, 76 bytes) — next step in the record §3: dump it **at the `vro_cpyfm`
+   entry of the shift** and check `s_addr/d_addr/s_xmax/d_xmax/inner_ct/dst_wr/src_wr` against `vdi_raster.c`
+   655–732 (the at-rest values `s_addr=0x000177D6`, `d_addr=0x000FF8EC` are not the screen pointers that
+   arithmetic gives). Do not touch the paint. Blocked on #687 for the TOS 1.62 comparison.
 3. **A3 — a witness that can fail.** Today's witness is a seam scenario: after typing one character on a fresh
    document, screen memory at `_v_bas_ad` reads `00` (white) right of the cursor to the window edge and in the
-   lines below, where the dump has dither/noise cells. A gate row needs a harness door to launch an app from the
-   desktop; file that door as an instrument ticket rather than fudging a row, and quote the seam scenario in the
-   record meanwhile.
+   lines below, where the dump has dither/noise cells. The harness door to launch an app from the desktop is
+   filed as **#698**; quote the seam scenario in the record meanwhile (done: record §5).
 
 ## 3. The bar to reproduce
 
@@ -88,12 +97,18 @@ Taken on `7aee8325` in a throwaway worktree (`/opt/data/the-st-wt/briefs-685-687
 3. **A face row is not a memory row**: the face is 896 × 555 with the 640 × 400 picture drawn into the Display
    rectangle at (16, 73.1), 1.108 face rows per picture row (`screen-geometry` projection) — map with the
    projection, not by eye.
-4. **`_v_bas_ad` is `$00044E`**, not `$04F2`; projection arguments travel as `arg` (not `argument`) and are hex
-   `addr:len`; `debug-poke`/`debug-break` need the machine paused or a condition.
+4. **`_v_bas_ad` is `$00044E`**, not `$04F2`; projection arguments travel as `arg` (not `argument`) and are **hex
+   address, decimal length** (`debug-mem fbe90:20` = 20 bytes, not `$14`); `debug-poke`/`debug-break` need the
+   machine paused or a condition. Seam `pointer` posts take **int** `dx`/`dy` — a float fails `DecodePost`'s
+   `GetInt32()` and the server answers a bare `Error` with no id (the client hangs).
 5. **`debug-break mem:` fires at a batch boundary after the write** — the `debug-cpu` PC can sit a few instructions
    past the store; read the cells' `setAt` and `debug-disasm` around the PC before naming the instruction.
 6. **TOS 1.62 comparison is blocked by #687** — do not spend a sitting on the OS split until it lands.
 7. **The owner's host on port 8080 is his session**: probe on another port with a copy of the store.
+8. **`debug-disasm` misprints `move.b #imm,abs.W`** (`11FC 0002 8A3A` → `move.b #$02,$000002`): quote the words
+   from `debug-mem` (#699). A break on `debug-break pc:e167f4` (`_GSX_ENTRY`) did not fire on a keystroke; a break
+   on `mem:20ca` (the write at the VDI entry) does, but it pauses before the PTSIN copy — read the app's PTSIN
+   through `debug-cpu` `d1`.
 
 ## 5. Reading list
 
