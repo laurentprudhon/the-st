@@ -253,13 +253,72 @@ fetched, cropped and credited; the artwork itself stays out of git except under 
   root `README.md`'s non-negotiable about the owner's images; keep the two sentences in step when the
   exception changes, and never let artwork land outside the recorded exception.
 
+## Measuring the screens the code alone describes (a live run with a staged entry)
+
+A chapter that says a screen "rests on the code alone" is a gap the book admits. Once an instrument
+injects keys into a floppy boot exists (`analysis-cli keys --floppy … --scancode/--stick`, see
+`the-st-analysis-toolchain`), measure the screen and move it to "seen in a live run".
+
+- **Reach the screen's own code by staging the state it starts from, and say so.** When no input
+  can reach the entry state (a game over, the last level, the cheat flow), a scratch driver
+  outside the repo — the `keys` loop plus `Machine.PokeBytes` at a frame boundary and
+  `VideoView.DecodePlanar` for a screenshot — puts the game in that state: the level counter and
+  the player at an end-of-level exit row for the win and the epilogue, the GAME OVER path for the
+  name entry, then the cheat name typed with the stick. The chapter says so in one note ("the
+  screens are entered by the game's own code; the state each starts from was set in memory during
+  the run") and claims only what the run settles: the drawing, the inputs and the outcomes, never
+  the play that would reach them honestly.
+- **Decode the game's own screen page, not `$44E`.** A title that double-buffers at its own
+  `screen_base` and flips bit 15 is blank at TOS's `$44E`: decode `PeekLong(screen_base)` and
+  `^ 0x8000` and take the page the game is showing. A 320 × 200 frame is indices plus the 0RGB
+  words' nibbles doubled: a ~40-line PNG writer (IHDR/IDAT/IEND, zlib) suffices for the screenshot.
+- **Poke the whole entry state at once.** The exit test is row arithmetic — `(y >> 3) + scroll_x`
+  within 0..2 of the exit's row — so set the player's x, y and the scroll to the level's own start
+  values (the cheapest match) rather than only the edge; a counter the code raises itself and
+  clamps at its own limit (an unlock count `== 3`) reads one high when the poke skipped the raise
+  path — restore the limit before the screen that draws it.
+- **A polled loop reads the stick once per its own cycle.** Hold each injected direction for the
+  loop's period (a 4-vblank loop: 4 frames, seen at most once) and prove every pick by peeking the
+  state byte the loop writes, never by trusting the schedule — a 3-frame hold can fall between two
+  reads.
+- **`dbranch`/`dbf` runs its body count + 1 times.** Every "per X" read out of a `dbf` loop is an
+  off-by-one until a measured count confirms it (a six-life win awards 7 × 100 000, not 6): the
+  table row and every "per remaining life" phrase move together.
+- **An interaction described from code can be wrong in its mechanism.** The "erase" cell steps the
+  entry pointer back one cell and the letter stays on screen until the next pick replaces it; the
+  grid cursor starts on the commit cell. Only the field bytes before/after and the captured screen
+  say so — read them around the cell's effect and correct the bullet.
+- **The screenshots go in `img/` as `measured_*.png`**, referenced like any other picture
+  (`{: .m }`), captioned measured, and counted in the intro's provenance paragraph ("five pictures
+  are screens of the game as it runs in an emulator"); rebuild and re-quote the READMEs — the
+  image slots, data URIs, page size/sha and mention count all move.
+
 ## Pitfalls measured on the rewrite
 
 - **A self-contained edition's links point at itself.** After building, read every `href` in the
   HTML: anything not starting with `#` or `data:` escapes the file — the usual survivor is the
   chapter TOC's `<n>.md` links copied from the README, which markdown converts as-is. Resolve
   every anchor against the page's `id`s (0 missing was the passing state) and check `src` is
-  all data URIs; keep it as a check in the build so it cannot regress.
+  all data URIs; keep it as a check in the build so it cannot regress. Two readings of the same
+  audit are **by design, not defects**: the chapter anchor id sits on both `<section
+  class="chapter" id="ch-NN">` and its `<h1 id="ch-NN">` (every chapter id appears twice — a
+  naive duplicate-id grep reports 17 of them), and the `id`s of subheadings, figures and map
+  layers are linked from nowhere (anchor targets for a reader, not navigation) — judge an audit
+  by *dead* anchors and escaped links, never by duplicate or unlinked ids. A standalone audit
+  greps too for `@import`, `@font-face`, `<link` and `<script src=` (all absent on a self-contained
+  page) and for `http` strings (only the SVG namespace and the credits URLs printed as text are
+  allowed). **A headless browser does not animate the guide's `scroll-behavior:smooth`, for a
+  fragment click as for `scrollIntoView`:** `location.hash` changes, the target exists and
+  `scrollY` stays 0 (a three-line page with the same CSS does the same), so prove an anchor by
+  the target's presence (`getElementById`, the check's dead-anchor rule) and take positions with
+  `scrollIntoView({behavior:'instant'})`, never by reading a click's `scrollY`.
+- **Regenerating the book to hand over.** Build on a clean `origin/main` worktree with the
+  `analysis-cli` built from the-st's `origin/main` (`dotnet build tools/analysis-cli/analysis-cli.csproj
+  -c Release`), run `guide build <guide-dir>` in place, `cmp` the result with the committed page
+  (identical is the passing state — the markdown is the input), run `guide check <guide-dir>`,
+  then copy the file out of the worktree to a stable export path and hand it over as a file
+  card. The page carries its own Download button (`id="dl"`, saves
+  `document.documentElement.outerHTML` as a blob) and the one `data:` `href` is the SNDH download.
 - **A sub-list under a numbered item needs 4 spaces** in Python-Markdown (`sane_lists`): 3 spaces
   collapses the bullets into the paragraph, and the page shows `- while … - once …` as one run.
   Fix the markdown, not the CSS.
@@ -384,7 +443,11 @@ fetched, cropped and credited; the artwork itself stays out of git except under 
   `13-sound.md`'s closing paragraph were both false the day the renderer landed). In the standalone sweep,
   check `gh api repos/<owner>/<repo>/issues/<n> --jq .state` for every ticket number the guide quotes and
   re-read every "not yet" against the verbs the toolchain answers; state what is measured and how, not what
-  is planned. Chapter 13's "what is not yet done" paragraph needs no ticket number to be true — a player that
+  is planned. The reverse is the same check: an **open** ticket may already be landed — search the
+  tree (`git log --oneline --grep '<n>'`, and the commit that added the file or type it names)
+  before treating open as work owed, and take a ticket's landing sha from its own closing comment,
+  not from GitHub's closing event (it carries no commit id) nor from a merge message that lacks
+  the closing keyword. Chapter 13's "what is not yet done" paragraph needs no ticket number to be true — a player that
   plays the SNDH wrapper is a different gap from the tracker decode.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
@@ -429,6 +492,9 @@ The book tickets (chapters, figures, closing sweep) all run the same loop; it ta
 - [ ] every link in the built HTML is an in-file anchor or a data URI — no external request;
 - [ ] the guide's `README.md`, the `revivals/` READMEs and the catalogue root README agree on the
       file and line counts;
+- [ ] every "rests on the code alone" list is re-read: once the instrument exists, measure the
+      items in a live run and move them to "seen in a live run", re-checking the counts they
+      carried;
 - [ ] the two skill copies (`the-st/.hermes/skills/the-st-game-revival/` and the profile's) are
       `diff -rq` clean;
 - [ ] `the-st-software` `revivals/<slug>/guide/` is the copy that was verified.

@@ -2779,6 +2779,73 @@ public static class EmutosSourceNames
         // 0x00E3C3D8 _strcpy  include/string.h  static __inline__ char *strcpy(char *RESTRICT dest, const char *RESTRICT src) {
         new(0x00E3C3D8, 4, 4, "dest"),
         new(0x00E3C3D8, 8, 4, "src"),
+        // 0x00E01A74 _acsi_end  bios/acsi.c  static void acsi_end(void) {
+        // 0x00E01D86 _acsi_testunit  bios/acsi.c  static LONG acsi_testunit(WORD dev) {
+        new(0x00E01D86, 4, 2, "dev"),
+        // 0x00E057C0 _switch_density  bios/floppy.c  static void switch_density(WORD dev) {
+        new(0x00E057C0, 4, 2, "dev"),
+        // 0x00E05856 _convert_drive_and_side  bios/floppy.c  static UBYTE convert_drive_and_side(WORD dev, WORD side) {
+        new(0x00E05856, 4, 2, "dev"),
+        new(0x00E05856, 6, 2, "side"),
+        // 0x00E05888 _set_fdc_reg  bios/floppy.c  static void set_fdc_reg(WORD reg, WORD value) {
+        new(0x00E05888, 4, 2, "reg"),
+        new(0x00E05888, 6, 2, "value"),
+        // 0x00E059D2 _fdc_start_dma_read  bios/floppy.c  static void fdc_start_dma_read(WORD count) {
+        new(0x00E059D2, 4, 2, "count"),
+        // 0x00E059FA _get_fdc_reg  bios/floppy.c  static WORD get_fdc_reg(WORD reg) {
+        new(0x00E059FA, 4, 2, "reg"),
+        // 0x00E05A10 _dummy_seek  bios/floppy.c  static void dummy_seek(void) {
+        // 0x00E05B8C _set_track  bios/floppy.c  static WORD set_track(WORD track) {
+        new(0x00E05B8C, 4, 2, "track"),
+        // 0x00E05BFE _decode_error  bios/floppy.c  static WORD decode_error(WORD writeflag) {
+        new(0x00E05BFE, 4, 2, "writeflag"),
+        // 0x00E02CF0 _int2bcd  bios/clock.c  static UBYTE int2bcd(UWORD a) {
+        new(0x00E02CF0, 4, 2, "a"),
+        // 0x00E02D1C _bcd2int  bios/clock.c  static UWORD bcd2int(UBYTE a) {
+        new(0x00E02D1C, 4, 1, "a"),
+        // 0x00E02D3E _extract_time  bios/clock.c  static void extract_time(struct hms *out, UWORD time) {
+        new(0x00E02D3E, 4, 4, "out"),
+        new(0x00E02D3E, 8, 2, "time"),
+        // 0x00E02EEA _monstersetdt  bios/clock.c  static void monstersetdt(ULONG time) {
+        new(0x00E02EEA, 4, 4, "time"),
+        // 0x00E039DC _cell_addr  bios/conout.c  static UBYTE *cell_addr(UWORD x, UWORD y) {
+        new(0x00E039DC, 4, 2, "x"),
+        new(0x00E039DC, 6, 2, "y"),
+        // 0x00E03A32 _neg_cell  bios/conout.c  static void neg_cell(UBYTE *cell) {
+        new(0x00E03A32, 4, 4, "cell"),
+        // 0x00E0BC58 _nop  bios/vt52.c  static void nop(void) {
+        // 0x00E0F612 _freednd  bdos/fsdir.c  static void freednd(DND *dn) {
+        new(0x00E0F612, 4, 4, "dn"),
+        // 0x00E11118 _addit  bdos/fsio.c  static void addit(OFD *p, long siz) {
+        new(0x00E11118, 4, 4, "p"),
+        new(0x00E11118, 8, 4, "siz"),
+        // 0x00E08C9A _print_spaces  bios/initinfo.c  static void print_spaces(WORD n) {
+        new(0x00E08C9A, 4, 2, "n"),
+        // 0x00E169CC _vdi2ste  vdi/vdi_col.c  static int vdi2ste(int col) {
+        new(0x00E169CC, 4, 2, "col"),
+        // 0x00E176C8 _get_color  vdi/vdi_fill.c  get_color (UWORD mask, UWORD * addr) {
+        new(0x00E176C8, 4, 2, "mask"),
+        new(0x00E176C8, 6, 4, "addr"),
+        // 0x00E1BD7C _trnsfont  vdi/vdi_text.c  static void trnsfont(void) {
+        // 0x00E1BE24 _calc_width  vdi/vdi_text.c  static WORD calc_width(Vwk *vwk, WORD cnt, WORD *str) {
+        new(0x00E1BE24, 4, 4, "vwk"),
+        new(0x00E1BE24, 8, 2, "cnt"),
+        new(0x00E1BE24, 10, 4, "str"),
+        // 0x00E1FC98 _ev_rets  aes/gemevlib.c  static void ev_rets(WORD rets[]) {
+        new(0x00E1FC98, 4, 4, "rets"),
+        // 0x00E26910 _get_sub  aes/gemrslib.c  static void *get_sub(UWORD rsindex, UWORD offset, UWORD rsize) {
+        new(0x00E26910, 4, 2, "rsindex"),
+        new(0x00E26910, 6, 2, "offset"),
+        new(0x00E26910, 8, 2, "rsize"),
+        // 0x00E285BC _w_nilit  aes/gemwmlib.c  static void w_nilit(WORD num, OBJECT olist[]) {
+        new(0x00E285BC, 4, 2, "num"),
+        new(0x00E285BC, 6, 4, "olist"),
+        // 0x00E30FEA _remove_one_level  desk/deskfun.c  static void remove_one_level(char *pathname) {
+        new(0x00E30FEA, 4, 4, "pathname"),
+        // 0x00E32478 _scroll_conf_funkeys  desk/deskinf.c  static BOOL scroll_conf_funkeys(OBJECT *tree, ANODE *pa, WORD amount) {
+        new(0x00E32478, 4, 4, "tree"),
+        new(0x00E32478, 8, 4, "pa"),
+        new(0x00E32478, 12, 2, "amount"),
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -2905,6 +2972,35 @@ public static class EmutosSourceNames
         new(0x00E3BA5C, "_delete_char", "cli/cmdedit.c static delete_char, matched by stack signature and the named functions it calls"),
         new(0x00E3C118, "_find_executable", "cli/cmdexec.c static find_executable, matched by stack signature and the named functions it calls"),
         new(0x00E3C3D8, "_strcpy", "include/string.h:38 static inline strcpy, emitted copy (byte-copy loop, two pointer slots)"),
+        new(0x00E01A74, "_acsi_end", "bios/acsi.c static acsi_end, matched by stack signature and the named functions it calls"),
+        new(0x00E01D86, "_acsi_testunit", "bios/acsi.c static acsi_testunit, matched by stack signature and the named functions it calls"),
+        new(0x00E057C0, "_switch_density", "bios/floppy.c static switch_density, matched by stack signature and the named functions it calls"),
+        new(0x00E05856, "_convert_drive_and_side", "bios/floppy.c static convert_drive_and_side, matched by stack signature and the named functions it calls"),
+        new(0x00E05888, "_set_fdc_reg", "bios/floppy.c static set_fdc_reg, matched by stack signature and the named functions it calls"),
+        new(0x00E059D2, "_fdc_start_dma_read", "bios/floppy.c static fdc_start_dma_read, matched by stack signature and the named functions it calls"),
+        new(0x00E059FA, "_get_fdc_reg", "bios/floppy.c static get_fdc_reg, matched by stack signature and the named functions it calls"),
+        new(0x00E05A10, "_dummy_seek", "bios/floppy.c static dummy_seek, matched by stack signature and the named functions it calls"),
+        new(0x00E05B8C, "_set_track", "bios/floppy.c static set_track, matched by stack signature and the named functions it calls"),
+        new(0x00E05BFE, "_decode_error", "bios/floppy.c static decode_error, matched by stack signature and the named functions it calls"),
+        new(0x00E02CF0, "_int2bcd", "bios/clock.c static int2bcd, matched by stack signature and the named functions it calls"),
+        new(0x00E02D1C, "_bcd2int", "bios/clock.c static bcd2int, matched by stack signature and the named functions it calls"),
+        new(0x00E02D3E, "_extract_time", "bios/clock.c static extract_time, matched by stack signature and the named functions it calls"),
+        new(0x00E02EEA, "_monstersetdt", "bios/clock.c static monstersetdt, matched by stack signature and the named functions it calls"),
+        new(0x00E039DC, "_cell_addr", "bios/conout.c static cell_addr, matched by stack signature and the named functions it calls"),
+        new(0x00E03A32, "_neg_cell", "bios/conout.c static neg_cell, matched by stack signature and the named functions it calls"),
+        new(0x00E0BC58, "_nop", "bios/vt52.c static nop, matched by stack signature and the named functions it calls"),
+        new(0x00E0F612, "_freednd", "bdos/fsdir.c static freednd, matched by stack signature and the named functions it calls"),
+        new(0x00E11118, "_addit", "bdos/fsio.c static addit, matched by stack signature and the named functions it calls"),
+        new(0x00E08C9A, "_print_spaces", "bios/initinfo.c static print_spaces, matched by stack signature and the named functions it calls"),
+        new(0x00E169CC, "_vdi2ste", "vdi/vdi_col.c static vdi2ste, matched by stack signature and the named functions it calls"),
+        new(0x00E176C8, "_get_color", "vdi/vdi_fill.c static get_color, matched by stack signature and the named functions it calls"),
+        new(0x00E1BD7C, "_trnsfont", "vdi/vdi_text.c static trnsfont, matched by stack signature and the named functions it calls"),
+        new(0x00E1BE24, "_calc_width", "vdi/vdi_text.c static calc_width, matched by stack signature and the named functions it calls"),
+        new(0x00E1FC98, "_ev_rets", "aes/gemevlib.c static ev_rets, matched by stack signature and the named functions it calls"),
+        new(0x00E26910, "_get_sub", "aes/gemrslib.c static get_sub, matched by stack signature and the named functions it calls"),
+        new(0x00E285BC, "_w_nilit", "aes/gemwmlib.c static w_nilit, matched by stack signature and the named functions it calls"),
+        new(0x00E30FEA, "_remove_one_level", "desk/deskfun.c static remove_one_level, matched by stack signature and the named functions it calls"),
+        new(0x00E32478, "_scroll_conf_funkeys", "desk/deskinf.c static scroll_conf_funkeys, matched by stack signature and the named functions it calls"),
     ];
 
     /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>
