@@ -478,6 +478,9 @@ internal static class Program
             case "boot":
                 return BootCommand.Run(args[1..]);
 
+            case "check-play":
+                return PlayChecks.Run(args[1..]);
+
             case "cpu-tests":
                 return CpuTestsCommand.Run(args[1..]);
 
@@ -756,6 +759,8 @@ internal static class Program
                    [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
                    [--vdi-log PATH] [--watch SYM[,SYM]] [--peek ADDR:LEN]
+                   [--scancode MAKE:DOWN:UP] [--stick PORT:LEVELS:DOWN:UP] [--window NAME:FROM:TO]
+                   [--peek-at FRAME:ADDR:LEN]
                    [--tos PATH [--tos-policy PATH] [--tos-anchors PATH]]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
                                                  --tos boots the owner's own TOS 1.62 instead (#294):
@@ -775,6 +780,16 @@ internal static class Program
                                                  CONTRL/INTIN/PTSIN), any `.sym` names watched at their
                                                  entry with the caller and the stack, and guest memory
                                                  at the end of the run as words beside their ASCII.
+                                                 #65: `--scancode`/`--stick` post the `keys` verb's
+                                                 raw schedule on the frame clock, `--window` reports a
+                                                 frame mean over NAME:FROM:TO (reported, never gated),
+                                                 and `--peek-at` reads RAM at a frame boundary.
+              check-play [--floppy PATH]
+                                                 #65: the play workload — the S4 start schedule on
+                                                 the owner's disk image (ADR 0010 §4: never in the
+                                                 tree, a documented skip without it), graded on the
+                                                 guest's own state at frame boundaries and on the
+                                                 four frame-price windows boot/title/briefing/play.
               diff --a DIR --b DIR
                                                  compare two runs' digest streams: the first differing
                                                  batch, the instant it drained at, and each run's tail

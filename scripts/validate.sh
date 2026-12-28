@@ -1556,6 +1556,26 @@ else
     fi
 fi
 
+# ---- the play workload (#65) ---------------------------------------------------------------
+# The second clock: a workload that plays a disk, not only a boot to the desktop. The image is the
+# owner's and never enters the tree (ADR 0010 §4 is the same rule for TOS; the disk is also outside
+# the checkout, /opt/data/the-st/store), so this row is a **documented skip** unless he names it:
+# `PLAY_DISK=/path/to.disk.st scripts/validate.sh`. It is a study row, not a gate: the desktop
+# boot stays G8's row. It grades that the S4 start schedule reaches play from the guest's own
+# words at frame boundaries (current_level, the player entity, the stick's move) and prints the
+# four frame windows boot/title/briefing/play — reported, never gated.
+step "the play workload — the second clock (#65: S4 schedule on a user-supplied disk, four windows)"
+if [ -n "${PLAY_DISK:-}" ] && [ -f "${PLAY_DISK}" ]; then
+    if harness Release check-play --floppy "$PLAY_DISK" >"$stampdir/check-play.log" 2>&1; then
+        ok "play: $(grep -c '^  ok  ' "$stampdir/check-play.log") assertions — the schedule reaches play; the window means are in $stampdir/check-play.log"
+    else
+        bad "play — see $stampdir/check-play.log"
+        tail -n 20 "$stampdir/check-play.log" 2>/dev/null
+    fi
+else
+    ok "skipped: the play workload needs a user-supplied disk image (never in the tree) — set PLAY_DISK to run it"
+fi
+
 # ---- the TOS 1.62 rows (#294) ---------------------------------------------------------------
 # The owner's own image is not in the tree and never can be (ADR 0010 §4), so this row is a
 # **documented skip** unless he names the directory: `TOS162_DIR=~/tos scripts/validate.sh`. The
