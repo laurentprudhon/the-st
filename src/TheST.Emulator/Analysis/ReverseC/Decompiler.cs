@@ -60,8 +60,7 @@ public static partial class Decompiler
     /// (the owner's ruling, 2026-12-20), leaving every other site raw and annotated; false keeps
     /// every statement raw at tier 1/tier 2.
     /// </summary>
-    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = true,
-        Notation notation = Notation.V2)
+    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = true)
     {
         PrgFile prg = PrgFile.Parse(prgBytes);
         if (prg.Verdict != PrgVerdict.Prg || prg.Header is not { } header)
@@ -112,7 +111,7 @@ public static partial class Decompiler
             fixupAddresses.Add(unchecked(execStart + fixup));
         }
 
-        return BuildProject(manifest, cfg, image, execStart, instructions, fixupAddresses, null, emitSugars, notation);
+        return BuildProject(manifest, cfg, image, execStart, instructions, fixupAddresses, null, emitSugars);
     }
 
     /// <summary>
@@ -124,8 +123,7 @@ public static partial class Decompiler
     /// <c>move.l #handler,vector</c> installs. A symbol at a recovered function entry names the
     /// function; a <c>D</c> symbol names the data piece at its address.
     /// </summary>
-    public static DecompiledProject DecompileRom(byte[] image, uint loadBase, SymbolTable? symbols = null, bool emitSugars = true,
-        Notation notation = Notation.V2)
+    public static DecompiledProject DecompileRom(byte[] image, uint loadBase, SymbolTable? symbols = null, bool emitSugars = true)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (image.Length == 0 || (image.Length & 1) != 0)
@@ -136,9 +134,9 @@ public static partial class Decompiler
         Manifest manifest = Manifest.FromRom(image, loadBase);
         uint execStart = loadBase;
         uint execEnd = unchecked(loadBase + (uint)image.Length);
-        // The v2 emitter knows the EmuTOS ROM's data symbols the linker spells T (font headers,
-        // version string): they do not seed code. The legacy notation keeps its frozen census.
-        bool romData = notation == Notation.V2 && EmutosRomData.Matches(image, loadBase);
+        // The compiler knows the EmuTOS ROM's data symbols the linker spells T (font headers,
+        // version string): they do not seed code.
+        bool romData = EmutosRomData.Matches(image, loadBase);
         var seeds = new List<uint>();
         if (symbols is not null)
         {
@@ -171,7 +169,7 @@ public static partial class Decompiler
         Instruction[] instructions = Reachable(cfg, execStart, execEnd, codeSeeds, new HashSet<uint>(),
             new bool[image.Length]);
 
-        return BuildProject(manifest, cfg, image, execStart, instructions, new HashSet<uint>(), symbols, emitSugars, notation);
+        return BuildProject(manifest, cfg, image, execStart, instructions, new HashSet<uint>(), symbols, emitSugars);
     }
 
     static bool IsCandidateName(string name)
@@ -200,388 +198,9 @@ public static partial class Decompiler
     }
 
     static DecompiledProject BuildProject(Manifest manifest, Cfg cfg, byte[] image, uint execStart,
-        Instruction[] instructions, HashSet<uint> fixupAddresses, SymbolTable? symbols, bool emitSugars, Notation notation)
-    {
-        return notation == Notation.Old
-            ? BuildProjectOld(manifest, cfg, image, execStart, instructions, fixupAddresses, symbols, emitSugars)
-            : BuildProjectV2(manifest, cfg, image, execStart, instructions, fixupAddresses, symbols, emitSugars);
-    }
-
-    static DecompiledProject BuildProjectOld(Manifest manifest, Cfg cfg, byte[] image, uint execStart,
         Instruction[] instructions, HashSet<uint> fixupAddresses, SymbolTable? symbols, bool emitSugars)
     {
-        int execLength = image.Length;
-        uint execEnd = unchecked(execStart + (uint)execLength);
-        var instructionByAddress = new Dictionary<uint, Instruction>();
-        foreach (Instruction instruction in instructions)
-        {
-            instructionByAddress[instruction.Address] = instruction;
-        }
-
-        var functionEntries = new HashSet<uint>(
-            cfg.Functions.Select(function => function.Entry).Where(instructionByAddress.ContainsKey));
-        foreach (JumpTable table in cfg.JumpTables)
-        {
-            foreach (uint target in table.Targets)
-            {
-                if (instructionByAddress.ContainsKey(target))
-                {
-                    functionEntries.Add(target);
-                }
-            }
-        }
-
-        // ---- runs: maximal contiguous sequences of the decoded instructions --------------------
-        var runs = new List<List<Instruction>>();
-        foreach (Instruction instruction in instructions)
-        {
-            // A ROM is a collection of functions packed back to back: every recovered function entry
-            // starts its own placed function (so the debugger's view names the TOS function, not the
-            // long contiguous run the bytes happen to form). A PRG keeps the run-based placement.
-            bool startsFunction = manifest.IsRom && functionEntries.Contains(instruction.Address);
-            if (!startsFunction && runs.Count > 0 && runs[^1][^1].EndAddress == instruction.Address)
-            {
-                runs[^1].Add(instruction);
-            }
-            else
-            {
-                runs.Add([instruction]);
-            }
-        }
-
-        // ---- names --------------------------------------------------------------------------
-        var symbolFunctionNames = new Dictionary<uint, string>();
-        var symbolDataNames = new Dictionary<uint, string>();
-        int symbolsInImage = 0;
-        if (symbols is not null)
-        {
-            foreach (SymbolEntry entry in symbols.Entries)
-            {
-                if (entry.Address < execStart || (long)entry.Address + 2 > (long)execEnd)
-                {
-                    continue;
-                }
-
-                symbolsInImage++;
-                if (!IsCandidateName(entry.Name))
-                {
-                    continue;
-                }
-
-                if (entry.Type == "T" && !symbolFunctionNames.ContainsKey(entry.Address))
-                {
-                    symbolFunctionNames[entry.Address] = entry.Name;
-                }
-
-                if (entry.Type == "D" && !symbolDataNames.ContainsKey(entry.Address))
-                {
-                    symbolDataNames[entry.Address] = entry.Name;
-                }
-            }
-        }
-
-        var names = new NameTable();
-        var usedNames = new HashSet<string>(StringComparer.Ordinal);
-
-        string DeclareName(uint address, string desired)
-        {
-            if (names.Name(address) is { } existing)
-            {
-                return existing;
-            }
-
-            string candidate = desired;
-            int suffix = 2;
-            while (!usedNames.Add(candidate))
-            {
-                candidate = desired + "_" + suffix.ToString(CultureInfo.InvariantCulture);
-                suffix++;
-            }
-
-            names.Add(address, candidate);
-            return candidate;
-        }
-
-        foreach (List<Instruction> run in runs)
-        {
-            uint head = run[0].Address;
-            bool isFunction = functionEntries.Contains(head);
-            string desired = isFunction && symbolFunctionNames.TryGetValue(head, out string? symbolName)
-                ? symbolName
-                : (isFunction ? "sub_" : "L_") + Hex8(head);
-            DeclareName(head, desired);
-        }
-
-        foreach (uint entry in functionEntries.OrderBy(value => value))
-        {
-            if (instructionByAddress.ContainsKey(entry))
-            {
-                DeclareName(entry, symbolFunctionNames.TryGetValue(entry, out string? symbolName)
-                    ? symbolName
-                    : "sub_" + Hex8(entry));
-            }
-        }
-
-        foreach (Instruction instruction in instructions)
-        {
-            if (instruction.Target is { } target && instructionByAddress.ContainsKey(target))
-            {
-                DeclareName(target, "L_" + Hex8(target));
-            }
-        }
-
-        // ---- data: the complement of the instruction bytes, split at relocation sites and (for a
-        // symbol-named ROM) at the data symbols' own addresses -------------------------------
-        bool[] isCode = new bool[execLength];
-        foreach (Instruction instruction in instructions)
-        {
-            for (int i = 0; i < instruction.Length; i++)
-            {
-                long at = (long)instruction.Address - execStart + i;
-                if (at >= 0 && at < execLength)
-                {
-                    isCode[at] = true;
-                }
-            }
-        }
-
-        var dataBoundaries = new SortedSet<uint>(fixupAddresses);
-        foreach (uint address in symbolDataNames.Keys)
-        {
-            dataBoundaries.Add(address);
-        }
-
-        var dataDecls = new List<(uint Address, string Text, int Length)>();
-        int index = 0;
-        while (index < execLength)
-        {
-            if (isCode[index])
-            {
-                index++;
-                continue;
-            }
-
-            int start = index;
-            while (index < execLength && !isCode[index])
-            {
-                index++;
-            }
-
-            int end = index;
-            int cursor = start;
-            while (cursor < end)
-            {
-                uint address = unchecked(execStart + (uint)cursor);
-                if (fixupAddresses.Contains(address) && cursor + 4 <= end)
-                {
-                    uint value = ReadLong(image, cursor);
-                    string name = DeclareName(address, symbolDataNames.TryGetValue(address, out string? symbolName)
-                        ? symbolName
-                        : "d_" + Hex8(address));
-                    dataDecls.Add((address, $"u32 {name} @ 0x{Hex8(address)} = 0x{Hex8(value)};\n", 4));
-                    cursor += 4;
-                    continue;
-                }
-
-                int pieceStart = cursor;
-                int next = end;
-                foreach (uint boundary in dataBoundaries)
-                {
-                    if (boundary <= address)
-                    {
-                        continue;
-                    }
-
-                    int offset = (int)(boundary - execStart);
-                    if (offset >= end)
-                    {
-                        break;
-                    }
-
-                    if (fixupAddresses.Contains(boundary) && offset + 4 > end)
-                    {
-                        continue;
-                    }
-
-                    next = offset;
-                    break;
-                }
-
-                int length = next - pieceStart;
-                uint pieceAddress = unchecked(execStart + (uint)pieceStart);
-                string pieceName = DeclareName(pieceAddress, symbolDataNames.TryGetValue(pieceAddress, out string? dataSymbol)
-                    ? dataSymbol
-                    : "d_" + Hex8(pieceAddress));
-                dataDecls.Add((pieceAddress, RenderByteArray(pieceName, pieceAddress, image, pieceStart, length), length));
-                cursor = next;
-            }
-        }
-
-        dataDecls.Sort((a, b) => a.Address.CompareTo(b.Address));
-
-        // ---- render the statements ------------------------------------------------------------
-        var statementsText = new StringBuilder();
-        statementsText.Append("// the reversible C of the program at base 0x").Append(Hex8(manifest.LoadBase))
-            .Append(" — one statement per instruction; renames and types are free, the round trip decides.\n");
-        statementsText.Append("// The machine's objects are declared in declarations.c. Tier 1 is the operator form (the\n");
-        statementsText.Append("// compiler's lowering of it is the exact bytes); tier 2 is the mnemonic intrinsic; tier 3 is a\n");
-        statementsText.Append("// catalogue sugar (an OS call or a machine idiom) the bytes match exactly.\n");
-
-        var familyCounts = new Dictionary<M68000.Family, (int Total, int Tier1, int Tier2, int Tier3)>();
-        var sugarStatements = new Dictionary<SugarClass, int>();
-        var sugarInstructions = new Dictionary<SugarClass, int>();
-        int totalInstructions = 0, tier1 = 0, tier2 = 0, tier3 = 0, statementCount = 0;
-
-        foreach (List<Instruction> run in runs)
-        {
-            uint head = run[0].Address;
-            string functionName = names.Name(head)!;
-            statementsText.Append('\n');
-            statementsText.Append("void ").Append(functionName).Append("(void) @ 0x").Append(Hex8(head)).Append(" {\n");
-            for (int position = 0; position < run.Count; )
-            {
-                Instruction instruction = run[position];
-                string? label = instruction.Address == head ? null : names.Name(instruction.Address);
-                if (label is not null)
-                {
-                    statementsText.Append(label).Append(":\n");
-                }
-
-                int covered = 1;
-                int tier;
-                string text;
-                SugarEntry? sugarEntry = null;
-                if (emitSugars && TryMatchSugar(run, position, names, out RStmt sugar, out SugarEntry matched, out int span))
-                {
-                    text = Renderer.Render(sugar);
-                    tier = 3;
-                    covered = span;
-                    sugarEntry = matched;
-                }
-                else
-                {
-                    (text, tier) = RenderStatement(instruction, names, Notation.Old);
-                }
-
-                statementsText.Append("  ").Append(text).Append("  // 0x").Append(Hex8(instruction.Address))
-                    .Append("  ").Append(instruction.Text);
-                for (int k = 0; k < covered; k++)
-                {
-                    AppendAnnotations(statementsText, run[position + k]);
-                }
-
-                statementsText.Append('\n');
-                statementCount++;
-                if (tier == 3 && sugarEntry is not null)
-                {
-                    sugarStatements[sugarEntry.Class] = sugarStatements.TryGetValue(sugarEntry.Class, out int statements)
-                        ? statements + 1
-                        : 1;
-                    sugarInstructions[sugarEntry.Class] = sugarInstructions.TryGetValue(sugarEntry.Class, out int coveredCount)
-                        ? coveredCount + covered
-                        : covered;
-                }
-
-                for (int k = 0; k < covered; k++)
-                {
-                    Instruction coveredInstruction = run[position + k];
-                    totalInstructions++;
-                    if (tier == 1)
-                    {
-                        tier1++;
-                    }
-                    else if (tier == 2)
-                    {
-                        tier2++;
-                    }
-                    else
-                    {
-                        tier3++;
-                    }
-
-                    familyCounts.TryGetValue(coveredInstruction.Family, out (int Total, int Tier1, int Tier2, int Tier3) counts);
-                    counts.Total++;
-                    if (tier == 1)
-                    {
-                        counts.Tier1++;
-                    }
-                    else if (tier == 2)
-                    {
-                        counts.Tier2++;
-                    }
-                    else
-                    {
-                        counts.Tier3++;
-                    }
-
-                    familyCounts[coveredInstruction.Family] = counts;
-                }
-
-                position += covered;
-            }
-
-            statementsText.Append("}\n");
-        }
-
-        // ---- declarations text ------------------------------------------------------------------
-        var declarationsText = new StringBuilder();
-        declarationsText.Append(MachineObjects.Header());
-        declarationsText.Append("// placed data — every byte of TEXT and DATA the code does not cover; a relocated longword (an\n");
-        declarationsText.Append("// original relocation slot) is a u32 whose value is the address the code runs with.\n");
-        foreach ((uint _, string text, int _) in dataDecls)
-        {
-            declarationsText.Append(text);
-        }
-
-        var families = familyCounts
-            .OrderBy(pair => (int)pair.Key)
-            .Select(pair => new FamilyCensus(pair.Key, pair.Value.Total, pair.Value.Tier1, pair.Value.Tier2, pair.Value.Tier3))
-            .ToImmutableArray();
-        var sugarClasses = sugarStatements
-            .OrderBy(pair => (int)pair.Key)
-            .Select(pair => new SugarClassCensus(pair.Key, pair.Value, sugarInstructions[pair.Key]))
-            .ToImmutableArray();
-
-        int symbolsResolved = 0;
-        if (symbols is not null)
-        {
-            var dataAddresses = new HashSet<uint>(dataDecls.Select(declaration => declaration.Address));
-            foreach (SymbolEntry entry in symbols.Entries)
-            {
-                if (entry.Address < execStart || (long)entry.Address + 2 > (long)execEnd ||
-                    !IsCandidateName(entry.Name))
-                {
-                    continue;
-                }
-
-                if ((functionEntries.Contains(entry.Address) || dataAddresses.Contains(entry.Address)) &&
-                    names.Name(entry.Address) == entry.Name)
-                {
-                    symbolsResolved++;
-                }
-            }
-        }
-
-        int dataBytes = dataDecls.Sum(declaration => declaration.Length);
-        var census = new Census(totalInstructions, tier1, tier2, tier3, families)
-        {
-            SugarClasses = sugarClasses,
-            Statements = statementCount,
-            Functions = functionEntries.Count,
-            DataBytes = dataBytes,
-            SymbolsResolved = symbolsResolved,
-            SymbolsInImage = symbolsInImage,
-            UnknownBytes = cfg.Coverage.UnknownBytes,
-            CodeBytes = execLength - dataBytes
-        };
-
-        return new DecompiledProject
-        {
-            Manifest = manifest,
-            Declarations = declarationsText.ToString(),
-            Statements = statementsText.ToString(),
-            Census = census
-        };
+        return BuildProjectV2(manifest, cfg, image, execStart, instructions, fixupAddresses, symbols, emitSugars);
     }
 
     // ---- tier-3 catalogue sugars: the matcher the decompiler alone uses ------------------------
@@ -1463,32 +1082,14 @@ public static partial class Decompiler
     }
 
     /// <summary>Render one instruction as its canonical statement and say which tier it is (1 operator, 2 intrinsic).</summary>
-    public static (string Text, int Tier) RenderStatement(Instruction instruction, NameTable? names = null,
-        Notation notation = Notation.V2)
+    public static (string Text, int Tier) RenderStatement(Instruction instruction, NameTable? names = null)
     {
         if (instruction.Family == M68000.Family.Illegal)
         {
             throw new ReverseCException("reversec", "decompile", 0, "illegal has no spelling: the encoding is not an instruction");
         }
 
-        if (notation == Notation.V2)
-        {
-            return RenderStatementV2(instruction, names);
-        }
-
-        if (TryOperator(instruction, names, out RStmt operatorStatement))
-        {
-            return (Renderer.Render(operatorStatement), 1);
-        }
-
-        RStmt intrinsic = BuildIntrinsic(instruction, names);
-        if (!Matches(intrinsic, instruction, names))
-        {
-            throw new ReverseCException("reversec", "decompile", 0,
-                $"no spelling of family {instruction.Family} reproduces the bytes at 0x{Hex8(instruction.Address)}: '{Renderer.Render(intrinsic)}'");
-        }
-
-        return (Renderer.Render(intrinsic), 2);
+        return RenderStatementV2(instruction, names);
     }
 
     /// <summary>

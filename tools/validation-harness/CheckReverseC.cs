@@ -78,6 +78,9 @@ internal static class ReverseCChecks
         Console.WriteLine();
         RegisterAliasSection();
 
+        Console.WriteLine();
+        ContractionSection();
+
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
     }
@@ -626,7 +629,7 @@ internal static class ReverseCChecks
             dataFirst is null ? "no mismatch reported"
                 : $"{dataFirst.Segment} at {dataFirst.Address?.ToString("X8")} line {dataFirst.Line} '{dataFirst.Statement}': expected {dataFirst.Expected}, actual {dataFirst.Actual}");
 
-        string typeErrorStatements = ReplaceFirst(statements, "d0 += d1w;", "d0w += d1l;");
+        string typeErrorStatements = ReplaceFirst(statements, "d0 += d1w;", "sr = d0w == d1l;");
         RoundTripReport typeErrorReport = RoundTrip.Verify(new ProjectDocument(manifest, declarations, typeErrorStatements, null));
         Check(!typeErrorReport.Equal && typeErrorReport.CompileError is { File: Parser.StatementsFile, Line: var typeLine } typeError &&
               typeLine == addLine && typeError.Message.Contains("d1l", StringComparison.Ordinal),
@@ -676,17 +679,17 @@ internal static class ReverseCChecks
     static void SugarSection()
     {
         string statements =
-            "void sugar1(void) @ 0x0001001C {\n" +
+            "void sugar1() @ 0x0001001C {\n" +
             "  if (eq) goto done;\n" +
-            "  d0l = 1;\n" +
-            "  while (ne) { d0l = 2; }\n" +
+            "  d0 = 1;\n" +
+            "  while (ne) { d0 = 2; }\n" +
             "  do { d0w++; } while (cs);\n" +
             "done:\n" +
             "  rts();\n" +
             "}\n" +
-            "void sugar2(void) @ 0x00010034 {\n" +
-            "  if (ne) { d0l = 1; } else { d0l = 2; }\n" +
-            "  for (d1l = 0; ne; d1l++) { d0l += d1l; }\n" +
+            "void sugar2() @ 0x00010034 {\n" +
+            "  if (ne) { d0 = 1; } else { d0 = 2; }\n" +
+            "  for (d1 = 0; ne; d1l++) { d0 += d1l; }\n" +
             "  goto finish;\n" +
             "finish:\n" +
             "  rts();\n" +
@@ -849,7 +852,7 @@ internal static class ReverseCChecks
 
         // ---- the compiler: each sugar variant lowers to its fixed words (hand-written from the 68000 encoding) ----
         string sugarText =
-            "void sugars(void) @ 0x0001001C {\n" +
+            "void sugars() @ 0x0001001C {\n" +
             "  gemdos_fread(clr(), 0x100, pea(0x00012000));\n" +
             "  bios_bconin(0x01);\n" +
             "  xbios_scrdmp();\n" +
@@ -885,11 +888,11 @@ internal static class ReverseCChecks
             "  palette_add_l32(0, 0x0123);\n" +
             "  palette_add_l28(0, 0x0123);\n" +
             "  psg_select_l32(0x0E);\n" +
-            "  *(u16*)(--sp) = 0x3F;\n" +
+            "  *(u16*)(--sp) = 0x003Fw;\n" +
             "  trap(1);\n" +
             "  sp += 8;\n" +
-            "  *(u8*)0x00FF8800 = 0x12;\n" +
-            "  *(u8*)0x00FFFA09 = 0x42;\n" +
+            "  *(u8*)0x00FF8800 = 0x12b;\n" +
+            "  *(u8*)0x00FFFA09 = 0x42b;\n" +
             "  rts();\n" +
             "}\n";
 
@@ -1107,19 +1110,19 @@ internal static class ReverseCChecks
         // ---- named compile errors at the statement's line ---------------------------------------------
         var refusals = new (string Statements, string Fragment)[]
         {
-            ("void f(void) @ 0x0001001C {\n  gemdos_fread(d0w);\n  rts();\n}\n", "gemdos_fread takes 3 argument(s), got 1"),
-            ("void f(void) @ 0x0001001C {\n  gemdos_fread(d0l, 0x100, 0x00012000);\n  rts();\n}\n", "register 'd0l' is long, the statement is word"),
-            ("void f(void) @ 0x0001001C {\n  psg_select(0x10);\n  rts();\n}\n", "PSG register index 16 is outside 0..15"),
-            ("void f(void) @ 0x0001001C {\n  palette_set(16, 0x0777);\n  rts();\n}\n", "palette index 16 is outside 0..15"),
-            ("void f(void) @ 0x0001001C {\n  shifter_mode(4);\n  rts();\n}\n", "shifter mode 4 is outside 0..3"),
-            ("void f(void) @ 0x0001001C {\n  mfp_enable(16);\n  rts();\n}\n", "MFP source 16 is outside 0..15"),
-            ("void f(void) @ 0x0001001C {\n  psg_write(0, d0w);\n  rts();\n}\n", "register 'd0w' is word, the statement is byte"),
-            ("void f(void) @ 0x0001001C {\n  palette_set(d0w, 0x0777);\n  rts();\n}\n", "palette_set needs a constant here"),
-            ("void f(void) @ 0x0001001C {\n  aes_appl_init();\n  rts();\n}\n", "has no fixed lowering"),
-            ("void f(void) @ 0x0001001C {\n  vector_install(0x1234, 0x2000);\n  rts();\n}\n", "not a catalogue vector row"),
-            ("void f(void) @ 0x0001001C {\n  gemdos_frobnicate();\n  rts();\n}\n", "unknown intrinsic 'gemdos_frobnicate'"),
-            ("void f(void) @ 0x0001001C {\n  gemdos_cconws(pea());\n  rts();\n}\n", "pea(...) wraps one long address argument"),
-            ("void f(void) @ 0x0001001C {\n  gemdos_fclose(clr(1));\n  rts();\n}\n", "clr() takes no argument")
+            ("void f() @ 0x0001001C {\n  gemdos_fread(d0w);\n  rts();\n}\n", "gemdos_fread takes 3 argument(s), got 1"),
+            ("void f() @ 0x0001001C {\n  gemdos_fread(d0l, 0x100, 0x00012000);\n  rts();\n}\n", "register 'd0l' is long, the statement is word"),
+            ("void f() @ 0x0001001C {\n  psg_select(0x10);\n  rts();\n}\n", "PSG register index 16 is outside 0..15"),
+            ("void f() @ 0x0001001C {\n  palette_set(16, 0x0777);\n  rts();\n}\n", "palette index 16 is outside 0..15"),
+            ("void f() @ 0x0001001C {\n  shifter_mode(4);\n  rts();\n}\n", "shifter mode 4 is outside 0..3"),
+            ("void f() @ 0x0001001C {\n  mfp_enable(16);\n  rts();\n}\n", "MFP source 16 is outside 0..15"),
+            ("void f() @ 0x0001001C {\n  psg_write(0, d0w);\n  rts();\n}\n", "register 'd0w' is word, the statement is byte"),
+            ("void f() @ 0x0001001C {\n  palette_set(d0w, 0x0777);\n  rts();\n}\n", "palette_set needs a constant here"),
+            ("void f() @ 0x0001001C {\n  aes_appl_init();\n  rts();\n}\n", "has no fixed lowering"),
+            ("void f() @ 0x0001001C {\n  vector_install(0x1234, 0x2000);\n  rts();\n}\n", "not a catalogue vector row"),
+            ("void f() @ 0x0001001C {\n  gemdos_frobnicate();\n  rts();\n}\n", "unknown intrinsic 'gemdos_frobnicate'"),
+            ("void f() @ 0x0001001C {\n  gemdos_cconws(pea());\n  rts();\n}\n", "pea(...) wraps one long address argument"),
+            ("void f() @ 0x0001001C {\n  gemdos_fclose(clr(1));\n  rts();\n}\n", "clr() takes no argument")
         };
         var refusalFailures = new List<string>();
         var emptyManifest = new Manifest(Base, Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
@@ -1367,7 +1370,7 @@ internal static class ReverseCChecks
         ];
         byte[] textBytes = WordsToBytes(expectedWords);
         string sugarText =
-            "void packedCalls(void) @ 0x0001001C {\n" +
+            "void packedCalls() @ 0x0001001C {\n" +
             "  gemdos_cconos();\n" +
             "  gemdos_cprnos();\n" +
             "  gemdos_cauxos();\n" +
@@ -1665,6 +1668,16 @@ internal static class ReverseCChecks
                   root.GetProperty("error").GetString()!.Contains("--verify", StringComparison.Ordinal),
                 "CLI compile without --verify is refused with the envelope error and exit 1");
         }
+
+        string oldDecompile = RunCli($"decompile {fixturePath} --base 0x00010000 --notation old", out int oldDecompileExit);
+        Check(oldDecompileExit == 1 && oldDecompile.Contains("unknown option '--notation'", StringComparison.Ordinal),
+            "CLI decompile refuses --notation old: the legacy emitter is retired (#669)",
+            oldDecompile);
+        string oldInitDir = Path.Combine(directory, "old-init");
+        string oldInit = RunCli($"init {oldInitDir} --prg {fixturePath} --base 0x00010000 --notation old", out int oldInitExit);
+        Check(oldInitExit == 1 && oldInit.Contains("unknown init option '--notation'", StringComparison.Ordinal),
+            "CLI init refuses --notation old: the legacy emitter is retired (#669)",
+            oldInit);
 
         // --out on decompile writes the payload file and prints the small envelope.
         string outPath = Path.Combine(directory, "out-project.json");
@@ -2083,11 +2096,11 @@ internal static class ReverseCChecks
         aliasPrg.AddRange([0, 0, 0, 0]);
         Manifest aliasManifest = Manifest.FromPrg(PrgFile.Parse(aliasPrg.ToArray()), V2Base);
         string aliasStatements =
-            $"void f(void) @ {Hex8(V2Base + 28)} {{\n" +
+            $"void f() @ {Hex8(V2Base + 28)} {{\n" +
             "  u16 a @ d0;\n" +
-            "  d0w = a;\n" +
+            "  d0 = a;\n" +
             "  u16 b @ d0;\n" +
-            "  d0w = b;\n" +
+            "  d0 = b;\n" +
             "  rts();\n" +
             "}\n";
         RoundTripReport aliasReport = RoundTrip.Verify(new ProjectDocument(aliasManifest, string.Empty, aliasStatements, null));
@@ -2125,7 +2138,7 @@ internal static class ReverseCChecks
         string miniStart = Hex8(V2Base + 28);
         RoundTripReport literalReport = Mini(
             [0x103C, 0x0080, 0x303C, 0x1234, 0x303C, 0xFFFF, 0x4E75], [], [], string.Empty,
-            "void f(void) @ " + miniStart + " {\n  d0 = 0x80b;\n  d0w = $1234w;\n  d0w = -1w;\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  d0 = 0x80b;\n  d0 = $1234w;\n  d0 = -1w;\n  rts();\n}\n",
             out _);
         Check(literalReport.Equal,
             "typed literals: 0x80b is move.b #$80, $1234w is move.w #$1234 and -1w is move.w #$FFFF (the suffix states the width, unary minus the sign)",
@@ -2143,7 +2156,7 @@ internal static class ReverseCChecks
              0x103C, 0x0005,   // d0 = 5b   -> move.b #$05,d0 (decimal typed literal, untouched)
              0x4E75],          // rts()
             [], [], string.Empty,
-            "void f(void) @ " + miniStart + " {\n" +
+            "void f() @ " + miniStart + " {\n" +
             "  d0 = 0x6b;\n" +
             "  d0 = 0x6B;\n" +
             "  d0 = 0x1b;\n" +
@@ -2186,7 +2199,7 @@ internal static class ReverseCChecks
             [],
             $"u8 typed_bytes[2] @ {Hex8(suffixDataAddress)} = {{ 0x6b, 0x4b }};\n" +
             $"u8 plain_bytes[2] @ {Hex8(suffixDataAddress + 2)} = {{ 0x6B, 0x4B }};\n",
-            "void f(void) @ " + miniStart + " {\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  rts();\n}\n",
             out _);
         byte[] suffixData = suffixDataReport.Compiled?.Data ?? [];
         Check(suffixDataReport.Equal && suffixData.Length == 4 && suffixData[0] == 0x06 && suffixData[1] == 0x04,
@@ -2202,7 +2215,7 @@ internal static class ReverseCChecks
             [0x00, 0x01, 0x00, 0x02], [],
             "struct Exit {\n  u16 side;\n  u16 x;\n};\n" +
             $"struct Exit exits[1] @ {Hex8(exitArrayAddress)};\n",
-            "void f(void) @ " + miniStart + " {\n  d0w = exits[0].side;\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  d0 = exits[0].side;\n  rts();\n}\n",
             out _);
         Check(structArrayReport.Equal,
             "a packed struct array indexed by a constant folds into the absolute address: exits[0].side is move.w abs.l,d0",
@@ -2213,27 +2226,27 @@ internal static class ReverseCChecks
         // address expression of its own (`*(u8*)s.f`, `lea(s.f, a0)`).
         uint thingArrayAddress = V2Base + 28 + 38;
         RoundTripReport structBaseReport = Mini(
-            [0x3039, (ushort)((thingArrayAddress + 12) >> 16), (ushort)(thingArrayAddress + 12),   // d0w = things[1].c
-             0x1039, (ushort)((thingArrayAddress + 2) >> 16), (ushort)(thingArrayAddress + 2),      // d0w = *(u8*)things[0].b
+            [0x3039, (ushort)((thingArrayAddress + 12) >> 16), (ushort)(thingArrayAddress + 12),   // d0 = things[1].c
+             0x1039, (ushort)((thingArrayAddress + 2) >> 16), (ushort)(thingArrayAddress + 2),      // d0 = *(u8*)things[0].b
              0x41F9, (ushort)((thingArrayAddress + 8) >> 16), (ushort)(thingArrayAddress + 8),      // lea(things[1].a, a0)
-             0x3028, 0x0002,                                                                        // d0w = p->b
-             0x3010,                                                                                // d0w = p->a
-             0x3028, 0x0000,                                                                        // d0w = *(u16*)(p + 0)
-             0x1028, 0x0004,                                                                        // d0w = *(u8*)p->c
+             0x3028, 0x0002,                                                                        // d0 = p->b
+             0x3010,                                                                                // d0 = p->a
+             0x3028, 0x0000,                                                                        // d0 = *(u16*)(p + 0)
+             0x1028, 0x0004,                                                                        // d0 = *(u8*)p->c
              0x41E8, 0x0002,                                                                        // lea(p->b, a0)
              0x4E75],                                                                               // rts()
             new byte[16], [],
             "struct Thing {\n  u16 a;\n  u16 b;\n  u16 c;\n  u16 d;\n};\n" +
             $"struct Thing things[2] @ {Hex8(thingArrayAddress)};\n",
-            "void f(void) @ " + miniStart + " {\n" +
+            "void f() @ " + miniStart + " {\n" +
             "  struct Thing* p @ a0;\n" +
-            "  d0w = things[1].c;\n" +
-            "  d0b = *(u8*)things[0].b;\n" +
+            "  d0 = things[1].c;\n" +
+            "  d0 = *(u8*)things[0].b;\n" +
             "  lea(things[1].a, a0);\n" +
-            "  d0w = p->b;\n" +
-            "  d0w = p->a;\n" +
-            "  d0w = *(u16*)(p + 0);\n" +
-            "  d0b = *(u8*)p->c;\n" +
+            "  d0 = p->b;\n" +
+            "  d0 = p->a;\n" +
+            "  d0 = *(u16*)(p + 0);\n" +
+            "  d0 = *(u8*)p->c;\n" +
             "  lea(p->b, a0);\n" +
             "  rts();\n" +
             "}\n",
@@ -2249,24 +2262,24 @@ internal static class ReverseCChecks
         uint fieldOffsetArrayAddress = V2Base + 28 + 34;
         uint fieldOffsetBytesAddress = fieldOffsetArrayAddress + 16;
         RoundTripReport fieldOffsetReport = Mini(
-            [0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0b = *(u8*)(things[1].b + 1)
-             0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0b = *(u8*)(things[1].c - 1)
-             0x13C0, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // *(u8*)(things[1].b + 1) = d0b
-             0x1028, 0x0003,                                                                                 // d0b = *(u8*)(p->b + 1)
-             0x1140, 0x0003,                                                                                 // *(u8*)(p->b + 1) = d0b
-             0x1039, (ushort)((fieldOffsetBytesAddress + 2) >> 16), (ushort)(fieldOffsetBytesAddress + 2),   // d0b = *(u8*)(bytes[1] + 1)
+            [0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0 = *(u8*)(things[1].b + 1)
+             0x1039, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // d0 = *(u8*)(things[1].c - 1)
+             0x13C0, (ushort)((fieldOffsetArrayAddress + 11) >> 16), (ushort)(fieldOffsetArrayAddress + 11),  // *(u8*)(things[1].b + 1) = d0
+             0x1028, 0x0003,                                                                                 // d0 = *(u8*)(p->b + 1)
+             0x1140, 0x0003,                                                                                 // *(u8*)(p->b + 1) = d0
+             0x1039, (ushort)((fieldOffsetBytesAddress + 2) >> 16), (ushort)(fieldOffsetBytesAddress + 2),   // d0 = *(u8*)(bytes[1] + 1)
              0x4E75],                                                                                        // rts()
             new byte[20], [],
             "struct Thing {\n  u16 a;\n  u16 b;\n  u16 c;\n  u16 d;\n};\n" +
             $"struct Thing things[2] @ {Hex8(fieldOffsetArrayAddress)};\n" +
             $"u8 bytes[4] @ {Hex8(fieldOffsetBytesAddress)};\n",
             "void f(struct Thing* p @ a0) @ " + miniStart + " {\n" +
-            "  d0b = *(u8*)(things[1].b + 1);\n" +
-            "  d0b = *(u8*)(things[1].c - 1);\n" +
-            "  *(u8*)(things[1].b + 1) = d0b;\n" +
-            "  d0b = *(u8*)(p->b + 1);\n" +
-            "  *(u8*)(p->b + 1) = d0b;\n" +
-            "  d0b = *(u8*)(bytes[1] + 1);\n" +
+            "  d0 = *(u8*)(things[1].b + 1);\n" +
+            "  d0 = *(u8*)(things[1].c - 1);\n" +
+            "  *(u8*)(things[1].b + 1) = d0;\n" +
+            "  d0 = *(u8*)(p->b + 1);\n" +
+            "  *(u8*)(p->b + 1) = d0;\n" +
+            "  d0 = *(u8*)(bytes[1] + 1);\n" +
             "  rts();\n" +
             "}\n",
             out _);
@@ -2290,7 +2303,7 @@ internal static class ReverseCChecks
             "struct Tile {\n  u8 row[4];\n  u8 pad[4];\n};\n" +
             $"u32 map_tiles_ptr @ {Hex8(objectCellAddress)};\n" +
             $"struct Tile tiles_level_a[2] @ {Hex8(objectTilesAddress)};\n",
-            "void f(void) @ " + miniStart + " {\n  map_tiles_ptr = tiles_level_a;\n  map_tiles_ptr = (u32)tiles_level_a;\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  map_tiles_ptr = tiles_level_a;\n  map_tiles_ptr = (u32)tiles_level_a;\n  rts();\n}\n",
             out _);
         Check(objectAddressReport.Equal,
             "a declared object's address is a value (#612): map_tiles_ptr = tiles_level_a (and the (u32) cast) lower to move.l #$imm,$abs.l (23FC + imm.l + abs.l), stored absolute with no relocation slot",
@@ -2312,7 +2325,7 @@ internal static class ReverseCChecks
             new byte[] { 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0, 9, 0, 10, 0 }, [],
             "struct Entity {\n  u16 type;\n  u16 x;\n};\n" +
             $"struct Entity entity_array[5] @ {Hex8(boundArrayAddress)};\n",
-            "void f(void) @ " + miniStart + " {\n" +
+            "void f() @ " + miniStart + " {\n" +
             "  lea(entity_array[3], a1);\n" +
             "  sr = a1 >= entity_array[3].type;\n" +
             "  sr = a1 == entity_array[4];\n" +
@@ -2337,7 +2350,7 @@ internal static class ReverseCChecks
 
         RoundTripReport indexRegisterReport = Mini(
             [0x1030, 0x1000, 0x4E75], [], [], string.Empty,
-            "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0b = p[i];\n  rts();\n}\n",
+            "void f(u8* p @ a0, u16 i @ d1) @ " + miniStart + " {\n  d0 = p[i];\n  rts();\n}\n",
             out _);
         Check(indexRegisterReport.Equal,
             "a byte pointer indexed by a declared word register is the indexed mode (d8,An,Xn): p[i] is move.b (a0,d1.w),d0b",
@@ -2347,7 +2360,7 @@ internal static class ReverseCChecks
         RoundTripReport spelledUntilReport = Mini(
             [0x4E75], [0x00, 0x01, 0x00, 0x02, 0xFF, 0xFF], [],
             $"u16 word_list[until 0xFFFFw] @ {Hex8(untilDataAddress)} = {{ 1, 2, 0xFFFF }};\n",
-            "void f(void) @ " + miniStart + " {\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  rts();\n}\n",
             out _);
         Check(spelledUntilReport.Equal && spelledUntilReport.Compiled is { } spelledCompiled &&
               spelledCompiled.DataRegions.Any(region => region.Name == "word_list" && region.Length == 6),
@@ -2358,7 +2371,7 @@ internal static class ReverseCChecks
         RoundTripReport signedShiftReport = Mini(
             [0xE0F9, (ushort)(shiftAddress >> 16), (ushort)shiftAddress, 0x4E75], [0x00, 0x01], [],
             $"s16 player_x @ {Hex8(shiftAddress)};\n",
-            "void f(void) @ " + miniStart + " {\n  player_x >>= 1;\n  rts();\n}\n",
+            "void f() @ " + miniStart + " {\n  player_x >>= 1;\n  rts();\n}\n",
             out _);
         Check(signedShiftReport.Equal,
             "a declared s16 at memory shifted by 1 is the signed memory shift: player_x >>= 1 is asr.w abs.l",
@@ -2370,8 +2383,8 @@ internal static class ReverseCChecks
             "void f(u32 addr @ sp + 4) @ " + miniStart + " {\n" +
             "  u8 addr_b1 @ sp + 5;\n" +
             "  u8 addr_b3 @ sp + 7;\n" +
-            "  d0b = addr_b1;\n" +
-            "  d1b = addr_b3;\n" +
+            "  d0 = addr_b1;\n" +
+            "  d1 = addr_b3;\n" +
             "  rts();\n" +
             "}\n",
             out _);
@@ -2384,7 +2397,7 @@ internal static class ReverseCChecks
             string.Empty,
             "void f(u8 b @ sp + 4) @ " + miniStart + " {\n" +
             "  u8 b_b1 @ sp + 5;\n" +
-            "  d0b = b_b1;\n" +
+            "  d0 = b_b1;\n" +
             "  rts();\n" +
             "}\n",
             out _);
@@ -2396,36 +2409,36 @@ internal static class ReverseCChecks
         string errorBase = Hex8(V2Base + 28);
         var refusals = new (string Declarations, string Statements, string Fragment, string? Kind)[]
         {
-            ("u16 player_x @ " + errorBase + ";\n",
-             "void f(void) @ " + errorBase + " {\n  d0l = player_x;\n  rts();\n}\n",
-             "width mismatch: 'player_x' is 2 bytes (u16), 'd0' is written long (d0l); write 'd0w = player_x' or cast the lvalue",
+            (string.Empty,
+             "void f() @ " + errorBase + " {\n  u16 player_x @ d0;\n  sr = d0l == player_x;\n  rts();\n}\n",
+             "width mismatch: 'player_x' is 2 bytes (u16), 'd0' is written long (d0l)",
              "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
              "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->foo = d0w;\n  rts();\n}\n",
              "field 'foo' is not in 'struct Entity'", "compile"),
             ("u16 index @ " + errorBase + ";\n",
-             "void f(void) @ " + errorBase + " {\n  sr = 3 < index;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  sr = 3 < index;\n  rts();\n}\n",
              "compare a constant on the right: write 'index > 3', not '3 < index'", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  if (sr.zz) goto done;\ndone:\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  if (sr.zz) goto done;\ndone:\n  rts();\n}\n",
              "unknown condition 'sr.zz'", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  if (sr.x) goto done;\ndone:\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  if (sr.x) goto done;\ndone:\n  rts();\n}\n",
              "'sr.x' has no branch condition", "compile"),
             (string.Empty,
              "void f(u16 a @ d0, u16 b @ d0) @ " + errorBase + " {\n  rts();\n}\n",
              "two bindings of one location", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  u16 a @ d0;\n  d0w = a;\n  u16 b @ d0;\n  d0w = a;\n  rts();\n}\n",
-             "'a' is not a register, a constant or a non-constant expression", "compile"),
+             "void f() @ " + errorBase + " {\n  u16 a @ d0;\n  d0 = a;\n  u16 b @ d0;\n  d0 = a;\n  rts();\n}\n",
+             "'d0' has no width: declare it or write d0w", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  u16 bad @ a0;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  u16 bad @ a0;\n  rts();\n}\n",
              "an address register holds an address; declare a pointer or u32", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  enter_frame(a6, -4);\n  u16 big_local @ a6 - 6;\n  leave_frame(a6);\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  enter_frame(a6, -4);\n  u16 big_local @ a6 - 6;\n  leave_frame(a6);\n  rts();\n}\n",
              "is outside the frame", "compile"),
             (string.Empty,
-             "void f(void) uses(nope) @ " + errorBase + " {\n  rts();\n}\n",
+             "void f() uses(nope) @ " + errorBase + " {\n  rts();\n}\n",
              "uses names unknown symbol 'nope'", "compile"),
             (string.Empty,
              "void f(out bool inside @ sr.q) @ " + errorBase + " {\n  rts();\n}\n",
@@ -2434,7 +2447,7 @@ internal static class ReverseCChecks
              "void f(out bool inside @ c) @ " + errorBase + " {\n  rts();\n}\n",
              "'c' is a bare flag letter; a flag placement is written '@ sr.c'", "parse"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  d0w = x;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  *(u8*)a0 = x;\n  rts();\n}\n",
              "'x' is a flag, not an operand", "compile"),
             (string.Empty,
              "void f(u32 addr @ sp + 4) @ " + errorBase + " {\n  u8 addr_b1 @ sp + 6;\n  rts();\n}\n",
@@ -2446,46 +2459,46 @@ internal static class ReverseCChecks
              "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  e->x = d0l;\n  rts();\n}\n",
              "width mismatch: field 'x' of 'struct Entity' is 2 bytes, the statement is long", "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
-             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0w = *(u16*)(e + 0x50);\n  rts();\n}\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0 = *(u16*)(e + 0x50);\n  rts();\n}\n",
              "offset +0x50 of 'struct Entity' is outside the struct (4 bytes)", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  d0 = 0x1FFb;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  d0 = 0x1FFb;\n  rts();\n}\n",
              "0x1FFb does not fit 8 bits", "parse"),
             (string.Empty,
-             "void f(u16* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0w = p[i];\n  rts();\n}\n",
+             "void f(u16* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0 = p[i];\n  rts();\n}\n",
              "the 68000 has no scaled index; write *(u16*)(p + byte_index)", "compile"),
             ("struct Exit {\n  u16 side;\n  u16 x;\n};\nstruct SubScreen {\n  Exit* exits;\n};\n",
-             "void f(struct SubScreen* e @ a0) @ " + errorBase + " {\n  d0w = e->exits[0].side;\n  rts();\n}\n",
+             "void f(struct SubScreen* e @ a0) @ " + errorBase + " {\n  d0 = e->exits[0].side;\n  rts();\n}\n",
              "chained pointer access is two instructions", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  d0w = sr.eq;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  d0w = sr.eq;\n  rts();\n}\n",
              "scc's target is a byte", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  d0 = d1;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  d0 = d1;\n  rts();\n}\n",
              "'d0' has no width: declare it or write d0w", "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
-             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + 40000);\n  rts();\n}\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0 = *(u8*)(e->y + 40000);\n  rts();\n}\n",
              "the displacement 40002 is outside -32768..32767", "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
-             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + a0 + 1);\n  rts();\n}\n",
+             "void f(struct Entity* e @ a0) @ " + errorBase + " {\n  d0 = *(u8*)(e->y + a0 + 1);\n  rts();\n}\n",
              "a field or element address term takes only a constant displacement (no base register, index or pc)", "compile"),
             ("struct Entity {\n  u16 x;\n  u16 y;\n};\n",
-             "void f(struct Entity* e @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0b = *(u8*)(e->y + i + 1);\n  rts();\n}\n",
+             "void f(struct Entity* e @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0 = *(u8*)(e->y + i + 1);\n  rts();\n}\n",
              "a field or element address term takes only a constant displacement (no base register, index or pc)", "compile"),
             ("struct Buf {\n  u8 data[4];\n};\n",
-             "void f(struct Buf* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0b = *(u8*)(p->data[i] + 200);\n  rts();\n}\n",
+             "void f(struct Buf* p @ a0, u16 i @ d1) @ " + errorBase + " {\n  d0 = *(u8*)(p->data[i] + 200);\n  rts();\n}\n",
              "the indexed displacement 200 is outside -128..127", "compile"),
             (string.Empty,
-             "void f(void) @ " + errorBase + " {\n  d0b = *(u8*)(d0w.y + 1);\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  d0 = *(u8*)(d0w.y + 1);\n  rts();\n}\n",
              "a field access needs a struct, found 'u16'", "compile"),
             ("u32 map_tiles_ptr @ " + errorBase + ";\n",
-             "void f(void) @ " + errorBase + " {\n  u8 buf[2] @ a6 + 8;\n  map_tiles_ptr = buf;\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  u8 buf[2] @ a6 + 8;\n  map_tiles_ptr = buf;\n  rts();\n}\n",
              "'buf' has no address value: it lives at a6 + 8, not at an absolute address", "compile"),
             ("u32 map_tiles_ptr @ " + errorBase + ";\n",
              "void f(u8* screen_row @ a1) @ " + errorBase + " {\n  lea(screen_row + 0x500, map_tiles_ptr);\n  rts();\n}\n",
              "lea needs an address register (a0..a6 or sp)", "compile"),
             ("struct Empty {\n};\nstruct Empty e @ " + errorBase + ";\n",
-             "void f(void) @ " + errorBase + " {\n  rts();\n}\n",
+             "void f() @ " + errorBase + " {\n  rts();\n}\n",
              "struct 'Empty' has no fields", "parse")
         };
         var refusalFailures = new List<string>();
@@ -2517,7 +2530,7 @@ internal static class ReverseCChecks
             "u8 a_view[4] @ " + errorBase + ";\n" +
             "u8 b_view[4] @ " + Hex8(V2Base + 28 + 2) + ";\n";
         CompileResult overlap = Compiler.Compile(new ProjectDocument(imageManifest, overlapDeclarations,
-            "void f(void) @ " + Hex8(V2Base + 28 + 24) + " {\n  rts();\n}\n", null));
+            "void f() @ " + Hex8(V2Base + 28 + 24) + " {\n  rts();\n}\n", null));
         Check(!overlap.Ok && overlap.Error is { } overlapError &&
               overlapError.Message.Contains("overlaps", StringComparison.Ordinal) &&
               overlapError.Message.Contains("a_view", StringComparison.Ordinal) &&
@@ -2528,7 +2541,7 @@ internal static class ReverseCChecks
 
         CompileResult gap = Compiler.Compile(new ProjectDocument(imageManifest,
             "u8 a_view[2] @ " + errorBase + ";\n",
-            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+            "void f() @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
         Check(!gap.Ok && gap.Error is { } gapError &&
               gapError.Message.Contains("no statement or data declaration covers address " + Hex8(V2Base + 28 + 2), StringComparison.Ordinal),
             "an uncovered byte is the existing gap error naming its address",
@@ -2536,7 +2549,7 @@ internal static class ReverseCChecks
 
         CompileResult untilMissing = Compiler.Compile(new ProjectDocument(imageManifest,
             "u8 level_name[until 0xFFb] @ " + errorBase + ";\n",
-            "void f(void) @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
+            "void f() @ " + Hex8(V2Base + 28 + 4) + " {\n  rts();\n}\n", null));
         Check(!untilMissing.Ok && untilMissing.Error is { } untilError &&
               untilError.Message.Contains("the terminator 0xFFb is not in the data at " + errorBase, StringComparison.Ordinal),
             "a [until S] with no terminator before the image end names the address and the terminator",
@@ -2821,16 +2834,16 @@ internal static class ReverseCChecks
             "struct Actor {\n  u16 x;\n  u16 y;\n};\n" +
             "u8 actor_bytes[8] @ " + Hex8(structDataAddress) + ";\n";
         string structStatements =
-            "void f(void) @ " + miniStart + " {\n" +
-            "  d0w = *(u16*)actor_bytes;\n" +
-            "  *(u16*)actor_bytes = d1w;\n" +
+            "void f() @ " + miniStart + " {\n" +
+            "  d0 = *(u16*)actor_bytes;\n" +
+            "  *(u16*)actor_bytes = d1;\n" +
             "  rts();\n}\n";
         var structDoc = new ProjectDocument(structManifest, structDeclarations, structStatements, null);
         Check(RoundTrip.Verify(structDoc).Equal, "the struct-retype fixture round-trips before the retype", Mismatch(RoundTrip.Verify(structDoc)));
         RetypeOutcome actorRetype = RenamePass.Retype(structDoc, structDataAddress, "player", null, "Actor", 1, 0, 0);
         Check(actorRetype.Kind == "struct" && actorRetype.Extent == 4 &&
-              actorRetype.Project.Statements.Contains("d0w = player.x;", StringComparison.Ordinal) &&
-              actorRetype.Project.Statements.Contains("player.x = d1w;", StringComparison.Ordinal) &&
+              actorRetype.Project.Statements.Contains("d0 = player.x;", StringComparison.Ordinal) &&
+              actorRetype.Project.Statements.Contains("player.x = d1;", StringComparison.Ordinal) &&
               RoundTrip.Verify(actorRetype.Project).Equal,
             "retype bytes to struct Actor player rewrites the casts at its field offsets: *(u16*)actor_bytes -> player.x, equal",
             actorRetype.Project.Statements);
@@ -3020,7 +3033,7 @@ internal static class ReverseCChecks
         string spStatements =
             "u16 f_sp(u16 arg_04 @ sp + 4, out u16 arg_08 @ sp + 8) @ 0x0001001C {\n" +
             "  push(d3l);\n" +
-            "  d0w = arg_04;\n" +
+            "  d0 = arg_04;\n" +
             "  arg_08 = d0w;\n" +
             "  pop(d3l);\n" +
             "  rts();\n" +
@@ -3034,7 +3047,7 @@ internal static class ReverseCChecks
         var spRefusals = new (string Statements, string Fragment)[]
         {
             ("void f_bad(u16 bad @ sp + 2) @ 0x0001001C {\n  rts();\n}\n", "overlaps the return address frame"),
-            ("void f_unk(u16 arg_04 @ sp + 4) @ 0x0001001C {\n  enter_frame(a6, -4);\n  leave_frame(a6);\n  d0w = arg_04;\n  rts();\n}\n", "not known at this line")
+            ("void f_unk(u16 arg_04 @ sp + 4) @ 0x0001001C {\n  enter_frame(a6, -4);\n  leave_frame(a6);\n  d0 = arg_04;\n  rts();\n}\n", "not known at this line")
         };
         var spRefusalErrors = new List<string>();
         var spEmpty = new Manifest(Base, Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
@@ -3254,6 +3267,84 @@ internal static class ReverseCChecks
         Check(worked,
             "the EmuTOS worked example: meminit_cont's long-only d1 is named (u32 reg_d1 @ d1; a0 += reg_d1;) while its moveq+word d0 stays raw (d0 = 0;)",
             shippedStatements.Length == 0 ? "shipped project missing" : "meminit_cont @ 0x00E00226");
+    }
+
+    // =========================================================================================
+    // 15. the contraction (#669) — the old spellings refused with named errors
+    // =========================================================================================
+
+    static void ContractionSection()
+    {
+        Console.WriteLine("15. the contraction (#669) — the old spellings refused with named errors at their line");
+
+        const uint contractionBase = 0x00020000;
+        string address = "0x" + (contractionBase + 28).ToString("X8", CultureInfo.InvariantCulture);
+        var zeroText = new Manifest(contractionBase, contractionBase + 28, 0, 0, 0, 0, 0, 0, 0,
+            ImmutableArray<uint>.Empty, Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
+        var refusals = new (string Body, string Fragment, string? Kind)[]
+        {
+            ("void f(void) @ " + address + " {\n  rts();\n}\n",
+                "(void) parameter list is the old notation (#669)", "parse"),
+            ("void f() @ " + address + " {\n  d0l = 1;\n  rts();\n}\n",
+                "old spelling 'd0l = …' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  d0b += d1b;\n  rts();\n}\n",
+                "old spelling 'd0b += …' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  *(u16*)a0 = d0w;\n  rts();\n}\n",
+                "old spelling 'd0w' as the source of a raw cast lvalue (#669)", "compile"),
+            ("void f() @ " + address + " {\n  *(u16*)a0 = 5;\n  rts();\n}\n",
+                "old spelling: a raw cast lvalue takes a typed literal (#669)", "compile"),
+            ("void f() @ " + address + " {\n  a0 = a1;\n  rts();\n}\n",
+                "movea_l(a1, a0)", "compile"),
+            ("void f() @ " + address + " {\n  a0 += a1;\n  rts();\n}\n",
+                "adda_l(a1, a0)", "compile"),
+            ("void f() @ " + address + " {\n  a1 -= a0;\n  rts();\n}\n",
+                "suba_l(a0, a1)", "compile"),
+            ("void f() @ " + address + " {\n  d0w += a0;\n  rts();\n}\n",
+                "the v2 spelling for an address-register source is the add_w/add_l intrinsic", "compile"),
+            ("void f() @ " + address + " {\n  link(a6, -4);\n  unlk(a6);\n  rts();\n}\n",
+                "enter_frame(An, disp)", "compile"),
+            ("void f() @ " + address + " {\n  unlk(a6);\n  rts();\n}\n",
+                "leave_frame(An)", "compile"),
+            ("void f() @ " + address + " {\n  cmpi_w(5, d0w);\n  rts();\n}\n",
+                "old spelling 'cmpi_w' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  tst_w(d0w);\n  rts();\n}\n",
+                "old spelling 'tst_w' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  cmp_w(d0w, d1w);\n  rts();\n}\n",
+                "old spelling 'cmp_w' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  cmpa_l(a0, a1);\n  rts();\n}\n",
+                "old spelling 'cmpa_l' (#669)", "compile"),
+            ("void f() @ " + address + " {\n  done:\n  bra_s(done);\n  rts();\n}\n",
+                "old spelling 'bra_s' (#669): the v2 notation writes goto.s target", "compile"),
+            ("void f() @ " + address + " {\n  done:\n  bge_s(done);\n  rts();\n}\n",
+                "old spelling 'bge_s' (#669): the v2 notation writes if (sr.ge) goto.s target", "compile"),
+            ("void f() @ " + address + " {\n  done:\n  dbf(d0w, done);\n  rts();\n}\n",
+                "old spelling 'dbf' (#669): the v2 notation writes dbranch(d0w, sr.f, target)", "compile"),
+            ("void f() @ " + address + " {\n  seq(d0b);\n  rts();\n}\n",
+                "old spelling 'seq' (#669): the v2 notation writes target = sr.eq", "compile")
+        };
+        var failures = new List<string>();
+        foreach ((string body, string fragment, string? kind) in refusals)
+        {
+            CompileResult compiled = Compiler.Compile(new ProjectDocument(zeroText, string.Empty, body, null));
+            if (compiled.Ok || compiled.Error is not { } error ||
+                error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0 ||
+                (kind is not null && error.Kind != kind))
+            {
+                failures.Add(fragment + " -> " + (compiled.Error?.Locate() ?? "compiled ok"));
+            }
+        }
+
+        Check(failures.Count == 0,
+            "the contraction refuses the old spellings with named errors at their line: the (void) head, the alias targets, the raw-cast untyped/alias moves, the address-register moves/adds, link/unlk, cmpi/tst/cmp, cmpa_l, bra/bcc-s, dbcc and scc",
+            string.Join(" | ", failures));
+
+        CompileResult externAttempt = Compiler.Compile(new ProjectDocument(zeroText,
+            "extern u8 overlay[2] @ " + address + ";\n",
+            "void f() @ " + address + " {\n  rts();\n}\n", null));
+        Check(!externAttempt.Ok && externAttempt.Error is { } externError &&
+              externError.Message.Contains("old spelling 'extern' (#669)", StringComparison.Ordinal),
+            "the contraction refuses an extern overlay with a named error (#669)",
+            externAttempt.Error?.Locate() ?? "compiled ok");
     }
 
     static string RunCli(string arguments, out int exitCode)

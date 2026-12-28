@@ -8,16 +8,6 @@ using TheST.Machine.Cpu;
 
 namespace TheST.Emulator.Analysis.ReverseC;
 
-/// <summary>Which notation the decompiler writes: the ruled v2 text (§5.5) or the legacy one the shipped EmuTOS artifact uses until #554.</summary>
-public enum Notation
-{
-    /// <summary>v2 — typed placed declarations, v2 statements, named labels (design §5.5).</summary>
-    V2,
-
-    /// <summary>The legacy notation (`void f(void)`, `L_` labels, `d_` blobs, tier-1/2/3 old spellings).</summary>
-    Old
-}
-
 public static partial class Decompiler
 {
     // =========================================================================================

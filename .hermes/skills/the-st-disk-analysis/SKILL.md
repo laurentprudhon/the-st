@@ -16,8 +16,8 @@ This is the offline process of `design/analysis-toolchain.md` §7.4: a disk imag
 decompiled C project that compiles back to the original bytes. You drive the-st's `analysis-cli`
 (on `PATH`, or named by `ANALYSIS_CLI`) and you may search the web for what the software was.
 
-The notation is **v2 since #554/#555** (`decompile`/`init` emit it by default; `compile` takes it;
-`--notation old` only reads a legacy project). The body of Rick Dangerous (`the-st-software`
+The notation is **v2** (`decompile`/`init` emit it and `compile` takes it; the legacy emitter and
+`--notation old` were deleted by the #669 contraction). The body of Rick Dangerous (`the-st-software`
 `revivals/rick-dangerous/`) is a v2 project with typed structs (#556) and the N1–N4 naming
 passes (#557–#560) behind it. For the whole "revive a game from the owner's disk image"
 campaign — the guide, the rebuild, the sound — load `the-st-game-revival`; for a naming pass at
@@ -53,7 +53,7 @@ words. Read it as a compiler error. Never edit the machine-code bytes to make it
 3. **The program** — `analysis-cli prg <file>` (header, segments, fixups, DRI symbols, verdict:
    packed or not), `depack <packed> --out <file>` (the tree's own depackers, #479), `disasm <prg>
    [--base <addr>] [--text]`, `cfg <prg>`, `decompile <prg|rom> [--base <addr>] [--symbols <sym>]
-   [--src <src>] [--no-sugars] [--notation old|v2]`.
+   [--src <src>] [--no-sugars]`.
 4. **Names and types** — propose `address → name + kind + evidence`, never a name without the
    body fact (`references/naming-with-evidence.md`). The session store: `session <image> --store
    <dir>` (show/resolve through the derived rows), `session --store <dir> --lint` (evidence check;

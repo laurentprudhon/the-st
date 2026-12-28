@@ -520,10 +520,10 @@ levels/exits/collision/scroll, N3 #559 the cast, N4 #560 the player/score/lives/
 body is now 132 functions, 4 563 statements, its 678-name store, all four `./verify` equal, no
 `field_` placeholder.
 
-- **The migration order**: `decompile --notation v2` (the default since #555), `compile --verify`
-  on the project, then `rename`/`retype` in slices; a legacy project (`--notation old`) is read,
-  never extended. The full v2 syntax is `the-st-disk-analysis/references/reversible-c.md` and
-  `design/analysis-toolchain.md` §5.5.
+- **The migration order**: `decompile` (v2 only; the legacy emitter and `--notation old` were
+  deleted by the #669 contraction), `compile --verify` on the project, then `rename`/`retype` in
+  slices; every shipped project is v2. The full v2 syntax is
+  `the-st-disk-analysis/references/reversible-c.md` and `design/analysis-toolchain.md` §5.5.
 - **A naming pass** is `the-st-analysis-toolchain/references/naming-passes.md` — read it before a
   pass: the function set, the name table with its evidence, the CLI driver log, the scratch probe
   (`scripts/apply-v2-edits.py`), the store rows corrected in place, the guide sweep and the drift

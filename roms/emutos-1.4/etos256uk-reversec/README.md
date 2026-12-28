@@ -163,9 +163,9 @@ from the ROM and its `.sym`/`.src` (`analysis-cli` built, python3): rebuilds are
 (`git diff --exit-code`). `scripts/derive-emutos-source.py` regenerates `EmutosSourceNames.cs`
 (the parameter table, the seven source-derived enums, the low-memory sysvar and Line-A tables, the
 function rename and the constant rewrites) from the tracked EmuTOS source tree and `.sym`/`.src`; the generated file is committed
-and `check-machine-vocabulary` grades it against the source tree. The decompile runs on the default v2 emitter (`decompile` since #553); the
-`--notation old` emitter stays in the CLI for the acceptance window (`design/analysis-toolchain.md`
-§5.5.13; both shipped projects are v2 since #555), not for this artifact. `README.md`, `verify` and
+and `check-machine-vocabulary` grades it against the source tree. The decompile runs on the v2 emitter (`decompile` since #553); the
+legacy emitter and `--notation old` were deleted by the #669 contraction (`design/analysis-toolchain.md`
+§5.5.13). `README.md`, `verify` and
 `guide/` (the 22 SVG diagrams in `guide/schemas/` included) are documentation and the gate, not generated.
 `scripts/check-emutos-continuations.py` is the continuation witness over `project.json`: it prints
 the 143 `<owner>_cont` heads with the branch sites that prove their owner and the 2 shared `run_`
