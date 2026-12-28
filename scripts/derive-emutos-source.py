@@ -603,6 +603,100 @@ STATIC_C_FUNCTIONS = [
     (0x00E30FEA, 'desk/deskfun.c', 'remove_one_level'),  # slots 4:4, calls filename_start,strcpy
     (0x00E32478, 'desk/deskinf.c', 'scroll_conf_funkeys'),  # slots 4:4;8:4;12:2, calls inf_sset, textpos 0xE77A, maxpos 0xE778
 
+    # #690 ruling (owner, accepted): the 16 object-scoped candidates #623 had left on translation-unit
+    # scope alone — a candidate unique inside its object's .c source at the evidence depth (slots,
+    # called names through macros/inlines, data symbols, strings) is enough evidence, even when
+    # another translation unit has a same-signature function. Each row names the head whose body
+    # agrees with the source function.
+    (0x00E05916, 'bios/floppy.c', 'fdc_start_dma_write'),  # slots 4:2, control 0x90 then 0x190, data=count, cookie_mch MCH_FALCON modectl loop
+    (0x00E07144, 'bios/ide.c', 'ata_request_sense'),  # slots 4:2 (source 4:2;6:2;8:4, two unused), calls bzero, memcpy
+    (0x00E0F0B4, 'bdos/fsbuf.c', 'create_chain'),  # slots 4:4;8:4, calls bzero
+    (0x00E13064, 'bdos/umem.c', 'find_mpb'),  # slots 4:4, data has_alt_ram, pmd/pmdalt
+    (0x00E16D8C, 'vdi/vdi_control.c', 'build_vwk_chain'),  # data phys_work, vwk_ptr loop
+    (0x00E1B600, 'vdi/vdi_raster.c', 'hwblit_raster'),  # slots 4:4, calls flush_data_cache, invalidate_data_cache, tas/nop
+    (0x00E1BDA6, 'vdi/vdi_text.c', 'setup_width_height'),  # slots 4:4, data PTSOUT, flip_y
+    (0x00E1C41A, 'vdi/vdi_text.c', 'make_header'),  # slots 4:4, calls memcpy
+    (0x00E20D6C, 'aes/gemfslib.c', 'path_changed'),  # slots 4:4, calls strncmp, data rs_trees
+    (0x00E20DD0, 'aes/gemfslib.c', 'select_drive'),  # slots 4:4;8:2;10:2, calls ob_draw
+    (0x00E218F4, 'aes/gemgraf.c', 'gsx_xline'),  # calls gsx_1code, v_pline, data ptsin
+    (0x00E228CE, 'aes/gemgrlib.c', 'gr_setup'),  # calls gsx_attr, gsx_sclip, data gl_rscreen
+    (0x00E248F4, 'aes/gemmnlib.c', 'menu_fixup'),  # calls ob_add, data gl_dafirst, gl_hchar, gl_mntree
+    (0x00E30B44, 'desk/deskfpd.c', 'fl_free'),  # slots 4:4, calls dos_free
+    (0x00E30F8A, 'desk/deskfun.c', 'build_selected_path'),  # slots 4:4;8:4, calls add_fname, strcpy
+    (0x00E34FF2, 'desk/desksupp.c', 'get_key'),  # data MOUSE_BT, calls Bconin, Supexec, stop_until_interrupt
+    # #690 residue pass, third sitting: the matcher residue worked body by body. Each row is the
+    # source function whose stack slots, called names, data symbols and instruction shape agree
+    # with the head read whole; the twins (one candidate matching two heads at signature depth)
+    # were resolved by the body itself, and a constant-propagation clone by what its body computes.
+    (0x00E04F3C, 'bios/dmasound.c', 'write_microwire'),  # slots 4:2, writes (data<<1)|1 to 0xFF8922, loops until the read-back is 0
+    (0x00E06A4E, 'bios/ide.c', 'ide_device_type'),  # slots 4:2, ifnum dev/2 + dev&1, has_ide bit, ifinfo[ifnum].dev[dev].type in the ATA/ATAPI range
+    (0x00E06AAC, 'bios/ide.c', 'wait_for_not_BSY'),  # slots 4:4;8:4, hz_200 timeout, delay400ns 0x32F4 loop, alt status bit 7 (BSY) alone
+    (0x00E06B82, 'bios/ide.c', 'ide_put_data'),  # slots 4:4;8:4;12:4;16:2, reads the buffer a0 and writes the interface a1 (16-byte swapped blocks, then words)
+    (0x00E06C7E, 'bios/ide.c', 'get_disk_size'),  # slots 4:2, units[(dev+18)] stride 18 base 0x2F58, valid and size
+    (0x00E06D82, 'bios/ide.c', 'wait_for_not_BSY_not_DRQ'),  # slots 4:4 (SHORT_TIMEOUT folded), alt status & 0x88
+    (0x00E06DB8, 'bios/ide.c', 'set_cylinder'),  # slots 4:4;8:2, cylinder_high (interface+0x15) = hi byte, cylinder_low (0x11) = lo byte
+    (0x00E06F1C, 'bios/ide.c', 'ide_select_device'),  # slots 4:4;8:2, wait_for_not_BSY_not_DRQ twice, head (0x19) = IDE_DEVICE(dev)
+    (0x00E06FCA, 'bios/ide.c', 'ide_read'),  # slots 4:1;6:2;8:2;10:4;14:2;16:4;20:2, selects the device, cmd 0x20 READ SECTOR, MULTIPLE_MODE / LBA48 branches
+    (0x00E08CC2, 'bios/initinfo.c', 'set_margin'),  # calls cprintf, print_spaces, left_margin 0x3580
+    (0x00E08D2A, 'bios/initinfo.c', 'pair_start'),  # slots 4:4, set_margin, n = cprintf(left)+2, loop to INFO_LENGTH/2, cprintf ESC b !
+    (0x00E08D78, 'bios/initinfo.c', 'pair_end'),  # cprintf ESC b / space crlf
+    (0x00E08D8E, 'bios/initinfo.c', 'set_line'),  # set_margin, 0x28 (INFO_LENGTH) x cprintf single underscore, cprintf crlf crlf
+    (0x00E0E100, 'bdos/bdosmain.c', 'xgetver'),  # returns GEMDOS_VERSION 0x2000
+    (0x00E0E10C, 'bdos/bdosmain.c', 'freetree'),  # slots 4:4, recurses d_left/d_right, xmfreblk d_ofd, walks dirtbl 0x4186..0x4270 stride 6
+    (0x00E26A26, 'aes/gemrslib.c', 'get_ciconblkptr'),  # slots 4:4, NEW_FORMAT_RSC bit of rsh_vrsn, extarray = hdr + rsh_rssize (0x22), extarray[1]
+    (0x00E26AB8, 'aes/gemrslib.c', 'rs_sglobe'),  # slots 4:4, rs_global = p, rs_hdr = p->ap_rscmem (+0x0E)
+    (0x00E2743C, 'aes/gemshlib.c', 'set_default_desktop'),  # psh folded to sh: sh_nextapp 3, sh_isgem 1, strcpy sh_desk DEF_DESKTOP, sh_cdir D.s_cdir
+    (0x00E285F4, 'aes/gemwmlib.c', 'w_setup'),  # slots 4:4;8:2;10:2, D.w_win[w_handle] stride 132 base 0xC34C, w_owner = ppd at +2
+    (0x00E28664, 'aes/gemwmlib.c', 'w_getxptr'),  # slots 4:2;6:2, switch jump table (5 cases), stride 132 on w_handle
+    (0x00E286D6, 'aes/gemwmlib.c', 'w_setsize'),  # slots 4:2;6:2;8:4, calls w_getxptr, copies pt (a0) into its result
+    (0x00E286FC, 'aes/gemwmlib.c', 'w_setcolor'),  # slots 4:4;8:2;10:2, w_tcolor/w_bcolor +24/+43, W_ACTIVE stride 24 base 0xCD1C, G_BOXTEXT 0x16
+    (0x00E2874A, 'aes/gemwmlib.c', 'get_pwin'),  # slots 4:2, handle > 7 unsigned -> 0, VF_INUSE bit of w_flags, returns pwin or 0
+    (0x00E28828, 'aes/gemwmlib.c', 'w_obadd'),  # slots 4:4;8:2;10:2, OBJECT stride 24, ob_next/ob_head/ob_tail, NIL -1
+    (0x00E2887C, 'aes/gemwmlib.c', 'w_adjust'),  # slots 4:2;6:2;8:2;10:2;12:2;14:2, W_ACTIVE[obj] ob_x/y/width/height (+16..22), tail call w_obadd
+    (0x00E2CFD0, 'desk/gembind.c', 'gem_if0'),  # slots 4:2, control[0..3] at 0xE3C0..0xE3C6 = (c>>9)+10, (c>>5)&15, (c>>2)&7, c&3
+    (0x00E2D010, 'desk/gembind.c', 'gem_if'),  # slots 4:2, calls gem_if0, trap #2 opcode 200 (TRAP2_AES_OPCODE) with gb 0xE3A8, returns RET_CODE 0xE3E8
+    (0x00E2E45A, 'desk/deskapp.c', 'app_revit'),  # no slots; reverses G.g_ahead (0xE752): next = *p; *p = head; head = p
+    (0x00E345BA, 'desk/deskins.c', 'install_window_icon'),  # slots 4:4, deselect_all, curr_name strcpy, set_tedinfo_name, insert_icon, form_do
+    (0x00E183A4, 'vdi/vdi_gdp.c', 'Isin'),  # slots 4:2, sin_tbl (0xE18980) interpolation: index angle>>3, remainder angle&7, (tbl[i+1]-t)*rem >> 3
+    (0x00E1BDD6, 'vdi/vdi_text.c', 'act_siz'),  # slots 4:4;8:2, dda_inc 0xFFFF -> top<<1, t_sclsts (+0x1C) -> top, accu += inc loop, non-zero result at least 1
+    (0x00E1CF04, 'vdi/vdi_textblit.c', 'scaleup'),  # slots 4:4;8:4;12:4, srcbit 0x8000 >> tsdad (+0x66), accum = XDDA (0x2106) + DDAINC (0x2108), width (+0x6A), in = *src++ loop
+    (0x00E22FCE, 'aes/gemgsxif.c', 'gsx_setmb'),  # far_bcha (0xE1ED80) into 0x91CA + gsx_0code(125 BUT_VECX), old_bcode 0x9334 = *(0x91CE); far_mcha (0xE1EDA6) + gsx_0code(126 MOT_VECX), old_mcode 0x9338 (args folded)
+    (0x00E0F458, 'bdos/fsdir.c', 'namlen'),  # slots 4:4, len and i from 1 to FNAMELEN 11, skip NUL/space, i == 9 (FNAMELEN-2) adds 2
+    (0x00E0F484, 'bdos/fsdir.c', 'contains_wildcard_characters'),  # slots 4:4, scans the string for '?' or '*' and returns TRUE
+]
+
+# #690 residue pass, third sitting: the assembly (.S) local labels. A sub_ head sitting on a
+    # local label of an object compiled from an .S source, matched by the label's source order
+# between the surrounding global symbols and the instruction shape at the head (never by
+# address order alone). The label is the source's own name; the project spells it the way the
+# .sym globals are spelled (leading underscore), and _detect_cpu/_detect_fpu already carry one.
+ASM_LABELS = [
+    (0x00E00074, 'bios/startup.S', 408, 'vbr_ok', 'the illegal-instruction return address after movec d0,vbr (0xE00070); body move.l #not_falcon,8 then the Falcon reset pair'),
+    (0x00E00088, 'bios/startup.S', 429, 'not_falcon', 'reset; the bus-error handler installed by 0xE00074; body reset then the diagnostic-cartridge check'),
+    (0x00E000B2, 'bios/startup.S', 472, 'cache_done', 'the illegal-instruction return address after movec d0,cacr (0xE000AE); body move.l #not_68030,0x2c'),
+    (0x00E000D4, 'bios/startup.S', 486, 'not_68030', 'the line-F handler installed by 0xE000B2; body move.l #mmu_done,0x10 then moveq #0,d0'),
+    (0x00E000F2, 'bios/startup.S', 502, 'resetvec', 'cmpi.l #0x31415926,resvalid.w; also carries the mmu_done label (line 495) at the same address (no code between)'),
+    (0x00E002F8, 'bios/memory.S', 628, 'call_bzero_a0_a1', 'suba.l a0,a1; move.l a1,-(sp); move.l a0,-(sp); jsr _bzero_nobuiltin; addq.l #8,sp; rts'),
+    (0x00E0033C, 'bios/memory.S', 669, 'bus_detected', 'moveq #1,d0 then end_detect_bus: move.l a2,sp; movem.l (sp)+,d2/a2-a4; rts'),
+    (0x00E00346, 'bios/memory.S', 677, 'sync_data_cache', 'pea 4.w; move.l a3,-(sp); jsr _flush_data_cache; then the mirror with a4 and _invalidate_data_cache; rts'),
+    (0x00E00364, 'bios/processor.S', 63, '_detect_cpu', 'object start; movem.l d2/a2-a3,-(sp); saves vectors 0x10/0x2c/0xf4, installs exit, moveq #0,d0, MOVEW_CCR_D0'),
+    (0x00E003E2, 'bios/processor.S', 161, '_detect_fpu', 'movem.l d2/a2,-(sp); move.l sp,a0; moveq #0,d0; saves 0x2c/0x08, installs fexit (0xE0045E) in both'),
+    (0x00E00646, 'bios/vectors.S', 117, 'buggy_jit_save_registers_before_bus_error', 'rts alone (the shared RTS below _init_exc_vec)'),
+    (0x00E006E4, 'bios/vectors.S', 225, 'any_vec', 'move.w #0x2700,sr; movem.l d0-d7/a0-a6,_proc_dregs.w; move.l usp,a0; move.l a0,_proc_usp.w; pops the vector offset'),
+    (0x00E009E6, 'bios/vectors.S', 997, 'emulate_movep', 'move.w UI_OPWORD(a6),d1; isolates Ay (andi #7, lsl #2), movea.l UI_AREGS(a6,d0.w),a0; adda.w UI_EXTWORD(a6),a0; btst #7,d1'),
+    (0x00E00A6A, 'bios/vectors.S', 1078, 'movep_write_byte', 'btst #5,UI_ISR(a6); jne mwb_sup; jbsr movep_check_prot; tst.l d1; jne mwb_exit'),
+    (0x00E00B20, 'bios/vectors.S', 1184, 'movep_read_byte', 'same head as movep_write_byte, reads (a0) into d0 instead of writing'),
+    (0x00E00B8A, 'bios/vectors.S', 1246, 'movep_check_prot', 'cmpa.l #0x800,a0; cmpa.l #0x00f00000,a0; cmpa.l #0x01000000,a0; cmpa.l #0xff000000,a0; flags 1 or 0'),
+    (0x00E0A53E, 'bios/natfeat.S', 55, 'fail_natfeat', 'move.l a1,sp; move.l a0,vec_illegal; rts; installed as the illegal vector by _detect_native_features'),
+    (0x00E12E32, 'bdos/rwa.S', 350, 'fix_trap', 'tst.w _longframe.w; shifts the trap frame words 8->10, 6->8, 4->6, 2->4, 0->2; addq.l #2,sp; rts'),
+    (0x00E16850, 'vdi/vdi_asm.S', 187, 'scrn_clip', 'lea.l _DEV_TAB,a0; clips d0 against (a0) and d1 against 2(a0)'),
+    (0x00E1DAE8, 'vdi/vdi_blit.S', 119, 'p1_update', 'p1_update; swap d7; move.w d7,d0; add.w P_NXLN(a6) (-30),d7; swap d7; and.w P_MASK(a6) (-26),d0'),
+    (0x00E1DE62, 'vdi/vdi_blit.S', 828, 'bit_blt', 'moveq #0x0F,d5; and.w d5,d1; and.w d5,d3; four lsr.w #4; sub.w pairs; then the std_blt / word_blt choice'),
+    (0x00E1E0F8, 'vdi/vdi_blit.S', 1161, 'get_fringe', 'move.w D_XMAX(a6) (-10),d0; andi #0xF; add.w d0,d0; move.w fr_r_mask(pc,d0.w),d6; swap d6; then the left mask and not.w'),
+    (0x00E1E13C, 'vdi/vdi_blit.S', 1240, 's_xy2addr', 'move.l S_FORM(a6) (-58),a0; move.w S_NXLN(a6),d3; lsr.w #4,d0; mulu S_NXWD(a6),d0; mulu d3,d1; adda.l d1,a0; rts'),
+    (0x00E1E152, 'vdi/vdi_blit.S', 1253, 'd_xy2addr', 'the destination twin: move.l D_FORM(a6) (-44),a1 with D_NXLN / D_NXWD'),
+    (0x00E1E340, 'vdi/vdi_tblit.S', 347, 'norm_blt', 'move.w tddad(a6),d1; sub.w tsdad(a6),d1; move.w d1,d0; jpl do_rot; neg.w d1; ori.w #0x8000,d1; lea lf_tab (0xE1E24E),a2'),
+    (0x00E1EC32, 'aes/gemdosif.S', 102, 'call_err', 'move.l d0,-(sp); move.w #0x0101,-(sp); move.w #5,-(sp); trap #13; addq.l #8,sp; rts (the BIOS Setexc sugar)'),
 ]
 
 
@@ -729,6 +823,10 @@ def build():
         else:
             why = '%s static %s, matched by stack signature and the named functions it calls' % (file_, fname)
         w('        new(0x%08X, "_%s", "%s"),' % (addr, fname, why))
+    for addr, file_, line_no, label, why in ASM_LABELS:
+        name = label if label.startswith('_') else '_' + label
+        text_why = '%s:%d local label %s, matched by source order and instruction shape (%s)' % (file_, line_no, label, why)
+        w('        new(0x%08X, "%s", "%s"),' % (addr, name, text_why))
     w('    ];')
     w('')
     w('    /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>')
