@@ -186,11 +186,14 @@ public sealed class Engine
     }
 
     /// <summary>The answer arrives: the two records the CPU will read, stamped at the instant the
-    /// trace says, and nothing else.</summary>
+    /// trace says, and nothing else. MD is appended before Answer — the order the System Control Unit
+    /// writes them at one instant (#467), and the order the CPU's EndCycle reads (`ReadAnswerWord`
+    /// takes the record immediately before the answer's own). Answer-first replayed the previous
+    /// cycle's data and diverged at cycle 4 of a current boot's trace (#65's census, 2026-12-28).</summary>
     void AppendAnswer(int cycle, long instant)
     {
-        AppendRecord(instant, Wires.Answer, 0xFFFF, BusTrace.Answer[cycle]);
         AppendRecord(instant, Wires.Md, 0xFFFF, BusTrace.Md[cycle]);
+        AppendRecord(instant, Wires.Answer, 0xFFFF, BusTrace.Answer[cycle]);
     }
 
     /// <summary>Every IPL record stamped at or before an instant is in the log before the chip runs at

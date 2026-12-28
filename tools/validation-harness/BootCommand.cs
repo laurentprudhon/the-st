@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using TheST.Emulator.Analysis.Inputs;
 using TheST.Emulator.Input;
 using TheST.Emulator.Media;
 using TheST.Machine;
@@ -77,6 +78,10 @@ internal static class BootCommand
         string tosPolicy = TosImage.DefaultPolicy;
         string tosAnchors = TosImage.DefaultAnchors;
         TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour;
+        var scancodeTexts = new List<string>();
+        var stickTexts = new List<string>();
+        var windowTexts = new List<string>();
+        var timedPeekTexts = new List<string>();
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -336,9 +341,114 @@ internal static class BootCommand
                     tosAnchors = args[index];
                     break;
 
+                case "--scancode":
+                    // #65's play workload: the `keys` verb's own raw schedule grammar (RawInjection),
+                    // posted on the machine's frame clock. Repeatable, kept in argument order. Not
+                    // `--inject`, which is G2's host perturbation.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    scancodeTexts.Add(args[index]);
+                    break;
+
+                case "--stick":
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    stickTexts.Add(args[index]);
+                    break;
+
+                case "--window":
+                    // NAME:FROM:TO — a frame-price window, in the harness's own timing loop. Reported,
+                    // never gated: the desktop boot stays G8's row.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    windowTexts.Add(args[index]);
+                    break;
+
+                case "--peek-at":
+                    // FRAME:ADDR:LEN — a `--peek` read at a frame boundary instead of at the run's end.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    timedPeekTexts.Add(args[index]);
+                    break;
+
                 default:
                     return Program.Unknown(args[index]);
             }
+        }
+
+        // ---- #65: the play workload's schedule, its frame windows and its timed peeks --------------
+        // Parsed once the run's length is known (the raw grammar's frames are inside [0, frames)), and
+        // by the `keys` verb's own parser (RawInjection) so one schedule means one thing in both
+        // instruments. `--scancode`/`--stick` are posted at the frame boundary the `keys` verb posts
+        // them at: boundary f is the instant f × Ticks.Frame, taken after frame f has run — the guest
+        // samples them in frame f + 1, exactly as the `keys` loop's own boundary does.
+        var raw = new List<RawInjection>(scancodeTexts.Count + stickTexts.Count);
+        try
+        {
+            foreach (string text in scancodeTexts)
+            {
+                raw.Add(RawInjection.ParseScancode(text, frames));
+            }
+
+            foreach (string text in stickTexts)
+            {
+                raw.Add(RawInjection.ParseStick(text, frames));
+            }
+        }
+        catch (ArgumentException refusal)
+        {
+            Console.Error.WriteLine($"boot FAILED — {refusal.Message}");
+            return 1;
+        }
+
+        var windows = new List<WindowTotal>(windowTexts.Count);
+        foreach (string text in windowTexts)
+        {
+            string[] fields = text.Split(':');
+            if (fields.Length != 3
+                || fields[0].Length == 0
+                || !fields[0].All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+                || !int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int windowFrom)
+                || !int.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int windowTo)
+                || windowFrom < 0 || windowTo > frames || windowFrom >= windowTo)
+            {
+                Console.Error.WriteLine(
+                    $"boot FAILED — --window '{text}' is not NAME:FROM:TO with 0 <= FROM < TO <= --frames ({frames})");
+                return 1;
+            }
+
+            windows.Add(new WindowTotal(fields[0], windowFrom, windowTo));
+        }
+
+        var timedPeeks = new List<(int Frame, uint Address, int Length)>();
+        foreach (string text in timedPeekTexts)
+        {
+            string[] fields = text.Split(':');
+            if (fields.Length != 3
+                || !int.TryParse(fields[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int peekFrame)
+                || peekFrame < 1 || peekFrame > frames
+                || !uint.TryParse(fields[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint peekAt)
+                || !int.TryParse(fields[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int peekLen)
+                || peekLen <= 0 || peekLen % 2 != 0)
+            {
+                Console.Error.WriteLine(
+                    $"boot FAILED — --peek-at '{text}' is not FRAME:ADDR:LEN (decimal frame in [1, {frames}], hex ADDR and even LEN)");
+                return 1;
+            }
+
+            timedPeeks.Add((peekFrame, peekAt, peekLen));
         }
 
         directory ??= Path.Combine(
@@ -593,6 +703,23 @@ internal static class BootCommand
 
         machine.Start();
 
+        // #65: a schedule's frame-0 events are posted before the first boundary, as the `keys` loop does.
+        int schedulePosts = 0;
+        foreach (RawInjection injection in raw)
+        {
+            if (injection.DownFrame == 0)
+            {
+                injection.Post(machine.Controllers, 0, down: true);
+                schedulePosts++;
+            }
+
+            if (injection.UpFrame == 0)
+            {
+                injection.Post(machine.Controllers, 0, down: false);
+                schedulePosts++;
+            }
+        }
+
         long frameTicks = TheST.Machine.Ticks.Frame;
         int desktopFrames = -1;
         int desktopSampledFrames = -1;   // diagnostic only (#141): the old once-a-frame PC sample
@@ -723,6 +850,46 @@ internal static class BootCommand
                 }
 
                 lastFrame = frame;
+
+                // #65: the frame-price windows — the harness's own timing loop, one mean per window, the
+                // warm-up frame excluded exactly as frame_mean_ms excludes it (FINDINGS §23).
+                if (frame > WarmupFrames)
+                {
+                    foreach (WindowTotal window in windows)
+                    {
+                        if (frame >= window.From && frame <= window.To)
+                        {
+                            window.Sum += frameMs;
+                            window.Count++;
+                        }
+                    }
+                }
+
+                // #65: the raw schedule, posted at this frame boundary after the frame has run — the
+                // `keys` verb's own boundary order (run to f × Ticks.Frame, post the events due there,
+                // then read). A `--peek-at` row reads at the same boundary, after the posts.
+                foreach (RawInjection injection in raw)
+                {
+                    if (injection.DownFrame == frame)
+                    {
+                        injection.Post(machine.Controllers, frame * frameTicks, down: true);
+                        schedulePosts++;
+                    }
+
+                    if (injection.UpFrame == frame)
+                    {
+                        injection.Post(machine.Controllers, frame * frameTicks, down: false);
+                        schedulePosts++;
+                    }
+                }
+
+                foreach ((int peekFrame, uint peekAddress, int peekLength) in timedPeeks)
+                {
+                    if (peekFrame == frame)
+                    {
+                        probes.Add(TimedPeekLine(frame, machine, peekAddress, peekLength));
+                    }
+                }
 
                 if (inject)
                 {
@@ -1420,6 +1587,15 @@ internal static class BootCommand
                 .Select(w => $"f{w.From}-{w.To}@{w.Pc:x6}/{w.Hz * 5}ms/fdc{w.DiskWrites}w{w.DiskReads}r")),
         };
 
+        // #65: the play workload's own rows — the raw schedule's postings and one mean per window.
+        state.Add($"schedule_posts={schedulePosts.ToString(CultureInfo.InvariantCulture)}");
+        foreach (WindowTotal window in windows)
+        {
+            state.Add($"window_{window.Name}_frames={window.From.ToString(CultureInfo.InvariantCulture)}-{window.To.ToString(CultureInfo.InvariantCulture)}");
+            state.Add($"window_{window.Name}_n={window.Count.ToString(CultureInfo.InvariantCulture)}");
+            state.Add($"window_{window.Name}_mean_ms={window.Mean.ToString("F2", CultureInfo.InvariantCulture)}");
+        }
+
 #if DEBUG
         int digestWords = DigestArtifacts.Write(directory, machine.Engine);
         string digestSha = DigestArtifacts.Sha256(Path.Combine(directory, "run.digest"));
@@ -1538,6 +1714,19 @@ internal static class BootCommand
 
         report.Add($"  n                       {Program.Number(framesTimed)} frames timed (max {frameMsMax:F2} ms)");
         report.Add($"  mean, on the desktop    {meanDesktopMs,8:F2} ms over {Program.Number(framesTimedOnDesktop)} frames (the boot's own frames are cheaper)");
+        if (windows.Count > 0)
+        {
+            report.Add($"  schedule                {Program.Number(schedulePosts)} raw injection posting(s) on the frame clock (--scancode/--stick)");
+        }
+
+        if (windows.Count > 0)
+        {
+            report.Add("  windows                 reported, never gated — the desktop boot stays G8's row; the warm-up frame is excluded as above:");
+            foreach (WindowTotal window in windows)
+            {
+                report.Add($"    {window.Name,-10} frames {window.From,5}–{window.To,-5}  n {Program.Number(window.Count),5}  {window.Mean,7:F2} ms a frame");
+            }
+        }
         report.Add($"  cpu                     {cpuName} × {Environment.ProcessorCount} cores");
         report.Add($"  configuration           {configuration}");
         report.Add($"  crossings               pops {Program.Number(machine.Engine.Pops)} ({popsPerFrame:N1}/frame) — subscriptions {Program.Number(machine.Engine.Subscriptions)} ({subscriptionsPerFrame:N1}), date suspensions {Program.Number(machine.Engine.ReadSuspensions)} ({suspensionsPerFrame:N1}), stale wakes {Program.Number(machine.Engine.StaleWakes)} ({stalePerFrame:N1})");
@@ -1894,6 +2083,15 @@ internal static class BootCommand
     /// <summary>An INTIN word as the caller meant it: a character if it is one, a dot if not.</summary>
     static char Char(int word) => word is > 31 and < 127 ? (char)word : '.';
 
+    /// <summary>One <c>--peek-at</c> row, in the same shape as the end-of-run <c>peek</c> rows.</summary>
+    static string TimedPeekLine(int frame, MachineModel machine, uint at, int count)
+    {
+        var words = Enumerable.Range(0, count / 2)
+            .Select(k => machine.PeekWord(at + (uint)(k * 2)).ToString("x4", CultureInfo.InvariantCulture));
+        var chars = Enumerable.Range(0, count).Select(k => Char(machine.PeekByte(at + (uint)k)));
+        return $"peek-at f{frame} {at:x6}  {string.Join(" ", words),-39}  {new string(chars.ToArray())}";
+    }
+
     internal static Dictionary<string, uint> ReadSymbols(string path)
     {
         var symbols = new Dictionary<string, uint>(StringComparer.Ordinal);
@@ -1917,5 +2115,26 @@ internal static class BootCommand
         }
 
         return symbols;
+    }
+
+    /// <summary>
+    /// One <c>--window NAME:FROM:TO</c> total: the frames in [From, To], the warm-up frame excluded,
+    /// summed in the harness's own timing loop (#65).
+    /// </summary>
+    sealed class WindowTotal
+    {
+        internal WindowTotal(string name, int from, int to)
+        {
+            Name = name;
+            From = from;
+            To = to;
+        }
+
+        internal string Name { get; }
+        internal int From { get; }
+        internal int To { get; }
+        internal double Sum { get; set; }
+        internal int Count { get; set; }
+        internal double Mean => Count == 0 ? 0 : Sum / Count;
     }
 }
