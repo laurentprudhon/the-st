@@ -2,7 +2,7 @@
 
 Where did any claim in this book come from — and what does a citation's number mean?
 
-> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **122** entries,
+> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **177** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
 > never changes when a chapter is added. The second is the repository's own: **73** files under `research/`,
 > `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
@@ -24,7 +24,7 @@ it.
 
 ## 2. The ledger
 
-**122** ids, in number order. A study's `[n]` is the row with id `n`.
+**177** ids, in number order. A study's `[n]` is the row with id `n`.
 
 | id | source | url |
 |---|---|---|
@@ -150,6 +150,61 @@ it.
 | 120 |  | https://raw.githubusercontent.com/Abdess/retrobios/e9ef630b3afde71523b56c902bc79efda3abf4b4/bios/Atari/ST/tos162uk.img |
 | 121 |  | https://github.com/th-otto/tos1x/blob/master/bios/chardev.S |
 | 122 |  | https://github.com/emutos/emutos/blob/master/bios/keyb_gr.h |
+| 123 |  | https://alive.atari.org/alive9/ovrscn1.php |
+| 124 |  | https://alive.atari.org/alive11/oscan2a.php |
+| 125 |  | https://alive.atari.org/alive11/oscan2b.php |
+| 126 |  | https://alive.atari.org/alive11/oscan2c.php |
+| 127 |  | https://alive.atari.org/alive11/oscan2d.php |
+| 128 |  | https://aldabase.com/atari-st-fullscreen-demos-history |
+| 129 |  | https://arnaud-carre.github.io/2024-09-08-4ktribute |
+| 130 |  | https://pub.dss.in.tum.de/brandt-research/fullscreen.txt |
+| 131 |  | https://github.com/tcriess/lockstep |
+| 132 |  | https://github.com/neilrackett/atarist-overscan |
+| 133 |  | https://bus-error.nokturnal.pl/article8-Hardware-scrolling-stuff-and-a-trick-for-Falcon-TC-mode |
+| 134 |  | https://www.hatari-emu.org/doc/compatibility.html |
+| 135 |  | https://hatari.tuxfamily.org/doc/release-notes.txt |
+| 136 |  | https://github.com/jayoung99/Atari-STE-Hardware-Phase-Scrolling |
+| 137 |  | https://www.atari-forum.com/viewtopic.php?t=34108 |
+| 138 |  | https://temlib.org/AtariForumWiki/index.php/Fullscreen_programming_on_the_Atari_ST |
+| 139 | Stephane Perez — atari-st-claude-playbook, 03: Reverse engineering an Atari binary (the method) | https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/03-reverse-engineering.md |
+| 140 | Stephane Perez — atari-st-claude-playbook, 04: Testing — headless Hatari, measurements, debugger recipes | https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/04-testing-hatari.md |
+| 141 | Stephane Perez — atari-st-claude-playbook, 05: Hardware and TOS versions (IKBD, joysticks, memory) | https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/05-hardware-and-tos.md |
+| 142 | Stephane Perez — atari-st-claude-playbook, 15: Atari disk structures (boot sector, FAT, directories) | https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/15-disk-structures.md |
+| 143 | geogeo28/atari_reverse — Binary formats (GEMDOS .PRG header, relocations, .ST/.STX containers) | https://github.com/geogeo28/atari_reverse/blob/main/docs/binary-formats.md |
+| 144 | geogeo28/atari_reverse — 68000 disassembly (linear sweep traps, relocation, jump tables, idioms) | https://github.com/geogeo28/atari_reverse/blob/main/docs/m68k-disassembly.md |
+| 145 | geogeo28/atari_reverse — Ghidra pipeline (PrgLoader, trap annotation, decompile export, small-model C) | https://github.com/geogeo28/atari_reverse/blob/main/docs/ghidra-pipeline.md |
+| 146 | geogeo28/atari_reverse — Packed / crunched executables (detect, dynamic dump, static depack) | https://github.com/geogeo28/atari_reverse/blob/main/docs/packed-executables.md |
+| 147 | geogeo28/atari_reverse — Graphics (planar format, palettes, masked sprites, compression) | https://github.com/geogeo28/atari_reverse/blob/main/docs/graphics.md |
+| 148 | geogeo28/atari_reverse — Sound (YM2149 access, drivers, SNDH, STE mixer) | https://github.com/geogeo28/atari_reverse/blob/main/docs/sound.md |
+| 149 | geogeo28/atari_reverse — TOS / OS calls (traps, Line-A, startup patterns, cookie jar) | https://github.com/geogeo28/atari_reverse/blob/main/docs/tos-os-calls.md |
+| 150 | geogeo28/atari_reverse — Methodology: naming functions and variables | https://github.com/geogeo28/atari_reverse/blob/main/docs/methodology.md |
+| 151 | Synacktiv — 2018 Summer Challenge Writeup (Atari ST ROM: Steem debugger, memory dump, IDA, IKBD hook) | https://www.synacktiv.com/publications/2018-summer-challenge-writeup |
+| 152 | Marin Comics — Making Time Bandit Smooth on the Atari STE (disk image, decryption, disassembly, test bench) | https://marincomics.com/time-bandit-ste.html |
+| 153 | Reservoir Gods — rg-dis documentation (680x0 disassembler, containers, disk images, unpack, annotations) | https://rg.atari.org/tools/rg-dis/readme.html |
+| 154 | Atari-Forum — Ghidra or IDA? (68k game reversing, decompiler quality, czietz's scripts) | https://www.atari-forum.com/viewtopic.php?t=43516 |
+| 155 | Hatari — Debugger User's Manual (breakpoints, tracing, profiling, symbols, dumps) | https://www.hatari-emu.org/doc/debugger.html |
+| 156 | Info-Coach (J.-L. Guérin) — Atari ST FD Software: low- and high-level formatting, boot sector, directory, FAT | https://info-coach.fr/atari/software/FD-Soft.php |
+| 157 | Info-Coach (J.-L. Guérin) — Atari ST protection mechanisms and image formats (ST/MSA/DIM/STT/STX/IPF) | https://info-coach.fr/atari/software/Images-formats.php |
+| 158 | Info-Coach (J.-L. Guérin) — Atari FD protection analysis (per-title) | https://info-coach.fr/atari/software/GameAnalysis.php |
+| 159 | th-otto/tos1x — bios/startup.S (diskboot: lea _dskbuf,a0; jsr (a0)) | https://github.com/th-otto/tos1x/blob/master/bios/startup.S |
+| 160 | th-otto/tos1x — bios/blkdev.c (bhdv_boot checksum, protobt) | https://github.com/th-otto/tos1x/blob/master/bios/blkdev.c |
+| 161 | EmuTOS — bios/blkdev.c (boot sector checksum and regsafe_call(dskbufp)) | https://github.com/emutos/emutos/blob/master/bios/blkdev.c |
+| 162 | Martin Backschat — Turbo ST reverse-engineered source and technical analysis (Atari ST 1987) | https://github.com/mbackschat/atari-st-turbost |
+| 163 | Fabien Sanglard — The polygons of Another World: Atari ST | https://www.fabiensanglard.net/another_world_polygons_atariST/index.html |
+| 164 | Reservoir Gods — rg-dis: STOS BASIC disassembly and decompilation | https://rg.atari.org/tools/rg-dis/stos-disassembly.html |
+| 165 | SNDH — SNDH file format specification v2.2 | https://sndh.atari.org/fileformat.php |
+| 166 | fileformat.info — Atari ST graphics formats (Encyclopedia of Graphics File Formats) | https://www.fileformat.info/format/atari/egff.htm |
+| 167 | Bob Pritchett — Atari ST picture file formats (DEGAS, NEOchrome, Tiny Stuff, Doodle) | https://old-file-viewer.bobpritchett.com/docs/atari-st-picture-file-formats |
+| 168 | czietz — ghidraScripts_for_Atari | https://github.com/czietz/ghidraScripts_for_Atari |
+| 169 | LLM4Decompile: Decompiling Binary Code with Large Language Models (arXiv 2403.05286) | https://arxiv.org/abs/2403.05286 |
+| 170 | REBench: A Procedural, Fair-by-Construction Benchmark for LLMs on Stripped-Binary Types and Names (arXiv 2604.27319) | https://arxiv.org/html/2604.27319 |
+| 171 | Ahoy SAILR! There is No Need to DREAM of C — compiler-aware structuring for binary decompilation (USENIX Security 2023) | https://www.usenix.org/system/files/sec23winter-prepub-301-basque.pdf |
+| 172 | No More Gotos: Decompilation Using Pattern-Independent Control-Flow Structuring (NDSS 2017) | https://www.ndss-symposium.org/wp-content/uploads/2017/09/11_4_2.pdf |
+| 173 | A Systematic Survey of Decompilation: Mapping Classical and Machine-Learning Approaches | https://arxiv.org/html/2611.21612 |
+| 174 | fileformats.org — .ST File Format: Boot sector | https://fileformats.org/system/floppy/st/boot-sector |
+| 175 | geogeo28/atari_reverse — Hardware map (I/O registers, screen, interrupts, low memory) | https://github.com/geogeo28/atari_reverse/blob/main/docs/hardware-map.md |
+| 176 | START Magazine — Resourceful GFA Basic part one (GEM .RSC resource files) | https://www.atarimagazines.com/startv3n1/resourcefulgfabasicpartone.php |
+| 177 | Haiku — The Atari ST port: Atari ST executables (PRG header, FIXUP table, ABSFLAG) | https://www.haiku-os.org/docs/develop/kernel/arch/m68k/atari.html |
 
 *Sources: `research/ledger.json` (version 1) — rendered, not retyped; the studies quote the same ids in their `## Sources` blocks.*
 
@@ -181,7 +236,7 @@ it.
 | `design/scheduler.md` | The scheduler — the loop, the store, the assertions | 4.2, 4.3 |
 | `design/st-ste-equivalence.md` | ST → STE equivalence, and the composite naming scheme | 2.3, 2.4 |
 | `design/subsystems-spec.md` | Subsystems specification | 1.2, 1.3, 1.5, 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 3.3, 4.1, 4.4, 4.5 |
-| `design/system-control-unit.md` | The System Control Unit — the counter, the owner equation, the stores, the clients | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 3.4, 3.5, 4.1, 4.5, 4.7 |
+| `design/system-control-unit.md` | The System Control Unit — the counter, the owner equation, the stores, the clients | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.5, 4.7 |
 | `design/timers-and-events.md` | The Timers and events chip — one encoder, four counters, one line | 2.9, 3.1, 3.5, 4.2, 4.6, 4.7 |
 | `design/validation.md` | What proves the timing model — the validation plan | 4.8 |
 | `design/video.md` | The Video chip — the shifter, the screen, and what it never records | 2.5, 2.6, 3.2, 4.5, 4.6, 4.8 |
@@ -195,7 +250,7 @@ it.
 | `docs/adr/0008-the-schedulers-rules.md` | The scheduler's rules: a store, two writes, a horizon, and a digest | 4.2, 4.3, 4.8 |
 | `docs/adr/0009-the-68000-core-on-the-bus-contract.md` | The 68000 core is three nested machines on one bus contract | 2.3, 3.3, 4.2, 4.3 |
 | `docs/adr/0010-tos-image-provisioning.md` | 0010 — EmuTOS ships as the boot image; TOS 1.62 is a user-supplied file | 2.1, 4.8, 6.1 |
-| `docs/adr/0011-memory-owns-the-slot.md` | The System Control Unit owns the slot: one counter, one owner equation, three client kinds | 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.5, 4.7 |
+| `docs/adr/0011-memory-owns-the-slot.md` | The System Control Unit owns the slot: one counter, one owner equation, three client kinds | 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.5, 4.7 |
 | `docs/adr/0012-the-shifter-commits-a-screen.md` | The Shifter commits a screen, not a pixel stream | 2.5, 2.6, 4.5 |
 | `docs/adr/0013-the-mfp-is-one-encoder-on-one-line.md` | The MFP is one encoder on one line | 2.1, 2.3, 2.9, 3.1, 4.2, 4.4, 4.6 |
 | `docs/adr/0014-the-stores-are-data-structures.md` | The stores are data structures, not chips: `Ram`, `Rom`, and the System Control Unit | 2.1, 4.1, 4.8 |
@@ -253,7 +308,7 @@ own `*Sources:*` line carries the path and this table does not.
 
 ## Where this comes from
 
-1. `research/ledger.json` — the campaign's ledger, 122 entries; the working copy is shared across the project's devices and this file is its snapshot.
+1. `research/ledger.json` — the campaign's ledger, 177 entries; the working copy is shared across the project's devices and this file is its snapshot.
 2. The `*Sources:*` line of every chapter — the path citations §3 indexes.
 3. `research/ledger.json` — the entries, their ids and the two paths that stand in for a URL.
 4. `book/README.md` — the sourcing rules a chapter obeys.
