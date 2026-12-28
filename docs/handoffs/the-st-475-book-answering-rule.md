@@ -1,11 +1,11 @@
 # #475 — closing state: the book's bus chapters state the 4-tick-grid answer
 
-> **Executed and closed 2026-12-28** on branch `475-book-answering-rule` off `origin/main`
-> **`ece14cff`** (the merge of PR #681, this brief), host wslc; commits `458f5ccc` (the five sites
-> and the sweep) and `c9aed830` (the C7 fold and the appendices). Every count below was re-taken on
-> `c9aed830`. This file was the brief and is now the closing state; the record is
-> `the-st-475-after-book-answering-rule.md`, and the record and this file land in the PR's docs
-> commit above `c9aed830`. **#475 is done.**
+> **Executed and closed 2026-12-28** on `origin/main` **`99038be9`** (the merge of PR #684), branch
+> `475-book-answering-rule` off `ece14cff` (the merge of PR #681, this brief), host wslc; commits
+> `458f5ccc` (the five sites and the sweep) and `c9aed830` (the C7 fold and the appendices). Every
+> count below was re-taken on `c9aed830`. This file was the brief and is now the closing state; the
+> record is `the-st-475-after-book-answering-rule.md`, and the record and this file landed in PR
+> #684 above `c9aed830`. **#475 is done.**
 
 **In one paragraph.** The book's bus chapters now state the answering rule that design §3's answer
 bullet and ADR 0011's 2026-12-20 correction carry: the `DTACK` flip-flop is clocked on `ICLK8B`,

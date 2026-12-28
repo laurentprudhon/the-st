@@ -3,6 +3,9 @@
 **Record, 2026-12-28** (host wslc), on `475-book-answering-rule` off `origin/main` `ece14cff` (the
 brief's merge; the brief's readings were taken on `c574477a`). Two commits landed before this
 record: `458f5ccc` (the five sites and the sweep) and `c9aed830` (the C7 fold and the appendices).
+Landed as **`99038be9`** (Merge #684, branch `926a86bf` after its `--no-ff` merge of #683); the
+merged tree's `src/TheST.Machine` ls-tree sha256 is `1cfd9ee2f836…` on both sides, and its files
+are the graded tree's plus #683's skill file alone.
 Docs only: `src`, `tools`, `tests` untouched — `git ls-tree -r HEAD -- src/TheST.Machine | sha256sum`
 is `1cfd9ee2f836…` on both `origin/main` and the branch's tip; no dotnet build and no gate run, as
 the brief directed.
