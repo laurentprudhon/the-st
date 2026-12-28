@@ -26,8 +26,9 @@ under `revivals/rick-dangerous/guide/` (17 markdown files, 2 387 lines, `img/`, 
 citations are graded by the tree's `analysis-cli check-citations`, 0 unresolved), with the fresh
 measurement of the P-pause death request `0x3DB1A` and the store revisions (`player_type_word`, the
 HUD counters, `spawn_records`); the guide also has a
-self-contained HTML edition (`guide/rick-dangerous-guide.html`, built 2026-12-22 per `process.md` §4.6
-— no builder in the tree yet, #565). Sitting 7 (S7, #498) closed the #477 campaign with the screen —
+self-contained HTML edition (`guide/rick-dangerous-guide.html`), built by the tree's own
+`analysis-cli guide build` (the builder landed as #565; `guide check` grades the page and
+`scripts/guide-check.sh` runs it on the real guide). Sitting 7 (S7, #498) closed the #477 campaign with the screen —
 re-reading this skill, `design/game-revival.md` and the README row against what S1–S6 landed,
 correcting the stale rows in place and recording it (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`).
 
@@ -176,6 +177,26 @@ it measured.
   map stitcher, audio renderer, figure generators) are tooling in the tree — `analysis-cli
   guide …` verbs or the book's committed tools — never scratch scripts**: the next title must
   not rebuild them.
+- **A book chapter's figures are the builder's fences, never hand-drawn SVG and never a file in
+  `img/`.** A chapter declares its state diagram, chain, bit plate, record or timing graph as
+  fenced tables (`blocks`/`edges`/`layout`/`figure`, `bands`, `records`, `bits`,
+  `grid`/`signals`); `analysis-cli guide build` renders each in place as inline SVG and fails
+  naming the chapter, rule and line when a row is malformed or a label collides. The kit's
+  vocabulary is `src/TheST.Emulator/Analysis/Guide/README.md` (not the-st's book's); every figure
+  is read back from its render against its rows, every code excerpt is diffed against the parent
+  revision (only the comment word the brief names may differ), and a timing claim the chapter
+  rests on is measured (`keys` + `--peek-diff` over a per-pass variable) rather than asserted.
+  The full loop — precondition, bar on the tip, read-back, rebuild last, a sibling landing
+  mid-sitting — is `references/guide-writing.md` → "A chapter ticket's loop with the figure kit".
+- **Committed title data is a script plus the JSON it writes, with `--check`.** `revivals/<title>/tools/`
+  (outside `guide/`: it serves the map/figure work, not the book text) holds a plain-Python stdlib
+  extractor and its output. The extractor reads the project's `manifest.original.image` + `loadBase`
+  (or a bare image and `--base`), records the input's sha256 and base and never a host path,
+  documents the JSON shape in its module docstring, asserts every count it reports, and checks its
+  census against the guide's own bullet lines. `--check` re-extracts into a temporary file and
+  compares byte-for-byte; the bare-image path must yield the same bytes as the project path (names
+  derived by rule where the project's `declarations.c` is absent). The README row names the input
+  sha256, the base and the directory choice.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -249,15 +270,17 @@ it measured.
     machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
     boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
     scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
-    Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
-    grader is the tree's `analysis-cli check-citations <guide-dir> --project <p>… --store
-    <analysis.json>` (the scratch `work/guide-citations.py` was its first version): quote its own
-    run — the token/mention counts move with every naming pass and every prose edit, so a pinned
-    figure goes stale; the reading is `design/game-revival.md` §4.7 and §4.8, the witness
-    `witnesses.md`, the HTML edition `process.md` §4.6 (images, audio and the SNDH embedded as data
-    URIs; palette swatches; sidebar TOC built from the `h2`s) — a markdown edit leaves the HTML
-    edition stale until #565 lands its builder: say so in the `revivals/` README, do not claim the
-    two match, and do not block a chapter's landing on the rebuild.
+    Rules in `references/guide-writing.md` and the chapter-figure loop ("A chapter ticket's loop
+    with the figure kit" there); the extracts come verbatim from `statements.c`; the graders are
+    the tree's `analysis-cli check-citations <guide-dir> --project …/body --project …/unpacked
+    --project …/rickdat --project …/rickprg --store <analysis>.json --ledger keys.json` and
+    `analysis-cli guide build` / `guide check` (the builder, the figure kit and the check landed
+    as #565 and #571; `scripts/guide-check.sh` runs the check on the real guide): quote their own
+    JSON after the last edit — the counts move with every prose edit, so a pinned figure goes
+    stale. A markdown edit leaves the page stale: rebuild it with `guide build` after the last
+    edit, commit the rebuilt page beside its markdown, and quote its size and sha once. The
+    reading is `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML
+    edition `process.md` §4.6.
 
 ## Traps index (all measured; the mechanism is in the reference)
 
@@ -287,6 +310,9 @@ it measured.
 | the level select is skipped on a fresh boot | `level_intro_screen 0x3B4B2` tests `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it (`0x3F826`) and `check_level_exit 0x3B698` raises it — with 0 the SELECT LEVEL screen does not appear and the up/down bits clamp (`0x3B4AC` stays 0); the flow is title → briefing (`0x3D1E0`, trigger `0x3D360`) → play. S6: 0x03B4C0 needs **both** `0x3B4B0` **and** `0x3B4AE` non-zero, and the name-entry cheat `POOKY999` sets `0x3B4B0 = 0xFF` (`0x3AD9C`) — a second reason the screen never appears untricked | `formats.md` §5.6 |
 | the dispatch table is 74 entries, not 25 | `entity_handler_table 0x3C6CC` is 74 longwords indexed `(type-1)*4` at `0x3CC5E`; types 24–73 all point at the generic object handler `fn_03ed48 0x3ED48`, type 74 at `level_script_step 0x3D442`; there is no `0xFFFF` sentinel. The S2 seed list's "25 handler pointers" is the count of *unique* targets, not the table's length | `formats.md` §5.4 |
 | the level list has a fifth record | `0x3D10E` holds five 20-byte records: four levels plus the `LONDON` epilogue at `0x3D15E` (text `0x3D900`, script `0x38954`), loaded by `level_load 0x3D174` after level 3; the level counter stops at 4 | `formats.md` §5.4 |
+| the animation block is two halves, with a null frame | the five level scripts sit at `0x388CE..0x389AA` between `anim_list_388C2` and `anim_list_389AA` — one range walk reads a script word (`0x006C0063`) as a frame; a `0x00000000` element is a **null frame** (no sprite: `patrol_handler_N` sets `frame = 0`), 18 entries in 16 lists, counted in the 49 lists' 132 / 84 distinct values | `formats.md` §5.4 |
+| a map row is 32 px tall | screen height px = `rows × 32` (eight 32-px macro tiles across a row, not eight 8-px tiles); `scroll_x` and `exit.x` are 8-px rows (`y = x × 8`, `rows × 4` of them) | `formats.md` §5.3 |
+| spawn records are 476 + 47 slots | `spawn_records[523]` = 476 six-byte records + 47 terminator slots (`00 FF 00 00 00 00`, one per screen), tiling the array in screen order; `pos_x`/`pos_y` mix axes (`x = pos_x & 0xF8`, `y = (world_x + (pos_x & 7)) × 8`; `pos_y & 0xF8` is `rect_x1`, its low bits the rect row and `stun_timer × 0x19`) | `formats.md` §5.4 |
 | a citation checker must separate three address classes | small constants (`0x80`, `0xFF`), ledger PCs (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0` — resolve in the ledger JSONs), and body/loader addresses (`statements.c` literals / declared blob ranges) are different namespaces; a blob's exclusive end or an out-of-image header value is a value (`…h`), not `0x…`; a name used for a function and a word (`bonus_timer_tick` `0x3DA14` / `0x3DA06`) makes a `name 0x…` pair ambiguous | `witnesses.md` |
 | a pending death request can wait behind the P pause | `0x3DB1A` is raised by the hazard handlers and tested first in `player_update_handler` (`0x03DC56`); the play loop tests P after the entity pass (`0x03F978`) and enters the wait loop `0x03F98C` before the next player update — on resume `player_die 0x3E3D0` runs, `0x3DB04` becomes `0xFF`, and the "input ignored" frames are the death animation (`0x3C33C = 3`, x +3/call); `game_main` `0x03F932` skips the Esc test `0x03F968` while `0x3DB04` is set | `formats.md` §5.6 |
 | the Space cheat is level-triggered | `palette_cheat_toggle 0x3FA44` compares `0x3AE18` with `0x39` on every call: a held make toggles per call, a 1-frame make once (`0x3FA42` 0x00FF, `0x3FACE` the alternate palette) | `formats.md` §5.6 |
@@ -299,6 +325,7 @@ it measured.
 | a `.st` carries no geometry | `StWriter.Encode` validates the length against `DiskImageLoader.LookupSize` (the reader's own table); 368 639 bytes is refused by name — never "pad" a logical image into a container | `formats.md` §6 |
 | `boot --floppy` on the title exits 2 | the image never reaches the desktop: the cracktro's `Crawcin` waits at pc `e13ca2` (S4), so the boot rows read `frames_to_desktop=never` and the exit is 2 on the original too — the identical reading is the witness | `process.md` §4.4 |
 | building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
+| a chapter's figure fails the build or drifts from its rows | the kit routes wires through 64 px gaps: a label on a same-row adjacent edge has ≈ 8 characters, a two-line label cannot share a 56 px row gap with a second, multi-column and diagonal edges fit any label; a malformed fence or a colliding label fails `figure-geometry` naming the wire and the line. A figure is a fence the builder renders; read it back from the built page's inline SVG | `guide-writing.md` |
 | a sub-list under a numbered item collapses | Python-Markdown (`sane_lists`) needs **4 spaces** for the sub-list of a `2.` item; 3 spaces turns every bullet into one paragraph (`- while … - once …`), which reads as broken prose in the HTML — fix the markdown, not the CSS | `guide-writing.md` |
 | audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser's `<audio>` element does not load at all (`readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same bytes works — verify a clip by `ffprobe` + the browser's decoder, never by a headless `<audio>` probe | `guide-writing.md` |
 | `assets sndh decode` takes the driver slice, not the SNDH | the SNDH wrapper adds a header and is refused (`channel-table entry 0 carries command 34816`); pass the raw 8 070-byte extract (`sound_engine.bin`). The decode's channel table is the truth: 29 bookings = 9 music + 17 effect bookings + 3 timer lanes over a 20-record effect table, and song→booking is not in order | `guide-writing.md` |
@@ -332,7 +359,9 @@ it measured.
   passes N1–N4, the CLI facts, the v2 spelling limits, the guide sweep, the store hygiene).
 - `references/guide-writing.md` — the owner's six rules for a guide written for a human reader,
   the book's shape, how the walkthrough / the excerpts / the audio / the HTML edition are made,
-  the pitfalls measured on the rewrite and the closing checklist.
+  the builder's hooks for chapter media (directives, the asset cache, media types, the check's SVG
+  and data-URI rules), external credited illustrations (sourcing, cropping, credits appendix, the
+  git exception), the pitfalls measured on the rewrite and the closing checklist.
 - `design/game-revival.md` (the repository-side pipeline and campaign map),
   `design/analysis-toolchain.md` §5–§7, and the skills `the-st-disk-analysis`,
   `the-st-analysis-toolchain`, `the-st-machine-debugging`, `the-st-handoffs`.

@@ -219,13 +219,30 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   longs into four rows of the `0x3BD6A` buffer at stride `0x20` (8 entries = 32 B per buffer row,
   11 blocks of 4 rows = 44 rows = 1 408 B to `0x3C2EA`).
 - Level maps `0x12C0A..0x14BDA` = 8 144 B: **47 sub-screen maps**, each 8 bytes wide (8 macro tiles =
-  256 px) × 9..73 rows of macro-tile indices. Reached from the **five** level records at `0x3D10E`
+  256 px) × 9..73 rows of macro-tile indices, stacked back to back in sub-screen order (the last
+  ends at `0x14BDA`). **A map row is eight 32-px macro tiles, not eight 8-px tiles**: the screen is
+  `rows × 32` px tall (9..73 rows → 288..2 336 px, the heights the walkthrough quotes), while the
+  camera's `scroll_x` counts 8-px rows (`rows × 4` of them; `render_map_buffer` advances the map by
+  `2 × (scroll_x & ~3)` bytes). Reached from the **five** level records at `0x3D10E`
   (20 B each: long mission text, word start x, word start y, word scroll_x, long sub-screen
   record, word text length, long spawn table; four levels plus the `LONDON` epilogue at
   `0x3D15E`, S6 §5.7) → 47 14-byte sub-screen records `0x3920C..0x3949E` (word tileset
   selector, long map ptr, long exit-table ptr, long spawn-list ptr); levels 0..3 hold 9/11/18/9
-  sub-screens (the epilogue reuses sub-screen 0). Collision masks: two 256-byte tables `0x3BB0A`
-  (tileset A) / `0x3BC0A` (tileset B) read by `tile_collision_test 0x3E95C` from the buffer bytes.
+  sub-screens (the epilogue reuses sub-screen 0); tileset A covers screens 0..19, B screens
+  20..46. Collision masks: two 256-byte tables `0x3BB0A`
+  (tileset A) / `0x3BC0A` (tileset B) read by `tile_collision_test 0x3E95C` from the buffer bytes;
+  bits `0x04` deadly, `0x02` land, `0x20` climbable, `0x80` support, `0x40` sets the on-ground flag on
+  a support test, `0xD0` (4+6+7) together set carry = move blocked (`0x01`/`0x08`/`0x10` occur in the
+  tables with no named meaning).
+- **Exit tables**: 47 `struct Exit` arrays back to back at `0x3949E..0x39920`, each 10-byte row
+  until the word `0x00FF` in `side`: u16 `side` (0 left, 1 right), u16 `x` **in 8-px rows** (the
+  walkthrough's y = x × 8, bounded by `rows × 4`), u32 `next` (a sub-screen record address, or
+  `0xFFFFFFFF` = end of level), u16 `entry_x` (the scroll the destination opens at). 106 rows = 98
+  inter-screen edges + 8 ends; the target's table holds the reverse edge. Placement rule
+  (`check_level_exit 0x3B60C` rewrites `scroll_x ← scroll_x − (x − entry_x)` before `level_setup`):
+  `y(B) = y(A) + x_A − entry_x_A` in 8-px rows, `x(B) = x(A) ± 256` px — from the level's first
+  screen this places 0 conflicting edges in levels 0/1/3 and 10 in the castle (screens 21/22/25/26/
+  28/30's loops, 27's left and right self-edges and 29's right self-edge among them).
 
 ### 5.4 Entity sprite frames and tables
 
@@ -233,12 +250,30 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   row = **four big-endian 32-bit planes** (plane 0 at +0 .. plane 3 at +12; bit 31 = leftmost
   pixel). No mask field: transparent = all four planes zero; `entity_dispatch_draw 0x3CC1E`
   computes `~(p0|p1|p2|p3)` and blits with a 16-px shift (`ror.l` by `x & 0xF`).
-- Animation lists `0x38782..0x38C7E` = longword frame pointers, `0xFFFFFFFF`-terminated (40
-  referenced starts, 118 distinct frames referenced). 75 16-byte type records at `0x39920..0x39DD0`
-  (71 non-empty: 1, 4..73; `+6` long = animation list, first long → entity `+0x22`; `+0xA` long =
-  metadata pointer); `init_object_from_type 0x3B32E`. Spawn records `0x39DD0..0x3AA12` = 523 × 6 B
-  (store name `spawn_records` since S6: word world-x bucket, type byte with bit 7 = spawned mark,
-  flags byte bit 1 = use slot 0 `0x3C2EE`, position bytes +4/+5). The **handler table
+- Animation lists: **49** until-terminated longword lists (`player_anim_idle 0x38782` + 48
+  `anim_list_XXXXXX`, 1 276 B) in **two halves**: the five level scripts sit at `0x388CE..0x389AA`
+  (220 B: 26 + 36 + 26 + 46 + 86) between `anim_list_388C2` and `anim_list_389AA`, so walking
+  `0x38782..0x38C7E` as one range reads a script word (`0x006C0063`) as a frame. Each element is
+  either a frame pointer `0x1DBDA + 336 × index` (0..255) or **zero — the null frame** (no sprite
+  drawn: `patrol_handler_N` sets `entity->frame = 0`; 18 entries in 16 lists). Over all 49 lists:
+  **132 distinct frame values** (131 real frames + the null); the 31 lists named by
+  `object_type_defs[].anim_list` hold **84** (83 + the null) — the other 18 lists (the player's and
+  the patrol handler's) have no type-record pointer. 75 16-byte type records at `0x39920..0x39DD0`
+  (25 empty incl. 1..3 and 74; `+6` long = animation list — 0 for types 0..23 and 74, 31 distinct
+  non-zero lists for types 24..73; first long → entity `+0x22`; `+0xA` long = metadata pointer);
+  `init_object_from_type 0x3B32E`.
+- Spawn records `0x39DD0..0x3AA12` = **523 six-byte slots = 476 records + 47 list terminators** (one
+  per screen, a full 6-byte slot `00 FF 00 00 00 00`; the 47 lists tile the array in screen order):
+  word `world_x` (an 8-px row band, low three bits zero; `spawn_object 0x3B238` compares
+  `world_x & 0xFFF8` with `world_base + scroll_x`), u8 `type` (bit 7 = spawned mark, never set in
+  the image; `≥ 0x10` → pool `entity_array[4..8]`, `< 0x10` → `entity_array[9..11]`), u8 `flags`
+  (bit 1 = use slot 0 `0x3C2EE`, bit 2 = deadly, the byte is passed straight into entity `+0x46`),
+  u8 `pos_x`, u8 `pos_y`. **Position decode** (`init_object_from_type`): `x = pos_x & 0xF8`,
+  `y = (world_x + (pos_x & 7)) × 8`; `pos_y & 0xF8` → `rect_x1`, `(pos_y & 7)` → the rect's row
+  offset (`rect_y1 = (world_x + (pos_y & 7)) × 8`) and `stun_timer = (pos_y & 7) × 0x19`. The
+  committed extraction of all of this is `revivals/rick-dangerous/tools/extract_scenes.py` →
+  `levels.json` (schema `the-st/rick-dangerous/levels/1`; its module docstring is the JSON's
+  authority, `--check` compares byte-for-byte). The **handler table
   `0x3C6CC` is 74 longwords** (indexed `(type-1)*4` at `0x3CC5E`; types 24–73 → the generic
   object handler `fn_03ed48 0x3ED48`, type 74 → `level_script_step 0x3D442`; no `0xFFFF`
   sentinel — the S2 seed list's 25 are the unique targets, see §5.7).

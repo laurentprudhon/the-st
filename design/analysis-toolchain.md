@@ -2096,14 +2096,26 @@ diff two runs.
 
 ### 7.2 The skills
 
-`derived` The repo already carries its agent skills under `.hermes/skills/` (`the-st-68000-core`,
-`the-st-perf-measurement`, `the-st-research-studies`); the toolchain adds **`the-st-disk-analysis`** —
-the end-to-end process of §7.4 with the commands of §7.1 — and the references it loads: the reversible-C
-grammar and lowering rules, the evidence rule for names (a name is proposed only with the body fact that
-supports it, as the study's §5.6 derives it), the pitfalls of the study's §5 (relocation `1` bytes,
-desync-augmented censuses, decimal selectors, `_dskbuf`), the per-step recipes and the reading order.
-The skill is written for an agent that has the CLI on its path and the web to search; it is copied into
-the decompiled project by `init`.
+`derived` The repo carries its agent skills under `.hermes/skills/` — eleven `the-st-*` skills beside
+a `README.md` that lists them and holds the refresh loop: `the-st-68000-core`,
+`the-st-analysis-toolchain`, `the-st-boot-instruments`, `the-st-disk-analysis`,
+`the-st-game-revival`, `the-st-handoffs`, `the-st-host-layer`, `the-st-machine-debugging`,
+`the-st-perf-measurement`, `the-st-research-studies`, `the-st-virtual-chips`. The generic method
+skills (research, grounded citations, code review) live in the agent's profile, not here. The
+profile holds a live copy of each of the eleven (`/opt/data/skills/<name>/`, two of them under a
+category directory); the repo copy is the tracked authority and the profile copy the one sessions
+load — the two are kept byte-identical (`diff -rq` empty, `rm -rf` + `cp -a`, never a file
+overwrite, so a file the profile dropped does not linger in the repo). A third copy exists where
+`init` put one: `the-st-software`'s four Rick Dangerous projects each carry
+`skills/the-st-disk-analysis/`, refreshed from the same text.
+
+`the-st-disk-analysis` is the end-to-end process of §7.4 with the commands of §7.1 — and the
+references it loads: the reversible-C grammar and lowering rules (v2, the book form), the evidence
+rule for names (a name is proposed only with the body fact that supports it, as the study's §5.6
+derives it), the pitfalls of the study's §5 (relocation `1` bytes, desync-augmented censuses,
+decimal selectors, `_dskbuf`), the per-step recipes and the reading order. The skill is written for
+an agent that has the CLI on its path and the web to search; it is copied into the decompiled
+project by `init`.
 
 ### 7.3 The decompiled project — its own repository
 

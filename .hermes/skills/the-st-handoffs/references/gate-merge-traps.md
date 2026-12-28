@@ -15,7 +15,12 @@ run the same way if you rebuild while rows are still executing.
 graded nothing.
 - This sits on top of the dirty-tree rule (leave the tree untouched while a shape check runs, because its
   stamp is taken at the run's start): the stamp's *tree* and the stamp's *script* both have to be the ones
-you meant to grade.
+  you meant to grade.
+- **A check whose asserted text still carries the old counts while its measured line shows the new ones
+  is a stale binary, even after `dotnet build <harness.csproj>` exited 0.** An incremental build can leave
+  the previous `validation-harness` binary in place while the solution build reports success, so a row
+  prints the old assertion wording and fails a condition its own measurement would pass; rebuild the
+  harness project with `--no-incremental` before trusting any `check-*` count.
 
 ## 2. Trusting a merge that reported no conflict
 
@@ -104,7 +109,7 @@ scripts/validate.sh > <scratch>/gate.log 2>&1; echo EXIT:$? >> <scratch>/gate.lo
   is the usual one) and verify the port is closed; a leaked server also costs the G8 frame budget.
 - Grade from the log file, not the terminal tail; the background wrapper keeps writing after a timeout. A `… | tee <log>` pipeline returns `tee`'s status, so a background completion reporting exit 0 says nothing about the gate — read its `FAIL` rows and summary line.
 - If a gate is killed mid-run, do not quote its stamp; a stamp is a claim about a completed run of the script
-  and tree it ran under.
+  and tree it ran under. A host restart or an interrupted turn ends a run the same way: the tell is the tee'd log stopping inside a step with no `PASS —` summary while `pgrep -af 'validate.s[h]'` is empty and `runs/<stamp>/` exists. That stamp is void — `rm -rf runs/<stamp>`, relaunch on the clean tree, and quote only the complete run's stamp (keep the partial log in the scratch tee file; it is not a reading).
 
 ## 7. Rebase over a sibling landing that edits the same table or check
 
@@ -313,10 +318,10 @@ on an older branch. The copy is recursive over the whole `roms/` tree, so it als
 — the shipped EmuTOS reversible-C artifact among them — with whatever the shared clone holds, and the
 check that pins them reds on a tree that is fine (`check-emutos-reversible` reports the older
 `project.json` sha256 and a regeneration that no longer matches the shipped bytes: 3 907 561 regenerated
-against 4 382 721 shipped).
+against 4 382 721 shipped; the §0 quick readings go red too — `check-machine-vocabulary` 3 assertions,
+the continuations script 120 — while the worktree's own HEAD is green).
 
-- Follow the copy with `git checkout -- roms/emutos-1.4/etos256uk-reversec/` (restores the tracked files
-  from the worktree's own HEAD, keeps the untracked image and `.sym`), and write that line into every §0
-  block that copies `roms/`.
-- The same rule for any `cp -a dir/. worktree/dir/` from a sibling-shared checkout: `git -C worktree
-  status --short` before the first build — a `M` under a tracked directory is that copy, not your change.
+- Follow the copy with `git checkout -- roms/` (restores every tracked file from the worktree's own HEAD
+  and keeps the untracked image and `.sym`), and write that line into every §0 block that copies `roms/`.
+- `git status --short` before the first build is the tell: an `M` under `roms/` you did not edit is that
+  copy, not your change; do not debug the red readings until it is clean.

@@ -55,7 +55,7 @@ first chapter section of the HTML edition (`('manual', 'Manual', '00-manual.md')
 builder's `CHAPTERS` list after `about`). Web sources are named in the text, never as citations of
 the C — the manual is prose, not a citation surface.
 
-## The book's shape (17 files, 2 387 lines)
+## The book's shape (17 files; the line count moves — quote `wc -l *.md` on the day)
 
 `README.md` (About: the rules, two parts, where the sources are) then:
 
@@ -71,8 +71,9 @@ the C — the manual is prose, not a citation surface.
 
 Each markdown file opens with an `# N — Title` H1 (the HTML builder generates the ids from the
 file list). `img/` holds the images the text references (`map_NN.png` for the 47 sub-screen maps,
-the title screen, the font, the tilesets, the sprite sheets, the banners, the palettes as text);
-`audio/` holds the clips and `rick_dangerous.sndh`.
+the `map_spot_*` figures the second pass added, the title screen, the font, the tilesets, the sprite
+sheets, the banners, the palettes as text); `audio/` holds the clips, `catalogue.json`, `render.py`
+and `rick_dangerous.sndh`.
 
 ## How the parts are produced
 
@@ -90,11 +91,14 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
   printing the sound state per frame); cut the windows on the frame log; ffmpeg `libmp3lame`
   mono 64 kb/s; write the measured facts next to the clips (song lengths in frames, loop or not,
   and what the recordings contradict in the prose).
-- **The HTML edition**: `build_html.py` in scratch (markdown + `tables`, `fenced_code`,
-  `attr_list`, `sane_lists`, `md_in_html`); embeds images, **audio** and the SNDH as data URIs;
+- **The HTML edition**: `build_html.py` was a scratch script (markdown + `tables`, `fenced_code`,
+  `attr_list`, `sane_lists`, `md_in_html`; embeds images, **audio** and the SNDH as data URIs;
   protects `<pre>` blocks from the inline-`code` regex; injects the palette swatches into the
   `<div class="sw-grid" id="pal-default">` placeholders; builds a sidebar TOC from the `h2`s and a
-  filter box; a Download button that rebuilds the page from `document.documentElement.outerHTML`.
+  filter box; a Download button that rebuilds the page from `document.documentElement.outerHTML`) —
+  **scratch is pruned, so it is gone: the committed page is the reference** (its `<style>`, `<nav>`,
+  `<script>`, `id` and `class` vocabulary), and the port reads the guide's own markdown subsets rather
+  than a lost script.
 
 ## The second pass: a standalone, illustrated book
 
@@ -151,6 +155,104 @@ pictures). They govern this guide and should be built into the next title's from
    book's committed tools), with the per-title extractor beside the guide. A scratch builder
    that stays scratch is a cost paid again on the next title.
 
+## The builder's hooks for chapter media (directives, inlining, the check)
+
+A media ticket (a sound clip at every mention, a stitched map opened at 1:1, a GIF, an external picture) is
+written against the builder's contract, not against the scratch page. Read
+`src/TheST.Emulator/Analysis/Guide/README.md` for the current table, then these measured facts:
+
+- **Directives** (`GuideMarkdown.cs` `RenderDirective`): `::audio{src=audio/x.mp3}` emits
+  `<p><audio controls preload="metadata" src="data:audio/mpeg;base64,…"></audio></p>` and counts as a player;
+  every other `::name{k=v …}` emits `<div class="guide-name" data-k="v" …></div>` with **only `src`/`href`**
+  resolved through the asset cache; a `::` line the builder does not recognise passes `guide check` only after
+  it is expanded — a leftover `::` fails `directive-unexpanded`. Raw HTML tags are the second hook: a raw
+  `src`/`href` attribute is resolved the same way (and an external URL there is an `external-url` issue).
+- **The builder inlines one data URI per asset file; repeats carry `data-asset`** (`GuideBuilder.cs` `DedupeAssets`):
+  the first occurrence keeps `src="data:…"` and gains `data-asset="<file name>"`, every repeat is emitted with
+  `data-asset` only and the page script fills its `src` from the first — quote the build's own `assets` count
+  (distinct files), not placements or an estimated page size. Do not assume the cache deduped on its own: a
+  map placed in two chapters paid its base64 twice until the dedupe landed (the stitched maps' eight
+  placements were 4.7 M characters on one page). A repeat reuses the bytes only when the file is the same
+  file — an overlay or annotated variant is different bytes and must be its own file. `guide check` grades it
+  (`data-uri-bad`, `asset-unbound` for a `data-asset` naming nothing earlier).
+- **Media types are a closed table** (`.png .jpg .jpeg .gif .mp3 .wav .sndh .st .msa .stx .prg .dat .bin`,
+  `.svg`); anything else is `application/octet-stream`, which `guide check` accepts only with a gzip or `SNDH`
+  magic — so **a `.json` cannot ride a `src` data URI**. Layout data a viewer needs (a stitched level's
+  screens/markers/connectors) goes through a directive the builder reads, or a `data-…` attribute / a
+  `<script type="application/json">` the builder emits, never `src=…json`.
+- **An SVG that carries an `<image href="data:image/png;…">` (the stitched level maps) must be embedded as
+  `<img src="data:image/svg+xml;…">`**: an inline `<svg>` with `<image>`, a non-`#` `href` or a `url(…)`
+  fails `svg-external`; `image/svg+xml` is accepted by the data-URI rule (`data-uri-bad`). The page's own CSS
+  (`img{max-width:100%;image-rendering:pixelated}`, `.wrap{max-width:960px}`) already scales a 2300–4600 px
+  map to one screen width in the text; the click-to-1:1 scrollable pane is the `::map` directive's job.
+- **The map viewer is a directive: `::map{level src width height [objects=] [masks=] caption}`** → `<figure class="guide-map">`
+  holding one `<img>` (the SVG as a data URI; a second placement is a `data-asset` reference), a Close
+  button, a hint line and the `<figcaption>`. The template script sets the figure's `open` class (a fixed
+  full-viewport pane, scrollable at 1:1, body scroll locked), Esc/Close return focus, and it scrolls the pane
+  on arrows/PageUp/PageDown/Space/Home/End because a focused scroll container did not scroll on PageDown in a
+  browser test. The SVG rides as an `<img>` so its `<image href="data:…">` never trips `svg-external`.
+- **A map overlay is its own SVG inlined over the `<img>`, never part of the map file (#567).** `::map`'s
+  `objects=…` / `masks=…` name a layer `guide maps` wrote; the builder reads the file raw and inlines it as
+  `<svg class="guide-map-layer">` inside a `<span class="guide-map-stack">` over the map's `<img>` (CSS
+  `inset:0;width:100%;height:100%;pointer-events:none`), so the map keeps its one data URI and the 1:1 pane
+  scrolls the image at natural size. The layer carries shapes only — no `<image>` — so `svg-external` (which
+  refuses **any** inline `<image>`, data-URI or not) stays green; a layer carrying one fails it. The layer is
+  inline only because a page script cannot reach inside an `<img>`: the masks layer's
+  `<g id="mask-<type>" data-bit data-label data-count data-rects style="display:none">` groups become one
+  checkbox per type inside the figure (`data-map-layer="mask-…"`), and the template script toggles the
+  group's `display`. **Suffix every `id` in a layer per placement** with one build-wide counter
+  (`mask-deadly-2`): a layer placed twice (chapter 3 and chapter 9) would otherwise repeat its ids and the
+  checkbox would name another figure's group. A layer file the guide lacks is a `missing-asset` issue. The
+  objects layer has no checkbox — its legend (`<g id="legend">`) is part of the layer, and its family groups
+  carry `data-count` equal to the walkthrough's census counts.
+- **The page's CSS and JS are two constants in `Analysis/Guide/GuideTemplate.cs`** (`Style`, `Script` — the
+  Download button and the sidebar filter): a new widget lives there with `check-guide` fixture rows; a
+  `data-`-carrying `div` or an `<img>` data URI needs no new check rule, an inline `<svg>` is graded.
+- **The template's counts are element counts, not clip counts**: `{audio}` = `<audio>` players emitted,
+  `{files}`/`{lines}` = chapters with `showTitle`; with a player at every mention the badge counts mentions —
+  pin a literal count in `guide.json` or reword the badge, and say which. A new chapter (a credits appendix)
+  is one `guide.json` `chapters[]` entry and moves `{files}`/`{lines}` but not the literal "N chapters for
+  players / inside the machine".
+- **The banned-token list is matched against the page's visible text, SVG `<text>` included**: map labels
+  (`screen N`, connector rows), captions and credits lines are prose and must pass it. URLs in a credits list
+  are printed as plain text (or code spans), never as `[text](http…)` — `guide check` refuses `http` in a
+  `href`/`src`.
+- **`guide check` decodes data URIs structurally by signature** (PNG/GIF/JPEG/WEBP, MP3, WAV, gzip/SNDH,
+  `image/svg+xml` accepted without inspection) and prints its own sentence that no headless browser ran: a
+  witness worded "decodes in the browser" is this structural check plus one manual open (and, for a new
+  writer, the tree's own codec round-trip rows — the check can grade a signature, not decode the format).
+- **The committed page is the build's output**: `guide build <guide-dir> --out <scratch>` on a clean checkout
+  reproduces the committed file byte for byte (same sha256) — take that equality as the baseline §0 reading
+  before editing markdown or the builder, and once a builder change lands rebuild the page and commit it.
+
+## External credited illustrations — finding, cropping, recording
+
+The book's non-decoded pictures (box scans, the manual, the disk label, period ads and reviews) are
+fetched, cropped and credited; the artwork itself stays out of git except under the recorded exception.
+
+- **Where a title's period artwork lives.** Atari Mania's game pages carry the high-resolution box / label /
+  leaflet / disk scans (the `hi_res` links) plus the period ads and reviews — every picture is a source entry
+  with its page. Atari Legend's game page lists the box scans and screenshots under a CC BY-NC-SA 4.0
+  licence: credit the name, the source page and the licence in the credits. archive.org items hold manuals
+  and box archives (a GEMDOS-disk item can carry the original archive; check the platform before using a
+  `.dsk` item — a CPC or Amiga item is not the ST release). A site that blocks automated fetches
+  (MobyGames) is a credit line only, not a picture. Record what was **not** found as a line in the sources
+  file ("no 3.5-inch disk label scan found") so the next session does not re-search.
+- **Crop from the full-resolution original and record the geometry.** Fetch the largest scan, crop with PIL
+  to the panel the chapter needs, keep the file small (a few hundred px), and in
+  `guide/img/external/SOURCES.md` give each file: what it shows, the source page URL printed as text, the
+  fetch date, the licence where one is stated, and the crop rectangle. The row schema is the media-row
+  vocabulary of `media/manifest/README.md`.
+- **Place and credit.** The picture sits beside the chapter it illustrates; the credits appendix chapter
+  (`16-credits.md`, one `guide.json` `chapters[]` entry — `{files}`/`{lines}` move, the literal chapter
+  counts in prose do not) lists every external source with its URL as plain text (a URL never rides a
+  markdown link or a `href`/`src` — `guide check` refuses `http` there) and says which pictures are decoded
+  from the game's data and which are external.
+- **The git exception is written down, not assumed.** The repo READMEs carry the exception sentence
+  (`revivals/README.md`, naming the directory `img/external/`, the provenance and the licence) beside the
+  root `README.md`'s non-negotiable about the owner's images; keep the two sentences in step when the
+  exception changes, and never let artwork land outside the recorded exception.
+
 ## Pitfalls measured on the rewrite
 
 - **A self-contained edition's links point at itself.** After building, read every `href` in the
@@ -184,11 +286,15 @@ pictures). They govern this guide and should be built into the next title's from
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
   Quote the checker's own run, never a pinned count — the totals move with every naming pass and
   every paragraph edited. **Re-take a "0 unresolved" with the tree's own `analysis-cli
-  check-citations`** (with `--store` and `--ledger`): the scratch checker's exceptions are not the
-  tool's, and a value outside the image written `0x…` (the top-of-RAM limit) reads as a gap there —
-  write it `$…`. A naming pass in the C leaves the prose naming the old `fn_…`/`sub_…` and the
+  check-citations`** (with `--store`, `--ledger` **and all the title's projects** — `--project …/body
+  --project …/unpacked --project …/rickdat --project …/rickprg`): the scratch checker's exceptions are not
+  the tool's, and a value outside the image written `0x…` (the top-of-RAM limit) reads as a gap there —
+  write it `$…`. The `--project` list is part of the command, not a detail: with the body project alone
+  the checker prints the loader's addresses (`0x0FFF8240`, `0x077F00` ×2) and a loader symbol
+  (`unpack_read_bits`) as unresolved gaps, which reads as a broken guide on a clean one. A naming pass in
+  the C leaves the prose naming the old `fn_…`/`sub_…` and the
   dropped region rows: the guide is a citation surface for the passes, sweep it in the same pass
-  (`the-st-analysis-toolchain` → `references/naming-passes.md`, "Sweeping the guide").
+  (`the-st-analysis-toolchain` → `references/naming-passes.md`, "Sweeping the guide"). **The fenced figure rows are read by the same checker:** a `bands` `start`/`end` (or a `records` offset) past the image's exclusive end, the top of RAM or a page's end comes back as a gap naming the file — write those values `$…` in the fence exactly as in the prose (the fence accepts both spellings), and expect the address-token count to rise with every band added.
 - **A chapter that presents a packaged file documents the packer, not only the loader.** A file on
   disk can be a stub plus a compressed stream that expands into a different program in memory
   (`RICK.DAT`: 99 762 B packed → 227 278 B loader): the chapter says so, gives the unpacker's
@@ -200,14 +306,112 @@ pictures). They govern this guide and should be built into the next title's from
 - **`assets sndh decode` takes the raw driver slice, not the SNDH wrapper**: the wrapper adds a
   header and the decoder refuses it (`channel-table entry 0 carries command 34816`) — pass the
   driver extract (`sound_engine.bin`, 8 070 B here).
-- **An animation GIF is generated from the animation lists**: `entity_anim_lists` gives the frame
-  pointers (longwords into `entity_sprite_frames`, terminated `0xFFFFFFFF`), and the frame rate
-  is the game's own per-frame step — not an invented delay.
+- **An animation GIF is generated from the animation lists, at the handler's own frame rate, with
+  transparency from the blit mask.** `entity_anim_lists` gives the frame pointers (longwords into
+  `entity_sprite_frames`, terminated `0xFFFFFFFF`); the step is the handler's, not a guess — read
+  the handler's frame-index arithmetic and measure it (one title holds each patrol frame 2 VBLs:
+  `frame_index & 7; bclr #0; d1 += d1` → 4 frames, 40 ms each; a GIF delay is in **centiseconds**,
+  20 ms = 2 cs). The sprite is blitted only where the four planes are not all zero, so colour index
+  **0 is transparent** (GIF transparent index 0, palette word 0); the palette is the game's 16 words
+  (4-bit indices, LZW minimum code size 4), loop forever (NETSCAPE block), no timestamp or comment
+  blocks so two runs are byte-identical. A 32×21 frame is tiny on the page — follow the book's own
+  enlarged-sheet precedent (the 4× sprite frames) or state the scale in the caption. The writer and its CLI
+  verb are `Analysis/Assets/Gif.cs` and `analysis-cli assets gif <frames-file> --width W --height H
+  --frames i,j,… [--scale n] [--delay cs] [--palette <16 words>] --write <out.gif>` (round-trip rows in
+  `check-assets`; the output must also decode in an independent decoder — the tree's reader proves
+  self-consistency only). The per-title frame lists live in `revivals/<title>/tools/anim_gifs.py` with
+  `--check` re-generating every GIF and comparing byte-for-byte; a GIF is a plain image in `img/` embedded
+  like any other and counted by the build's `images`.
+- **The banned-token list is a committed file (`guide/banned-tokens.txt`), and its `#` comments are regexes to `grep -f`.** Seed one pattern per line with the classes the census measures (`the-st`, `\bticket\b`, `#\d{3,4}\b`, `\bsittings?\b`, `\bS[1-7]\b`, `\bcampaign\b`, `\bowner\b`, `analysis workspace`, `\bscratch\b`, `Rendered 20`, the project/revival/analysis paraphrases); for the manual proof strip comments first (`grep -v '^[[:space:]]*#' banned-tokens.txt | grep -v '^[[:space:]]*$'` → `grep -nEf`). Prefer rewording a true hit over loosening the regex: the driver's "scratch table" became "the channel's own eight-byte slot in `sound_instrument_table` (`channel->table_base`, 0/8/16, low three bits)", so `\bscratch\b` stays banned. The built HTML is **not** proved by this list while the builder is a separate ticket — quote the stale page's size, sha and its own banned-token hit count (34 on the #569 landing) and say its rebuild follows the builder.
+- **A chapter sentence the declaration contradicts is exposed the moment it is drawn.** The second
+  pass's schemas and diagrams are generated from the code and `decl/declarations.c`, so read the
+  chapter's claims about a structure beside the declaration before the figure goes in: a match window
+  the prose calls "within 2" while the code tests `cmp 0; blt` / `cmp 2; bgt`, a word the prose calls
+  "the length of the text" while the declaration names it `banner_first` and the routine feeds it to
+  six glyph writes. Fix the sentence to the code's comparison or the declaration's name in the same
+  commit, and sweep every chapter that repeats the phrase (one wrong sentence stood in two chapters
+  and in the declaration's own comment); a diagram drawn from the code beside a sentence that
+  disagrees with it is the book contradicting itself.
+- **A figure's rows come from the chapter, the declaration or the generated data — never from memory
+  or proportion.** A fenced figure whose rows are missing or malformed must fail the build (that is
+  the kit's contract); a timing number the chapter does not state is read from the code and labelled
+  *(static)*, a measured one needs a run named with its instrument, and a row you cannot source is a
+  row you drop rather than guess a plausible axis for. Read every figure back from its render —
+  boxes, spans, labels, edges — against its rows before it ships. **A band's end is checked against the image, not against the next region's start:** a to-scale map of the image stops at `0x00CB04 + imageLength` (a brief asking for a band "to the start of the workspace" is drafting, not a source), and when the two lie far apart the stretch between them is drawn as one `hole` band and named in the caption — the to-scale figure exists to make a gap in the map visible, so do not paint a region over it to keep the bar contiguous. **A claim about what a routine does is checked the same way, by decoding the bytes before the figure repeats it:** a stub the prose says "runs in supervisor mode" can be a copy loop, three immediate patches and a `jmp` with no `sr` write at all, the `Super` call belonging to the other stub on the far side of the unpack — read the bytes at the address the chapter names, and fix the sentence *and* every figure row that repeated it; a figure is where a wrong sentence gets cemented.
+- **A figure label has about 60 px of width in the gap between two blocks (≈ 8 characters); long labels belong on a horizontal corridor segment or in a row gap.** `guide build` routes wires through the 64 px gaps and pads the label audit by 2 px per side, so a label on an edge between two adjacent blocks — or midway down a vertical corridor flanked by boxes — fails `figure-geometry` (`the label … has no free place in the drawing`, naming the wire and the chapter). Shorten the label (the full routine name goes in the block's `detail`), or arrange the layout so the edge runs along a horizontal corridor in a row gap (full width free) or straight through the gap between two rows. What fits where, by the kit's router: multi-column edges (|Δcol| ≥ 2) and diagonals (|Δcol| = |Δrow| = 1) route through the row gaps and fit any label; a same-row adjacent pair (64 px gap) and a same-column or adjacent-column edge spanning more than one row (its label lands on the middle row's block) are the tight cases — keep those edges between adjacent rows only. A label over 17 characters wraps to two lines (27 px high) and then cannot share the 56 px row gap with a second label, so the two opposite wires between one pair of blocks need one-line labels each (`dying`, `lives left`). Search grid placements for that rule — no same-column span > 1, no adjacent-column |Δrow| > 1 — rather than hand-tuning: a ~2 000-trial random search with the rule as the cost found a legal 14-state layout in seconds.  Do not weaken or edit the audit.
+- **`records` and `grid`/`signals` have their own arithmetic.** In `records`, one fence carries
+  every record of the figure (`record | total | offset | size | field | note`); each record fills
+  the bar to scale and gets its own auto byte ruler and field table, and the fields of a record
+  must tile `0..total` with no gap or overlap; unprefixed `total`/`offset`/`size` are **decimal**
+  (only `0x…`/`$…` are hex — a `total` of `10` read as `0x10` draws a 16-byte record). Check the
+  rows against `decl/declarations.c` with a script that parses the `struct` blocks and compares
+  field name, order, offset, size and total, never by eye. The kit's header draws the record name
+  at the left and right-aligns the byte total at the bar's right end (`text-anchor="end"`), so no
+  width estimate sits beside the name and a long record name is clear of its total. A fixture
+  whose record name is short (the first one's `Exit`, four characters) cannot see an overlap or a
+  clipping of a long one: when a kit row grades a header or label layout, carry the longest real
+  name beside a short one and pin the rendered coordinates from the SVG — and a kit fix lands as a
+  pair (the `the-st` PR and the rebuilt page in `the-st-software`). In `grid`/`signals`, the grid row is `length | unit | step | major` with `length` a
+  whole number of steps; each signals row is a segment `row | lane | from | to | level | label |
+  pitch | count` (lane rows numbered 1..n, one lane per row, `from`/`to` on the step inside
+  `0..length`, `to > from`; `to` may equal `length`). A 1-frame pulse at `pitch 1` repeated
+  across the whole line (`from 0 | to 1 | pitch 1 | count N`) is contiguous and draws as a
+  **solid high lane**, not a comb — use it for "one pass every frame" and let the label or the
+  figure note name the loop's steps. Signal labels are not wrapped: one per segment, at the
+  midpoint of its first pulse, inside the frame and clear of the others — keep a strobe lane's
+  label short, and check a segment ending at the right edge (e.g. `278..326`) keeps its label
+  inside the frame.
+- **Read each figure back by extracting its inline `<svg>` and screenshotting it over `127.0.0.1`.**
+  A standalone wrapper HTML needs `<meta charset="utf-8">` — without it the middle dots and dashes
+  render as `Â·` / `â€”` and look like a builder bug; the built page already carries the meta. Set
+  the browser viewport to the SVG's own height (e.g. `document.querySelector('svg').getBoundingClientRect().height`)
+  before the shot, and read the `<text>` nodes as well as the picture against the fence rows and
+  `decl/declarations.c`. **The built page isolates figures best:** serve the guide directory over
+  `127.0.0.1` on a free high port (siblings hold the common ones), set the device metrics to about
+  960 × 1100 at scale 1 so an 880-wide SVG renders unscaled, stash
+  `[...document.querySelectorAll('figure')].map(f => f.outerHTML)` and then set
+  `document.body.innerHTML` to one figure at a time — the page's own `<style>` stays in `<head>`,
+  so the picture is the reader's. `capture_screenshot()` returns the same temp path on every
+  call: copy each shot to a distinct path right after the capture when looping over figures, or
+  only the last survives. Scroll with `behavior:'instant'` — the guide CSS sets
+  `scroll-behavior: smooth`, and a plain `scrollTo`/`scrollIntoView` captures the previous
+  viewport. Print each `<svg>`'s `<text>` nodes from the built page per figure beside the fence
+  rows as well: the text diff catches a missing row or an unrendered fence before the eye does.
+- **A count over a bulleted list is the pass's cheapest defect to find.** "Two things … Both …" stood over three bullets for weeks; recount every numeral beside a list in a chapter you are editing and fix it in the same commit, listed as a finding beside the ticket.
+- **A sentence about what the tools cannot do yet is a dated claim.** "no tool decodes the tracker yet",
+  "the open ticket #N", "no player can play the file" — the ticket closes and the verb lands, and the chapter
+  keeps telling the reader the work is undone (`15-open-questions.md`'s "the sound engine" section and
+  `13-sound.md`'s closing paragraph were both false the day the renderer landed). In the standalone sweep,
+  check `gh api repos/<owner>/<repo>/issues/<n> --jq .state` for every ticket number the guide quotes and
+  re-read every "not yet" against the verbs the toolchain answers; state what is measured and how, not what
+  is planned. Chapter 13's "what is not yet done" paragraph needs no ticket number to be true — a player that
+  plays the SNDH wrapper is a different gap from the tracker decode.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
 
-- **A chapter's figures are written in the builder's fence vocabulary, and the layout is chosen for label placement**: the guide kit (`Analysis/Guide/README.md`) takes `blocks`/`edges`/`layout`/`figure`, `bands`, `records`, `bits`, `grid`/`signals`. A label on a wire between two same-row adjacent blocks has only the 64 px gap (≈ 8 characters); same-column or adjacent-column edges spanning more than one row route a corridor whose label lands on a middle row's block, while multi-column (|Δcol| ≥ 2) and diagonal edges fit any label. A label over 17 characters wraps to two lines and cannot share a 56 px row gap with a second label, so two opposite wires on one gap need one-line labels each. Searching grid placements for that rule (no same-column span > 1, no adjacent-column |Δrow| > 1) finds a legal layout for a 14-state flow in seconds.
-- **Read every code excerpt back against the parent by extracting the fenced c blocks and diffing them**: the only difference allowed is the comment word the brief names. A dropped suffix in a provenance comment (`bchg.b` → `bchg`) reads as harmless prose and is a changed excerpt.
+- **Read every code excerpt back against the parent by extracting the fenced C blocks and diffing them**: the only difference allowed is the comment word the brief names. A dropped suffix in a provenance comment (`bchg.b` → `bchg`) reads as harmless prose and is a changed excerpt — diff the blocks in Python (`git show <parent>:<file>`), never by eye.
+
+## A chapter ticket's loop with the figure kit
+
+The book tickets (chapters, figures, closing sweep) all run the same loop; it takes about a minute per pass and every step catches a failure:
+
+1. **Precondition first.** The builder is `analysis-cli guide build <guide-dir>` and the figure kit lives in `src/TheST.Emulator/Analysis/Guide/Figures/`; `analysis-cli` with no verb prints its verb list and `guide` must be in it. Read `src/TheST.Emulator/Analysis/Guide/README.md` § "Figures — the fence vocabulary" before writing a fence — the kit's column names, the closed `group`/`kind` catalogues and the `layout` cell syntax are its own, not the-st's book's (`book/tools/draw-blocks.py`).
+2. **Take the bar on the tip, not from the brief.** `guide build`, `guide check <guide-dir>`, `check-citations <guide-dir> --project …/body --project …/unpacked --project …/rickdat --project …/rickprg --store <analysis>.json --ledger keys.json`, and the banned-token grep over `guide/*.md`. Briefs quote page sizes and counts taken before sibling tickets landed; re-take before editing and quote the tools' own JSON after the last edit.
+3. **Declare the figure as fences in the chapter** — `blocks` + `edges` + `layout` (+ `figure`), or `bands`/`records`/`bits`, or `grid` + `signals`. A figure is never hand-drawn and never a file in `img/`; a malformed row or a colliding label fails the build naming the chapter, the rule and the line, so iterate with `guide build` (about 0.1 s on the real guide); design a new figure in a one-chapter fixture guide in scratch (`guide.json`, `README.md`, `01-x.md`) first — the build there names only the figure's failure, and the fences paste into the chapter once the layout holds.
+4. **Prove the excerpts.** Extract every fenced C block from the parent revision (`git show <rev>:<file>`) and from the working file and diff them: the only allowed difference is the comment word the brief names.
+5. **Read every figure back from its render** — parse the inline `<svg>`s for boxes, path endpoints and labels against the declared rows, and open the picture over `127.0.0.1` with a wrapper carrying `<meta charset="utf-8">` (a bare SVG file shows `≤`/`≥` as mojibake; the built page is UTF-8). Use a **named browser session for the sitting** (`session="<ticket>"`): the default session is shared on the host and a sibling's page swap lands in your screenshot — a figure from another chapter appearing mid-look is that, not a builder bug. Put the read-back in the record: boxes, wire pairs, labels, spans, filled cells, lanes, ticks, axis caption.
+6. **Rebuild last, then quote once.** `guide build` after the last text edit; record the page's bytes and sha256 once, and update the two READMEs' line count plus the `revivals/` README's page size/sha, mention count and figure count from the same run. `guide build` on a clean `origin/main` checkout must reproduce the committed page byte-for-byte. The same equality is the proof after any landing that touched the markdown: build on the merged tree and compare its sha with the committed page — a rebase or merge of two generated pages can come out textually clean and stale, and only the rebuild says which.
+   **A builder or kit change in `the-st` leaves the committed page stale the same way.** The fix
+   lands as a pair: the `the-st` PR (the kit code, its row in
+   `tools/validation-harness/CheckGuideFigures.cs` that reads the rendered coordinates, the guide
+   README and design rows), then a `the-st-software` PR where `guide build` run with the fixed
+   `analysis-cli` commits the regenerated page — only the affected lines change, no markdown
+   moves, so the README line counts stay. Run the harness checks from a Debug build
+   (`tools/validation-harness/bin/Debug/net11.0/validation-harness check-guide-figures` and
+   `check-guide`), plus both solution configurations; a tooling-only ticket does not owe the
+   machine gate and proves `src/TheST.Machine` untouched.
+7. **A sibling chapter ticket can land mid-sitting.** Rebase the guide branch on `origin/main`, re-apply only your chapter files (the page is rebuilt, never merged), re-take every witness on the rebased tree, and re-count the lines for the READMEs. The page conflicts in that rebase or merge every time: rebuild it from the merged markdown with `guide build`, `git add` the rebuilt file and continue (`GIT_EDITOR=true git rebase --continue`), never `checkout --ours/--theirs` on a generated page; and expect the README line count to move again with the sibling's landing — the count belongs to the tree it was measured on, so re-take it at the merge, not at the last text edit.
+8. **Measure a timing claim before printing it.** When a chapter's rhythm rests on the code (`flip_screen` waits for one blank, `wait_vblank` for the next), measure it: `analysis-cli keys <rom> --floppy <disk> --frames N` with the known-good start schedule, `--peek F:ADDR:4` on a variable that advances once per pass (`rng_state_0`, `0x03B1AC` on this title) and `--peek-diff <file>` (the diff watches the peeked address at every frame boundary, so intra-frame changes collapse to one diff). Count the gaps between changes — a two-frame pass reads as every gap two frames — and confirm with the pause: pressing P stops the changes at the next frame. Label the sentence *(measured)* in the chapter in the book's own voice and keep the instrument, schedule and numbers in the record.
 
 ## The checklist before calling the rewrite done
 

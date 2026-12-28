@@ -671,7 +671,11 @@ Findings from the sitting become their own tickets filed against it.
   objects (`movementX`/`movementY` set by hand) from `js(...)`, restore the prototype, and print what was sent —
   the exact `post` events, their `character`/`block`/`held`/`dx`/`dy`, and the ones that correctly sent nothing
   (an arrow, a meta-key chord). Drive the real pointer afterwards for the one thing only it can show (the
-  machine's own cursor moving), and read `document.body.className` for the capture state.
+  machine's own cursor moving), and read `document.body.className` for the capture state. Each `post` also
+  answers a `post-ack` whose `accepted/acted/ignored` separate a page that posted from a seam that refused it
+  (`acted 0` = the socket is not a pad: send `port1 joystick` first); whether the IKBD then put a byte on the
+  wire is the next question, and the input triage ladder that reads it (`debug-input`'s `bytesReceived` and
+  `readingPc`) is the `the-st-machine-debugging` skill's.
 - **Read the page's own frame stream — and its worklet's counters — from outside the page.** Inject a recorder
   before the page's script runs (`cdp('Page.addScriptToEvaluateOnNewDocument', source=…)`, then navigate): wrap
   `WebSocket.prototype.addEventListener` to parse every `ArrayBuffer`'s version, rect count, payload length and
@@ -679,7 +683,11 @@ Findings from the sitting become their own tickets filed against it.
   Two traps: the registered scripts **accumulate** across reloads (six probes ran at once and their numbers
   disagreed), and the page assigns `port.onmessage` *after* the node's constructor returns, so a capture taken
   there is silently overwritten. **A second WebSocket to `/seam` is not a frame witness**: the mailbox is one
-  slot for the process, so the page's pump takes the frames and the second connection starves.
+  slot for the process, so the page's pump takes the frames and the second connection starves. It is, however,
+  the cheapest channel for the debugger's text answers — open a throwaway `WebSocket('/seam?token=…')` from the
+  page's JS, send `hello` then `{"type":"projection","kind":"debug-input"}` (or a `command` such as
+  `debug-disasm <addr>:<count>`), and read the `projection-answer`/`command-answer` text frame while ignoring
+  the binary ones.
 - **`browser_exec` keeps one browser per session name, and the default is shared with sibling sessions.** A probe
   that navigates must pass `session="<name>"` or it inherits the default session's tab: a sibling session's
   `goto_url` replaced the tab mid-run here and every reading after the gap belonged to *its* shell on another

@@ -57,8 +57,7 @@ its own trace.
    `scripts/fetch-m68000-microcode.sh` (the vendor tree is **fetched, not tracked**: a fresh worktree has
    none, and the comments checker, every `microcode-walk.py --op` and half of
    `scripts/decode-illegal-census.py` read it — the checker's own text, "run
-   scripts/fetch-m68000-microcode.sh first", is the tell), `cp -a /opt/data/the-st/roms/. roms/` (the TOS image and its `.sym` are not in a fresh worktree and
-   every `boot` and every trace check needs both),
+   scripts/fetch-m68000-microcode.sh first", is the tell), `roms/` is tracked — never `cp -a /opt/data/the-st/roms/. roms/` over it (overwrites the tracked artifact),
    the env exports **inside the same command string as the run** (a new shell and a `background=true` call
    do not inherit a previous call's `export`, and the harness then fails with "You must install .NET"), the
    build, then the four quick readings **with their expected numbers as trailing comments**. **For a host, page
@@ -103,6 +102,8 @@ red for a reason nobody has named. The same sections, with three changes.
 measurement with its window dated, §3 suspects with kill tests, §4 the instruments (the ROM's VBL queue,
 make-disk's formula payload, EmuTOS as the oracle), §5 the missing row and the check that grades the
 subject, §6 what the fix costs in pair terms.
+
+**Ruling brief:** `references/ruling-brief.md`.
 
 **Workbench brief:** `references/workbench-brief.md`.
 
@@ -164,7 +165,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   hash accept-list carries, while `boot --image <same file>` validates against the EmuTOS manifest and refuses
   it by name, and `probe-disk` reads bytes and accepts either. Execute the block end to end (worktree, the two
   symlinks, the vendor fetch, the ROM copy, the env exports inside the same command string, the build, every
-  reading), then `git worktree remove --force` it: a §0 that dies at its fourth line costs the next session the
+  reading), then `git worktree remove --force` it **and its branch**: a §0 that dies at its fourth line costs the next session the
   setup hour the block exists to save, and it is the one defect the file's own prose cannot reveal.
 - **Revise in place.** The repo file is the authority ("where the two disagree the repo file wins"), so a
   sentence the new tree falsifies is **edited or deleted**, never superseded by an appended addendum. A
@@ -175,7 +176,9 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
 - **A brief rewritten with `write_file` must first be read in full with `read_file`.** The write guard
   refuses a file this session only saw as terminal output or through a paginated read (`offset`/`limit`)
   (`stale_write_blocked`), so a closing-state rewrite costs two round trips unless you load the whole file
-  with `read_file` first; for a targeted change use `patch` instead.
+  with `read_file` first; for a targeted change use `patch` instead. **The read must be of the path you write:**
+  the guard keys on the path, so a read of the shared clone's copy or `git show origin/main:…` does not satisfy
+  it for the worktree's file — read the worktree copy, or `patch` it (not a python heredoc).
 - **Re-taking a brief is a verification pass, not a re-numbering.** Grep every `file:line`, constant,
   **member name** and table the file cites against the tree — a family of constants cited to a header that
   does not carry them, a number that moved one file, a row count quoted from an older check, a member the
@@ -240,9 +243,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   file you found instead. **And look again immediately before you push, not only before you write:** a
   rejected push of a docs commit to `main` is usually that sibling's copy of the *same* file, not a
   credential or a rebase problem — `git fetch`, then
-  `git ls-tree --name-only origin/main -- docs/handoffs/ | grep '<n>-'`, and when it is the same ticket drop
-  your commit (`git reset --hard origin/main`) rather than rebasing a second slug onto theirs, and say in
-  your own record which file is the authority. **The assignee is not the signal either:** a sibling can file
+  `git ls-tree --name-only origin/main -- docs/handoffs/ | grep '<n>-'`, and when it is the same ticket (match by `<n>-`) drop it (`git reset --hard origin/main`) and name the authority file; a closed ticket gets no brief. **The assignee is not the signal either:** a sibling can file
   a successor's brief and start building without ever claiming the ticket, so an open, unassigned ticket
   whose brief is already on `main` is taken work — read the directory, not the tracker. **So make the claim
   part of filing one:** `gh issue edit <n> --add-assignee @me` in the same turn the brief lands. The
@@ -265,8 +266,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   closed`, a merge sha) before writing the line, and when it was closed name the residue that survives
   instead. **Take the readings and the header sha in one act:** `origin/main` can move twice inside one
   session, and a docs-only PR above your tip leaves the sources identical while the sha goes stale —
-  re-fetch immediately before committing the brief, and if `git diff --stat <old-sha> HEAD` touches only
-  `docs/`, keep the readings and say "sources unchanged above <old-sha>" rather than re-measuring.
+  re-fetch before the commit; a code landing re-takes the readings (`references/brief-in-a-moving-tree.md`), a `docs/` delta does not.
 - **Mark what moved, with its commit**, in the header and as "since <ticket>" where it applies.
 - **A count derived from a directory glob goes stale the moment your ticket adds or removes a file
   there — patch the *sibling* brief in your own docs commit.** The comments checker prints the number of
@@ -574,6 +574,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   that the merge is his, which makes him repeat the instruction. The merge waits only on a condition he
   can act on: a red gate row, a pair that needs a bless, an explicit hold, or a proof the session has not
   taken yet — name which, and leave the payload ready.
+- **A brief's PR body must not spell a closing keyword over a ticket still to execute.** GitHub reads `close #N` / `closes #N` anywhere in a PR body or merge message and closes the issues on the merge: a brief's PR that said "the sweep closes #549" and "close #577 then #549" auto-closed both the sweep ticket and the map at merge (`d7ff4b4a`), and both had to be reopened within the minute. Write the sentence without the keyword ("the sweep runs before the map is closed") and check the body with `grep -inE '\b(clos|fix|resolv)'` before merging a docs PR — and when an issue was closed this way, reopen it with a one-line note naming the merge that did it.
 - **A docs-only landing is proved, not asserted: the source tree is a content address.** A path filter is a
   weak proof (`git diff --name-only <base>..<tip> -- '*.cs' '*.csproj' '*.sln' src tools tests` returning
   nothing only says the filter matched nothing, and it cannot see a re-typed file). The strong one is
@@ -604,7 +605,10 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   where the language allows it, and always keep one row that reads **a counter the machine kept** — a
   transfer count, a read count, a frame number — because zero there is the only signal that the writes
   never landed, and the parse rows structurally cannot see it. When a row goes green on the first run, ask
-  which counter would be zero if the artefact were a no-op.
+  which counter would be zero if the artefact were a no-op. **An ambiguous parse is matched by itself in the
+  check:** a count read as hex without a prefix (`10` → `16`) passes the check that shares the parser, so the
+  build stays green while the rendered picture prints the wrong number — let only the prefix select hex, and
+  read one rendered number back against its source row by eye.
 - **Docs are written and committed in a worktree, never in the shared clone.** `/opt/data/the-st` is where
   siblings commit: its `HEAD` can move twice inside one session (two merges, one of them docs-only), and a
   handoff edit left uncommitted there is one `git add -A` away from riding into someone else's commit. Edit
@@ -630,7 +634,9 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   Issue comments take the same route — `gh issue comment <n> -F <file>`: a body composed as a shell heredoc
   is the one the command guard refuses mid-turn, and the one you cannot re-read afterwards. `gh issue
   comment` takes no `--jq` flag — the flag is refused and the comment is never posted; read it back with
-  `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[-1]'`. **A PR body carrying `Closes #<n>` closes
+  `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[-1]'`. **From scratch, pass `-R <owner>/<repo>` to
+  `gh`:** it cannot resolve the repo from a scratch cwd (`failed to run git: not a git repository`) even with
+  `GH_TOKEN` set, and the comment is never posted. **A PR body carrying `Closes #<n>` closes
   the ticket the instant the merge returns**, so the issue is already closed before the close call: that is
   the keyword working, not an error — post the close comment after the merge (a closed issue still takes
   comments) and verify it landed.
@@ -687,6 +693,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   (the residue's own brief, the register's state cell, the map's next row, the "what is left" paragraph) and
   rewrite each sentence to the state after both landings; a merge with no conflict markers is not a merge
   with no contradiction, and the contradiction reads as a complete, current program to the next session.
+- **Siblings rebuilding one generated page and its line-count READMEs race on those files.** Each sibling landing turns the PR `dirty`: rebase, recount the README lines from the source, rebuild the page with the builder (a clean auto-merge of a generated page can be stale; the rebuild's sha256 is the proof), re-take the witnesses, amend, force-push and merge at once — re-fetching `origin/main` first. The page's sidebar count (titled chapters) and the READMEs' shell count (all markdown) differ. A sibling docs commit landing mid-record makes the header sha and residue stale: re-take on the new tip in a follow-up docs commit.
 - **After the merge, prove your own files are still in the tree.** A landing that rebases onto an older
   `main` and stages by directory (`git add src/ tools/`) records that tree's older files as *edits*, so it
   **deletes** whatever a neighbouring landed ticket added — the check file, its `validate.sh` step, its
@@ -782,7 +789,10 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   "not graded" cell (#252: nothing in `the-st` plays a tone, so *a tone in pitch for a minute* was ungradeable
   by everyone including the owner). A region that fails its own numbers (a written disk losing its name after a
   restart, a stopped CPU reading as a live machine) gets its ticket before the record is committed, so the
-  record names the number and the ticket carries the fix.
+  record names the number and the ticket carries the fix. **Serve the page over `127.0.0.1`**
+  (`python3 -m http.server` in the background): the browser refuses `file://`, and a stylesheet's
+  `scroll-behavior:smooth` makes `scrollIntoView` capture the previous viewport — scroll with
+  `behavior:'instant'` before the screenshot.
 - **The owner's own look report is N tickets, filed before the reply — one per finding, his words quoted.** His
   round arrives as a list of sentences ("the buttons seem to have no effect", "the text is too small", "two
   pointers, a cross and the GEM arrow"); each is its own ticket carrying (a) his sentence verbatim, (b) the
@@ -954,6 +964,21 @@ answer; four sources have to be read together.
    **closed** two lines later; a status report written from the numbered line names finished work and the
    owner has to correct it. Grep the item's own entry and its word "closed" (`grep -n '\[x\]\|closed'
    design/<the route>.md`) before naming it, the same way every candidate ticket gets its last comment read.
+7. **The frontier brief's own blocker line and its §0 counts are dated the day it was cut.** A brief
+   written before its blocker landed still opens "still blocked by `<n>`", and the counts its §0
+   prints are the cut sha's: check the blocker's state on the tracker
+   (`gh api repos/<owner>/<repo>/issues/<n> --jq .state`) and re-take the §0 readings on the tip (the
+   file count `git ls-tree -r --name-only origin/main -- <dir> | grep -c '\.md$'`, the line total of
+   those files) before relaying the blocker — a blocker that landed the same day leaves the brief
+   reading like a blocked ticket, and a report that copies the header sends the owner to unblock work
+   that is already takeable. **Sort the open list against the briefs directory in one command:**
+   `git ls-tree --name-only origin/main -- docs/handoffs/ | grep -E 'the-st-<n>-'` — an open ticket
+   with a brief on `main` is a sitting, one without is a candidate the owner schedules, a ticket whose
+   last comment leaves a ruling to him is not a sitting either, and a parent left open after its
+   children closed is a closing decision on the map, named with the one bullet of its body that has
+   no owner. The sitting order is the handoffs' own commit history, not the issue list's numbering:
+   `git log --format='%h %ad %s' --date=format:'%m-%d %H:%M' -30 origin/main -- docs/handoffs` shows
+   the day's landings in the order the sittings ran.
 
 Group the report by **who owns the work**, not by issue number: machine build (saying which row unblocks
  a guest path), core purity, prose and hygiene, the other maps (host layer, preservation corpus),
@@ -963,41 +988,9 @@ reads as thirty sittings and is not one.
 
 ## Answering a design question — the design doc's own tables first
 
-When the owner asks "is it normal to still have X while we want Y?" (or "why does this file exist?"),
-the answer is a table in `design/` that already assigned `X`'s fate — read `design/cpu-silicon.md`'s
-mapping tables (the die blocks, and the *occupied, then empty* one that says which files dissolve and into
-what) and the split sections of `design/cpu-bottom-up.md` before reasoning from principle. Quote the row
-verbatim: it is the authority he wrote, and a first-principles answer either contradicts it or restates it
-at lower resolution.
-
-- **Two layers are normal; a third home is not.** The die separates the decode (the PLA bank that selects
-the microcode's entry) from the control store (the state sequences), so a dispatch file beside the scripts
-file is the machine's own shape. What is *not* the machine's shape is behaviour living in the dispatch
-file — a family body whose listing's states are named there belongs in the scripts file, and the
-inventory's 0-red cannot show it because it counts states per listing, not members per file.
-- **A residue the design names but no ticket carries is a ticket, filed the same turn.** When the table
-  says "dissolved by <ticket>" and that ticket is closed with the file still there, the gap is neither the
-  design's opinion nor a comment pass's prose: file it with the evidence (the table row, the file's line
-  and member counts, what each member is and where the map puts it), the bar and the traps — and say in
-  the brief that the comment pass leaves those members to it, because prose written for a member about to
-  move is written twice.
-- **A residue ticket is a decision, and its first act is a search.** Before filing one, look for whether the
-  question has been answered since the tree's sources were last read — a hardware capture somebody vendored,
-  a reference emulator's later rewrite, a mailing-list thread, a changelog line — and file only what survives
-  that read, each source quoted with its date and link so the next session does not search again. Then write
-  it in four parts: **what is settled and by whom** (with the row or capture that settles it, so the ticket
-  cannot be reopened by accident), **the questions that are not, ordered by how cheaply they can be closed**
-  (each with the answer that would settle it and the instrument it would be settled with), **the protocol a
-  future witness is read through** — the measurement a demo, a game or a board would have to supply, and the
-  one-line change that would compare the two models once it exists — and **what must not move**, so the
-  ticket reads as harmless until someone takes it. A residue ticket whose exit is unstated is a note; one
-  that re-asks a question a vendored capture already answers costs the next session a day and makes the
-  owner's "is this still open?" unanswerable. When the search *does* find the counter-argument, put it in the
-  ticket as a live alternative rather than a settled fact — a practitioner's account that contradicts the
-  model is the strongest reason the ticket exists.
-- **A table's own row is the smallest true answer.** The owner reads the quote and moves on; a paragraph
-  explaining why the file *should* exist reassures nobody, and one explaining why it *should not* invites
-  him to re-litigate a mapping he already wrote.
+`references/design-question-answers.md` — the design doc's own tables before principle, and its four rules
+(two layers are normal; a residue no ticket carries is a ticket; a residue ticket's first act is a search; a
+table's own row is the smallest true answer).
 
 ## House voice the owner reads well
 

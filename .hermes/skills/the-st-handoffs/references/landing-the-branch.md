@@ -11,6 +11,15 @@ The clone is shared and its `main` lags. `git fetch -q origin main`, then read t
 from `**origin/main**`, never from the local `main`, or the branch starts behind the merge that landed the brief
 and every number in it was taken on a tree you do not have.
 
+- **A sibling landing that moves the files your uncommitted work sits on is repaired by patch, reset,
+  re-apply — never by merging your dirt into the new tip.** When `origin/main` advances over your base
+  while the worktree still has unstaged edits (a sibling's ticket moved the derived artifact,
+  generator, harness and docs the same brief shares), save only the code hunks that do not touch the
+  moved files (`git diff -- <paths> > <scratch>/code.patch`), `git checkout -- .`, `git merge --ff-only
+  origin/main`, `git apply <scratch>/code.patch`, then redo the generator/harness/doc edits on the new
+  base and regenerate the derived artifact before re-taking any count. The brief's numbers belong to
+  the superseded tree: re-run the readings on the merged tip.
+
 - **Cut every branch inside your own worktree, and read the branch name before the first `git checkout -b`.** A
   `checkout -b … origin/main` typed with the shared clone's cwd moves the clone's HEAD and rewrites thousands of
   its tracked files while another session may be standing in it; the commit then lands on a branch in the clone
@@ -21,6 +30,13 @@ and every number in it was taken on a tree you do not have.
   list` and `git branch --show-current` before cutting; when the branch named in the brief is checked out
   elsewhere, cut a fresh worktree on a new branch from the same `origin/main` commit and name the deviation in
   the record — never check out or disturb another session's branch.
+- **`main` cannot be checked out in a worktree while the shared clone holds it.** `git checkout -B main
+  origin/main` in a ticket worktree dies with `fatal: 'main' is already used by worktree at
+  '/opt/data/the-st'`, and the failed checkout leaves the worktree on the branch it was on — the rows you
+  run next grade that branch, not the landed tip. Read the tip's objects directly (`git log --oneline
+  origin/main`, `git ls-tree -r origin/main -- src tools tests '*.sln' | sha256sum`) or `git checkout
+  --detach origin/main`, and leave the fast-forward to the shared clone
+  (`git -C /opt/data/the-st merge --ff-only origin/main`).
 
 ## 2. Write every commit message to a file, then `-F`
 
@@ -101,6 +117,14 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
   the rows and both sides print the same count;
 - a section that says what was **not** found. A negative result is a result: it stops the next session
   re-running the same afternoon, and it is what turns "the ticket's premise" into a correction with numbers;
+- **A comparison artefact a ticket names is opened and measured before the bar rests on it.** A recording,
+  a dump or a golden the body offers as the witness can be empty or vacuous — a capture made while the
+  guest is idle is silence, a region no routine writes is zeros — and a session that compares against it
+  reports agreement with nothing. Measure it first (its length, its peak, its first non-zero byte); when
+  it is void, say so in the record as a finding and make the comparison against the nearest real capture
+  the project already holds (the book's own clips, an earlier sitting's recording), naming which artefact
+  carried the check and quoting the agreement beside the machine's own numbers (durations, note onsets,
+  an envelope correlation) rather than sample-exact identity across two grids;
 - **what the session found beside the ticket, each with its disposition: fixed in `<sha>` or filed as a
   ticket.** A claim found in a `book/part-*` chapter is filed, not edited beside a machine change: the book's
   sections carry `*Sources:*` lines graded by `scripts/verify-book.sh` and mirror `design/`, so its ticket
@@ -206,7 +230,12 @@ whether the inbound range is docs rows (merge in place) or code that needs a fre
   `bin/`, so a green gate after a failed build is the previous tree's verdict. Read the build's own
   success line (not only a grep of `error CS`), shut the build server down and rebuild on any
   `MSB4014`/`MSB4223` (an absent or stale `TMPDIR`), and re-run every reading you intend to quote —
-  never quote a gate whose preceding build did not succeed.
+  never quote a gate whose preceding build did not succeed. **A scripted revert is the likeliest way
+  to meet that stale binary:** read the build's own success line before reading the reverted check's
+  count (a revert that breaks the build leaves the old binary answering with the old green count,
+  which reads as "the row does not go red"), and anchor the revert on the unique switched block with
+  `assert text.count(anchor) == 1` — a `case <Enum>:` label repeats in one file (a rewrite predicate
+  helper and the outcome switch) and the first occurrence is the wrong one.
 
 `gh pr view <n> --json state,mergeCommit` — a merge command that prints nothing may not have merged, and the
 state read-back is one call. Then comment on the ticket with the record's path, the numbers, and, when a bar is
@@ -214,6 +243,7 @@ the owner's, one sentence naming it as his: a ticket whose remaining bar is impl
 next session reopens the same way. **A PR body carrying `Fixes #<n>` closes the issue at the merge** — post
 the graded-table comment first (it lands either way), and a `gh issue close` that answers `already closed` is the expected no-op, not a failure; read `.state` back to confirm.
 
+- **When the brief names a `Merge #<ticket>: …` landing, push the branch and merge through the PR — never `HEAD:main` first.** A direct push to `main` leaves a plain `… (#<n>)` commit with no merge commit, and GitHub then refuses a PR from that branch (`No commits between main and …`), so the landing record has no `Merge #<n>` subject to cite. Push `HEAD:<ticket-branch>`, open the PR, and merge it with the REST payload (`merge_method: "merge"`, `commit_title: "Merge #<ticket>: …"`); the merged tree equals the branch head, so the graded commit stays the tree you measured. If the direct push already happened seconds ago and nothing has landed on top, the repair is `git fetch`, `git push --force-with-lease=refs/heads/main:<your-sha> origin <base>:main`, then push the branch and merge the PR — only while `origin/main` still points at your commit; once anything landed on top, leave the history alone and land the next ticket through a PR.
 - **Merge through the API with a message file, and put the record in the merge commit.** `gh api --method PUT
   repos/<owner>/<repo>/pulls/<n>/merge --input merge.json` with `{merge_method, commit_title, commit_message}`
   written to a scratch file (the token from the clone's origin URL, as for every `gh api`). **`gh pr merge` is not that call:** it takes no `commit_title` and lands GitHub's default `Merge pull
@@ -240,6 +270,12 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   budget ruling and the gate stamps the PR body carries, not just the title. A `Fixes #<n>` line in the message
   closes the ticket at the merge, and a residue ticket named by number alone stays open: read both `.state`
   back rather than assuming either.
+- **A ticket a closing brief names as next can be closed by a sibling's landing while the docs PR
+  is in flight.** Re-check `gh api repos/<owner>/<repo>/issues/<n> --jq .state` for every ticket the
+  closing brief names immediately before the docs commit lands and again after the merge: when a
+  concurrent landing fixed one (a "newly filed, no brief yet" candidate closed by another ticket's
+  merge), rewrite the next-ticket and residue sentences and name that landing's commit in a
+  follow-up docs commit instead of leaving a closing state that points at closed work.
 - **After the merge, prove the landing and catch the shared clone up.** `git fetch origin`, then
   `git diff --stat <your-tip> origin/main -- <the paths you landed>` must print nothing — a merge that swept
   one of your files out, or a resolution that chose the other side, is invisible in the merge's own output —
@@ -247,6 +283,17 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   `git merge --ff-only origin/main` (never a commit in that tree), delete the run directories' bulk files
   (`run.digest`, `run.stream`, `run.batches`, `run.tail`) and leave the logs, and post the graded-table
   comment on the closed ticket in the same pass so the issue carries the numbers the record's table does.
+- **A generated artefact is the one file a clean merge can get wrong, and the proof is a fresh regeneration.**
+  When two landings both regenerate the same artefact — a built HTML page, a generated golden, a derived JSON —
+  git merges the two copies textually and the result can satisfy neither generator while the PR still reads
+  MERGEABLE; a rebase over a sibling's landing conflicts on it every time. Regenerate it from the merged inputs
+  after every merge of `origin/main` into the branch (`git add` the regenerated file, then
+  `GIT_EDITOR=true git rebase --continue`; never `checkout --ours/--theirs` on a generated file), and after
+  the landing compare the merged artefact's sha with a fresh regeneration from the merged sources: equal is
+  the sentence the record quotes, and the record says the size/sha were taken after the last rebuild, not
+  after the last text edit. The same holds for a count derived from the artefact's inputs (a line total two
+  READMEs quote): it moves with every sibling landing, so re-take it at the merge and name the tree it was
+  measured on.
 - **An open PR merged through the API lands on `main`'s tip at merge time, not on the tip your branch last
   merged.** The merge commit's first parent is whatever `main` was when the API call ran; a sibling's machine
   landing can sit in `<your-branch>..<merge-sha>` even though your branch merged an older `origin/main`.
@@ -385,11 +432,14 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
   the merge lands it on `main`, and the live copy at `/opt/data/skills/<name>/` still carries the old
   text until someone re-mirrors it: the next session reads the profile copy, so the mirror runs in the
   same sitting as the edit (both files, one docs commit), not after the merge.
-- **The profile copy of a skill can be AHEAD of the repo's `.hermes/skills/`.** Run `diff -rq` both ways
-  before a mirror: a curator edit or a sibling's profile-only sync can leave `/opt/data/skills/<name>`
-  holding text the repo never got, and a repo→profile copy alone does not bring it back — the mirror
-  then commits the stale repo copy and the newer rules are lost from the tree. Copy the newer profile
-  files back into `.hermes/skills` in the same docs commit and say in the record which files came back.
+- **The profile copy of a skill can be AHEAD of the repo's `.hermes/skills/` — and the ahead text may be a sibling's unlanded work.** Run `diff -rq` both ways
+  before a mirror: a curator edit or a sibling session patching the profile copy in place for its own
+  ticket can leave `/opt/data/skills/<name>` holding text the repo never got, and a repo→profile copy
+  alone does not bring it back — the mirror then commits the stale repo copy and the newer rules are
+  lost from the tree. **Copy the newer profile files back into `.hermes/skills` only when that text is
+  yours or already landed;** when a sibling's profile-only paragraphs sit in the diff, patch only your
+  own hunk into both copies and leave the sibling's text to their ticket — never commit profile-only
+  text you did not author, and say in the record which files came back when you did copy any.
 - **A `git reset --hard origin/main` in the ticket worktree reverts the mirrored `.hermes/skills` edits.**
   Only the *untracked* mirror files survive (a new `references/*.md`), while the edits to tracked
   `SKILL.md` and reference files go back to the old tip — so when `origin/main` moved mid-sitting and
@@ -417,3 +467,29 @@ the graded-table comment first (it lands either way), and a `gh issue close` tha
 - **Read the open PR list beside the branches** (`gh pr list --state open`): a pushed branch with no PR is
   parked work the hand-back should name, and a PR carrying a bless or a red gate row is a decision the
   owner still owes — say which, so the queue separates "waiting on you" from "waiting on a sitting".
+
+## 10. A data ticket that lands in `the-st-software`
+
+A ticket whose deliverable is a generator and the data file it writes (a catalogue, an extracted table, a scene
+layout) lives in the other repository while its record and brief live in `the-st`.
+
+- **The second repository moves under the session too.** A sibling's ticket can land on `the-st-software` `main`
+  while you work, and its landing can reword the guide markdown the generator parses as its census.
+  `git -C /opt/data/the-st-software fetch -q origin` before the commit and again before the push; when
+  `origin/main` moved, reset or merge the branch onto it and re-run the generator's check (and its doc-parsing
+  assertion) on the new tip, then push `HEAD:main` and the ticket branch at the same sha. The committed files
+  there are the deliverable; the after-record and the closing brief land in `the-st` `docs/handoffs/`, and the
+  close comment cites the `the-st-software` sha beside the record's witness table (the `ls-tree` source hash
+  still proves `the-st` did not move).
+- **A committed generator is witnessed by re-running it, and its `--check` must be shown able to go red.** The
+  witness set is four readings: the committed artefact equals a fresh extraction (`--check` writes a temporary
+  file and compares byte-for-byte); the extraction is reproducible from **every** input path the script accepts
+  (the project manifest *and* a bare image plus `--base` — with no declared names in the input, names derived by
+  rule must give byte-identical output); flipping one byte of the committed file turns the check red; and a
+  detached worktree at the pushed tip re-runs it green, because the committed artefact is what a reader gets.
+  Quote the artefact's sha256 in the record, name the input's sha256 and base in the README row, and never a
+  host path in the data.
+- **A generator that parses the guide's prose as its census must normalise the prose's plurals.** The census
+  lines say `object 25s`, `500-point items`, `bullet refills`: match each parsed name against the canonical name
+  set (exact, else strip one trailing `s` and retry) instead of a bare `rstrip("s")`; assert equality per
+  screen so a pluralisation change is a named failure, not a silent zero.

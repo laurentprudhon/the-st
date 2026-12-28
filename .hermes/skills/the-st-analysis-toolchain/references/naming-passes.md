@@ -261,6 +261,11 @@ and then `jmp`-ed is a routine, and the record says the brief's reading was supe
   `field` row needs `scope` and a hex `offset`.
 - Re-run the lint on a scratch copy holding only the analysis documents: a stray `.show.json` in
   the live dir breaks `session --store <dir> --lint`.
+- **The live store document is hand-edited pretty JSON; the CLI writes compact JSON.** Edit a row
+  in place by loading the JSON, changing the row and dumping `json.dumps(d, indent=2,
+  ensure_ascii=False) + "\n"` — prove the round-trip is byte-identical on the untouched file first;
+  any CLI `--store` write re-serialises the file compact, so quote the sha256 before and after the
+  edit and never compare file bytes across writers.
 - The lint's `location` pattern takes `d0..d7` (optional `b/w/l`), `a0..a6`, `sp`, stack slots and
   `field`; it has no form for a flag, so an `out bool blocked @ sr.c` parameter compiles in the head
   but cannot carry a row location — put its evidence in the function row's or the record's prose,
