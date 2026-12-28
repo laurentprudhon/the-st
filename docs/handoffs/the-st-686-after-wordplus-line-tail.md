@@ -113,10 +113,16 @@ The witness exists as a seam/driver scenario (§3) and the unit rows pin the chi
 in `scripts/validate.sh` — "after typing on a fresh document the screen memory right of the cursor reads
 `$00`" — cannot be written yet. What is missing:
 
-1. **The harness door (#698, open).** `boot --click X Y` is one press-and-hold (`BootCommand.cs:155–170`); a
-   GEM desktop needs double-clicks and a sequence with waits (Disk A → the window → `WORDPLUS.PRG` → the item
-   selector's OK → the create-file alert's OK → the editor), which only a probe shell or the driver can drive
-   today. `--type` exists and is not the gap.
+1. **The harness door (#698, open).** `boot --click X Y` is **one** press pair at **one** position:
+   `BootCommand.cs:1019–1056` pins the pointer at the origin, moves to X,Y at `clickFrame + 2`
+   (`clickFrame = desktopPaintedFrames + TypeAfterDesktop`), presses at +6, releases at +40, presses again
+   at +46 and releases at +52 — a select + double-click (#262), so the double-click itself is there. What is
+   missing is a **sequence**: launching 1st Word Plus needs several clicks at different positions, each at its
+   own frame and each after the guest has drawn the next state (Disk A → the window → `WORDPLUS.PRG` → ~12 s
+   to the item selector → OK → the create-file alert → OK → the editor), and `--type` / `--type-frame` only
+   posts characters at one frame boundary. A scripted list (position + frame or a screen-state wait) is the
+   door; the driver (`/opt/data/cache/scratch-686b/driver`) is its reference implementation (clicks driven by
+   the screen's non-zero count at fixed frames).
 2. **The disk is not in the tree.** The witness needs the owner's 1st Word Plus disk 1
    (`718297d3b38e787b.stx`, copyright; the store is not tracked). A gate row has to skip cleanly when the
    store lacks it (the TOS 1.62 row's convention), or the owner runs it against his store.
