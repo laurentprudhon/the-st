@@ -564,7 +564,7 @@ internal static class MachineVocabularyChecks
         string guideDirectory = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "guide");
         CitationReport guide = Directory.Exists(guideDirectory)
             ? GuideCitations.Check(guideDirectory, new[] { projectPath }, null, Array.Empty<string>())
-            : new CitationReport(0, 0, 0, 0, ImmutableArray<CitationGap>.Empty, ImmutableArray<CitationProject>.Empty, 0, 0, 0);
+            : new CitationReport(0, 0, 0, 0, ImmutableArray<CitationGap>.Empty, ImmutableArray<CitationProject>.Empty, 0, 0, 0, 0, 0);
         Check(guide.Clean && guide.GuideFiles >= 13 && guide.AddressTokens >= 200,
             "the EmuTOS guide's citations resolve against the shipped project (the book quotes only names and addresses the project carries)",
             $"{guide.GuideFiles} guide files, {guide.AddressTokens} address tokens, {guide.Mentions} mentions, {guide.Unresolved} unresolved");

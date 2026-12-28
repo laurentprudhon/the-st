@@ -2131,6 +2131,71 @@ internal static class ReverseCChecks
             "typed literals: 0x80b is move.b #$80, $1234w is move.w #$1234 and -1w is move.w #$FFFF (the suffix states the width, unary minus the sign)",
             Mismatch(literalReport));
 
+        // the typed-literal suffix collision (#597): a hex literal ending in a lowercase b is a
+        // typed byte literal (0x6b is value 0x06, width 1, §5.5.1); an uppercase B is the plain
+        // untyped value (0x6B on a bare d0 is moveq #$6B); the $ form is the same rule and decimal
+        // 5b is untouched.
+        RoundTripReport suffixReport = Mini(
+            [0x103C, 0x0006,   // d0 = 0x6b -> move.b #$06,d0 (typed byte literal, value 6)
+             0x706B,           // d0 = 0x6B -> moveq #$6B,d0 (plain untyped 0x6B, fits a signed byte)
+             0x103C, 0x0001,   // d0 = 0x1b -> move.b #$01,d0 (typed byte literal, value 1)
+             0x103C, 0x0006,   // d0 = $6b  -> move.b #$06,d0 (the $ form, same rule)
+             0x103C, 0x0005,   // d0 = 5b   -> move.b #$05,d0 (decimal typed literal, untouched)
+             0x4E75],          // rts()
+            [], [], string.Empty,
+            "void f(void) @ " + miniStart + " {\n" +
+            "  d0 = 0x6b;\n" +
+            "  d0 = 0x6B;\n" +
+            "  d0 = 0x1b;\n" +
+            "  d0 = $6b;\n" +
+            "  d0 = 5b;\n" +
+            "  rts();\n" +
+            "}\n",
+            out _);
+        Check(suffixReport.Equal,
+            "the typed-literal suffix collision (#597): 0x6b, 0x1b and $6b round-trip as byte-typed literals, 0x6B as the plain untyped 0x6B and decimal 5b untouched",
+            Mismatch(suffixReport));
+        StatementLayout[] suffixLayouts = suffixReport.Compiled?.Statements
+            .Where(item => item.Function == "f").OrderBy(item => item.Address).ToArray() ?? [];
+        static bool WordsAre(StatementLayout[] laid, int index, params ushort[] words) =>
+            index < laid.Length && laid[index].Words.SequenceEqual(words);
+        static string LayoutWords(StatementLayout[] laid, int index) =>
+            index < laid.Length ? Words(laid[index].Words) : "missing";
+        Check(WordsAre(suffixLayouts, 0, 0x103C, 0x0006),
+            "0x6b is the typed byte literal value 0x06, width 1: d0 = 0x6b lowers to move.b #$06,d0 (103C 0006)",
+            LayoutWords(suffixLayouts, 0));
+        Check(WordsAre(suffixLayouts, 1, 0x706B),
+            "0x6B (uppercase) is the plain untyped value 0x6B: d0 = 0x6B lowers to moveq #$6B,d0 (706B), not a byte move",
+            LayoutWords(suffixLayouts, 1));
+        Check(WordsAre(suffixLayouts, 2, 0x103C, 0x0001),
+            "0x1b is the typed byte literal value 0x01, width 1: d0 = 0x1b lowers to move.b #$01,d0 (103C 0001)",
+            LayoutWords(suffixLayouts, 2));
+        Check(WordsAre(suffixLayouts, 3, 0x103C, 0x0006),
+            "the $ form is the same rule: d0 = $6b lowers to move.b #$06,d0 (103C 0006)",
+            LayoutWords(suffixLayouts, 3));
+        Check(WordsAre(suffixLayouts, 4, 0x103C, 0x0005),
+            "decimal 5b is unambiguous and untouched: d0 = 5b lowers to move.b #$05,d0 (103C 0005)",
+            LayoutWords(suffixLayouts, 4));
+
+        // the witness row (#597): an old-notation data initialiser holding 0x6b and 0x4b
+        // compiles to the typed bytes 0x06 and 0x04, with the plain 0x6B/0x4B beside it.
+        uint suffixDataAddress = V2Base + 28 + 2;
+        RoundTripReport suffixDataReport = Mini(
+            [0x4E75],
+            [0x06, 0x04, 0x6B, 0x4B],
+            [],
+            $"u8 typed_bytes[2] @ {Hex8(suffixDataAddress)} = {{ 0x6b, 0x4b }};\n" +
+            $"u8 plain_bytes[2] @ {Hex8(suffixDataAddress + 2)} = {{ 0x6B, 0x4B }};\n",
+            "void f(void) @ " + miniStart + " {\n  rts();\n}\n",
+            out _);
+        byte[] suffixData = suffixDataReport.Compiled?.Data ?? [];
+        Check(suffixDataReport.Equal && suffixData.Length == 4 && suffixData[0] == 0x06 && suffixData[1] == 0x04,
+            "the witness row (#597): an old-notation data initialiser holding 0x6b and 0x4b compiles to the typed bytes 0x06, 0x04",
+            suffixDataReport.Equal ? string.Join(" ", suffixData.Select(value => value.ToString("X2", CultureInfo.InvariantCulture))) : Mismatch(suffixDataReport));
+        Check(suffixDataReport.Equal && suffixData.Length == 4 && suffixData[2] == 0x6B && suffixData[3] == 0x4B,
+            "the plain spellings 0x6B and 0x4B beside it compile to the bytes 0x6B, 0x4B (uppercase hex is the untyped value)",
+            suffixDataReport.Equal ? string.Join(" ", suffixData.Select(value => value.ToString("X2", CultureInfo.InvariantCulture))) : Mismatch(suffixDataReport));
+
         uint exitArrayAddress = V2Base + 28 + 8;
         RoundTripReport structArrayReport = Mini(
             [0x3039, (ushort)(exitArrayAddress >> 16), (ushort)exitArrayAddress, 0x4E75],
