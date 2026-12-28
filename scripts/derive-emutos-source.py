@@ -603,6 +603,27 @@ STATIC_C_FUNCTIONS = [
     (0x00E30FEA, 'desk/deskfun.c', 'remove_one_level'),  # slots 4:4, calls filename_start,strcpy
     (0x00E32478, 'desk/deskinf.c', 'scroll_conf_funkeys'),  # slots 4:4;8:4;12:2, calls inf_sset, textpos 0xE77A, maxpos 0xE778
 
+    # #690 ruling (owner, accepted): the 16 object-scoped candidates #623 had left on translation-unit
+    # scope alone — a candidate unique inside its object's .c source at the evidence depth (slots,
+    # called names through macros/inlines, data symbols, strings) is enough evidence, even when
+    # another translation unit has a same-signature function. Each row names the head whose body
+    # agrees with the source function.
+    (0x00E05916, 'bios/floppy.c', 'fdc_start_dma_write'),  # slots 4:2, control 0x90 then 0x190, data=count, cookie_mch MCH_FALCON modectl loop
+    (0x00E07144, 'bios/ide.c', 'ata_request_sense'),  # slots 4:2 (source 4:2;6:2;8:4, two unused), calls bzero, memcpy
+    (0x00E0F0B4, 'bdos/fsbuf.c', 'create_chain'),  # slots 4:4;8:4, calls bzero
+    (0x00E13064, 'bdos/umem.c', 'find_mpb'),  # slots 4:4, data has_alt_ram, pmd/pmdalt
+    (0x00E16D8C, 'vdi/vdi_control.c', 'build_vwk_chain'),  # data phys_work, vwk_ptr loop
+    (0x00E1B600, 'vdi/vdi_raster.c', 'hwblit_raster'),  # slots 4:4, calls flush_data_cache, invalidate_data_cache, tas/nop
+    (0x00E1BDA6, 'vdi/vdi_text.c', 'setup_width_height'),  # slots 4:4, data PTSOUT, flip_y
+    (0x00E1C41A, 'vdi/vdi_text.c', 'make_header'),  # slots 4:4, calls memcpy
+    (0x00E20D6C, 'aes/gemfslib.c', 'path_changed'),  # slots 4:4, calls strncmp, data rs_trees
+    (0x00E20DD0, 'aes/gemfslib.c', 'select_drive'),  # slots 4:4;8:2;10:2, calls ob_draw
+    (0x00E218F4, 'aes/gemgraf.c', 'gsx_xline'),  # calls gsx_1code, v_pline, data ptsin
+    (0x00E228CE, 'aes/gemgrlib.c', 'gr_setup'),  # calls gsx_attr, gsx_sclip, data gl_rscreen
+    (0x00E248F4, 'aes/gemmnlib.c', 'menu_fixup'),  # calls ob_add, data gl_dafirst, gl_hchar, gl_mntree
+    (0x00E30B44, 'desk/deskfpd.c', 'fl_free'),  # slots 4:4, calls dos_free
+    (0x00E30F8A, 'desk/deskfun.c', 'build_selected_path'),  # slots 4:4;8:4, calls add_fname, strcpy
+    (0x00E34FF2, 'desk/desksupp.c', 'get_key'),  # data MOUSE_BT, calls Bconin, Supexec, stop_until_interrupt
 ]
 
 
