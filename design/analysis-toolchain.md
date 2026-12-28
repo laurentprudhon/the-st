@@ -760,7 +760,10 @@ signedness**: the literal is a bit pattern of that width, a negative value is un
 `0xFFFF`), and a value that does not fit the stated width is a compile error (`0x1FFb does not fit
 8 bits`). Signedness stays where it already is — on a declared type (`s16` picks `asr.w` over
 `lsr.w`) or on a cast (`*(s16*)…`). A literal with no suffix is **untyped** and adopts the width of
-the other side.
+the other side. Because the suffix is lowercase and `b` is also a hex digit, a hex literal whose
+last character is a lowercase `b` is a typed byte literal (`0x6b` is the value 0x06, width 1;
+`$6b` is 0x06; `0x1b` is 0x01); a plain hex byte ending in `b` is written uppercase (`0x6B`), as a
+decimal literal, or as a view (owner's ruling, 2026-12-28, #597).
 
 **The width rule** — one rule for every assignment, op-assignment and comparison:
 
