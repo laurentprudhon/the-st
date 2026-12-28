@@ -1170,11 +1170,11 @@ pattern is one line, §5.5.11). Rules:
     argument read off `sp` after pushes is named at its entry-relative slot —
     `void _mfpint(inout u16 arg_04 @ sp + 4) uses(…) @ 0x00E0A19E` with the read-only
     `u32 arg_06 @ sp + 6;` declared at its first use (`d3 = arg_06;` lowers to `14(sp)` after
-    two long pushes). 94 EmuTOS heads carry 155 `out`/`inout` stack parameters (head params), 17
-    heads carry a read-only `in` parameter whose bytes are viewed, and 1 909 read-only argument
-    slots are named (1 577 source-named — including the 32 flag-named locals and 21 byte views of
-    #624 — and 332 keep `arg_XX`); the remaining 551 raw `(sp + 0x…)` accesses are slots after an
-    unknown sp change or inside the 4-byte return-address frame.
+    two long pushes). 94 EmuTOS heads carry 155 `out`/`inout` stack parameters (head params), 18
+    heads carry a read-only `in` parameter (20 `in` parameters, 22 `<param>_b<k>` byte views), and
+    1 908 read-only argument slots are named (1 611 source-named — including the 32 flag-named
+    locals and 21 byte views of #624 — and 297 keep `arg_XX`); the remaining 551 raw `(sp + 0x…)`
+    accesses are slots after an unknown sp change or inside the 4-byte return-address frame.
   - `void sound_play() uses(sound_channel_table, sound_booking, sound_replay_flag, sound_engine_mode,
     sound_engine_state, sound_effects) @ 0x000368BA` — the booking id is read in `d0b` and the
     replay flag in `d1b` (inputs: omitted), no output; the `uses` names are the SoundTracker cells
@@ -1480,7 +1480,7 @@ level/sprite records. Its partition leaves exactly one residue:
 |---|---|---:|
 | `u16 sound_note_periods[84] @ 0x0003730C;` | 0x3730C..0x373B4 | 168 |
 | `u8* sound_timer_psg_cell @ 0x000373B4;` | 0x373B4..0x373B8 | 4 (the timer ISR's stream-pointer cell) |
-| `u8 sound_timer_psg_table[3072] @ 0x000373B8;` | 0x373B8..0x37FB8 | 3 072 (3 lanes × 1024) |
+| `u8 sound_timer_psg_table[3072] @ 0x000373B8;` | 0x373B8..0x37FB8 | 3 072 (3 lanes × 1023) |
 | `u8 sound_instruments[90] @ 0x00037FB8;` | 0x37FB8..0x38012 | 90 (9 × 10) |
 | `u8 sound_effects[260] @ 0x00038012;` | 0x38012..0x38116 | 260 (20 × 13) |
 | `u8 sound_note_streams[1032] @ 0x00038116;` | 0x38116..0x3851E | 1 032 |
@@ -1702,7 +1702,7 @@ both-table statement, the ambiguous refusal, the lower `3839 0000 20BA`).
 symbol table spells the whole ROM `T`, so the data objects EmuTOS's own source defines and the
 build does not export are invisible to a symbol-seeded decompile. `EmutosRomData` now carries them
 beside the #602 objects, each with its source `file:line` and verified against the source tree:
-the three font glyph tables `u16 fnt_st_6x6_dat_table[576]`, `fnt_st_8x8_dat_table[1024]`,
+the three font glyph tables `u16 fnt_st_6x6_dat_table[576]`, `fnt_st_8x8_dat_table[1023]`,
 `fnt_st_8x16_dat_table[2048]` (`bios/fnt_st_*.c:14 static const UWORD dat_table[]`; each `u16`
 array's 1 152 / 2 048 / 4 096 bytes equal the image word for word and the two bytes after stay a
 `d_` view — the next object's first word), the four character-handler dispatch tables of
@@ -1751,6 +1751,30 @@ declaration and `bios/natfeat.h`, and its pins move with the census; `CheckEmuto
 artifact pins and `CheckMachineVocabulary`'s piece row move with it; the artifact is 3 973 004 B
 (sha256 `623711c6…`) with its gzip 836 701 B (sha256 `48c9918d…`); `compile --verify` stays
 `equal: true` (the legacy `--notation old` emitter and its census are retired by #669).
+
+**The residue after #623 (#690): a deeper matcher, 29 more heads named.** The 165 `sub_` heads
+#623 left were re-examined on the base project with complete function bodies (the statements
+parser had to read past labels), the named functions a body calls (through same-file static
+inlines and the function-like source macros), the data symbols it reads (from the low-RAM
+absolute addresses and the annotation names, `_sym` names), the OS-call sugars mapped back to
+their source macros (`bios_bconin` → `Bconin`, from `TrapTable.cs`), string literals, the
+entry-relative slots (`char`/`UBYTE` at the low byte of the word slot) and the distinctive
+constants (the compiler's magic multipliers and masks), plus the instruction shape read against
+the source. A candidate is accepted only when it is unique inside its object's source file at
+that depth and its signature agrees: 29 heads take their source names — the clock's BCD helpers
+and `_monstersetdt`, the floppy driver's `_switch_density`, `_convert_drive_and_side`,
+`_set_fdc_reg`, `_get_fdc_reg`, `_fdc_start_dma_write`, `_fdc_start_dma_read`, `_dummy_seek`,
+`_set_track`, `_decode_error`, the conout cell helpers `_cell_addr`/`_neg_cell`, the VDI and AES
+helpers `_vdi2ste`, `_get_color`, `_trnsfont`, `_calc_width`, `_ev_rets`, `_get_sub`, `_w_nilit`,
+the desk helpers and `_nop`. Two heads are the compiler's constant-propagation copies of a
+static function called with one constant argument (`get_fdc_reg(FDC_CS)`, `fdc_start_dma_read(1)`);
+`_monstersetdt` inlines `extract_date`/`write_ds1307`. The 16 object-scoped candidates (#623's
+translation-unit-only set) wait on the owner's ruling and stayed `sub_`: the question was put
+with the evidence table and unanswered. On `main` after #690: 136 `sub_` + 2 `run_` generated
+names, body slots 1 908 = 1 611 named + 297 `arg_XX`, 133 rows in `STATIC_C_FUNCTIONS`, 1 023
+source functions and 1 795 parameter rows in the generator; the artifact is 4 039 815 B (sha256
+`bec18626…`), gzip 846 673 B (sha256 `f2e5b35f…`), `compile --verify` `equal: true`, the census
+unmoved; `check-machine-vocabulary` gains the #690 row — 22 `ok`.
 
 **The machine's hardware names as the notation's own vocabulary (#602).** The machine block
 (`MachineObjects.Header()`, `declarations.c` and `init`'s `decl/machine.h`) opens with the
@@ -2014,7 +2038,7 @@ from the view rather than from a search over the file:
   has no writer), the chip's own wires for `SREQ`/`SLOAD` and its `MicrowireLog` for the commands;
   (2) *the block cut*: the completed block's own stamps (`BlockFirstTick`/`BlockCompletions`/
   `BlockCount`), not the video-frame cut the PSG capture uses — the block follows the raster, so the
-  reset 60 Hz field turns it over at 534 416 ticks where `Ticks.Frame` is 641 024; (3) *the mixer's
+  reset 60 Hz field turns it over at 534 416 ticks where `Ticks.Frame` is 641 023; (3) *the mixer's
   volume writes belong in the same capture*, as Microwire command records indexed by block: that
   command stream is the only record the machine keeps of the LMC1992's volume, selector, faders and
   shelves.
@@ -2038,7 +2062,7 @@ from the view rather than from a search over the file:
   --player` wraps; `assets sndh decode <driver> [--song n] [--frames n]` answers the tables, the
   decoded streams and a rendered register-write stream per song and tick. **The whole table
   rendered to clips since #561**: `TrackerEngine.TimerInterrupt` is `sound_timer_isr` (0x36C0E —
-  the cell's byte steps the stream, a non-zero byte indexes the three 1 024-byte lanes of
+  the cell's byte steps the stream, a non-zero byte indexes the three 1 023-byte lanes of
   register+data longwords and a zero byte stops the timer or reloads it), `TrackerEngine` reads the
   timer lanes' streams through a body window (`TrackerEngine(driver, body, bodyBase)` — the streams
   live outside the 8 070-byte region at absolute body addresses) and exposes `Mode`/`Finished`/
@@ -2226,8 +2250,8 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-reversec` section 11 | a frameless function's sp-relative parameters (#604): the sp delta rule (push −4, pop +4, addq.l #2,sp +2, lea −4(sp),sp −4, movem d0-d7/a0-a6 −60, jsr/rts 0, unlk unknown), the compiler rebasing a slot at entry offset k to k − delta (hand words 2F03 302F 0008 3F40 000C 261F 4E75), the refusals (sp + 2 return-address overlap, a use after unlk), the emitter naming `inout u16 arg_04 @ sp + 4` and the `u32 arg_06 @ sp + 6;` local from a literal ROM, and the raw fallback after an unknown sp change — 5 `ok` | #604 |
 | `check-reversec` section 13 | the TOS low-memory sysvars (#625) and the Line-A block (#636): the generated table carries tosvars.ld's 83 addresses minus the ambiguous 0x400 (82 rows: RESVALID, RESVECTOR, PROC_LIVES), the rewrite spells a cast / `abs_l(...)` / `pea(...)` / `lea(...)` address by name, a value-position number equal to a sysvar address (a movem mask, a comparison constant) and the ambiguous 0x0400 are left alone, `ApplyConstants` + the lowering reproduce the original words (`2038 042A`, `2839 0000 04C6`, `4878 0380`), and the wrong width is refused by the word comparison; #636: `EmutosSourceNames.LineAVars` carries bios/lineavars.S's 112 single-label addresses (V_REZ_HZ 0x20BA, SEEDABORT 0x213C) and refuses the ambiguous 0x20C6/0x20CA, the rewrite spells `abs_l(0x20BA)` as `abs_l(V_REZ_HZ)` and the Line-A half of the both-table statement (`V_BAS_AD` untouched, `abs_l(0x20A4)` → `abs_l(V_CUR_AD)`), and `d4 = *(u16*)abs_l(V_REZ_HZ)` lowers to `3839 0000 20BA` — 6 `ok` | #625, #636 |
 | `check-reversec` section 14 | register-alias locals (#595): a word-only pair gets `u16 reg_d0 @ d0; u16 reg_d1 @ d1;` and spells the names; a mixed register (word + `moveq` long) gets no declaration and stays raw; a `moveq`-only register is `u32 reg_d2 @ d2;`; an index mention (`lea 0(a1,d0.w),a1`) is named when the lowering is the same words; a save/restore-only register is `u32` with `push(reg_d2)`/`pop(reg_d2)`; a refused named lowering (the dynamic bit register of `btst`) leaves the register raw; the EmuTOS worked example `meminit_cont` names its long-only `d1` (`u32 reg_d1 @ d1; a0 += reg_d1;`) and keeps its `moveq`+word `d0` raw — 7 `ok` | #595 |
-| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named v2 decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 519 instructions, 54 169 statements, 1 282 functions, 84 230 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 040 055 B v2 project, 846 653 B gzip, GPL-2 notice, 54 169 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 36 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602, #623, #624, #669 |
-| `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 machine enum types and the 7 EmuTOS domain enums (505 enumerators), names 189 hardware operands and 41 vector slots, declares `FontHead`/the typed tables, `bios_ent`/`bios_vecs`/`xbios_ent`/`xbios_vecs`, `struct KeyTbl _keytbl_uk` and its six tables, 1 577 source-named body stack slots (332 `arg_XX` left), `_aestrap` and the cookie/magic/TRAP #2 names; #618: 25 static C functions named (165 `sub_` + 2 `run_` left after #623), 1 757 parameter rows, 20 `MCH_`/`VDO_` references, 154 `out`/`inout` head parameters, `_disk_rw`'s three head parameters with the tail-call stores raw; #622: 143 continuations named `<owner>_cont`, 2 `run_` shared tails left, `_lookup_builtin`'s `argc`/`argv`; #623: 79 more `sub_` heads named (62 tree-unique static C functions, 3 through a matched caller, 14 `strcpy` inline copies), `_flopio`/`_strcpy`/`_conout` and their parameters, the source agreement for `flopio`/`iorec`/`strcpy`; #624: `_set_dma_addr`'s `in u32 addr @ sp + 4` head parameter with `addr_b1`..`addr_b3`, the `x`/`c` flag-named slots, no flag declarations in the header; the source agreement for `flopio`/`iorec`/`strcpy`; #625: the 82 TOS sysvars read back from `tosvars.ld` (0x400 ambiguous, collision-free), `enum TosSysvar` declared and 69 names spelled in 267 statements; #636: the 112 Line-A names read back from `bios/lineavars.S` and `etos256uk.sym` (117 labelled addresses / 122 labels, 5 ambiguous refused, 116 B symbols / 112 addresses agreeing, collision-free with the vocabulary and the sysvars), `enum LineAVar` declared and 104 names spelled in 642 statements (the 4 used ambiguous addresses raw); the generated table agrees with the source tree (the source files above); #622 item 5: the source-named data pieces (485 pieces = 53 named / 10 763 B + 432 `d_` views / 73 467 B; the font glyph tables, the chardev dispatch tables, the VDI blit tables, the OS header words, the NatFeat cookie record, EmuCON2's `cmdtable` and 22 `help_*` arrays); #654: `struct NatFeatCookie _natfeat_cookie @ 0x00E0A552` beside `struct Command`, the NatFeat function gone — 21 `ok` | #602, #614, #618, #622, #623, #624, #625, #636, #654 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named v2 decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 519 instructions, 54 169 statements, 1 282 functions, 84 230 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 039 815 B v2 project, 846 673 B gzip, GPL-2 notice, 54 169 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 36 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602, #623, #624, #669, #690 |
+| `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 machine enum types and the 7 EmuTOS domain enums (505 enumerators), names 189 hardware operands and 41 vector slots, declares `FontHead`/the typed tables, `bios_ent`/`bios_vecs`/`xbios_ent`/`xbios_vecs`, `struct KeyTbl _keytbl_uk` and its six tables, 1 611 source-named body stack slots (297 `arg_XX` left), `_aestrap` and the cookie/magic/TRAP #2 names; #618: 25 static C functions named (136 `sub_` + 2 `run_` left after #690), 1 795 parameter rows, 20 `MCH_`/`VDO_` references, 154 `out`/`inout` head parameters, `_disk_rw`'s three head parameters with the tail-call stores raw; #622: 143 continuations named `<owner>_cont`, 2 `run_` shared tails left, `_lookup_builtin`'s `argc`/`argv`; #623: 79 more `sub_` heads named (62 tree-unique static C functions, 3 through a matched caller, 14 `strcpy` inline copies), `_flopio`/`_strcpy`/`_conout` and their parameters, the source agreement for `flopio`/`iorec`/`strcpy`; #624: `_set_dma_addr`'s `in u32 addr @ sp + 4` head parameter with `addr_b1`..`addr_b3`, the `x`/`c` flag-named slots, no flag declarations in the header; the source agreement for `flopio`/`iorec`/`strcpy`; #625: the 82 TOS sysvars read back from `tosvars.ld` (0x400 ambiguous, collision-free), `enum TosSysvar` declared and 69 names spelled in 267 statements; #636: the 112 Line-A names read back from `bios/lineavars.S` and `etos256uk.sym` (117 labelled addresses / 122 labels, 5 ambiguous refused, 116 B symbols / 112 addresses agreeing, collision-free with the vocabulary and the sysvars), `enum LineAVar` declared and 104 names spelled in 642 statements (the 4 used ambiguous addresses raw); the generated table agrees with the source tree (the source files above); #622 item 5: the source-named data pieces (485 pieces = 53 named / 10 763 B + 432 `d_` views / 73 467 B; the font glyph tables, the chardev dispatch tables, the VDI blit tables, the OS header words, the NatFeat cookie record, EmuCON2's `cmdtable` and 22 `help_*` arrays); #654: `struct NatFeatCookie _natfeat_cookie @ 0x00E0A552` beside `struct Command`, the NatFeat function gone; #690: 29 more `sub_` heads named (the deeper matcher — complete bodies, macro-expanded calls and data, OS-call sugars, constants, instruction shape; the compiler's `get_fdc_reg`/`fdc_start_dma_read` constant-propagation copies), `_int2bcd`/`_bcd2int`/`_monstersetdt`/`_decode_error` and their parameters, 1 795 parameter rows — 22 `ok` | #602, #614, #618, #622, #623, #624, #625, #636, #654, #690 |
 | `check-emutos-step` | the project's address ↔ line bijection over 54 169 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
@@ -2325,11 +2349,11 @@ source-named data pieces the symbol table does not carry (the font glyph tables,
 and VDI dispatch tables, the OS header and NatFeat cookie records, EmuCON2's command table and help
 arrays: 53 named pieces of 10 763 bytes beside 432 `d_…` views of 73 467 bytes); 189 hardware operands and
 41 vector slots are spelled by the machine enums, and the frameless functions name their stack
-arguments (#604; #614; #618; #622; #623; #624: 1 577 of 1 909 body slots carry a name — the
-EmuTOS source parameter or a `<param>_b<k>` byte view — and 332 keep `arg_XX`, 94 heads carry 155
-`out`/`inout` parameters and 17 carry a read-only `in` byte-view parameter, 551 raw sp accesses
-left, 104 static C names matched, 143 continuations named `<owner>_cont`, 165 `sub_` + 2 `run_`
-generated names left). Since #595 the emitter names single-width data registers: 1 873
+arguments (#604; #614; #618; #622; #623; #624; #690: 1 611 of 1 908 body slots carry a name — the
+EmuTOS source parameter or a `<param>_b<k>` byte view — and 297 keep `arg_XX`, 94 heads carry 155
+`out`/`inout` parameters and 18 carry a read-only `in` byte-view parameter (20 `in` parameters),
+551 raw sp accesses left, 133 static C names matched, 143 continuations named `<owner>_cont`,
+136 `sub_` + 2 `run_` generated names left). Since #595 the emitter names single-width data registers: 1 873
 `u8|u16|u32 reg_dN @ dN;` locals in 943 functions (937 `u16`, 850 `u32`, 86 `u8`, 9 294 mentions)
 with every mention in the function spelled by the name; the 3 remaining single-width pairs whose
 named lowering the compiler refuses (the dynamic bit register of `btst`/`bset`) stay raw. The tier
@@ -2337,8 +2361,8 @@ split moved 25 592/28 442 → 25 794/28 240 while instructions, statements and f
 `compile --verify` rebuilds the image byte-identically (one `image` segment; rebuilt sha256
 `3bfdc561…`) on the shipped project, the plain and symbol-named v2 projects, and the init
 directory. The shipped artifact is `roms/emutos-1.4/etos256uk-reversec/` — `project.json` in the
-v2 notation since #554, 4 040 055 B (sha256 `847167cf…`), `project.json.gz` 846 653 B (sha256
-`4ee94d80…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,
+v2 notation since #554, 4 039 815 B (sha256 `bec18626…`), `project.json.gz` 846 673 B (sha256
+`f2e5b35f…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,
 `guide/` (the EmuTOS book) — regenerated byte-identically by `scripts/build-emutos-reversec.sh`. The
 seam projection `debug-emutos` resolves a PC through it (54 169-statement address ↔ line bijection;
 a boot-sector `trap #13` step lands on `_biostrap` 0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per

@@ -568,6 +568,41 @@ STATIC_C_FUNCTIONS = [
     (0x00E3BA5C, 'cli/cmdedit.c', 'delete_char'),  # slots 4:4;8:2;10:2;12:2, calls escape,jmp_bios
     (0x00E3C118, 'cli/cmdexec.c', 'find_executable'),  # slots 4:4;8:4, calls jmp_gemdos,program_extension
     (0x00E3C3D8, 'include/string.h', 'strcpy'),  # static inline copy of include/string.h:38 strcpy
+    # #690 residue pass: a deeper evidence matcher (complete function bodies, macro-expanded calls and
+    # data symbols, OS-call sugars, distinctive constants, and instruction shape read against the
+    # source) resolved 29 more heads that #623 left behind: the function-like constants and the
+    # constant-propagation clones the compiler emitted for a single call site. Every row is unique
+    # inside its object's source file at its evidence depth.
+    (0x00E01A74, 'bios/acsi.c', 'acsi_end'),  # data flock,hz_200
+    (0x00E01D86, 'bios/acsi.c', 'acsi_testunit'),  # slots 4:2, calls send_command, data dskbufp
+    (0x00E057C0, 'bios/floppy.c', 'switch_density'),  # slots 4:2, finfo[dev] drive_type +4, cur_density +5, DENSITY_HD 3
+    (0x00E05856, 'bios/floppy.c', 'convert_drive_and_side'),  # slots 4:2;6:2, switch table 0xE0682A 5/3/7, side clears bit 0
+    (0x00E05888, 'bios/floppy.c', 'set_fdc_reg'),  # slots 4:2;6:2, control=reg, delay loop, data=value
+    (0x00E059D2, 'bios/floppy.c', 'fdc_start_dma_read'),  # count folded to 1: control 0x190 then 0x90, data=1
+    (0x00E059FA, 'bios/floppy.c', 'get_fdc_reg'),  # reg folded to FDC_CS 0x80: control=0x80, delay, read data
+    (0x00E05A10, 'bios/floppy.c', 'dummy_seek'),  # cur_dev 0x3138, finfo 0x3148, cur_track +6, set_fdc_reg(0x86), flopcmd
+    (0x00E05B8C, 'bios/floppy.c', 'set_track'),  # slots 4:2, cur_track compare, set_fdc_reg(0x86), flopcmd(actual_rate|0x10)
+    (0x00E05BFE, 'bios/floppy.c', 'decode_error'),  # slots 4:2, returns EGENRL,ESECNF,EWRPRO,E_CRC,EDRVNR
+    (0x00E02CF0, 'bios/clock.c', 'int2bcd'),  # slots 4:2, /10 by mulu 0xCCCD <<4
+    (0x00E02D1C, 'bios/clock.c', 'bcd2int'),  # slots 4:1, (a&0x0F)+((a>>4)*10)
+    (0x00E02D3E, 'bios/clock.c', 'extract_time'),  # slots 4:4;8:2, shifts 11,5 and 0x3F masks
+    (0x00E02EEA, 'bios/clock.c', 'monstersetdt'),  # slots 4:4, calls int2bcd,extract_time (extract_date/write_ds1307 inlined), year+1980 mod 100
+    (0x00E039DC, 'bios/conout.c', 'cell_addr'),  # slots 4:2;6:2, data v_cel_mx,v_cel_my,v_cel_wr,v_bas_ad,v_cur_of,v_planes
+    (0x00E03A32, 'bios/conout.c', 'neg_cell'),  # data v_cel_ht,v_lin_wr,v_planes,v_stat_0
+    (0x00E0BC58, 'bios/vt52.c', 'nop'),  # empty body (rts); the only empty function in vt52.c
+    (0x00E0F612, 'bdos/fsdir.c', 'freednd'),  # slots 4:4, calls xmfreblk, d_ofd +0x14
+    (0x00E11118, 'bdos/fsio.c', 'addit'),  # slots 4:4;8:4, OFD o_dfd +4, o_dmd +8, o_curbyt +0x22, o_bytnum +0x18, DFD o_fileln +0x0A
+    (0x00E08C9A, 'bios/initinfo.c', 'print_spaces'),  # slots 4:2, calls cprintf
+    (0x00E169CC, 'vdi/vdi_col.c', 'vdi2ste'),  # slots 4:2, (col*3+100)/200 then ((col&1)<<3)|(col>>1)
+    (0x00E176C8, 'vdi/vdi_fill.c', 'get_color'),  # slots 4:2;6:4, data v_planes
+    (0x00E1BD7C, 'vdi/vdi_text.c', 'trnsfont'),  # data FWIDTH,DELY,FBASE
+    (0x00E1BE24, 'vdi/vdi_text.c', 'calc_width'),  # slots 4:4;8:2;10:4, Fonthead cur_font +4, first_ade +0x24, flags +0x42 & 8, off_table +0x48, calls act_siz
+    (0x00E1FC98, 'aes/gemevlib.c', 'ev_rets'),  # slots 4:4, data mtrans,pr_xrat,pr_yrat,pr_button,xrat,yrat,button,kstate
+    (0x00E26910, 'aes/gemrslib.c', 'get_sub'),  # slots 4:2;6:2, rs_hdr
+    (0x00E285BC, 'aes/gemwmlib.c', 'w_nilit'),  # slots 4:2;6:4
+    (0x00E30FEA, 'desk/deskfun.c', 'remove_one_level'),  # slots 4:4, calls filename_start,strcpy
+    (0x00E32478, 'desk/deskinf.c', 'scroll_conf_funkeys'),  # slots 4:4;8:4;12:2, calls inf_sset, textpos 0xE77A, maxpos 0xE778
+
 ]
 
 
