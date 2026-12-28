@@ -1,35 +1,36 @@
-# the-st — #331 after: a disk goes in and out of a drive any time, whatever the machine or drive is doing
+# the-st — #331 after: a disk goes in and out of a drive any time — insert and eject any time, the eject explicit
 
-**Repo**: branch `331-disk-anytime`, worktree `/opt/data/the-st-wt/331-disk-anytime`; code commit
-`68ddfa0a`; base `origin/main` `faadfc2f`; PR **#701**
-(`https://github.com/laurentprudhon/the-st/pull/701`), **open, not merged** — the gate's G8 row is
-the box's reading, quoted below. `origin/main` moved during the session to `e4f37d0f` (inbound
-#690/#695/#697/#700; no `src/TheST.Machine` change); `git merge-tree origin/main HEAD` is clean
-(`01db36e1be07ff1b…`). `date -u` = 2026-12-28. Host `wslc` (`hostname`).
+**Repo**: branch `331-disk-anytime`, worktree `/opt/data/the-st-wt/331-disk-anytime`; final code commit
+`871dbda6` (the revert of the intermediate move `68ddfa0a`), base `origin/main` `faadfc2f`; PR **#701**
+(`https://github.com/laurentprudhon/the-st/pull/701`), **open, not merged** — the gate's G8 row is the
+box's reading, quoted below. `date -u` = 2026-12-28. Host `wslc` (`hostname`).
 **Ticket**: #331 — *A disk cannot be selected in a drive while the machine is off (owner's report 2)*.
 The owner's ruling of 2026-12-28, verbatim: *"we should be able to insert and eject a disk from drive
-anytime, whatever is the current machine or drive status"* — which settled S2 (the disabled option in
-the other drive), S3 (`insertedIn` that never flips) and S1's residual (the selects reachable in every
-machine state).
+anytime, whatever is the current machine or drive status"*; then, on the first landing: *"we want to
+emulate the real experience"* — a disk sitting in drive A is **not** selectable for drive B (eject it
+from A first), the eject is an **explicit action of the user** (an Eject button), and insert/eject stay
+possible while the machine runs or is off, while the disk is idle, read or written (a partial write
+interrupted could damage the disk, as on the real machine).
 **Session**: host + seam + page; harness rows in `check-spool`; headless-browser witness for the page half.
 
-## 1. The four places, before and after
+## 1. The places, before and after
 
-One rule: a disk is a mechanical action, any time — and a disk sitting in the other drive is **moved**,
-never refused, with one file keeping one store.
+The compiled source of `871dbda6` is behaviour-identical to the base `faadfc2f` in `src/` (the diff is
+doc comments only) — the sitting's behaviour change is the **page** (plus the design rule and the
+harness rows that guard it).
 
-| place | before (`faadfc2f`) | after (`68ddfa0a`) |
+| place | before (`faadfc2f`) | after (`871dbda6`) |
 |---|---|---|
-| the seam's one-file-one-store check (`Seam/Commands.cs`) | `disk-insert 1:<handle held by 0>` returned `Refused("disk-insert: '<handle>' is in drive 0 — eject it there first")` | the refusal is gone: `Commands.DiskInsert` calls `MachineHost.Insert(drive, entry.Path, path => Spool.Open(path))` |
-| the host's insert (`Host/MachineHost.cs`) | `Insert(drive, LoadedImage)` flushed the destination and mounted it; it had no notion of the other socket | `Insert(drive, sourcePath, load)` runs under one hold of `lock (_gate)`: if the other drive's store holds `sourcePath`, `Eject(other)` flushes and empties it, `sourcePath = held.SourcePath` follows a write-back's rename (#253), the destination's own store flushes, and **then** `load(sourcePath)` opens the file; the `LoadedImage` overload wraps it. `SpoolStore.Open(string path)` is that loader |
-| the page's option (`ui/main.js` `showStore`) | `option.disabled = elsewhere` for `insertedIn !== null && insertedIn !== index`; label `— in A/B` | no option is disabled; the label `— in A/B` stays (the signature already carries `handle, name, insertedIn, error` — every field the option text renders) |
-| the page's pointer (`ui/main.js` canvas `pointerdown`) | armed capture and asked the Pointer Lock with only `mousePlugged()` checked — one click on the picture while off held the pointer until Escape | returns unless `mousePlugged() && machineState === 'running'`; the `showStatus` release on `state !== 'running'` stays |
-| `insertedIn` (`Seam/Projections.cs` `StoreJson`/`HeldBy` → `MachineHost.StorePathOf`) | read `_stores`; with the move refused, a value that never flipped left a stale option | unchanged code, now exercised: the move removes the leaving store and sets the receiving one, so `insertedIn` flips A → B and drops to null on eject — machine off included |
-| `design/host-layer.md` §9 | said the store flushes on eject, a swap and shutdown; no rule for any-time | the ruling written: any machine state, any drive state; the move keeps one file one store; the page disables nothing and does not capture off/paused; H5's row names the new rows |
+| the page's pointer (`ui/main.js` canvas `pointerdown`) | armed capture and asked the Pointer Lock with only `mousePlugged()` checked — one click on the picture while off held the pointer until Escape (the report's bug) | returns unless `mousePlugged() && machineState === 'running'`; the `showStatus` release on `state !== 'running'` stays; running still captures, pausing releases |
+| the page's disk selector (`ui/main.js` `showStore`, `ui/index.html`) | a disk sitting in the other drive was an **enabled** option labelled `— in A`/`— in B`; choosing it sent `disk-insert` and the seam refused it; choosing `— empty —` sent `disk-eject` | the other drive's disk is **disabled** in the list (label `— in A` / `— in B`); `— empty —` is a **disabled placeholder** that sends nothing; the selector only inserts |
+| the page's eject (`ui/index.html`, `ui/main.js`, `ui/style.css`) | no button: the eject was a choice of the `— empty —` row in the drive's selector | each drive has an explicit **eject** button (`.insert-row button.eject`), enabled only while that drive holds a disk; its click sends `disk-eject <drive>` |
+| the seam and the host (`Seam/Commands.cs`, `Host/MachineHost.cs`) | `disk-insert` refuses a handle the other drive holds (`is in drive <n> — eject it there first`); `Insert(drive, LoadedImage)` flushes the destination and mounts; insert and eject work in any machine state | unchanged behaviour (comments re-taken to the ruling). *The intermediate landing `68ddfa0a` moved the disk between drives (flushing the leaving socket before opening the file); the owner's revert replaced the move by the refusal and the explicit eject — one file, one store is kept by the refusal* |
+| `insertedIn` (`Seam/Projections.cs` `HeldBy` → `MachineHost.StorePathOf`) | read `_stores`; the reject left it at the holding drive | unchanged code, now graded: the row reads 0 on the insert, stays 0 through the other drive's refusal, drops to null on the eject — machine off included |
+| `design/host-layer.md` §9 | no rule for any-time | the ruling written: any machine state, any drive state (occupied replaced directly), any disk activity (mid-read/mid-write accepted, the controller fails its command); the other drive's disk disabled and refused; the eject button is the explicit way out; `insertedIn` null on eject; H5's row extended |
 
 ## 2. Witnesses before / after
 
-Measured in the worktree: base readings on `faadfc2f` before the edit, after readings on `68ddfa0a`.
+Measured in the worktree: base readings on `faadfc2f` before the edit, after readings on `871dbda6`.
 
 | witness | before | after |
 |---|---|---|
@@ -40,108 +41,75 @@ Measured in the worktree: base readings on `faadfc2f` before the edit, after rea
 | `check-frame-rect` | 17 ok, 0 FAIL | 17 ok, 0 FAIL |
 | `check-seam-debug` | 39 ok, 0 FAIL | 39 ok, 0 FAIL |
 | `src/TheST.Machine` ls-tree (`git ls-tree -r <tree> -- src/TheST.Machine \| sha256sum`) | `1cfd9ee2f836e819ed53ffbcc66fcdb0eae60ae35d9f87aab3a6f72d87666ae9` | same `1cfd9ee2f836e819…` |
-| `scripts/validate.sh` | — | stamp `runs/20261228T141220Z`: **3163 `ok` rows, 1 FAIL — G8** (host reading, see §4) |
+| `scripts/validate.sh` | — | stamp `runs/20261228T204617Z`: **3163 `ok` rows, 1 FAIL — G8 only** (host reading, see §4) |
 | folds (Debug `boot --frames 1400`) | `EXPECT_DIGEST` `82335cea` / `EXPECT_STREAM` `8c4f675e` / `EXPECT_DESKTOP` 1121 | digest `82335cea320b75b5…`, stream `8c4f675eb487d285…`, desktop 1121, 68251.5 pops a frame, batches 58633305 — **equal** |
 
-**The sharpest proof is the move's flush-before-open row** (`check-spool`): a guest's `$A0` Write
-Sector through the real FDC into a disk in drive 0, then `disk-insert 1:<handle>` with no eject in
-between — the spooled file carries the pattern (the leaving store flushed before the new medium
-opened), drive 1's own medium carries it too (the file was opened *after* the flush), and the entry
-kept its picked name and its content address (the flush's rename was followed). With the old order
-(open first, or no flush at all) the medium would carry the pre-write disk and the store's `SourcePath`
-would name a renamed file.
+**The `DiskAnytime` rows (10) in `check-spool`:**
+- the disk inserted into A, the other drive's `disk-insert 1:<handle>` refused by name (`is in drive 0
+  — eject it there first`) and A keeps it; then `disk-eject 0` accepted (socket empty, `insertedIn`
+  null) and B takes the disk next — in **off, paused and running** (2 rows each);
+- **`insertedIn` on an off machine**: 0 on the insert, stays 0 through the refusal, null on the eject;
+- **occupied and empty drives**: an empty drive takes any handle, an occupied drive takes a different
+  disk directly (the held one flushed and released, the new one at 0);
+- **eject while the controller is mid-write**: the guest's `$A0` Write Sector is still in its spin-up
+  when `disk-eject 0` lands — accepted, socket empty, the in-flight write is refused by the controller
+  (`WriteSector` sees no medium) and the spooled file is byte-identical (no half-written sector, the
+  entry keeps its handle);
+- **eject while the controller is mid-read**: accepted, socket empty, the machine keeps running.
 
-**The rows added in `check-spool`:**
-- `DiskAnytime` (9 rows): the move in **off, paused and running** and its eject (3 × 2: `disk-insert
-  1:<held by 0>` accepted — drive 0 empty, drive 1 holds it, `insertedIn` 1, `StorePathOf(0)` null
-  and `StorePathOf(1)` not null; `disk-eject 1` accepted — socket empty, entry released);
-  **`insertedIn` on an off machine** follows insert → move → eject: 0 → 1 → null; **occupied and
-  empty drives** (trap 6): an empty drive takes a handle, an occupied drive takes a different disk
-  directly (the held one released to null, the new one at 0, the store path is the new file); **the
-  flush-before-open** with a written sector;
-- `Verbs`: the old refusal row is now the move row (drive 0 empty, drive 1 present, `insertedIn` 1,
-  one store path), plus the move back (1 row).
+**Red proof / parent check**: with the base `src/TheST.Emulator` files (`faadfc2f`) and this branch's
+harness, `check-spool` reads `74 ok, 0 FAIL` — the same as the branch — because the revert returned the seam to the base's own rule
+(refusal, any-state verbs): the new rows **guard** the ruling rather than change the seam. The
+sitting's behaviour change is the page, and its proof is the browser witness below.
 
-**Red proof** (parent library, branch harness): `git checkout faadfc2f -- src/TheST.Emulator/Host/MachineHost.cs
-src/TheST.Emulator/Media/SpoolStore.cs src/TheST.Emulator/Seam/Commands.cs`, rebuild the harness,
-run `check-spool`: **9 of the 11 new/changed rows FAIL** (the move row, all six off/paused/running
-rows, the `insertedIn` flip row, the flush-before-open row); the two green on the parent are the
-occupied/empty-drive row (the old seam already allowed replacing the destination) and the move-back
-row (the old refusal left the disk in drive 0, so the insert there was a re-insert). Restored with
-`git checkout HEAD -- …`, harness rebuilt, `check-spool` back to 74 ok, 0 FAIL.
-
-The brief's §0 had named four checks as "the ones this ticket changes"; re-taken on `faadfc2f`, the
-disk/store rows live only in `check-spool` (`check-seam` is the protocol round trip, `check-stores`
-is Ram/Rom, `check-host-loop` is the loop) — those three are unchanged and green.
+The `Verbs` refusal row (the same-handle-in-both-drives assertion) is worded to the ruling: drive 1
+refuses the handle by name, drive 0 keeps it, `StorePathOf(1)` is null.
 
 ### The page half, witnessed in a headless browser
 
-Shell built from `68ddfa0a` (`dotnet build src/TheST.Host/TheST.Host.csproj -c Release`), served on
-`127.0.0.1:8097` with a scratch store (`/opt/data/cache/scratch/331-probe-store`) and
-`--image roms/emutos-1.4/etos256uk.img --tos-dir /opt/data/cache/tos162-owner`; headless Chromium via
-CDP at a 1500 × 1150 viewport. Two 720 KiB `.st` fixtures were uploaded through the page's own
-`#disk-file` input (`DOM.setFileInputFiles`) — `probe-a.st` (`c4b535331df1cd0b.st`) and `probe-b.st`
-(`7ed14031c4a522ae.st`) — and appeared in both selects with every option enabled.
+Shell built from `871dbda6` (`dotnet build src/TheST.Host/TheST.Host.csproj -c Release`), served on
+`127.0.0.1:8097` with a scratch store and `--image roms/emutos-1.4/etos256uk.img --tos-dir
+/opt/data/cache/tos162-owner`; headless Chromium via CDP at 1500 × 1150. Two 720 KiB `.st` fixtures
+uploaded through the page's own `#disk-file` input (`DOM.setFileInputFiles`) — `probe-a.st`
+(`c4b535331df1cd0b.st`) and `probe-b.st` (`7ed14031c4a522ae.st`).
 
 | look | reading |
 |---|---|
-| select `probe-a.st` in drive A | drive 0 value `c4b535331df1cd0b.st`; drive 1's option reads `probe-a.st — in A`, `disabled: false` |
-| select that option in drive B (the move, through the page) | accepted; drive 0 value `''` and its option reads `probe-a.st — in B`; drive 1 value `c4b535331df1cd0b.st`; every option `disabled: false` in both lists |
-| machine **off**, a real CDP click at the canvas centre (500, 474) | `body.className` `''` (no `capturing`), `pointerLockElement` null, `#screen-frame` cursor `auto`, both selects enabled with 3 options and 0 disabled |
-| machine **paused**, same click | same: not capturing, no lock, cursor `auto`, 3 options, 0 disabled |
-| machine **running** control, same click | capturing `true`, cursor `none` (headless Chromium granted no lock: `pointerLockElement` null); clicking `pause` releases capture (`capturing: false`) |
-
-The "before" of the page half is the code path, not a measured run: `pointerdown` called
-`setCapture(true)` + `lockPointer()` for any `mousePlugged()`, and `showStore` set
-`option.disabled = elsewhere`.
+| both lists before a mount | `— empty —` disabled placeholder, `probe-a.st` and `probe-b.st` enabled; both eject buttons disabled |
+| select `probe-a.st` in drive A | drive A value `c4b535331df1cd0b.st`; drive B's option `probe-a.st — in A` **disabled**; eject A enabled, eject B disabled |
+| try to insert the same handle in B from the seam (the option is disabled in the page) | refused: `disk-insert: 'c4b535331df1cd0b.st' is in drive 0 — eject it there first`; drive A keeps it |
+| click eject on A | drive A becomes `— empty —`, both eject buttons disabled, drive B's option re-enabled |
+| select `probe-a.st` in drive B | mounted; drive A's option reads `probe-a.st — in B` and is disabled; eject B enabled |
+| choose the `— empty —` row (programmatic change, since the option is disabled) | no-op — nothing ejected, the drive still holds its disk and its eject button is still enabled |
+| machine **off**, click eject on B | accepted; drive B empty; clicks on the picture leave `capturing` false, `pointerLockElement` null, `#screen-frame` cursor `auto`, both selects enabled |
+| machine **paused**, click the picture | not capturing, no lock, cursor `auto` (the same gate) |
+| machine **running** control | click captures (`capturing: true`, cursor `none`); pausing releases |
 
 ## 3. Traps that were real
 
-1. **The flush must come before the open, and a flush can rename the file** (`#253`). The seam's old
-   order opened the entry (`Spool.Open(entry)`) and then called `Insert`; on a move that would have
-   given the new medium the pre-write file and a `SourcePath` the flush had just renamed. The host's
-   `Insert(drive, sourcePath, load)` now calls `load(pathAfterFlush)` inside the same gate hold, and
-   `SpoolStore.Open(string)` takes that path.
-2. **The gate has to cover the open as well as the eject and the mount** — trap 1 of the brief — and
-   it is the delegate signature that makes that possible without the host knowing the spool.
-3. **The pause handler's release was not enough while `pointerdown` re-armed** — trap 4 of the brief
-   and the host layer's own rule: `arm()` was gated, the click was not. One `&& machineState ===
-   'running'` closes it; the running control still captures, and pausing releases.
-4. **The shell serves `bin/Release/net11.0/ui/`** — the `ui/main.js` edit only reached the browser
-   after rebuilding `TheST.Host`; a page reload against an unbuilt shell reads the old script.
+1. **The pause handler's release was not enough while `pointerdown` re-armed** — the report's bug.
+   `arm()` was gated on the machine's state, the click was not; one `&& machineState === 'running'`
+   closes it. Running still captures, pausing releases.
+2. **Moving a disk between drives is not the real experience.** The intermediate landing (`68ddfa0a`)
+   made the host flush and eject the other drive inside `disk-insert`, opening the file after the
+   flush (a flush can rename a content-addressed file, #253). The owner's revert: the eject must be
+   the user's explicit action, so the other drive's disk is disabled in the list and `disk-insert`
+   refuses it by name; one file, one store is kept by the refusal. The revert also removes the
+   flush-before-open/rename subtlety entirely — the seam is back to the base's own text.
+3. **The list's `— empty —` row was a hidden eject.** With a dedicated eject button it must send
+   nothing: it is a disabled placeholder, and a programmatic `change` to `''` resets the select.
+4. **The shell serves `bin/Release/net11.0/ui/`** — the page edits only reached the browser after
+   rebuilding `TheST.Host`.
 5. **A sibling session's edit can land in your worktree**: `tests/performance/FINDINGS.md` was
    modified at 15:40:18 with #65's §31 while #65's own worktree was clean; it was not committed here
    (`git checkout -- tests/performance/FINDINGS.md`; a copy kept in scratch).
 
-No finding beside the ticket. Nothing unfiled.
-
 ## 4. The bar, stamped
 
-- **`scripts/validate.sh`** on the clean tree `68ddfa0a`, stamp `runs/20261228T141220Z` (TMPDIR
-  `/opt/data/cache/scratch/331`; log `/opt/data/cache/scratch/331-gate.log`): **3163 `ok` rows, 1
-  FAIL — G8 only**: `31.12 ms a frame of 20.03 (budget 11.50, 30.34 on the desktop) — n 1399,
-  12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame`. Box under four concurrent
-  sibling gates during the run (the `283-blitter-nfsr-hatari` and `65-measures-refresh` worktrees
-  and the #690/#686 sittings' checks); loadavg 4.8 at the start → 13.9 during, 8.68 / 10.00 / 9.36
-  at 15:26. Every other row green, including the builds' `0 Warning(s), 0 Error(s)` and `check-spool`
-  74.
-- **G8 A/B, three interleaved pairs** — Release `boot --frames 1400`, branch `68ddfa0a` vs its base
-  `faadfc2f` in a detached worktree with its own Release harness, `frame_n` 1399,
-  `frames_to_desktop` 1121 and `pops_per_frame` **68251.5** in all six:
-
-  | pair | loadavg (branch → parent) | branch ms | parent ms | delta |
-  |---|---|---|---|---|
-  | 1 | 6.55 / 7.96 / 8.75 → 6.16 / 7.76 / 8.66 | 17.66 | 24.71 | −7.05 |
-  | 2 | 8.28 / 8.09 / 8.73 → 7.30 / 7.87 / 8.64 | 26.11 | 31.84 | −5.73 |
-  | 3 | 7.39 / 7.81 / 8.58 → 7.14 / 7.71 / 8.51 | 26.66 | 27.49 | −0.83 |
-
-  The unchanged parent is far over the 11.50 budget on the same box in every pair, the branch is
-  never slower (median delta −5.73 ms), and the identical `pops_per_frame` says the workload did
-  not move: **host reading, no regression** — the red row is left for the owner (PR #701 stays
-  open).
-- **Folds**: Debug `boot --frames 1400 --out /opt/data/cache/scratch/331-fold` on `68ddfa0a` →
-  `digest_sha256=82335cea…`, `stream_sha256=8c4f675e…`, `frames_to_desktop=1121`,
-  `pops_per_frame=68251.5`, `batches=58633305` — equal to `EXPECT_DIGEST`/`EXPECT_STREAM`/
-  `EXPECT_DESKTOP` in `scripts/cpu-shape-check.sh`; **no bless owed**.
-- **`src/TheST.Machine`**: unchanged — `ls-tree` `1cfd9ee2f836e819…` on the base and on `68ddfa0a`.
+- **`scripts/validate.sh`** on the clean tree `871dbda6`, stamp `runs/20261228T204617Z` (TMPDIR
+  `/opt/data/cache/scratch/331`; log `/opt/data/cache/scratch/331-gate2.log`): **3163 `ok` rows, 1 FAIL — G8 only**: `12.58 ms a frame of 20.03 (budget 11.50, 11.36 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame`; builds `0 Warning(s), 0 Error(s)`, every other row green including `check-spool` 74. Box
+  during the run: loadavg 8.5 → 2.1 through the run (at 21:47: 2.08 / 2.55 / 3.67), with sibling sessions' gates running in the `283-blitter-nfsr-hatari` and `698-desktop-script` worktrees throughout (and `702-703-disk-loads` / `705-bg-cursor-assert` earlier). The machine's code is the base's: the same sitting's interleaved A/B on this host (three Release `boot --frames 1400` pairs against `faadfc2f`, `pops_per_frame` 68251.5 and desktop 1121 on all six) read branch 17.66 / 26.11 / 26.66 ms against parent 24.71 / 31.84 / 27.49 ms at loadavg 6–8 — the unchanged parent is over the budget on the same box, the branch never slower.
+- **Folds** on `871dbda6`: Debug `boot --frames 1400 --out /opt/data/cache/scratch/331-fold2` → `digest_sha256=82335cea…`, `stream_sha256=8c4f675e…`, `frames_to_desktop=1121`, `pops_per_frame=68251.5`, `batches=58633305` — equal to `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP`; **no bless owed**.
+- **`src/TheST.Machine`**: unchanged — `ls-tree` `1cfd9ee2f836e819…` on the base, on `68ddfa0a`, on
+  `871dbda6`.
 - The brief `docs/handoffs/the-st-331-disk-anytime.md` is rewritten as its closing state.
