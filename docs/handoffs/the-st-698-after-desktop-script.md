@@ -1,7 +1,8 @@
 # #698 — after: the scripted pointer, and #686's witness row through it
 
-> **Record, 2026-12-28** (host wslc). Branch `698-desktop-script` off `origin/main` `78b401ed` (sources
-> unchanged from the branch's base: harness and docs only). Probe: the worktree's Release harness
+> **Record, 2026-12-28** (host wslc). Branch `698-desktop-script`, cut at `origin/main` `78b401ed` and merged
+> with the inbound #690/#715 range (`82c6cc5d`) and #283 (`c6a2954e`); the graded merge commit is `64cba780`
+> (`src/TheST.Machine` identical to `origin/main`; the landing is harness and docs only). Probe: the worktree's Release harness
 > (`tools/validation-harness/bin/Release/net11.0/validation-harness`) and the Machine-API driver in
 > `/opt/data/cache/scratch-686b/driver`; EmuTOS 1.4 UK, `--monitor mono`, the owner's 1st Word Plus disk 1
 > (`718297d3b38e787b.stx` from `/opt/data/the-st/store`, never in the tree).
@@ -13,7 +14,7 @@
 
 ## 1. what landed (one code commit, then this record)
 
-**`tools/validation-harness/BootCommand.cs`** — `--click` is now a repeatable list (§698a):
+**`tools/validation-harness/BootCommand.cs`** — `--click` is now a repeatable list:
 
 | form | meaning |
 |---|---|
@@ -28,7 +29,7 @@ frame — instead of the desktop's paint, so a boot with a script runs until its
 (`frames_run=2451` for the script below). A boot with no script and no late `--type-frame` breaks where it
 did before: the EmuTOS folds are unmoved (§4).
 
-**`tools/validation-harness/CheckWordplus.cs`** and the `check-wordplus` case — #686's A3 witness (§686a):
+**`tools/validation-harness/CheckWordplus.cs`** and the `check-wordplus` case — #686's A3 witness:
 
 ```
 check-wordplus --floppy PATH        # a documented skip without it (the image is the owner's, ADR 0010 §4)
@@ -80,11 +81,12 @@ The fix is the pair +6/+10 and +16/+20 for both forms.
 
 ## 3. the bar
 
-- `scripts/validate.sh` on the merged tree (stamp `runs/20261228T214036Z`, clean committed tree), with
-  `WORDPLUS_DISK=/opt/data/the-st/store/718297d3b38e787b.stx` so the new row ran: **3177 ok, 1 FAIL — G8**
-  (the box's; the parent proof is in §5).
+- `scripts/validate.sh` on the merged tree (commit `64cba780`, stamp `runs/20261228T223145Z`, clean committed
+  tree), with `WORDPLUS_DISK=/opt/data/the-st/store/718297d3b38e787b.stx` so the new row ran: **3184 ok, 0 FAIL
+  — PASS** (G8 10.52 ms of the 11.50 budget, 9.55 on the desktop; loadavg ~1). The two earlier gates on this
+  branch (both G8-red on a loaded box) are quoted in §5.
 - `check-wordplus` (Release): 8 ok, 0 FAIL with the disk; SKIP without it.
-- Seven quick checks and `check-blitter` 108 on the merged tree (Debug) — §5.
+- Seven quick checks and `check-blitter` 114 (after #283's rows) on the merged tree (Debug) — §5.
 
 ## 4. traps that were real
 
@@ -118,25 +120,27 @@ The fix is the pair +6/+10 and +16/+20 for both forms.
 
 ## 5. the stamps
 
-- **Merged tree** (commit `431e8f81`, the branch `698-desktop-script` merged with the inbound #690/#715 range
-  `78b401ed..82c6cc5d`; stamp `runs/20261228T214036Z`), `WORDPLUS_DISK=/opt/data/the-st/store/718297d3b38e787b.stx`
-  so the new row ran: **3177 ok, 1 FAIL — G8** (11.57 ms of 20.03, budget 11.50, 10.69 on the desktop, n 1399,
-  12th Gen Intel i7-12700H × 20, 68 251.5 pops a frame, 2.36 a bus cycle), loadavg 2–3 during the run. Everything
-  else green: G5/G6, G1/G2 digests identical, G9 typed boots, L1, `wordplus: 8 assertions`; PLAY_DISK and TOS 1.62
-  rows skipped (user-supplied media).
-- **G8 is the box's.** Interleaved Release `boot --frames 1400 --out <dir>` on the merged
-  branch and a detached worktree at the inbound tip (`/opt/data/the-st-wt/698-parent`, `82c6cc5d`) at
-  loadavg 1.3–1.7: child **10.70 / 10.50 ms**, parent **10.61 / 10.59 ms**, `pops_per_frame` 68 251.5 identical
-  on all four, both trees green against 11.50. The gate's own red was 0.07 ms over budget under load; the
-  parent reads the same as the child on the quiet box.
-- **Pre-merge gate** (code commit `fc240549`, before the inbound merge; stamp `runs/20261228T203416Z`, four
-  sibling gates running, loadavg ~7): 3177 ok, 1 FAIL — G8 12.71 ms (budget 11.50, 11.79 on the desktop, pops
-  68 251.5). Its Debug boot fold `82335cea…`/`8c4f675e…` = `EXPECT_DIGEST`/`EXPECT_STREAM` — the harness change
-  moved no fold.
+- **Merged tree — the graded commit `64cba780`** (the branch `698-desktop-script` merged with `origin/main`
+  `c6a2954e`, after #283's landing; `src/TheST.Machine` identical to `origin/main`). Stamp
+  `runs/20261228T223145Z`, `WORDPLUS_DISK=/opt/data/the-st/store/718297d3b38e787b.stx` so the new row ran,
+  loadavg ~1: **3184 ok, 0 FAIL — PASS.** G8 10.52 ms of 20.03 (budget 11.50, 9.55 on the desktop, n 1399,
+  12th Gen Intel i7-12700H × 20, 68 251.5 pops a frame, 2.36 a bus cycle); G5/G6/G1/G2/G9/L1 green; `wordplus:
+  8 assertions`; PLAY_DISK and TOS 1.62 rows skipped (user-supplied media). The gate's own Debug boot fold:
+  `82335cea320b75b51e784dd63c552ec551994c399f5ecf8fc91b1f1038d2a56f` /
+  `8c4f675eb487d285952e6c6b0df91a85fa98edb1b071d72d961f433396cd3395` = `EXPECT_DIGEST`/`EXPECT_STREAM` — the
+  harness change moved no fold.
+- **The two earlier gates on this branch, quoted for the series** (both on a loaded box):
+  - `runs/20261228T214036Z` on `431e8f81` (before #283's inbound): 3177 ok, 1 FAIL — G8 11.57 ms (budget
+    11.50, 10.69 on the desktop, pops 68 251.5), loadavg 2–3.
+  - `runs/20261228T203416Z` on `fc240549` (before the #690/#715 inbound), four sibling gates running,
+    loadavg ~7: 3177 ok, 1 FAIL — G8 12.71 ms (budget 11.50, 11.79 on the desktop).
+- **G8 is the box's**: interleaved Release `boot --frames 1400 --out <dir>` on the branch and a detached
+  parent worktree at the inbound tip `82c6cc5d` (`/opt/data/the-st-wt/698-parent`), loadavg 1.3–1.7: child
+  **10.70 / 10.50 ms**, parent **10.61 / 10.59 ms**, `pops_per_frame` 68 251.5 identical on all four, both
+  green against 11.50. On the quiet box the merged tree's own G8 read 10.52 ms (PASS).
 - Seven quick checks on the merged tree (Debug): `check-view` 96, `check-picture` 23, `check-frame-rgba` 11,
-  `check-frame-rect` 17, `check-boot-image` 27, `check-seam` 23, `check-host-loop` 27, `check-blitter` 108 — 0 FAIL.
-- The gate's Debug boot digest on the merged tree: `82335cea320b75b51e784dd63c552ec551994c399f5ecf8fc91b1f1038d2a56f`
-  / `8c4f675eb487d285952e6c6b0df91a85fa98edb1b071d72d961f433396cd3395` (colour pair, unmoved).
+  `check-frame-rect` 17, `check-boot-image` 27, `check-seam` 23, `check-host-loop` 27, `check-blitter` 114
+  (after #283's rows) — 0 FAIL.
 
 ## 6. findings beside the ticket
 
