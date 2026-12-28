@@ -1580,8 +1580,14 @@ public static partial class Decompiler
             : Number(value);
     }
 
-    static RExpr AddrExpr(Operand operand, NameTable? names)
+    static RExpr AddrExpr(Operand operand, NameTable? names, V2Builder? registerNames = null)
     {
+        RExpr IndexExpr(Operand indexed) =>
+            registerNames is not null && !indexed.IndexAddress &&
+            registerNames.TryRegisterName(indexed.IndexRegister, indexed.IndexLong ? 4 : 2, out string indexName)
+                ? new RIdent(indexName)
+                : new RIdent(IndexToken(indexed.IndexRegister, indexed.IndexAddress, indexed.IndexLong));
+
         switch (operand.Kind)
         {
             case OperandKind.PostIncrement:
@@ -1603,8 +1609,7 @@ public static partial class Decompiler
             }
             case OperandKind.Indexed:
             {
-                RExpr expr = Sum(new RIdent(AddrName(operand.Register)),
-                    new RIdent(IndexToken(operand.IndexRegister, operand.IndexAddress, operand.IndexLong)));
+                RExpr expr = Sum(new RIdent(AddrName(operand.Register)), IndexExpr(operand));
                 return AddDisplacement(expr, operand.Displacement);
             }
             case OperandKind.AbsoluteShort:
@@ -1620,8 +1625,7 @@ public static partial class Decompiler
                 return Sum(new RIdent("pc"), TargetValue(operand.EffectiveAddress, names));
             case OperandKind.PcIndexed:
             {
-                RExpr expr = Sum(new RIdent("pc"),
-                    new RIdent(IndexToken(operand.IndexRegister, operand.IndexAddress, operand.IndexLong)));
+                RExpr expr = Sum(new RIdent("pc"), IndexExpr(operand));
                 return Sum(expr, TargetValue(operand.EffectiveAddress, names));
             }
             default:
@@ -1641,8 +1645,8 @@ public static partial class Decompiler
         _ => ReverseCType.U32
     };
 
-    static RExpr MemoryExpr(Operand operand, int sizeCode, NameTable? names) =>
-        new RDeref(ReverseCType.Pointer(CastType(sizeCode)), AddrExpr(operand, names));
+    static RExpr MemoryExpr(Operand operand, int sizeCode, NameTable? names, V2Builder? registerNames = null) =>
+        new RDeref(ReverseCType.Pointer(CastType(sizeCode)), AddrExpr(operand, names, registerNames));
 
     /// <summary>The operand as the expression an intrinsic argument or an operator's side reads.</summary>
     static RExpr OperandExpression(Operand operand, int aliasSize, NameTable? names)
