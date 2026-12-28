@@ -11,7 +11,8 @@ not functions at all, filed as **#714**), the 233 `arg_XX` slots, the 432 `d_` v
 end.
 
 Base `78b401ed` (origin/main when the sitting opened); branch `690-emutos-names-residue`; code
-**`5b1d6d44`**, harness **`ca3126bb`**, docs the next commit. The brief for the remainder is
+**`5b1d6d44`**, harness **`ca3126bb`**, docs **`fa392c60`**; merged as **`5d4d1eb1`** (#715). The
+follow-up below names the landing. The brief for the remainder is
 `docs/handoffs/the-st-690-emutos-names-residue.md`, rewritten in the same commit.
 
 ## Commits

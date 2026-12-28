@@ -2,7 +2,7 @@
 
 > **Brief for the next sitting.** Written 2026-12-28 after the third sitting (61 heads named:
 > 26 `.S` local labels, 35 static C functions) on branch **`690-emutos-names-residue`** (`ca3126bb`
-> harness, `5b1d6d44` code, docs the next commit), base `78b401ed`. The worktree
+> harness, `5b1d6d44` code, `fa392c60` docs), base `78b401ed`; merged as `5d4d1eb1` (#715). The worktree
 > `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not create one**; `git fetch origin &&
 > git merge --ff-only origin/main` first (a sibling may have landed). Ticket **#690**, open,
 > assigned. The landed slices and the measurements are in
