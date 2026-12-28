@@ -1,9 +1,10 @@
 # `#283` after — the `NFSR` corner at `x_count == 1` follows Hatari
 
 **2026-12-28, on `283-blitter-nfsr-hatari`.** Code commit `8abbf5e7` off `origin/main` at `faadfc2f`,
-merged with the inbound `e4f37d0f` (`27c46061`), `ee2d745a` (`8d9a7f94`) and `12a2908a` (`8788d427`,
-the tree the gate ran on); the docs commit that adds this file sits above `8d9a7f94` and this
-record's update above `8788d427`. The owner's ruling of 2026-12-28 —
+merged with the inbound `e4f37d0f` (`27c46061`), `ee2d745a` (`8d9a7f94`), `12a2908a` (`8788d427`)
+and `82c6cc5d` (`48dbb1ad`, the tree the gate ran on); the docs commits that add this file and
+update it sit above `8d9a7f94` and `8788d427`, the record's final update above `48dbb1ad`. The
+owner's ruling of 2026-12-28 —
 *"we follow the Hatari model until proven wrong when the silicon implementation research + deep
 internet search return no answer on implementation design"* — closed B7's `SKEW ≠ 0` questions in
 the model: Q1 and Q2 are Hatari's semantics at `x_count == 1`; Q3 (`X COUNT > 1` with `NFSR`) stays
@@ -113,7 +114,7 @@ The manual's destination-read exchange is untouched (`design/blitter.md` §8.1's
 ## The rows, and the parent's red proof
 
 `check-blitter`: 106 → 114 assertions on the merged tree, 0 FAIL (114 ok, 0 FAIL —
-`runs/20261228T201910Z/check-blitter.log`: six corner rows plus main's two `FXSR` rows from
+`runs/20261228T213032Z/check-blitter.log`: six corner rows plus main's two `FXSR` rows from
 #686). The `#262` AES-draw row (`$4000 $3444 $1337 $2000 $1222 $0111`) is unchanged.
 
 New rows in `TheSuppressedRead` (six, this branch):
@@ -154,10 +155,10 @@ Hatari wrong, and the model now carries Hatari's corner at every `x_count == 1` 
 split because no published capture covers `X COUNT > 1` with `NFSR`, not because Hatari is silent
 there.
 
-## Folds on the merged tree (`8788d427`)
+## Folds on the merged tree (`48dbb1ad`)
 
 `boot --frames 1400`, Debug, `run.digest` / `run.stream` sha256. The colour run is the gate's own
-boot row (`runs/20261228T201910Z/boot`); the mono run is `runs/20261228T201910Z/mono1400-run.state`
+boot row (`runs/20261228T213032Z/boot`); the mono run is `runs/20261228T213032Z/mono1400-run.state`
 (`boot --frames 1400 --monitor mono`, exit 1 because G5/G6 grade the mono tube against the colour
 catalogue — inherited):
 
@@ -172,23 +173,21 @@ Both tubes' pairs equal the constants on the tip (`EXPECT_DIGEST=82335cea`, `EXP
 on `origin/main` (`faadfc2f`) before the change — same digest, stream, desktop, instructions and
 pops (`68251.5`).
 
-## The gate, and the one red row (`G8`)
+## The gate — green on the final tree
 
-`scripts/validate.sh` on `8788d427`, `TMPDIR=/opt/data/cache/scratch-283/tmp4`, stamp
-`runs/20261228T201910Z` (stdout kept as `runs/20261228T201910Z/gate-stdout.log`): **3 181 `ok`, 1
-`FAIL`** — every row green except `G8`:
+`scripts/validate.sh` on `48dbb1ad`, `TMPDIR=/opt/data/cache/scratch-283/tmp5`, stamp
+`runs/20261228T213032Z` (stdout kept as `runs/20261228T213032Z/gate-stdout.log`): **PASS — 3 182
+`ok`, 0 `FAIL`**:
 
 ```
-   FAIL  G8: 12.29 ms a frame of 20.03 (budget 11.50, 11.30 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a bus cycle); see runs/20261228T201910Z/g8/run.report
+   ok    G8: 11.32 ms a frame of 20.03 (budget 11.50, 10.36 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a bus cycle)
 ```
 
-The row is the host, not the change: `pops_per_frame` 68251.5 is identical to the parent's, and
-the **untouched parent alone** (`origin/main` `12a2908a`, detached worktree, one Release
-`boot --frames 1400`) reads **13.34 ms of the 11.50 budget**, 11.30 on the desktop, `g8=red`,
-`pops_per_frame` 68251.5 — loadavg 7.36 before / 6.53 after, with sibling `validate.sh` sessions
-on the box. Earlier in the sitting the child read 14.18 ms on `8d9a7f94` and the parent (then
-`ee2d745a`) read 12.08 ms at the same workload. `cpu-shape-check.sh` was not run this sitting (its
-folds are the two runs above and its G8 would reproduce the same host reading).
+G8 ran on a quiet box (loadavg 1.02 just after); `pops_per_frame` 68251.5 is the parent's digit.
+An earlier stamp on `8788d427` (`runs/20261228T201910Z`) was red on G8 only — 12.29 ms of the 11.50
+budget at loadavg 4.97–6.3 with sibling `validate.sh` sessions on the box, and the untouched parent
+alone at `12a2908a` read 13.34 ms of the same 11.50 at the same pops (loadavg 7.36/6.53); it is
+superseded by `48dbb1ad`'s run, which adds #690's harness rows and goes green.
 
 ## What the session found beside the ticket
 
