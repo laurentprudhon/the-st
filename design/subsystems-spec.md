@@ -164,5 +164,6 @@ Blitter's is a direct one, and it is the only asymmetry between the two bus mast
    rather than silently split.
 6. **Per-line slot placement — answered by #20** (ADR 0011, `design/system-control-unit.md`): one 500 ns cycle with one
    internal and one external slot, the internal slot owned by video (display window), sound (`SREQ`,
-   blanking) or refresh (filler), and the CPU/DMA answered at the next external slot. The 16 000-words
-   figure was the total; the placement is now decided.
+   blanking) or refresh (filler), and the CPU answered one full bus cycle past the assertion on its
+   clock's 4-tick grid, with a granted master served on the external slots it holds (ADR 0011's
+   2026-12-20 correction). The 16 000-words figure was the total; the placement is now decided.

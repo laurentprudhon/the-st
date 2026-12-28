@@ -12,6 +12,22 @@ from documented sources rather than from reconstruction.
 **Status**: accepted (2026-11-07), on the owner's answers during ticket #9's grilling session.
 Tickets: #9 (this core), #10 (walking skeleton), #8 (suspension-cost prototype), #11 (determinism).
 
+> ### Correction — 2026-12-28 (book #475, sweep #682): the answering instant is the CPU clock's 4-tick grid
+>
+> §1's "the System Control Unit chooses the instant from its own slot schedule", its "the \"round up to
+> 4 clocks\" rule is the System Control Unit's slot phase" and Consequences' "it chooses `t_answer`
+> from its slot schedule" read the flip-flop as snapping the answer to the external slot. Measured
+> against the machine (#467), a phase-0 answer is a legal `ICLK8B` edge too: the answering instant is
+> one full bus cycle past the assertion on the CPU clock's own 4-tick grid, so an assertion on that
+> grid is answered 16 ticks (4 clocks) later whichever slot of the window it stood in, and the CPU's
+> own cycle has no slot-lost wait state. See ADR 0011's correction of 2026-12-20 and
+> `design/system-control-unit.md` §3 and §5. The decision text below stays as written.
+>
+> No count moves: the two records and the subscription, the release record, the three nested
+> machines, the instruction-cost formula (`4 clocks × bus cycles + internal residue`) and
+> `t_answer − t_assert` as the cost are unchanged. A granted master still waits on the grant, and a
+> contended slot still costs 250 ns (two clocks).
+
 > ### Correction — 2026-11-11 (ticket #31, owner's ruling)
 >
 > The virtual chip this file calls *Memory* is the **System Control Unit**, and the DRAM and the TOS

@@ -28,7 +28,8 @@ A bus cycle is **two records and one subscription**, written in the CPU's own co
 
 1. `Write(t_assert, bus, mask, {AS low, R/W, FC0–2, A1–A23, D lanes if a write})` — one masked record
    (ADR 0004: the address bus is one wire with 24 lanes, the data bus one with 16).
-2. `await ReadNext(t_assert, Answer)` — the System Control Unit chooses the instant from its slot schedule.
+2. `await ReadNext(t_assert, Answer)` — the System Control Unit chooses the instant: one full bus
+   cycle past the assertion, on the CPU clock's own 4-tick grid.
 3. At the answering instant: the data sample and `BERR`/`VPA` samples **resolve on the stack** (the System Control Unit
    appended them before the answer record at the same instant), then the CPU appends its release
    record — `AS` high and `Z` on the data lanes.
@@ -37,7 +38,8 @@ A bus cycle is **two records and one subscription**, written in the CPU's own co
 which is the same time the CPU's clock lands on. `core-comparison.md` §5.3's `Access`/`Result` survives
 as a CPU-internal description of the bundle and of `{data, faulted, vectorProvided}` — never as a
 calling convention (ADR 0005 invariant 1). Wait states therefore need no mechanism: a slow device is a
-chip that answers later. The "round up to 4 clocks" rule is the System Control Unit's slot phase and is invisible here.
+chip that answers later. The "round up to 4 clocks" rule is the System Control Unit's own timetable —
+16 ticks (four clocks) past an assertion on the processor clock's 4-tick grid — and is invisible here.
 
 Consequences: `DTACK` answering at least one bus cycle out makes the per-instruction suspension
 structural (a fetch read is never already-satisfied), and `IACK` is the same three steps with
@@ -346,9 +348,10 @@ What each dependent ticket inherits:
   nested entries, against the **1 CPU clock (4 ticks)** threshold in §2.
 - **#11 (determinism)** — no new surface: `SampleWithInstant` reads records the log already holds, and the
   observer stream is host-side and off in release.
-- **#20 (memory)** — the answering-instant contract: the System Control Unit chooses `t_answer` from its slot schedule, and
-  the CPU's wait state is that choice. The 4-clock cycle is a minimum, not a constant (slot phase,
-  overscan, bus grant).
+- **#20 (memory)** — the answering-instant contract: the System Control Unit chooses `t_answer` one full bus cycle
+  past the assertion on the CPU clock's 4-tick grid, and the CPU's wait state is that choice. The
+  4-clock cycle is the zero-wait answer; a granted master's hold is what stretches it (ADR 0011's
+  2026-12-20 correction; the overscan stretch is a recorded fidelity gap, not a modelled wait).
 
 ## The instruction bodies — expanded from the microcode (2026-11-19)
 
