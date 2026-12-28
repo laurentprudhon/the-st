@@ -75,16 +75,17 @@ Two kinds of claim appear in the prose, and each paragraph says which it is:
 Here is a real statement from chapter 8, and how to read it:
 
 ```c
-reg_d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
+  reg_d3 = vector;
 ```
 
 - `reg_d3 = vector;` is the **statement**: store the value of `vector` in data register `d3`.
   `reg_d3` is a register-alias **local**: this function uses `d3` at one width only, so
   `u32 reg_d3 @ d3;` is declared one line before its first use and every mention spells the name.
-- `// 0x00E0A1A2  move.l 14(sp),d3` is the **listing** kept at the end of the line: the
-  instruction's address in the ROM image and the instruction it came from (`move.l 14(sp),d3`:
-  load a longword from 14 bytes above the stack pointer into `d3`). The statement and the listing
-  are the same instruction, twice: one readable, one exact.
+- The file prints a **listing** at the end of the statement line: `// 0x00E0A1A2  move.l 14(sp),d3`
+  is the instruction's address in the ROM image and the instruction it came from (`move.l 14(sp),d3`:
+  load a longword from 14 bytes above the stack pointer into `d3`). The book prints the statement
+  without that comment (`excerpt --book`), but the two are the same instruction, twice: one
+  readable, one exact.
 - `vector` is a **name** the reversible C gave to a stack slot: the first thing a reader of the
   original EmuTOS C source would call that parameter (here the handler argument of `mfpint`).
   Before the name, the slot was `arg_06`; its declaration is `u32 vector @ sp + 6;`.

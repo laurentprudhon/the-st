@@ -565,9 +565,10 @@ internal static class MachineVocabularyChecks
         CitationReport guide = Directory.Exists(guideDirectory)
             ? GuideCitations.Check(guideDirectory, new[] { projectPath }, null, Array.Empty<string>())
             : new CitationReport(0, 0, 0, 0, ImmutableArray<CitationGap>.Empty, ImmutableArray<CitationProject>.Empty, 0, 0, 0, 0, 0);
-        Check(guide.Clean && guide.GuideFiles >= 13 && guide.AddressTokens >= 200,
-            "the EmuTOS guide's citations resolve against the shipped project (the book quotes only names and addresses the project carries)",
-            $"{guide.GuideFiles} guide files, {guide.AddressTokens} address tokens, {guide.Mentions} mentions, {guide.Unresolved} unresolved");
+        Check(guide.Clean && guide.GuideFiles >= 13 && guide.AddressTokens >= 90 &&
+              guide.CodeBlocks >= 12 && guide.CodeFragments >= 3,
+            "the EmuTOS guide's citations resolve against the shipped project (the book quotes only names and addresses the project carries); its 12 whole-function fences and 3 fragments match the statements in the book form",
+            $"{guide.GuideFiles} guide files, {guide.AddressTokens} address tokens, {guide.Mentions} mentions, {guide.CodeBlocks} code blocks, {guide.CodeFragments} code fragments, {guide.Unresolved} unresolved");
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0

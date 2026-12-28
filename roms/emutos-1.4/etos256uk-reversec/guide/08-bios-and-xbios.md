@@ -39,24 +39,24 @@ watching the frame counter **(static)**:
 
 ```c
 u32 _vsync() uses(_stop_until_interrupt) @ 0x00E0AC6C {
-  movem_l_from(0x040C, *(u32*)(--sp));  // 0x00E0AC6C  movem.l d2/d3/a2,-(sp)
+  movem_l_from(0x040C, *(u32*)(--sp));
   u16 reg_d2 @ d2;
-  move_from_sr(reg_d2);  // 0x00E0AC70  move.w sr,d2
-  move_to_sr(0x2300);  // 0x00E0AC72  move.w #$2300,sr
+  move_from_sr(reg_d2);
+  move_to_sr(0x2300);
   u32 reg_d3 @ d3;
-  reg_d3 = *(u32*)abs_l(FRCLOCK);  // 0x00E0AC76  move.l $00000466,d3  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
-  lea(_stop_until_interrupt, a2);  // 0x00E0AC7C  lea $FFE13C78,a2
-  goto.s L_00E0AC86;  // 0x00E0AC82  bra.s $00E0AC86
+  reg_d3 = *(u32*)abs_l(FRCLOCK);
+  lea(_stop_until_interrupt, a2);
+  goto.s L_00E0AC86;
 L_00E0AC84:
-  jsr(a2);  // 0x00E0AC84  jsr (a2)
+  jsr(a2);
 L_00E0AC86:
-  d0 = *(u32*)abs_l(FRCLOCK);  // 0x00E0AC86  move.l $00000466,d0  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
-  sr = reg_d3 == d0l;  // 0x00E0AC8C  cmp.l d0,d3
-  if (sr.eq) goto.s L_00E0AC84;  // 0x00E0AC8E  beq.s $00E0AC84
-  move_from_sr(d0w);  // 0x00E0AC90  move.w sr,d0
-  move_to_sr(reg_d2);  // 0x00E0AC92  move.w d2,sr
-  movem_l_to(0x040C, *(u32*)(sp++));  // 0x00E0AC94  movem.l (sp)+,d2/d3/a2
-  rts();  // 0x00E0AC98  rts
+  d0 = *(u32*)abs_l(FRCLOCK);
+  sr = reg_d3 == d0l;
+  if (sr.eq) goto.s L_00E0AC84;
+  move_from_sr(d0w);
+  move_to_sr(reg_d2);
+  movem_l_to(0x040C, *(u32*)(sp++));
+  rts();
 }
 ```
 
@@ -82,23 +82,23 @@ The XBIOS exposes the MFP directly **(static)**:
 ```c
 void _mfpint(inout u16 num @ sp + 4) uses(_jdisint, _jenabint) @ 0x00E0A19E {
   u32 reg_d3 @ d3;
-  push(reg_d3);  // 0x00E0A19E  move.l d3,-(sp)
-  push(d2l);  // 0x00E0A1A0  move.l d2,-(sp)
+  push(reg_d3);
+  push(d2l);
   u32 vector @ sp + 6;
-  reg_d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
-  d2 = num;  // 0x00E0A1A6  move.w 12(sp),d2
-  d2w &= 0x0F;  // 0x00E0A1AA  andi.w #$000F,d2
-  push(d2w);  // 0x00E0A1AE  move.w d2,-(sp)
-  jsr(pc + _jdisint);  // 0x00E0A1B0  jsr $00E0A102(pc)  ; _jdisint (bios/mfp.c:43 num &= 0x0F;)
-  movea_w(d2w, a0);  // 0x00E0A1B4  movea.w d2,a0
-  lea(a0 + 0x40, a0);  // 0x00E0A1B6  lea 64(a0),a0
-  adda_l(a0, a0);  // 0x00E0A1BA  adda.l a0,a0
-  *(u32*)(a0 + a0l) = reg_d3;  // 0x00E0A1BC  move.l d3,0(a0,a0.l)
-  sp += 2;  // 0x00E0A1C0  addq.l #2,sp
-  num = d2;  // 0x00E0A1C2  move.w d2,12(sp)
-  pop(d2l);  // 0x00E0A1C6  move.l (sp)+,d2
-  pop(reg_d3);  // 0x00E0A1C8  move.l (sp)+,d3
-  goto.s _jenabint;  // 0x00E0A1CA  bra.s $00E0A156  ; _jenabint (bios/mfp.c:63 num &= 0x0F;)
+  reg_d3 = vector;
+  d2 = num;
+  d2w &= 0x0F;
+  push(d2w);
+  jsr(pc + _jdisint);
+  movea_w(d2w, a0);
+  lea(a0 + 0x40, a0);
+  adda_l(a0, a0);
+  *(u32*)(a0 + a0l) = reg_d3;
+  sp += 2;
+  num = d2;
+  pop(d2l);
+  pop(reg_d3);
+  goto.s _jenabint;
 }
 ```
 

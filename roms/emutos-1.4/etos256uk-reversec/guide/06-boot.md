@@ -12,15 +12,15 @@ routine is small and dense **(static)**:
 
 ```c
 u32 _main_cont() @ 0x00E0004E {
-  move_to_sr(0x2700);  // 0x00E0004E  move.w #$2700,sr
-  sr = *(u8*)HW_SCU_MEMORY_CONFIGURATION_RCONFIG < 0x0Cb;  // 0x00E00052  cmpi.b #$0C,$00FF8001  ; Memory configuration (RCONFIG) (bits 3-2: bank size code (00 = 128 KB, 01 = 512 KB, 10 = 2 MB, 11 undecoded); bits 1-0 stored but unused (both banks share the size on the GSTMCU); low nibble stored (& 0x0F))
-  if (sr.lt) goto.s L_00E00060;  // 0x00E00058  blt.s $00E00060
-  *(u8*)HW_SCU_MEMORY_CONFIGURATION_RCONFIG = 5b;  // 0x00E0005A  move.b #$05,$00FF8001  ; Memory configuration (RCONFIG) (bits 3-2: bank size code (00 = 128 KB, 01 = 512 KB, 10 = 2 MB, 11 undecoded); bits 1-0 stored but unused (both banks share the size on the GSTMCU); low nibble stored (& 0x0F))
+  move_to_sr(0x2700);
+  sr = *(u8*)HW_SCU_MEMORY_CONFIGURATION_RCONFIG < 0x0Cb;
+  if (sr.lt) goto.s L_00E00060;
+  *(u8*)HW_SCU_MEMORY_CONFIGURATION_RCONFIG = 5b;
 L_00E00060:
-  lea(abs_l(0x1000), sp);  // 0x00E00060  lea $00001000,a7  ; __low_stram_start (~emutos.ld:106 __low_stram_start = .;)  ; _shifty (~bios/lowstram.c:53 UBYTE shifty; /* reflects the status up/down of mode keys */)  ; _stktop (~emutos.ld:96 _stktop = .;)  ; lowstram.o (-)
-  vector_install(VEC_ILLEGAL_INSTRUCTION_VECTOR, 0x00E00074);  // 0x00E00066  move.l #$00E00074,$00000010  ; illegal instruction vector (vector 4 ; subscribes handler at $E00074 to source illegal opcode (and the absent MOVE from USP forms))
+  lea(abs_l(0x1000), sp);
+  vector_install(VEC_ILLEGAL_INSTRUCTION_VECTOR, 0x00E00074);
   u32 reg_d0 @ d0;
-  reg_d0 = 0;  // 0x00E0006E  moveq #$00,d0
+  reg_d0 = 0;
 }
 ```
 
@@ -69,13 +69,13 @@ With memory and machine known, the boot installs the platform:
 
 ```c
 u32 _cookie_init() @ 0x00E133E4 {
-  lea(abs_l(0x74E0), a0);  // 0x00E133E4  lea $000074E0,a0  ; cookie.o (-)
-  clr_l(*(u32*)a0);  // 0x00E133EA  clr.l (a0)
+  lea(abs_l(0x74E0), a0);
+  clr_l(*(u32*)a0);
   u32 reg_d0 @ d0;
-  reg_d0 = 0x14;  // 0x00E133EC  moveq #$14,d0
-  *(u32*)abs_l(0x74E4) = reg_d0;  // 0x00E133EE  move.l d0,$000074E4
-  *(u32*)abs_l(P_COOKIES) = a0;  // 0x00E133F4  move.l a0,$000005A0  ; _p_cookies (~tosvars.ld:106 _p_cookies      = 0x5a0;        /* pointer to cookie jar */)
-  rts();  // 0x00E133FA  rts
+  reg_d0 = 0x14;
+  *(u32*)abs_l(0x74E4) = reg_d0;
+  *(u32*)abs_l(P_COOKIES) = a0;
+  rts();
 }
 ```
 

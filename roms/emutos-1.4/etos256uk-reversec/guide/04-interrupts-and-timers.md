@@ -36,16 +36,16 @@ control register, and it writes the vector register **(static)**:
 
 ```c
 void _mfp_init() @ 0x00E0A0E8 {
-  a0 = 0xFA01w;  // 0x00E0A0E8  movea.w #$FA01,a0
-  goto.s L_00E0A0F4;  // 0x00E0A0EC  bra.s $00E0A0F4
+  a0 = 0xFA01w;
+  goto.s L_00E0A0F4;
 L_00E0A0EE:
-  *(u8*)a0 = 0b;  // 0x00E0A0EE  move.b #$00,(a0)
-  a0 += 2;  // 0x00E0A0F2  addq.l #2,a0
+  *(u8*)a0 = 0b;
+  a0 += 2;
 L_00E0A0F4:
-  sr = a0 == 0xFA2Dw;  // 0x00E0A0F4  cmpa.w #$FA2D,a0
-  if (sr.ls) goto.s L_00E0A0EE;  // 0x00E0A0F8  bls.s $00E0A0EE
-  *(u8*)HW_MFP_VR = 0x48b;  // 0x00E0A0FA  move.b #$48,$00FFFA17  ; MFP VR (vector base bits 7-4 (default $40 in EmuTOS mfp_init; vector = base + selected source), bit 3 S = software EOI mode (clearing S clears in-service) ; VR: vector base $40 (source n -> vector 64+n), S bit 3 = True (software EOI); bits 0-2 unused)
-  rts();  // 0x00E0A100  rts
+  sr = a0 == 0xFA2Dw;
+  if (sr.ls) goto.s L_00E0A0EE;
+  *(u8*)HW_MFP_VR = 0x48b;
+  rts();
 }
 ```
 
@@ -62,14 +62,13 @@ chip raises the vertical blank interrupt — autovector level 4, slot `$70`. Emu
 programs have installed, and loads the palette if a new one was requested **(static)**.
 
 ```c
-u32 _int_vbl() uses(_blink, _detect_monitor_change, _flopvbl) @ 0x00E0075E {
-  (*(u32*)FRCLOCK)++;  // 0x00E0075E  addq.l #1,$00000466  ; _frclock (~tosvars.ld:62 _frclock        = 0x466;        /* number of VBL routines processed */)
-  (*(u16*)VBLSEM)--;  // 0x00E00762  subq.w #1,$00000452  ; _vblsem (~tosvars.ld:56 _vblsem         = 0x452;        /* if > 0, the VBL routine is executed */)
-  if (sr.mi) goto L_00E00802;  // 0x00E00766  bmi.w $00E00802
-  movem_l_from(0x7FFF, *(u32*)(--sp));  // 0x00E0076A  movem.l d0/d1/d2/d3/d4/d5/d6/d7/a0/a1/a2/a3/a4/a5/a6,-(sp)
-  (*(u32*)VBCLOCK)++;  // 0x00E0076E  addq.l #1,$00000462  ; _vbclock (~tosvars.ld:61 _vbclock        = 0x462;        /* number of VBL routines executed */)
-  jsr(_detect_monitor_change);  // 0x00E00772  jsr $FFE0AD90
-  jsr(_blink);  // 0x00E00778  jsr $FFE0C1F6
+  (*(u32*)FRCLOCK)++;
+  (*(u16*)VBLSEM)--;
+  if (sr.mi) goto L_00E00802;
+  movem_l_from(0x7FFF, *(u32*)(--sp));
+  (*(u32*)VBCLOCK)++;
+  jsr(_detect_monitor_change);
+  jsr(_blink);
 ```
 
 The first line increments `_frclock` before the semaphore test, so the frame counter advances even
