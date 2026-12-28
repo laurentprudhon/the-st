@@ -406,6 +406,28 @@ internal static class BlitterChecks
             "`FXSR` repeats the line's first source read — the remainder is primed and the pointer pays for it",
             $"value ${primed:X4} (wanted $4567), {reads} source read(s), the pointer at ${pointer:X4}");
 
+        // `FXSR`'s extra read steps the pointer by **X**, always (Hatari `blitter.c:736`: "always
+        // increment src_addr after doing the FXSR"), so the line's own read is the next word. A
+        // distinct X and Y increment is what tells the two apart: the old reading stepped by Y and
+        // read ten bytes below the line's word.
+        bench.Poke(SourceAddress, 0x1111);          // `FXSR`'s extra read
+        bench.Poke(SourceAddress + 2, 0x2222);      // the line's first word
+        bench.Poke(SourceAddress + 4, 0x3333);      // the line's second word
+        bench.Poke(SourceAddress + 10, 0x4444);
+        bench.Poke(SourceAddress + 12, 0x5555);
+        long fxsrXStart = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 2, yCount: 1,
+            fxsr: true, hog: true, sourceX: 2, sourceY: 10);
+        bench.Run(fxsrXStart + 800);
+
+        ushort fxsrW0 = bench.Peek(DestAddress);
+        ushort fxsrW1 = bench.Peek(DestAddress + 2);
+        ushort fxsrPointer = bench.Read(0x26, bench.Machine.Engine.MachineTime);
+        ushort fxsrWanted = (ushort)((SourceAddress + 14) & 0xFFFE);
+
+        Check(fxsrW0 == 0x2222 && fxsrW1 == 0x3333 && fxsrPointer == fxsrWanted,
+            "`FXSR`'s extra read steps by X, not Y — so the line's own read is the next word",
+            $"written ${fxsrW0:X4} ${fxsrW1:X4} (wanted $2222 $3333), the pointer at ${fxsrPointer:X4} (wanted ${fxsrWanted:X4})");
+
         // B11: on a fill the operation reads no source, so `FXSR` buys nothing — the study's
         // "even when it is not needed" is the sentence both implementations and the manual correct
         bench.Poke(DestAddress, 0x0000);
@@ -528,6 +550,153 @@ internal static class BlitterChecks
         Check(wideReads == 4,
             "and its lines still pay two source reads of three words — the suppression is the read, not the write",
             $"{wideReads} source read(s) for 2 lines x 3 words");
+
+        // ---- `NFSR`'s corner at `x_count == 1` — Hatari's "special 'weird' case" ---------------
+        // The owner's ruling of 2026-12-28: where the record is silent (`SKEW ≠ 0` on this corner,
+        // Q1 and Q2 of #283) the model follows Hatari's `Blitter_ProcessWord`; the `SKEW 0` cells
+        // are Zietz's hardware capture (`hatari/tests/blitter/blitemu.c` + `test_out.txt`), which
+        // Hatari's corner reproduces. The gate is the register's `x_count == 1`: the last word of a
+        // longer line (whose source read was suppressed because `x_count == 2` set Hatari's
+        // internal flag) and the only word of a one-word line (where the source read still
+        // happens, the flag never being set). At that word `SourceShift(); SourceFetch(true)` runs
+        // before the LOP and again after the write (`blitter.c:762-766`, `:782-786`), each time
+        // filling from `bus_word` — the last bus word, the destination read when there is one, the
+        // source read otherwise — with no bus read.
+        bench.Poke(SourceAddress, 0x1111);          // forward line 1
+        bench.Poke(SourceAddress + 2, 0x2222);
+        bench.Poke(SourceAddress + 4, 0x3333);
+        bench.Poke(DestAddress, 0xFFFF);
+        bench.Poke(DestAddress + 2, 0xFFFF);
+        bench.Poke(DestAddress + 4, 0xFFFF);
+
+        long fwdStart = bench.Fixture(at += 1_000, hop: 2, lop: 1, xCount: 1, yCount: 3, nfsr: true, hog: true);
+        long fwdSrcBefore = bench.Chip.SourceReads;
+        long fwdDstBefore = bench.Chip.DestinationReads;
+        long fwdWriteBefore = bench.Chip.Writes;
+        bench.Run(fwdStart + 1_200);
+
+        ushort[] fwdDest = [bench.Peek(DestAddress), bench.Peek(DestAddress + 2), bench.Peek(DestAddress + 4)];
+        long fwdSrc = bench.Chip.SourceReads - fwdSrcBefore;
+        long fwdDst = bench.Chip.DestinationReads - fwdDstBefore;
+        long fwdWrites = bench.Chip.Writes - fwdWriteBefore;
+
+        Check(fwdDest.AsSpan().SequenceEqual(new ushort[] { 0xFFFF, 0xFFFF, 0xFFFF })
+              && fwdSrc == 3 && fwdDst == 3 && fwdWrites == 3,
+            "a one-word line with `NFSR`, forward and `SKEW 0`: the corner writes the latch's own word — the destination stays `$FFFF` (blitemu.c's OP 1 cell)",
+            $"written ${fwdDest[0]:X4} ${fwdDest[1]:X4} ${fwdDest[2]:X4} (wanted $FFFF $FFFF $FFFF), "
+            + $"{fwdSrc} source read(s), {fwdDst} destination read(s), {fwdWrites} write(s) — the read is not suppressed on a one-word line");
+
+        // reversed: the same corner's other hardware cell — the source words come out (blitemu.c
+        // reversed + NFSR wrote 63, 62, ..., 55, the line's words in the reversed order)
+        bench.Poke(DestAddress, 0xFFFF);
+        bench.Poke(DestAddress + 2, 0xFFFF);
+        bench.Poke(DestAddress + 4, 0xFFFF);
+        bench.Poke(DestAddress + 6, 0xFFFF);
+
+        long revStart = bench.Fixture(at += 1_000, hop: 2, lop: 1, xCount: 1, yCount: 3, nfsr: true, hog: true,
+            source: SourceAddress + 4, sourceX: -2, sourceY: -2,
+            dest: DestAddress + 4, destX: -2, destY: -2);
+        bench.Run(revStart + 1_200);
+
+        ushort[] revDest = [bench.Peek(DestAddress + 4), bench.Peek(DestAddress + 2), bench.Peek(DestAddress)];
+
+        Check(revDest.AsSpan().SequenceEqual(new ushort[] { 0x3333, 0x2222, 0x1111 }),
+            "a one-word line with `NFSR`, reversed and `SKEW 0`: the source words come out — blitemu.c's reversed cell",
+            "written " + string.Join(" ", revDest.Select(v => $"${v:X4}")) + ", wanted $3333 $2222 $1111");
+
+        // with OP 3 (`S`) there is no destination read, so the last bus word is the source read
+        // itself: the latch carries the source word (blitemu.c's OP 3 forward + NFSR row)
+        bench.Poke(DestAddress, 0x0000);
+        bench.Poke(DestAddress + 2, 0x0000);
+        bench.Poke(DestAddress + 4, 0x0000);
+
+        long op3Start = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 3, nfsr: true, hog: true);
+        long op3DstBefore = bench.Chip.DestinationReads;
+        bench.Run(op3Start + 1_200);
+
+        ushort[] op3Dest = [bench.Peek(DestAddress), bench.Peek(DestAddress + 2), bench.Peek(DestAddress + 4)];
+        long op3Dst = bench.Chip.DestinationReads - op3DstBefore;
+
+        Check(op3Dest.AsSpan().SequenceEqual(new ushort[] { 0x1111, 0x2222, 0x3333 }) && op3Dst == 0,
+            "a one-word line with `NFSR`, forward and `SKEW 0`, OP 3: the bus word is the source read — blitemu.c's `S` cell",
+            "written " + string.Join(" ", op3Dest.Select(v => $"${v:X4}")) + $", wanted $1111 $2222 $3333, {op3Dst} destination read(s)");
+
+        // ---- `SKEW ≠ 0` on the one-word line: Hatari's fill is the last bus word -----------------
+        // Primed by one zero read (the remainder is the chip's own state, power-up its only reset).
+        // forward, SKEW 4, X COUNT 1, OP 1, two lines: the destination read is the last bus word
+        // before the LOP, so the window is `(W << 12) | (D >> 4)` and the merge `S & D`:
+        //     line 1  W=$1234 D=$ABCD  ->  window $4ABC, written $0A8C
+        //     line 2  W=$5678 D=$1357  ->  window $8135, written $0115
+        bench.Poke(SourceAddress + 8, 0x0000);
+        long hatariPrime = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            hog: true, source: SourceAddress + 8, sourceX: -2, sourceY: -2);
+        bench.Run(hatariPrime + 600);
+
+        bench.Poke(SourceAddress, 0x1234);
+        bench.Poke(SourceAddress + 2, 0x5678);
+        bench.Poke(DestAddress, 0xABCD);
+        bench.Poke(DestAddress + 2, 0x1357);
+
+        long latched = bench.Fixture(at += 1_000, hop: 2, lop: 1, xCount: 1, yCount: 2, skew: 4,
+            nfsr: true, hog: true);
+        bench.Run(latched + 1_200);
+
+        ushort[] latchedWords = [bench.Peek(DestAddress), bench.Peek(DestAddress + 2)];
+
+        Check(latchedWords.AsSpan().SequenceEqual(new ushort[] { 0x0A8C, 0x0115 }),
+            "a one-word line with `NFSR` and `SKEW 4`: Hatari's pre-LOP shift fills from the last bus word — the destination read",
+            "written " + string.Join(" ", latchedWords.Select(v => $"${v:X4}")) + ", wanted $0A8C $0115");
+
+        // the same with OP 3: no destination read, the bus word is the source read, and the window
+        // is the word in both halves of the remainder — `(W << 12) | (W >> 4)`
+        bench.Poke(SourceAddress + 8, 0x0000);
+        long hatariPrime2 = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            hog: true, source: SourceAddress + 8, sourceX: -2, sourceY: -2);
+        bench.Run(hatariPrime2 + 600);
+
+        bench.Poke(SourceAddress, 0x1234);
+        bench.Poke(SourceAddress + 2, 0x5678);
+        bench.Poke(DestAddress, 0x0000);
+        bench.Poke(DestAddress + 2, 0x0000);
+
+        long self = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 2, skew: 4,
+            nfsr: true, hog: true);
+        bench.Run(self + 1_200);
+
+        ushort[] selfWords = [bench.Peek(DestAddress), bench.Peek(DestAddress + 2)];
+
+        Check(selfWords.AsSpan().SequenceEqual(new ushort[] { 0x4123, 0x8567 }),
+            "and with no destination read the bus word is the source read: `(W << 12) | (W >> 4)`",
+            "written " + string.Join(" ", selfWords.Select(v => $"${v:X4}")) + ", wanted $4123 $8567");
+
+        // Hatari's second shift, after the write (`blitter.c:782-786`), is invisible inside a
+        // one-word-line transfer (the next line's pre-LOP fill overwrites it) but stays in the
+        // remainder for the next transfer: `$1234` at SKEW 4 writes `$4123`, the post-write shift
+        // leaves `$12344123`, and an unmasked line reading `$00F0` next writes `$300F` — `$400F`
+        // without the second shift.
+        bench.Poke(SourceAddress + 8, 0x0000);
+        long secondPrime = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            hog: true, source: SourceAddress + 8, sourceX: -2, sourceY: -2);
+        bench.Run(secondPrime + 600);
+
+        bench.Poke(SourceAddress, 0x1234);
+        bench.Poke(SourceAddress + 2, 0x00F0);
+        bench.Poke(DestAddress, 0x0000);
+        bench.Poke(DestAddress + 2, 0x0000);
+
+        long firstHalf = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            nfsr: true, hog: true);
+        bench.Run(firstHalf + 600);
+        long secondHalf = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            hog: true, source: SourceAddress + 2, dest: DestAddress + 2);
+        bench.Run(secondHalf + 600);
+
+        ushort firstWord = bench.Peek(DestAddress);
+        ushort nextWord = bench.Peek(DestAddress + 2);
+
+        Check(firstWord == 0x4123 && nextWord == 0x300F,
+            "Hatari's second shift, after the write, is the remainder the next transfer reads — `$300F`, not `$400F`",
+            $"the `NFSR` line wrote ${firstWord:X4} (wanted $4123), the next transfer wrote ${nextWord:X4} (wanted $300F; without the second shift it is $400F)");
 
         Console.WriteLine();
     }
