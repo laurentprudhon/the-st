@@ -106,6 +106,15 @@ figure.guide-map.open .guide-map-open{flex:1 1 auto;min-height:0;width:100%;bord
 figure.guide-map.open .guide-map-open img{max-width:none;width:auto;height:auto;display:block;margin:0;image-rendering:pixelated}
 figure.guide-map.open .guide-map-close{display:inline-block;position:fixed;top:12px;right:14px;z-index:201;background:var(--amber);color:#1a1206;border:0;border-radius:8px;padding:7px 12px;font-weight:700;font-size:13px;cursor:pointer;font-family:var(--sans)}
 figure.guide-map.open .guide-map-hint,figure.guide-map.open figcaption{display:none}
+.guide-map-stack{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+.guide-map-stack>img{display:block;margin:0}
+.guide-map-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+figure.guide-map.open .guide-map-stack{max-width:none}
+figure.guide-map.open .guide-map-controls{display:none}
+.guide-map-controls{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0 0;font-size:13px;font-family:var(--mono);color:var(--muted)}
+.guide-map-check{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.guide-map-check input{margin:0;cursor:pointer}
+.guide-map-check code{font-family:var(--mono);font-size:.86em;background:#17202c;border:1px solid #223044;border-radius:5px;padding:.05em .34em;color:#e7edf5}
 a.dl-file{display:inline-block;font-family:var(--mono);font-size:13px;background:#111821;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
 footer{color:var(--dim);font-size:12px;padding:28px 0 10px;border-top:1px solid var(--line);max-width:960px;margin:0 auto}
 @media (max-width:1020px){
@@ -159,6 +168,12 @@ footer{color:var(--dim);font-size:12px;padding:28px 0 10px;border-top:1px solid 
     var pane = fig.querySelector('.guide-map-open');
     var close = fig.querySelector('.guide-map-close');
     if(!pane){ return; }
+    fig.querySelectorAll('input[data-map-layer]').forEach(function(box){
+      box.addEventListener('change', function(){
+        var g = fig.querySelector('#' + box.getAttribute('data-map-layer'));
+        if(g){ g.style.display = box.checked ? '' : 'none'; }
+      });
+    });
     function shut(){
       if(!fig.classList.contains('open')){ return; }
       fig.classList.remove('open');

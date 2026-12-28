@@ -84,7 +84,7 @@ A line of its own, `::name{key=value …}` (values may be quoted). Three forms:
 | directive | becomes |
 |---|---|
 | `::audio{src=audio/x.mp3}` | `<p><audio controls preload="metadata" src="data:audio/mpeg;base64,…"></audio></p>` |
-| `::map{level=N src=maps/level_N.svg width=W height=H caption="…"}` | a `guide-map` figure (below) |
+| `::map{level=N src=maps/level_N.svg width=W height=H [objects=…] [masks=…] caption="…"}` | a `guide-map` figure (below) |
 | `::name{k=v …}` | `<div class="guide-name" data-k="v" …></div>` — `src=` and `href=` values inlined as data URIs, every other key a `data-` attribute |
 
 So `::overlay{…}` / `::gif{…}` follow the generic shape. Raw HTML lines stay the other hook:
@@ -114,6 +114,27 @@ template script scrolls the focused pane with the arrow keys, Page Up/Down, Spac
 data URI is repeated for the thumbnail and the pane, and an SVG embedded as `<img>` is not an
 inline `<svg>` (so its `<image>` does not fail `svg-external`).
 
+**`::map` overlays** (#567) — `objects=` and `masks=` name two more files that `guide maps` writes
+(below). Each is an SVG **source** the builder reads and inlines as a `<svg class="guide-map-layer">`
+inside a `<span class="guide-map-stack">` that wraps the map's `<img>` in the open button:
+
+```
+<button …><span class="guide-map-stack"><img data-asset="…" src="data:image/svg+xml;base64,…" alt="…" width="W" height="H"><svg class="guide-map-layer" xmlns="…" width="W" height="H" viewBox="0 0 W H">…</svg></span></button>
+```
+
+The stylesheet positions the layer absolutely over the image (`inset:0;width:100%;height:100%`,
+`pointer-events:none`), so the layer is its own file, the map keeps its one data URI and the 1:1
+pane still scrolls the image at natural size. The layer is inline only because a `<img>`'s content
+cannot be scripted: the mask layer carries one `<g id="mask-<type>" data-bit data-label data-count
+data-rects style="display:none">` per type and the **masks** figure emits one checkbox per group
+inside the figure (outside the pane) — `<label class="guide-map-check"><input type="checkbox"
+data-map-layer="mask-…"><span>deadly</span><code>0x04</code></label>` — and the template script
+shows and hides that group (`box.checked ? '' : 'none'`). The objects layer has no checkbox: its
+legend is part of the layer. A layer the guide lacks (or one that is not an SVG document) is a
+`missing-asset` issue and fails the build. Every `id` in a layer is suffixed per placement
+(`family-guards-1`, `mask-deadly-2`, one counter across the whole build) so the page keeps one
+element per id even when a layer is placed twice (chapter 3 and chapter 9).
+
 **One data URI per asset (#566).** A file the guide names twice is inlined once: the first
 occurrence in page order keeps its `src`/`href` data URI and gains `data-asset="<relative name>"`;
 every later occurrence carries `data-asset="<relative name>"` alone (`<img data-asset="…" alt=…
@@ -139,7 +160,9 @@ distinct file). An asset named once is untouched.
    (`directive-unexpanded`);
 8. an inline `<svg>` carries no external reference — an `href` that is not `#…`, a `url(…)` that is
    not an `#id`, an `<image>` element or an `@font-face`/`@import` rule fails `svg-external`
-   (the report counts the `svgs`);
+   (the report counts the `svgs`; the figure kit's drawings and the map layers are such inline
+   svgs and carry shapes only — a layer that carried an `<image>` would fail here, which is what
+   the harness proves on a broken copy);
 9. no figure fence left unrendered — a figure fence emitted as a code block
    (`class="language-blocks"` …) or a bare ```` ```bands ```` line in the page fails
    `figure-unexpanded`;
@@ -162,6 +185,37 @@ and writes three files for every rendered level into `--out` (`--images` and `--
 | `level_<N>.png` | 8-bit RGB, 1:1, the level's bounds in pixels: the screen images pasted at their rects, a 1-px outline on every rect's own outermost pixels, a 7 × 7 marker glyph at every exit and entry point — no text |
 | `level_<N>.svg` | the same canvas self-contained: the PNG as `data:image/png;base64,…` in an `<image>`, over it the vector layer — the `<text>` labels (`level N` at the canvas's top-left, `screen N` at each rect's corner), the connector lines and their `side, row → target` labels; the only `http` is the SVG namespace, no external reference, no absolute path |
 | `level_<N>.json` | the layout for the interactive viewer and the overlays (schema `the-st/<game>/level-layout/1`, derived from the scene JSON's own `schema`; compact keys, two-space indented): `source` (`levels` sha256, `level`, `first_screen`, `screens`), `bounds` `{width, height}`, `screens[]` `{index, x, y, width: 256, height, tileset}`, `markers[]`, `connectors[]` |
+| `level_<N>.objects.svg` | the object layer (#567), transparent, the same viewBox: `<g id="objects">` with a `<g id="family-<id>" data-label data-count>` per family of `ObjectFamilies` present in the level — one 8 × 8 symbol per spawn at `screen.x + x_px`, `screen.y + y_px` — and a `<g id="legend">` of swatches, family names and counts in the map's bottom-left corner |
+| `level_<N>.masks.svg` | the collision-mask layer (#567), transparent, the same viewBox: one hidden `<g id="mask-<type>" data-bit="0xNN" data-label data-count data-rects>` per `MaskLayers` entry — the merged `<rect>`s of the tiles whose mask byte has the type's bits, the per-tile mask (never the box merge) |
+
+### The overlay inputs and the two named tables (#567)
+
+The two overlay files are written only when the scene JSON carries **all** of `spawns`, `collision`
+and `macro_tiles` and every screen carries `macro_rows` (plus `tileset_selector`); a scene carrying
+none writes the three files as before, and one carrying some and not the rest is refused by name.
+What each part is:
+
+- `spawns[]` `{screen, name, type, x_px, y_px}` — `name` is the walkthrough's census name (what
+  the object layer groups by); `x_px`/`y_px` are screen-local pixels, placed at `screen.x + x_px`,
+  `screen.y + y_px` on the stitched canvas.
+- `collision.tables[]` — the two 256-byte mask tables (`masks`, 512 hex chars; one with
+  `selector: 0`, one non-zero): a screen's `tileset_selector` 0 reads table A, any other value
+  table B, one byte per tile number.
+- `macro_tiles` `{entries: 256, tile_bytes: 16, hex}` — the 256 × 16 macro tile table: each entry
+  is a 4 × 4 block of 8 × 8 tile numbers (16 bytes).
+- `screens[].macro_rows` — `rows` rows of eight macro-tile indices: the screen's own bytes of the
+  level maps (8 macro tiles across = 256 px; each expands to 4 × 4 tiles).
+
+The **one** table each layer reads is named in `LevelMaps.cs` and keyed by the data, no title
+constant and no game address:
+
+- `ObjectFamilies` — `(Id, Label, Shape, Colour, CensusNames)`: `guards` (circle, `guard`),
+  `pickups` (square, `bullet refill`, `dynamite refill`), `items` (diamond, `500-point item`),
+  `tokens` (triangle, `bonus token`, `bonus collect`), `objects` (cross — the catch-all: every
+  census name no other family lists, i.e. the generic `object N`, types 24–73).
+- `MaskLayers` — `(Id, Label, Bit, Colour, Opacity)`: `deadly` `0x04`, `land` `0x02`,
+  `climbable` `0x20`, `support` `0x80`, `blocked` `0xD0` (any of bits 4, 6, 7 — `tile_collision_test`
+  masks the merged mask with `0xD0` and returns carry when it is non-zero).
 
 **Rendered levels** are the `level_defs[]` records whose `screens` is a number; a record with
 `screens: null` (the epilogue) is skipped. A level's screens are `[first_screen, first_screen +
@@ -196,8 +250,10 @@ and none of these three: the rectangle outline `#FF00FF` (magenta), the marker g
 white with a black stroke.
 
 The envelope: `{"ok":true,"verb":"guide","command":"maps","levels":<rendered level count>,"files":
-<3 per level>,"reports":[{"level","png","bytes","width","height","screens","markers","connectors",
-"sha256"}]}` — `bytes` and `sha256` are the PNG's. Refusals (`ok:false`, exit 1): a levels file, an
+<3 per level, + 2 when the overlays are written>,"reports":[{"level","png","bytes","width","height",
+"screens","markers","connectors","objects","maskTiles","written","sha256"}]}` — `bytes` and
+`sha256` are the PNG's, `objects` the spawns drawn on that level, `maskTiles` the mask tiles
+counted over its five types, `written` its files. Refusals (`ok:false`, exit 1): a levels file, an
 `--images` or an `--out` directory that does not exist; a levels JSON missing `schema`, `screens`,
 `exits` or `level_defs`; a screen image missing or unreadable, a PNG that is not 8-bit RGB (the
 indexed `Assets/Png.cs` codec's format is refused), a screen image whose size is not 256 ×
