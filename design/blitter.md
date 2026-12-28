@@ -120,8 +120,14 @@ sixteen rows written out as named comments so a reader can check them against th
 **Skew.** 31 stages, `SKEW` 0–15, a 32-bit remainder primed by the line's first source word; `FXSR`'s
 extra read at each line's start **only when the operation reads the source** (the study's "even when it is
 not needed" is corrected: Hatari `blitter.c:732` and Steem SSE `blitter.cpp:249` both gate it, and the
-manual's sentence is "a read will only be performed if it is required"). `NFSR` suppresses the line's last
-source read and, in exchange, forces that line's last destination read.
+manual's sentence is "a read will only be performed if it is required") and it steps the source pointer by
+X, always (`blitter.c:736`). `NFSR` suppresses the line's last source read and, in exchange, forces that
+line's last destination read. At every word with `x_count == 1` and `NFSR` set the model follows Hatari's
+corner by the owner's ruling of 2026-12-28 (`design/emulator-limitations.md` B7): the only word of a one-word
+line performs its source read, the last word of a longer line has it suppressed, and at both the remainder
+shifts and fills from the last bus word before the LOP and again after the write (`blitter.c:762-766`,
+`:782-786`) — Zietz's hardware capture at `SKEW 0`, Hatari's model and not the chip's at `SKEW ≠ 0`; on
+`#262`'s longer line the corner produces the same six words (§8.1).
 
 **End masks.** The chip never computes one: the guest writes the three, and the chip selects by position —
 mask 1 for a line's first write, mask 3 for its last, mask 2 between; `X COUNT = 1` makes the first write
@@ -259,21 +265,33 @@ read would have filled from the bus latch, Steem SSE reproduces that latch verba
 garbage is on the data bus is still latched into the skew buffer (stBlitter.sv, bugrepro.msa)"*,
 `blitter.cpp:402`) while also shifting at the read (`:281`), and Hatari shifts at the read and fetches
 its last bus word (`blitter.c:544`). **The model takes the latch and the shift together, and takes the
-operand after the shift** — the suppressed word moves the remainder and the LOP sees the new window,
-with `$FF8A3D`'s SKEW applied as it is to every other word. The three models differ in *where* in the
-cycle the shift is sampled, not in whether the shifter moves, and the guest decides that:
-`#262`'s measurement is the AES redrawing a desktop icon through U101 with `NFSR`, `SKEW 4` and a
-line two source words wide — with the shift sampled *before* the operand the icon is drawn once and
-identical to the CPU path's own drawing; sampled after it (the remainder simply untouched, which is
-what this model did until `#262`), the line's last word repeats the previous word's window and the
-cell gains a band exactly one `SKEW` wide, 4 pixels at its left edge, in all four planes. `check-blitter`
-grades that: three words a line, two source reads, reversed, `SKEW 4`, a destination poked `$1234` so
-the latch is distinguishable from a zero fill and from a repeat of the last read — `$4000 $3444 $1337
-$2000 $1222 $0111`, its arithmetic written out in the row's own comment. **What the model still does
-not do** is the RTL's *second* effect of that latch — Hatari repeats the shift after the write, Hatari's
-`x_count == 1` corner — because no guest can see it here and the manual does not name it; that residue
-is B7's — the corner's own row in `design/emulator-limitations.md`, which carries the mechanism and its
-coverage, and `#283` carries the residue — and the row above is what a change to it has to keep or red.
+operand after the shift** — the suppressed word moves the remainder and the LOP sees the new window, with
+`$FF8A3D`'s SKEW applied as it is to every other word. The three models differ in *where* in the cycle the
+shift is sampled, not in whether the shifter moves, and the guest decides that: `#262`'s measurement is the
+AES redrawing a desktop icon through U101 with `NFSR`, `SKEW 4` and a line two source words wide — with the
+shift sampled *before* the operand the icon is drawn once and identical to the CPU path's own drawing;
+sampled after it (the remainder simply untouched, which is what this model did until `#262`), the line's
+last word repeats the previous word's window and the cell gains a band exactly one `SKEW` wide, 4 pixels at
+its left edge, in all four planes. `check-blitter` grades that: three words a line, two source reads,
+reversed, `SKEW 4`, a destination poked `$1234` so the latch is distinguishable from a zero fill and from a
+repeat of the last read — `$4000 $3444 $1337 $2000 $1222 $0111`, its arithmetic written out in the row's own
+comment. **The corner is Hatari's at every word with `x_count == 1`** — the owner's ruling of 2026-12-28
+(`design/emulator-limitations.md` B7): the last word of a longer line (whose source read is suppressed,
+Hatari's flag set at `x_count == 2`) and the only word of a one-word line (whose source read still happens
+— the flag is never set). At that word
+`SourceShift(); SourceFetch(true)` runs before the LOP and again after the write (`hatari/src/blitter.c:762-766`,
+`:782-786`), each time filling the remainder from the last bus word — the destination read when there is
+one, the source read otherwise — with no bus read. At `SKEW 0` that reproduces Zietz's hardware capture
+(`blitemu.c` + `test_out.txt`: forward + `NFSR` writes the latch's own word, reversed + `NFSR` writes the
+source words); at `SKEW ≠ 0` no hardware capture exists and this is Hatari's model, not the chip's — a
+ruling, not a measurement. On `#262`'s three-word line the corner produces the same six words
+(`$4000 $3444 $1337 $2000 $1222 $0111`; the destination poked `$1234` so the latch is distinguishable from a
+zero fill and from a repeat of the last read) — Hatari agrees with the guest on the pre-LOP shift, and the
+2026-12-12 note's aside that Hatari "fires nothing at all" on a longer line was a misreading of its gate.
+The second shift is invisible inside a transfer (the next line's pre-LOP fill overwrites it) and shows only
+in the remainder the next transfer reads; `check-blitter` grades it there (`$300F`, not `$400F`).
+`X COUNT > 1` with `NFSR` still has no published coverage at all — B7's Q3 stays split: the guest's shape is
+kept, the corner is Hatari's.
 
 ## 9. What this design does not do
 
