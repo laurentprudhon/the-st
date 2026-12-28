@@ -430,11 +430,11 @@ decode, the other a die image the archive already holds.
 
 ## 10. What is genuinely open, and nothing else
 
-**Thirty-three** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
+**Thirty-five** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
 sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, seven on the GSTMCU,
 three on the Shifter, six on the DMA controller, two machine-level, eight on the drive and the medium, three on the
-IKBD and **two** on the 68000 (C6 and C7, the latter added 2026-12-10); eight more rows in the sections above are
-`unmeasurable`. None of the thirty-three can be
+IKBD, two on the PSG and **two** on the 68000 (C6 and C7, the latter added 2026-12-10); eight more rows in the
+sections above are `unmeasurable`. None of the thirty-five can be
 closed by work in this repository, every one has its experiment written down, and the rows whose route is a
 *reading* rather than a scope are named as such — B9 among the open ones, and the seven `read` rows S9, G11, D8, M1,
 M7, C2 and M9.
@@ -483,6 +483,7 @@ M7, C2 and M9.
 | K3 | a floating `RXD` on an unplugged keyboard | pull the cable mid-session |
 | K4 | the reset window's **rule** beyond the four published command pairs | a title that still fails with the window at the reference's 502 000 cycles (#238 settled the length) — the rule, not the timer, would be the suspect |
 | C6 | the 68000's test mode, exercised | a tester that drives the mode's stimulus and reads back what it observes |
+| C7 | the two clock rows T2 carries and the state rows do not — `MOVE to -(An)` whose write faults and `CHK` trapping on a 16-bit overflow | a referee whose accounting carries the Amiga-measured totals, and a state rather than a per-family table |
 
 > **D6 — the model's choice, recorded 2026-11-28 (#121).** The row stays `open`: nothing here is a
 > hardware fact. What the *model* does, so a later measurement is an edit and not a re-derivation, is
