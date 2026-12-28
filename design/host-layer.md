@@ -285,8 +285,11 @@ scale is not a rounding debt.
 
 - **The keyboard is per character, not per key** (ADR 0017 §3.1): the host's `KeyboardEvent.key` is the
   character the image's table is indexed by, and the block (AltGr, dead keys, layout) is what the event carries.
-  V1 needs no key-code table of its own — the browser hands the page the resolved character, which is exactly
-  what the seam's `post` wants.
+  The event also carries the host key's own **position**, read from the keyboard table the panel already draws
+  (`research/keyboard-rows.json` and the image's rows): it is the key's identity across a modifier change
+  mid-stroke, and a modifier (Shift, Ctrl, Alt) is posted as its own key-down/key-up with no character and that
+  position, so the machine's Shift tracks the host's own key (#685, ADR 0017 §3.3). The page keeps no
+  key-code table of its own.
 - **The keyboard table is a projection** of the loaded image's table, and its columns are the image's
   (#232 settled the ticket's own question): **one column per position the table names**, the position's
   unshifted character on it and — where the shifted column prints a different one — that character as the

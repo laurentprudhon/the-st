@@ -28,6 +28,19 @@ public sealed class SeamSession
     /// <summary>The scale the carried fractions belong to; a zoom or mode change resets them.</summary>
     PointerScale? _pointerScale;
 
+    /// <summary>
+    /// One full pass of the machine's matrix scan — the chip's own column period over its fifteen
+    /// columns. A stroke's bytes are offered one pass apart (#685): the scan reports simultaneous cell
+    /// changes in its phase order (`design/input-path.md` §7's measurement), so a Shift break and the
+    /// make it qualifies must not land on the same instant or the guest reads the character by luck.
+    /// </summary>
+    static readonly long SwitchSpacing =
+        TheST.Machine.Chips.Controllers.ColumnTicks * TheST.Machine.Chips.Controllers.Columns;
+
+    /// <summary>The next instant a switch of this session is offered, and the machine clock last seen.</summary>
+    long _switchAt;
+    long _switchSeen;
+
     public SeamSession(MachineHost host, ProjectionSource projections, CommandSet commands, SpoolStore? spool = null)
     {
         _host = host;
@@ -199,31 +212,41 @@ public sealed class SeamSession
     }
 
     /// <summary>
-    /// A keystroke: the character the host produced goes through the image's own table, and every byte the
-    /// resolver answers is a machine switch — below <c>$80</c> a make, at or above it a break (the
-    /// resolver's own polarity, `design/input-path.md` §6 step 5).
+    /// <para>A keystroke: the character the host produced goes through the image's own table, and every
+    /// byte the resolver answers is a machine switch — below <c>$80</c> a make, at or above it a break (the
+    /// resolver's own polarity, `design/input-path.md` §6 step 5).</para>
     /// <para>
-    /// The host keys its pending wrappers by a position, and the seam has none to give: ADR 0017 §3.3 step
-    /// 1 delivers a character and nothing about the host's key, so <b>the character's own code point is the
-    /// stroke's host id</b> — a press and its release match, and two characters that differ never do. The
-    /// wrapper's Shift make and break are the resolver's, never the page's (a page that sent Shift as its
-    /// own key event would double-wrap it).
+    /// The stroke carries the <b>host key's own position</b> (#685) — the page reads it from the keyboard
+    /// table it draws — and the pending wrappers are keyed by it: a release matches the make of the same
+    /// key even when the character the browser resolved changed with a modifier mid-stroke. A stroke with
+    /// no character (a modifier, an arrow) goes by that position, Shift passing through untouched, so the
+    /// machine's Shift tracks the host's own Shift key (ADR 0017 §3.3's closing paragraph). A V1
+    /// <c>post</c> carries no position: the resolver then pairs by the character's code point, as it did.
     /// </para>
     /// </summary>
     bool Key(in SeamEvent posted, bool down)
     {
         KeyResolver? resolver = _projections.Keyboard;
-        if (resolver is null || posted.Character is not { Length: > 0 } text)
+        if (resolver is null)
         {
             return false;
         }
 
-        int character;
-        try
+        int character = 0;
+        if (posted.Character is { Length: > 0 } text)
         {
-            character = char.ConvertToUtf32(text, 0);
+            try
+            {
+                character = char.ConvertToUtf32(text, 0);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
         }
-        catch (ArgumentException)
+
+        int position = posted.Position;
+        if (character == 0 && position < 0)
         {
             return false;
         }
@@ -231,7 +254,7 @@ public sealed class SeamSession
         var stroke = new KeyStroke(
             Character: character,
             Block: posted.Block == 1 ? KeyBlock.Keypad : KeyBlock.Main,
-            Position: character,
+            Position: position,
             Held: (HeldModifiers)posted.Held);
 
         Span<byte> bytes = stackalloc byte[KeyResolver.MaxPressBytes];
@@ -241,10 +264,35 @@ public sealed class SeamSession
             return false;
         }
 
-        long instant = _host.MachineTime;
+        PostSwitches(bytes, count);
+        return true;
+    }
+
+    /// <summary>
+    /// Offers the resolver's bytes to the machine's keyboard cells in their own order (#685): one scan
+    /// pass apart (the chip's own column period × fifteen columns), so the scan cannot report a later
+    /// switch of the stroke ahead of an earlier one; the cursor never runs behind the machine's drained
+    /// clock and never goes backwards, so the chip's queue stays in arrival order.
+    /// </summary>
+    void PostSwitches(ReadOnlySpan<byte> bytes, int count)
+    {
+        long now = _host.MachineTime;
+        if (now < _switchSeen)
+        {
+            _switchAt = now;   // a restarted machine's clock starts again at zero
+        }
+
+        _switchSeen = now;
+        if (_switchAt < now)
+        {
+            _switchAt = now;
+        }
+
         for (int index = 0; index < count; index++)
         {
             byte value = bytes[index];
+            long instant = _switchAt;
+            _switchAt += SwitchSpacing;
             if (value < 0x80)
             {
                 Machine.Controllers.Press(value, instant);
@@ -254,8 +302,6 @@ public sealed class SeamSession
                 Machine.Controllers.Release((byte)(value & 0x7F), instant);
             }
         }
-
-        return true;
     }
 
     /// <summary>
@@ -330,20 +376,11 @@ public sealed class SeamSession
             return false;
         }
 
-        Span<byte> bytes = stackalloc byte[KeyResolver.MaxPressBytes * 4];
+        Span<byte> bytes = stackalloc byte[KeyResolver.MaxReleaseAllBytes];
         int count = resolver.ReleaseAll(bytes);
-        long instant = _host.MachineTime;
-        for (int index = 0; index < count; index++)
+        if (count > 0)
         {
-            byte value = bytes[index];
-            if (value < 0x80)
-            {
-                Machine.Controllers.Press(value, instant);
-            }
-            else
-            {
-                Machine.Controllers.Release((byte)(value & 0x7F), instant);
-            }
+            PostSwitches(bytes, count);
         }
 
         return count > 0;

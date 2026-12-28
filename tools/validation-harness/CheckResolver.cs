@@ -43,6 +43,9 @@ internal static class ResolverChecks
     /// <summary>The Czech TOS 1.62 image whose layout prints one code above <c>$7F</c>.</summary>
     const string Czech = "09f087ef61eb";
 
+    /// <summary>The French EmuTOS layout: '7' is the shifted column of the main block's digit key (#685).</summary>
+    const string French = "18c4c2259c94";
+
     static int _failures;
     static string _data = "research/keyboard-layouts.json";
 
@@ -91,6 +94,8 @@ internal static class ResolverChecks
         TheCzechLayout(data);         // criterion 5
         TheFallbackList(data);        // criterion 6
         TheWrapper(data);             // criterion 7
+        TheKeyIdentity(data);         // criterion 8 — #685
+        TheLanguages(data);           // criterion 9 — #685, every layout's pair through the same path
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "resolver PASS" : $"resolver FAIL — {_failures} assertion(s)");
@@ -707,6 +712,240 @@ internal static class ResolverChecks
 
         var nothing = resolver.Press(new KeyStroke(0, KeyBlock.Main, -1, HeldModifiers.None), bytes);
         Check(nothing == 0, "a stroke with no character and no position sends nothing", $"{nothing} bytes");
+    }
+
+    // =============================================================================================
+    // 8. The host key's own position: pairing across a modifier change, and the Shift the host holds.
+    // =============================================================================================
+    static void TheKeyIdentity(KeyboardLayouts data)
+    {
+        Row("Row 8 — the host key's own position: a release pairs by it, and the Shift the host holds is a key (#685)");
+
+        Span<byte> bytes = stackalloc byte[64];
+        Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
+        var uk = new KeyResolver(data, UnitedKingdom);
+
+        // A1: the key's position pairs the release although the character the browser resolved changed.
+        var pressLower = Press(uk, new KeyStroke('a', KeyBlock.Main, 0x1E, HeldModifiers.None), bytes);
+        var releaseUpper = Release(uk, new KeyStroke('A', KeyBlock.Main, 0x1E, HeldModifiers.Shift), bytes);
+        Check(pressLower == "1E" && releaseUpper == "9E" && uk.PendingCount == 0,
+            "a release breaks the make of its own position although the resolved character changed with Shift — the host key, not the character",
+            $"key-down 'a' at $1E → {pressLower}; key-up 'A' at $1E → {releaseUpper}, {uk.PendingCount} pending");
+
+        // A V1 post without a position pairs by the character's code point, as it did. The position is
+        // -1 so an unresolved character never falls into the position rule as a scancode (#685 trap 1).
+        var legacyPress = Press(uk, new KeyStroke('a', KeyBlock.Main, -1, HeldModifiers.None), bytes);
+        var legacyRelease = Release(uk, new KeyStroke('a', KeyBlock.Main, -1, HeldModifiers.None), bytes);
+        Check(legacyPress == "1E" && legacyRelease == "9E" && uk.PendingCount == 0,
+            "a V1 stroke with no position pairs by the character's code point, and its make and break are the same bytes",
+            $"press → {legacyPress}, release → {legacyRelease}");
+
+        var unmapped = Press(uk, new KeyStroke(0x20AC, KeyBlock.Main, -1, HeldModifiers.None), bytes);
+        Check(unmapped.Length == 0,
+            "an unmapped character with no position sends nothing — a code point is never read as a scancode",
+            $"'€' at position -1 → {unmapped.Length / 2} byte(s)");
+
+        // A2: Shift down, 7 (unshifted UK entry) cut and made, release restoring Shift, Shift up — the brief's
+        // witness sequence, then the next 'a' carries no wrapper.
+        var shiftDown = Press(uk, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+        var sevenDown = Press(uk, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var sevenUp = Release(uk, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var shiftUp = Release(uk, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+        Check(shiftDown == "2A" && sevenDown == "AA08" && sevenUp == "882A" && shiftUp == "AA" && uk.PendingCount == 0,
+            "Shift down (2A), 7 (AA 08), release (88 2A), Shift up (AA) — the Shift the wrapper cut is the host's own key and ends up released",
+            $"Shift ↓ {shiftDown}, 7 ↓ {sevenDown}, 7 ↑ {sevenUp}, Shift ↑ {shiftUp}");
+
+        var nextDown = Press(uk, new KeyStroke('a', KeyBlock.Main, 0x1E, HeldModifiers.None), bytes);
+        var nextUp = Release(uk, new KeyStroke('a', KeyBlock.Main, 0x1E, HeldModifiers.None), bytes);
+        Check(nextDown == "1E" && nextUp == "9E",
+            "the next 'a' after the shifted digit carries no wrapper — the machine's Shift is up",
+            $"press {nextDown}, release {nextUp}");
+
+        // Shift released mid-stroke: the cut is not restored, or the machine is left latched (red on the parent).
+        var down = Press(uk, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+        var cut = Press(uk, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var up = Release(uk, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+        var after = Release(uk, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.None), bytes);
+        Check(down == "2A" && cut == "AA08" && up == "AA" && after == "88" && uk.PendingCount == 0,
+            "a Shift released mid-stroke is not re-latched by the release: a cut is restored only while the host still holds that key",
+            $"Shift ↓ {down}, 7 ↓ {cut}, Shift ↑ {up}, 7 ↑ {after}");
+
+        // The right Shift is its own scancode: cut with $B6 and restored with $36, never the left Shift's.
+        var right = new KeyResolver(data, UnitedKingdom);
+        var rightDown = Press(right, new KeyStroke(0, KeyBlock.Main, 0x36, HeldModifiers.Shift), bytes);
+        var rightCut = Press(right, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var rightRestore = Release(right, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var rightUp = Release(right, new KeyStroke(0, KeyBlock.Main, 0x36, HeldModifiers.None), bytes);
+        Check(rightDown == "36" && rightCut == "B608" && rightRestore == "8836" && rightUp == "B6" && right.PendingCount == 0,
+            "the right Shift the host holds is cut with its own break ($B6) and restored with its own make ($36)",
+            $"Shift ↓ {rightDown}, 7 ↓ {rightCut}, 7 ↑ {rightRestore}, Shift ↑ {rightUp}");
+
+        // The French table: '7' is the shifted column of the main digit key; under held Shift its make
+        // travels alone because the machine's Shift is the host's own $2A (the seam sends that key, #685).
+        var french = new KeyResolver(data, French);
+        var resolved = french.Resolve(new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), targets);
+        var fShiftDown = Press(french, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+        var fSevenDown = Press(french, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var fSevenUp = Release(french, new KeyStroke('7', KeyBlock.Main, 0x08, HeldModifiers.Shift), bytes);
+        var fShiftUp = Release(french, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+        Check(resolved == 1 && targets[0].Position == 0x08 && targets[0].NeedsShift && targets[0].Source == ResolutionSource.Shifted
+              && fShiftDown == "2A" && fSevenDown == "08" && fSevenUp == "88" && fShiftUp == "AA",
+            "on the French table '7' is a shifted entry: under held Shift its make travels alone, the machine's Shift being the host's own $2A",
+            resolved == 1
+                ? $"resolve $7 → ${targets[0].Position:X2}/{targets[0].Source}, shift={targets[0].NeedsShift}; Shift ↓ {fShiftDown}, 7 ↓ {fSevenDown}, 7 ↑ {fSevenUp}, Shift ↑ {fShiftUp}"
+                : $"resolve $7 → {resolved} target(s)");
+    }
+
+    // =============================================================================================
+    // 9. Every layout through the new key path — the witness on each of the 22 tables (#685).
+    // =============================================================================================
+    static void TheLanguages(KeyboardLayouts data)
+    {
+        Row("Row 9 — all 22 layouts through the new key path: the pair, the held Shift key, the mid-stroke release");
+
+        Span<byte> bytes = stackalloc byte[64];
+        Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
+        int clean = 0;
+        string firstCleanRefusal = "none";
+        bool leftOk = true, rightOk = true, midStrokeOk = true, shiftedHeldOk = true, pairOk = true;
+        string leftDetail = "", rightDetail = "", midDetail = "", shiftedDetail = "", pairDetail = "";
+        int tested = 0;
+
+        foreach (var layout in Sorted(data))
+        {
+            var resolver = new KeyResolver(data, layout.Id);
+
+            // A clean pair: one main-block position whose unshifted and shifted characters each resolve
+            // to that own position in their own column — no other key's column shadows either.
+            int pair = -1, plainCode = 0, shiftedCode = 0;
+            for (var position = 0; position < KeyboardLayout.Columns && pair < 0; position++)
+            {
+                if (KeyboardPositions.BlockOf(position) != KeyBlock.Main)
+                {
+                    continue;
+                }
+
+                byte plain = layout.CodeAt(KeyColumn.Normal, position);
+                byte shifted = layout.CodeAt(KeyColumn.Shifted, position);
+                if (plain == 0 || shifted == 0 || plain == shifted)
+                {
+                    continue;
+                }
+
+                int plainChar = layout.Charset.ToCharacter(plain, out _);
+                int shiftedChar = layout.Charset.ToCharacter(shifted, out _);
+                if (plainChar == 0 || shiftedChar == 0)
+                {
+                    continue;
+                }
+
+                if (resolver.Resolve(new KeyStroke(plainChar, KeyBlock.Main, position, HeldModifiers.None), targets) == 1
+                    && targets[0].Position == position && targets[0].Source == ResolutionSource.Normal && !targets[0].NeedsShift
+                    && resolver.Resolve(new KeyStroke(shiftedChar, KeyBlock.Main, position, HeldModifiers.None), targets) == 1
+                    && targets[0].Position == position && targets[0].Source == ResolutionSource.Shifted && targets[0].NeedsShift)
+                {
+                    pair = position;
+                    plainCode = plainChar;
+                    shiftedCode = shiftedChar;
+                }
+            }
+
+            if (pair < 0)
+            {
+                firstCleanRefusal = layout.Id;
+                continue;
+            }
+
+            clean++;
+            tested++;
+            string make = pair.ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+            string brk = (pair | 0x80).ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+
+            // Left Shift held: the unshifted entry cuts the host's key ($AA), is restored ($2A) on the
+            // release while the host still holds Shift, and the Shift key's own break ($AA) ends it.
+            var lDown = Press(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+            var lMake = Press(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var lBreak = Release(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var lUp = Release(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+            if (!(lDown == "2A" && lMake == "AA" + make && lBreak == brk + "2A" && lUp == "AA" && resolver.PendingCount == 0))
+            {
+                leftOk = false;
+                if (leftDetail.Length == 0)
+                {
+                    leftDetail = $"{layout.Id} at ${make}: {lDown} | {lMake} | {lBreak} | {lUp}";
+                }
+            }
+
+            // Right Shift held: the same pair through $36/$B6, never the left Shift's bytes.
+            var rDown = Press(resolver, new KeyStroke(0, KeyBlock.Main, 0x36, HeldModifiers.Shift), bytes);
+            var rMake = Press(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var rBreak = Release(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var rUp = Release(resolver, new KeyStroke(0, KeyBlock.Main, 0x36, HeldModifiers.None), bytes);
+            if (!(rDown == "36" && rMake == "B6" + make && rBreak == brk + "36" && rUp == "B6" && resolver.PendingCount == 0))
+            {
+                rightOk = false;
+                if (rightDetail.Length == 0)
+                {
+                    rightDetail = $"{layout.Id} at ${make}: {rDown} | {rMake} | {rBreak} | {rUp}";
+                }
+            }
+
+            // Shift released mid-stroke: the cut is not restored by the key's release.
+            var mDown = Press(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+            var mMake = Press(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var mUp = Release(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+            var mBreak = Release(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.None), bytes);
+            if (!(mDown == "2A" && mMake == "AA" + make && mUp == "AA" && mBreak == brk && resolver.PendingCount == 0))
+            {
+                midStrokeOk = false;
+                if (midDetail.Length == 0)
+                {
+                    midDetail = $"{layout.Id} at ${make}: {mDown} | {mMake} | {mUp} | {mBreak}";
+                }
+            }
+
+            // The shifted entry under held Shift: the host's own Shift key is the machine's, so the
+            // make travels alone and the release adds no wrapper.
+            var sDown = Press(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.Shift), bytes);
+            var sMake = Press(resolver, new KeyStroke(shiftedCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var sBreak = Release(resolver, new KeyStroke(shiftedCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            var sUp = Release(resolver, new KeyStroke(0, KeyBlock.Main, 0x2A, HeldModifiers.None), bytes);
+            if (!(sDown == "2A" && sMake == make && sBreak == brk && sUp == "AA" && resolver.PendingCount == 0))
+            {
+                shiftedHeldOk = false;
+                if (shiftedDetail.Length == 0)
+                {
+                    shiftedDetail = $"{layout.Id} at ${make}: {sDown} | {sMake} | {sBreak} | {sUp}";
+                }
+            }
+
+            // The pair across a modifier change mid-stroke: press the plain character, release the
+            // shifted one at the same position with Shift held — the break is the same position's.
+            var pMake = Press(resolver, new KeyStroke(plainCode, KeyBlock.Main, pair, HeldModifiers.None), bytes);
+            var pBreak = Release(resolver, new KeyStroke(shiftedCode, KeyBlock.Main, pair, HeldModifiers.Shift), bytes);
+            if (!(pMake == make && pBreak == brk && resolver.PendingCount == 0))
+            {
+                pairOk = false;
+                if (pairDetail.Length == 0)
+                {
+                    pairDetail = $"{layout.Id} at ${make}: {pMake} | {pBreak}";
+                }
+            }
+        }
+
+        Check(clean == data.Layouts.Count && clean == 22,
+            "every one of the 22 layouts carries a clean main-block pair whose two characters resolve to its own position",
+            $"{clean} of {data.Layouts.Count} layout(s) tested; first without a clean pair: {firstCleanRefusal}");
+        Check(leftOk, "left Shift: for every layout the held Shift key cuts ($AA), the release restores ($2A) while held, and the Shift key's own break ($AA) ends it",
+            leftOk ? $"{tested} of {tested} layout(s) at their own pair" : leftDetail);
+        Check(rightOk, "right Shift: for every layout the held right Shift key is cut with its own $B6 and restored with its own $36",
+            rightOk ? $"{tested} of {tested} layout(s)" : rightDetail);
+        Check(midStrokeOk, "for every layout a Shift released mid-stroke is not re-latched by the key's release",
+            midStrokeOk ? $"{tested} of {tested} layout(s)" : midDetail);
+        Check(shiftedHeldOk, "for every layout a shifted entry under held Shift travels alone — the host's own Shift key is the machine's",
+            shiftedHeldOk ? $"{tested} of {tested} layout(s)" : shiftedDetail);
+        Check(pairOk, "for every layout the plain press and the shifted release of one position pair across the modifier change",
+            pairOk ? $"{tested} of {tested} layout(s)" : pairDetail);
     }
 
     // =============================================================================================
