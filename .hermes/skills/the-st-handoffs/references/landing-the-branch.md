@@ -43,7 +43,9 @@ and every number in it was taken on a tree you do not have.
 Backticks and `$(...)` inside `git commit -m "…"` belong to the shell: a message that names a verb in backticks
 silently loses it ("one failure is counted, and  on the same socket asks the seam…"), and nothing fails — the
 commit lands, wrong, and it is already in the history you are about to push. `write_file` the message to a scratch
-path, `git commit -F <file>`, then read it back with `git log -1 --format=%B` before pushing. **Never batch the
+path, `git commit -F <file>`, then read it back with `git log -1 --format=%B` before pushing. **Grep
+the message file before committing** for drafting leftovers (`? no`, an angle-bracket placeholder,
+another ticket's number): the message is public once pushed and the only repair is a reword. **Never batch the
 message write and the `git commit -F` that consumes it in one parallel turn:** the write can be refused (the
 stale-write guard) while the commit still runs and lands the *previous* message, and the commit reads green —
 write or patch the message file in one call, check it, then commit in the next. **Never pair `-m` with

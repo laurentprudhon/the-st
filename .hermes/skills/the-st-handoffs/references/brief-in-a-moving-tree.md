@@ -13,6 +13,13 @@ several times between the first reading and the merge call. The drift, and its r
   - shift every line number a brief cites in the file it touched — harness check files grow at the
     tail and at the end of their sections: `grep -n` each cited symbol again, never trust the old line;
   - add a check or a script to the bar: re-run the bar loop and quote the new row.
+  - change a *check's acceptance rule* for a file your ticket edits, not only its `ok` count: a new
+    citation/guide check can start grading every fenced block in a new form and red fences your work
+    never touched. After merging `origin/main`, run the brief's checks *and* any check the sibling
+    touched on the merged tree; re-take those files in the new tool form and re-cut a pinned count
+    the format change moved (removed listings carried address tokens) by pinning the new structure
+    beside the threshold. Counts add across the merge — re-run the check rather than reusing the
+    brief's arithmetic.
   Re-run §0's block in a fresh throwaway, rewrite the sha, the counts and the cited lines in the same
   edit, and only then commit. A header that claims a sha the tree has left reports counts that are
   nobody's.
