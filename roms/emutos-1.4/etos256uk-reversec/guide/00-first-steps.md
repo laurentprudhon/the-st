@@ -75,10 +75,12 @@ Two kinds of claim appear in the prose, and each paragraph says which it is:
 Here is a real statement from chapter 8, and how to read it:
 
 ```c
-d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
+reg_d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
 ```
 
-- `d3 = vector;` is the **statement**: store the value of `vector` in data register `d3`.
+- `reg_d3 = vector;` is the **statement**: store the value of `vector` in data register `d3`.
+  `reg_d3` is a register-alias **local**: this function uses `d3` at one width only, so
+  `u32 reg_d3 @ d3;` is declared one line before its first use and every mention spells the name.
 - `// 0x00E0A1A2  move.l 14(sp),d3` is the **listing** kept at the end of the line: the
   instruction's address in the ROM image and the instruction it came from (`move.l 14(sp),d3`:
   load a longword from 14 bytes above the stack pointer into `d3`). The statement and the listing
@@ -86,8 +88,10 @@ d3 = vector;  // 0x00E0A1A2  move.l 14(sp),d3
 - `vector` is a **name** the reversible C gave to a stack slot: the first thing a reader of the
   original EmuTOS C source would call that parameter (here the handler argument of `mfpint`).
   Before the name, the slot was `arg_06`; its declaration is `u32 vector @ sp + 6;`.
-- Names are the point: `d3`, `d0w`, `d0b` are the low 32, 16, 8 bits of data register `d0`; `a0`
-  … `a6` are address registers; `sp` is the stack pointer; `sr` is the status register. The
+- Names are the point: `d0l`, `d0w`, `d0b` are the low 32, 16, 8 bits of data register `d0` (the
+  raw aliases a register keeps when one function uses it at several widths), while a register used
+  at one width only is named `reg_dN` by a local declaration; `a0` … `a6` are address registers;
+  `sp` is the stack pointer; `sr` is the status register. The
   machine's hardware registers and vectors are `HW_...` and `VEC_...` names from the declarations
   (`HW_MFP_VR`, `VEC_VBL_INTERRUPT_VECTOR`), the operating system's own constants are names too
   (`COOKIE_MCH`, `MEMVALID_MAGIC`, `TRAP2_AES_OPCODE`), and the ROM's data has names from EmuTOS's
@@ -106,6 +110,9 @@ A few more pieces of the notation you will meet before chapter 6 explains them:
   `leave_frame(a6)` the `unlk` that closes it.
 - A **placed declaration** like `u16 bios_ent @ 0x00E0173E;` says "at this address in the ROM there
   is this object"; a `u8 d_00E1677A[2] @ 0x00E1677A;` is a view of bytes no name was found for yet.
+- A **local declaration** (`u32 reg_d3 @ d3;`, `u16 drive @ a6 + 8;`) is a binding, not a statement:
+  it sits one line before its first use and names a register or a stack slot for the rest of the
+  function; the emitter names a data register `reg_dN` when the function uses it at one width only.
 - An **enum** is a named set of constants: `HW_MFP_VR = 0xFFFFFA17`, `VEC_VBL_INTERRUPT_VECTOR =
   0x0070`, `MEMVALID_MAGIC = 0x752019F3`. When the code says `*(u8*)HW_MFP_VR = 0x48b;` it is
   writing the MFP's vector register; when it says `*(u32*)0x0420 = MEMVALID_MAGIC;` it is

@@ -39,11 +39,11 @@ branches straight into the boot code **(static)**:
 
 ```c
 void __text() uses(_main) @ 0x00E00000 {
-  goto.s _main;  // 0x00E00000  bra.s $00E00030
+  goto.s _main;  // 0x00E00000  bra.s $00E00030  ; _main (bios/startup.S:116 bra.w   _realmain   // MUST be 4 bytes long)
 }
 
-void _main() uses(run_00E0004E) @ 0x00E00030 {
-  goto run_00E0004E;  // 0x00E00030  bra.w $00E0004E
+void _main() uses(_main_cont) @ 0x00E00030 {
+  goto _main_cont;  // 0x00E00030  bra.w $00E0004E
 }
 ```
 

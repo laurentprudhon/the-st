@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `623711c656066ff42a0a8c471295b44b53fc8d32e5425ec3eb926b49ab158d09` | 3 973 004 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `48c9918ddbede64fd59c7f80569f88c1c246d09dd27b819f8bf1f36514124a20`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 836 701 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `847167cf73849226bcec42c00e17d3b862cec6847c079626c4a75765d20dfd39` | 4 040 055 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `4ee94d80d4996605493a120681d4291aa7353f7760a3763eee11198ed61075b1`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 846 653 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -96,7 +96,7 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   82 pieces / 3 908 B printable, 53 pieces / 109 B zero fill, and no in-image pointer table is
   left. 5 298 `L_` branch-target labels stay generated: none sits at a `.sym` address.
   `scripts/census-emutos-unknown.py` prints the census and exits 1 when a pinned number moves.
-- Census: 54 519 instructions (tier 1 25 592, tier 2 28 442, tier 3 485: 90 OS-call sugars over
+- Census: 54 519 instructions (tier 1 25 794, tier 2 28 240, tier 3 485: 90 OS-call sugars over
   440 instructions and 45 machine idioms over 45) in 54 169 statements and 1 282 recovered function
   entries; data 84 230 bytes (the complement of the 177 914 code bytes); 82 966 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
@@ -104,6 +104,11 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
   189 hardware-register operands and 41 vector-install slots are named by the vocabulary
   (`HW_*`, `VEC_*`).
+- Register-alias locals (#595): 1 873 single-width data-register pairs (937 word, 850 long, 86
+  byte) in 943 functions gain one `u8|u16|u32 reg_dN @ dN;` declaration before their first mention
+  and every mention in the function spells the name (push/pop and index mentions included); a
+  register at two widths, a mention of unknown width, or a named lowering the compiler refuses (the
+  dynamic bit register of `btst`/`bset`, 3 pairs) stays raw.
 - Frameless functions (#604), source names (#614), the third pass (#618), the fourth pass
   (#622), the fifth pass (#623) and the notation pass (#624): 94 function heads
   carry 155 `out`/`inout` parameters at their entry-relative stack slots, 17 carry a read-only

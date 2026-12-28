@@ -31,7 +31,7 @@ The exact addresses above are the ones the code's own comments carry (`_; _vblse
 _vblsem = 0x452; …)`). Since #625 the reversible C spells them by name: the declarations carry
 `enum TosSysvar` (82 names: the addresses `tosvars.ld` names once, the symbol without its leading
 underscore and upper-cased; `0x400` has two symbols and stays a number), and the statements
-address them through those constants — `d0 = *(u32*)RESVECTOR;`
+address them through those constants — `reg_d0 = *(u32*)RESVECTOR;`
 for the reset vector, `a1 = *(u32*)SAVPTR;` for the save-block pointer, `(*(u16*)VBLSEM)--;` for the
 VBL gate, `*(u16*)abs_l(BOOTDEV) = d0;` where the instruction encodes the long absolute form. The
 names live in the declarations, not at a ROM address: no image byte is added (`compile --verify`
@@ -41,7 +41,7 @@ The Line-A variable block is named too, since #636: `enum LineAVar` carries 112 
 `bios/lineavars.S` block, whose labels are offsets from the block base `_v_planes` at `$20C6`
 rather than fixed addresses — `V_REZ_HZ` `$20BA` (-12, horizontal resolution), `V_LIN_WR` `$20C8`
 (+2), `INTIN` `$20CE` (+8), `V_CUR_AD` `$20A4` (-34), `SEEDABORT` `$213C` (+118) — and the
-statements spell them the same way: `d4 = *(u16*)abs_l(V_REZ_HZ);`,
+statements spell them the same way: `reg_d4 = *(u16*)abs_l(V_REZ_HZ);`,
 `move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(V_CUR_AD));`, 104 of the 112 names across 642
 statements (647 references). An address two labels share keeps its raw number, as `$400` does:
 `$20C6` (`line_a_vars` and `_v_planes`), `$20CA` (`_local_pb` and `_CONTRL`), `$1E6C` (`_mdata` and
@@ -137,7 +137,7 @@ its base `_v_planes` `$20C6`: `V_REZ_HZ` `$20BA`, `V_LIN_WR` `$20C8`, `SEEDABORT
 four two-label addresses keep their raw number). The statements use them where
 the source makes the value unambiguous, so the cookie jar writes in `_fill_cookie_jar` read as
 `COOKIE_CPU = …`, the memory-validity checks as `MEMVALID_MAGIC`, and a system-variable access as
-`d0 = *(u32*)RESVECTOR;` or `*(u32*)abs_l(DSKBUFP)` **(static)**.
+`reg_d0 = *(u32*)RESVECTOR;` or `*(u32*)abs_l(DSKBUFP)` **(static)**.
 
 The keyboard record is a struct: `struct KeyTbl _keytbl_uk` at `0x00E03F2E` (30 bytes, seven
 pointers and a feature word, `bios/ikbd.h`), with the six tables it points at placed separately
