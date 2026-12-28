@@ -3,8 +3,8 @@
 **Record, 2026-12-28** (host wslc), branch `685-seam-key-shift` off `origin/main` `7ddb7bff`
 (the three sitting briefs), rebased onto `origin/main` `8059c8ad` (the #687 machine fix and #65
 measures landed during the sitting) before the gate; code commit **`6b571a9a`** (8 files, 764
-insertions, 88 deletions), PR **#712** (its merge sha is named in the trailing docs commit after
-the merge). Sources: the machine
+insertions, 88 deletions), PR **#712**, landed as **`b913d644`** (Merge #712; docs commit
+`3661e250`). Sources: the machine
 did not move by this branch — `git diff 8059c8ad..6b571a9a -- src/TheST.Machine` is empty, and its
 ls-tree sha256 is `fd0764ab95c9…` on both 8059c8ad and 6b571a9a (on the branch's first base
 `7ddb7bff` it was `1cfd9ee2f836…`; the move is #687's own landing, not this ticket's). #711's

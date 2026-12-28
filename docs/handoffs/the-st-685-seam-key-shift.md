@@ -1,12 +1,12 @@
 # #685 — closing state: the seam's keystroke pairs by the host key's own position, and the host's Shift is its own key
 
-> **Executed and closed 2026-12-28** on `origin/main` (the merge of PR **#712**), branch
-> `685-seam-key-shift` off `7ddb7bff` (the three sitting briefs) and rebased onto
+> **Executed and closed 2026-12-28** on `origin/main` **`b913d644`** (the merge of PR **#712**),
+> branch `685-seam-key-shift` off `7ddb7bff` (the three sitting briefs) and rebased onto
 > `origin/main` `8059c8ad` (the #687 machine fix and #65 measures) before the gate; code commit
 > **`6b571a9a`**, host wslc. Every count below was re-taken on `6b571a9a`; `src/TheST.Machine` is
 > `8059c8ad`'s own tree (fd0764ab…, #687's landing) and this branch does not touch it. This file was
-> the brief and is now the closing state; the record is `the-st-685-after-seam-key-shift.md`, and
-> the record and this file landed in the docs commit above `6b571a9a`. **#685 is done.**
+> the brief and is now the closing state; the record is `the-st-685-after-seam-key-shift.md`, the
+> record and this file landed in PR #712 (docs commit `3661e250`). **#685 is done.**
 
 **In one paragraph.** A `post` event now carries the host key's own machine **position** (optional;
 the keyboard-table position the page already draws — `ui/main.js` `positionOf`/`tablePosition`), and
