@@ -406,27 +406,44 @@ internal static class BlitterChecks
             "`FXSR` repeats the line's first source read — the remainder is primed and the pointer pays for it",
             $"value ${primed:X4} (wanted $4567), {reads} source read(s), the pointer at ${pointer:X4}");
 
-        // `FXSR`'s extra read steps the pointer by **X**, always (Hatari `blitter.c:736`: "always
-        // increment src_addr after doing the FXSR"), so the line's own read is the next word. A
-        // distinct X and Y increment is what tells the two apart: the old reading stepped by Y and
-        // read ten bytes below the line's word.
-        bench.Poke(SourceAddress, 0x1111);          // `FXSR`'s extra read
-        bench.Poke(SourceAddress + 2, 0x2222);      // the line's first word
-        bench.Poke(SourceAddress + 4, 0x3333);      // the line's second word
-        bench.Poke(SourceAddress + 10, 0x4444);
-        bench.Poke(SourceAddress + 12, 0x5555);
-        long fxsrXStart = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 2, yCount: 1,
-            fxsr: true, hog: true, sourceX: 2, sourceY: 10);
-        bench.Run(fxsrXStart + 800);
+        // `FXSR`'s extra read steps by **X**, never by the line's Y (the RTL's `isX`, Hatari
+        // `blitter.c:736`'s "always increment src_addr after doing the FXSR") — the row above cannot
+        // see the difference because its X and Y increments are both 2. With X 2 and Y 6 the extra
+        // read leaves the pointer on the line's second word ($5678); a Y step lands on a word the
+        // line never names, and #686's 8 px screen shift (X −2, Y −8, skew 8) came out as a dotted
+        // band for exactly this. The line is one word; the normal read takes the line's Y (+6).
+        bench.Poke(SourceAddress, 0x1234);
+        bench.Poke(SourceAddress + 2, 0x5678);
+        bench.Poke(SourceAddress + 6, 0xAAAA);
+        long xyStart = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            fxsr: true, hog: true, sourceX: 2, sourceY: 6);
+        bench.Run(xyStart + 600);
 
-        ushort fxsrW0 = bench.Peek(DestAddress);
-        ushort fxsrW1 = bench.Peek(DestAddress + 2);
-        ushort fxsrPointer = bench.Read(0x26, bench.Machine.Engine.MachineTime);
-        ushort fxsrWanted = (ushort)((SourceAddress + 14) & 0xFFFE);
+        ushort xyValue = bench.Peek(DestAddress);
+        ushort xyPointer = bench.Read(0x26, bench.Machine.Engine.MachineTime);
 
-        Check(fxsrW0 == 0x2222 && fxsrW1 == 0x3333 && fxsrPointer == fxsrWanted,
-            "`FXSR`'s extra read steps by X, not Y — so the line's own read is the next word",
-            $"written ${fxsrW0:X4} ${fxsrW1:X4} (wanted $2222 $3333), the pointer at ${fxsrPointer:X4} (wanted ${fxsrWanted:X4})");
+        Check(xyValue == 0x4567 && xyPointer == (ushort)((SourceAddress + 8) & 0xFFFE),
+            "`FXSR`'s extra read steps by the X increment, not the line's Y — X 2, Y 6 reads the line's two words",
+            $"value ${xyValue:X4} (wanted $4567), the pointer at ${xyPointer:X4} (wanted ${(ushort)((SourceAddress + 8) & 0xFFFE):X4})");
+
+        // the same in the direction the VDI's overlapping shift uses: X −2, Y −8, skew 8, source
+        // walking down. The extra read takes the line's first word and the X step lands on the next
+        // one down, then the second word, and only the line's last read takes the Y step.
+        bench.Poke(SourceAddress - 2, 0x9ABC);
+        bench.Poke(SourceAddress, 0x5678);
+        bench.Poke(SourceAddress + 2, 0x1234);
+        bench.Poke(SourceAddress - 8, 0xAAAA);   // where a Y step on the extra read would land (X −2 then −8)
+        long revStart = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 2, yCount: 1, skew: 8,
+            fxsr: true, hog: true, sourceX: -2, sourceY: -8, source: SourceAddress + 2);
+        bench.Run(revStart + 600);
+
+        ushort revValue = bench.Peek(DestAddress);
+        ushort revNext = bench.Peek(DestAddress + 2);
+        ushort revPointer = bench.Read(0x26, bench.Machine.Engine.MachineTime);
+
+        Check(revValue == 0x7812 && revNext == 0xBC56 && revPointer == (ushort)((SourceAddress - 10) & 0xFFFE),
+            "a reversed `FXSR` line reads down the words: X −2 on the extra read, the line's Y −8 only at the end",
+            $"${revValue:X4} ${revNext:X4} (wanted $7812 $BC56), the pointer at ${revPointer:X4} (wanted ${(ushort)((SourceAddress - 10) & 0xFFFE):X4})");
 
         // B11: on a fill the operation reads no source, so `FXSR` buys nothing — the study's
         // "even when it is not needed" is the sentence both implementations and the manual correct

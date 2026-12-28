@@ -850,6 +850,10 @@ public sealed partial class Blitter : Chip, IBlitterView
         ushort word = ReadWord(instant, _sourceAddress);
         LoadSource(word);
 
+        // `FXSR`'s extra read takes the X increment and never the line's Y (`bltCounters.isX`;
+        // Hatari `blitter.c:736`; fixed on main as c8ec30c0, #686 — this branch carried the same
+        // line): the VDI's 8 px screen shift (X -2, Y -8, skew 8) then read four words left of
+        // the frame's own word and the text line came out as a dotted band.
         bool lastOfLine = !extra && (_xCount == 1 || (_xCount == 2 && Nfsr));
         _sourceAddress = Step(_sourceAddress, lastOfLine ? _sourceYIncrement : _sourceXIncrement);
     }

@@ -508,7 +508,10 @@ or a second full layer) and its dead lists. `charsets` gives the name → 128 co
 **The join, in the order the image's own decoder uses it** (`roms/emutos-1.4/src/bios/ikbd.c:580-680`,
 `keytbl_<lang>_*` in `keyb_*.h`):
 
-1. The host delivers a **character** and the **block** its physical key sits in (main, keypad).
+1. The host delivers a **character**, the **block** its physical key sits in (main, keypad), and the host
+   key's own **position** on the machine's keyboard (read from the keyboard table; absent in a V1 `post`,
+   where the character's code point is the key's identity — #685). A key with no character (a modifier, an
+   arrow) carries the position alone and goes by the position rule.
 2. Map the character to a **code in the image's charset** (identity for ASCII; the national block by the
    image's charset table; the ASCII fallback list for typographic variants — ADR 0017 §3.1's three
    policies).
@@ -614,6 +617,12 @@ type).
 >   `[tail, now]` mis-names every record by one: the read-back walks `(tail, now]`. The first record
 >   the boot pushes after the injection is at the ring's first cell *after* the old tail, and a
 >   harness that reads the old tail finds the empty cell 0.
+
+> **Since #685 the seam orders one stroke's switches.** The resolver's bytes are an ordered answer — a
+> Shift break must reach TOS before the make it qualifies, or the guest reads the character by the scan's
+> phase — and a stroke's bytes are offered one full matrix pass apart (the chip's column period over its
+> fifteen columns). The session's cursor never runs behind the machine's drained clock and never goes
+> backwards, so the chip's queue stays in arrival order.
 
 ## 8. The port block, and the decode correction
 
