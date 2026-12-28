@@ -1,8 +1,9 @@
 # `#283` after — the `NFSR` corner at `x_count == 1` follows Hatari
 
 **2026-12-28, on `283-blitter-nfsr-hatari`.** Code commit `8abbf5e7` off `origin/main` at `faadfc2f`,
-merged with the inbound `e4f37d0f` (`27c46061`) and `ee2d745a` (`8d9a7f94`, the tree the gate ran
-on); the docs commit that adds this file sits above `8d9a7f94`. The owner's ruling of 2026-12-28 —
+merged with the inbound `e4f37d0f` (`27c46061`), `ee2d745a` (`8d9a7f94`) and `12a2908a` (`8788d427`,
+the tree the gate ran on); the docs commit that adds this file sits above `8d9a7f94` and this
+record's update above `8788d427`. The owner's ruling of 2026-12-28 —
 *"we follow the Hatari model until proven wrong when the silicon implementation research + deep
 internet search return no answer on implementation design"* — closed B7's `SKEW ≠ 0` questions in
 the model: Q1 and Q2 are Hatari's semantics at `x_count == 1`; Q3 (`X COUNT > 1` with `NFSR`) stays
@@ -13,8 +14,8 @@ split.
 | ask | what landed | the witness |
 |---|---|---|
 | the deep search, recorded | no hardware observation of `NFSR` with `SKEW ≠ 0` came back; what the search returns is Hatari, Steem SSE, MAME, Cwik's `stBlitter`, the Paranoid's FAQ and the Atari Wiki's memory map — models and prose, the Wiki's "quirk" rows saying they are verified against Hatari's source | the list below |
-| adopt Hatari's semantics where the record is silent | `Blitter.PerformAccess` and `Blitter.FetchSource`: `LoadSource` is Hatari's `SourceShift` + `SourceFetch`; at every word with `x_count == 1` and `NFSR` set the remainder shifts and fills from the last bus word — no bus read — before the LOP and again after the write; the source read is performed on a one-word line and suppressed on a longer line's last word (the flag is set at `x_count == 2`) | `check-blitter` 106 → 113, six rows for the corner |
-| `FXSR`'s extra read steps by X (finding beside the ticket) | `FetchSource`: `lastOfLine` no longer includes `extra`; the comment and Hatari `blitter.c:736` both said X, the `extra \|\|` stepped by Y | `check-blitter`'s new pointer row with X = 2, Y = 10 (`$2222 $3333`, pointer `$000E`; the parent read `$4444 $5555`, `$0016`) |
+| adopt Hatari's semantics where the record is silent | `Blitter.PerformAccess` and `Blitter.FetchSource`: `LoadSource` is Hatari's `SourceShift` + `SourceFetch`; at every word with `x_count == 1` and `NFSR` set the remainder shifts and fills from the last bus word — no bus read — before the LOP and again after the write; the source read is performed on a one-word line and suppressed on a longer line's last word (the flag is set at `x_count == 2`) | `check-blitter` 106 → 114 on the merge: six rows for the corner plus main's two `FXSR` rows |
+| `FXSR`'s extra read steps by X — already fixed on main | main's `c8ec30c0` (#686) landed the same one-line fix while this branch was in flight, with its two pointer rows; `8abbf5e7` had changed the same `lastOfLine` line, and the merge keeps this branch's `LoadSource` refactor, main's comment and main's rows (dropping this branch's equivalent X 2/Y 10 row) | main's two rows: X 2/Y 6 (`$4567`, pointer `+8`) and reversed X −2/Y −8, skew 8 (`$7812 $BC56`, pointer `−10`) |
 | move the row | `design/emulator-limitations.md` B7's state cell and text, the 2026-12-12 note's aside corrected in place, a dated `Ruled — 2026-12-28 (#283)` note; `design/blitter.md` §4 and §8.1's second divergence restated | this record and the folds below |
 
 ## The deep search — what was searched and what came back
@@ -111,11 +112,11 @@ The manual's destination-read exchange is untouched (`design/blitter.md` §8.1's
 
 ## The rows, and the parent's red proof
 
-`check-blitter`: 106 → 113 assertions, 0 FAIL (`runs/20261228T163318Z/check-blitter.log`). Six rows
-for the corner and one for the `FXSR` pointer step; the `#262` AES-draw row (`$4000 $3444 $1337
-$2000 $1222 $0111`) is unchanged.
+`check-blitter`: 106 → 114 assertions on the merged tree, 0 FAIL (114 ok, 0 FAIL —
+`runs/20261228T201910Z/check-blitter.log`: six corner rows plus main's two `FXSR` rows from
+#686). The `#262` AES-draw row (`$4000 $3444 $1337 $2000 $1222 $0111`) is unchanged.
 
-New rows in `TheSuppressedRead` (and `TheSkew` for the pointer):
+New rows in `TheSuppressedRead` (six, this branch):
 
 - a one-word line with `NFSR`, forward and `SKEW 0`: the corner writes the latch's own word — the
   destination stays `$FFFF` (blitemu.c's OP 1 cell);
@@ -127,14 +128,13 @@ New rows in `TheSuppressedRead` (and `TheSkew` for the pointer):
   destination read;
 - `NFSR` and `SKEW 4`, OP 3: `$4123 $8567` — `(W << 12) | (W >> 4)`, the bus word is the source read;
 - Hatari's second shift, after the write: the `NFSR` line writes `$4123`, the next transfer reads
-  `$300F` (not `$400F`);
-- `FXSR`'s extra read steps by X with X = 2, Y = 10: `$2222 $3333`, pointer `$000E`.
+  `$300F` (not `$400F`).
 
-Parent model (`Blitter.cs` back at `origin/main`, the harness and its new rows kept): 6 of the 7
-fail — every row above except the OP 3 forward `SKEW 0` cell, which agrees before and after:
+Parent model (`Blitter.cs` back at `origin/main` `12a2908a`, the merged harness kept): 109 ok, **5
+FAIL** — five of the six corner rows; the OP 3 forward `SKEW 0` cell agrees before and after, and
+main's two `FXSR` rows pass (they are main's own):
 
 ```
-   FAIL  `FXSR`'s extra read steps by X, not Y — so the line's own read is the next word — written $4444 $5555 (wanted $2222 $3333), the pointer at $0016 (wanted $000E)
    FAIL  a one-word line with `NFSR`, forward and `SKEW 0`: the corner writes the latch's own word — the destination stays `$FFFF` (blitemu.c's OP 1 cell) — written $1111 $2222 $3333 (wanted $FFFF $FFFF $FFFF), 3 source read(s), 3 destination read(s), 3 write(s) — the read is not suppressed on a one-word line
    FAIL  a one-word line with `NFSR`, reversed and `SKEW 0`: the source words come out — blitemu.c's reversed cell — written $2222 $3333 $2222, wanted $3333 $2222 $1111
    FAIL  a one-word line with `NFSR` and `SKEW 4`: Hatari's pre-LOP shift fills from the last bus word — the destination read — written $2101 $0147, wanted $0A8C $0115
@@ -154,10 +154,10 @@ Hatari wrong, and the model now carries Hatari's corner at every `x_count == 1` 
 split because no published capture covers `X COUNT > 1` with `NFSR`, not because Hatari is silent
 there.
 
-## Folds on the merged tree (`8d9a7f94`)
+## Folds on the merged tree (`8788d427`)
 
 `boot --frames 1400`, Debug, `run.digest` / `run.stream` sha256. The colour run is the gate's own
-boot row (`runs/20261228T163318Z/boot`); the mono run is `runs/20261228T163318Z/mono1400-run.state`
+boot row (`runs/20261228T201910Z/boot`); the mono run is `runs/20261228T201910Z/mono1400-run.state`
 (`boot --frames 1400 --monitor mono`, exit 1 because G5/G6 grade the mono tube against the colour
 catalogue — inherited):
 
@@ -174,30 +174,31 @@ pops (`68251.5`).
 
 ## The gate, and the one red row (`G8`)
 
-`scripts/validate.sh` on `8d9a7f94`, `TMPDIR=/opt/data/cache/scratch-283/tmp3`, stamp
-`runs/20261228T163318Z` (stdout kept as `runs/20261228T163318Z/gate-stdout.log`): **3 160 `ok`, 1
+`scripts/validate.sh` on `8788d427`, `TMPDIR=/opt/data/cache/scratch-283/tmp4`, stamp
+`runs/20261228T201910Z` (stdout kept as `runs/20261228T201910Z/gate-stdout.log`): **3 181 `ok`, 1
 `FAIL`** — every row green except `G8`:
 
 ```
-   FAIL  G8: 14.18 ms a frame of 20.03 (budget 11.50, 21.69 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a bus cycle); see runs/20261228T163318Z/g8/run.report
+   FAIL  G8: 12.29 ms a frame of 20.03 (budget 11.50, 11.30 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a bus cycle); see runs/20261228T201910Z/g8/run.report
 ```
 
 The row is the host, not the change: `pops_per_frame` 68251.5 is identical to the parent's, and
-the **untouched parent alone** (`origin/main` `ee2d745a`, detached worktree, one Release
-`boot --frames 1400`) reads **12.08 ms of the 11.50 budget**, 10.95 on the desktop, `g8=red`,
-`pops_per_frame` 68251.5 — loadavg 8.77 before / 7.05 after; the gate's own G8 ran with sibling
-`validate.sh` sessions on the box (loadavg 8.06 sampled just after). Two readings of the child
-(`14.18` in the gate, `14.76` standalone at loadavg 4.3) and the parent's `12.08` are one workload
-on a loaded box; `cpu-shape-check.sh` was not run this sitting (its folds are the two runs above
-and its G8 would reproduce the same host reading).
+the **untouched parent alone** (`origin/main` `12a2908a`, detached worktree, one Release
+`boot --frames 1400`) reads **13.34 ms of the 11.50 budget**, 11.30 on the desktop, `g8=red`,
+`pops_per_frame` 68251.5 — loadavg 7.36 before / 6.53 after, with sibling `validate.sh` sessions
+on the box. Earlier in the sitting the child read 14.18 ms on `8d9a7f94` and the parent (then
+`ee2d745a`) read 12.08 ms at the same workload. `cpu-shape-check.sh` was not run this sitting (its
+folds are the two runs above and its G8 would reproduce the same host reading).
 
 ## What the session found beside the ticket
 
-- **Fixed in `8abbf5e7`: `FXSR`'s extra read stepped by Y, not X.** `FetchSource`'s `extra ||`
-  made `lastOfLine` true for the extra read, so the pointer stepped by `_sourceYIncrement` while
-  Hatari (`:736`) and the method's own comment say X; every `FXSR` fixture had X == Y, hiding it.
-  The new pointer row with X = 2, Y = 10 is red on the parent (written `$4444 $5555`, pointer
-  `$0016`).
+- **`FXSR`'s extra read stepped by Y, not X — already fixed on main as `c8ec30c0` (#686).**
+  `FetchSource`'s `extra ||` made `lastOfLine` true for the extra read, so the pointer stepped by
+  `_sourceYIncrement` while Hatari (`:736`) and the method's own comment say X. Main landed the
+  same one-line fix while this branch was in flight, with two pointer rows (X 2/Y 6 and reversed
+  X −2/Y −8, skew 8); this branch's `8abbf5e7` had changed the same line, and the merge resolves
+  `FetchSource` to the `LoadSource` refactor plus the fixed line, keeping main's two rows and
+  dropping this branch's equivalent X 2/Y 10 row.
 - **The 2026-12-12 note's aside was wrong about Hatari's gate** — corrected in place in
   `design/emulator-limitations.md`, with the six-word result above.
 - **No other behaviour moved.** The boot pair, both folds, instructions and pops are identical:
@@ -214,6 +215,11 @@ and its G8 would reproduce the same host reading).
    cell) is a capture cell, not a falsifier.
 3. A latent pointer bug hides behind a fixture where `X == Y`: the existing `FXSR` row could not
    tell X from Y.
-4. A gate that lands while you work retires the stamp: two inbound merges (`e4f37d0f` changed two
-   harness checks, `ee2d745a` added `check-play` and a `validate.sh` step) forced the stamp to be
-   re-taken on the merge commit; the earlier stamps are quoted nowhere.
+4. A gate that lands while you work retires the stamp: three inbound merges (`e4f37d0f` changed
+   two harness checks, `ee2d745a` added `check-play` and a `validate.sh` step, `12a2908a` carried
+   #685/#686/#687) forced the stamp to be re-taken each time; the earlier stamps are quoted
+   nowhere.
+5. The same bug can be fixed on two branches at once: #686 landed the `FXSR` step on main while
+   this branch carried it too — the merge conflict in `FetchSource` and `CheckBlitter.cs` is
+   resolved by keeping main's two rows and this branch's refactor, and the record names main's
+   commit as the fix.

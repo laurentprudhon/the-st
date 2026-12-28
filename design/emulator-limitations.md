@@ -111,8 +111,8 @@ model does not do yet, whatever its state.
 > when there is one, the source read otherwise — before the LOP and again after the write
 > (`hatari/src/blitter.c:762-766`, `:782-786`), with no bus read. At `SKEW 0` that reproduces Zietz's
 > capture: forward + `NFSR` writes the latch's own word over itself and reversed + `NFSR` writes the source
-> words; `check-blitter` grades both, plus the `SKEW 4` fill, the second shift (six rows) and `FXSR`'s
-> pointer step (one row) — 106 → 113. On #262's three-word line the corner produces the same six words
+> words; `check-blitter` grades both, plus the `SKEW 4` fill and the second shift (six rows; main's
+> two `FXSR` pointer rows from #686 ride along) — 106 → 114 on the merge. On #262's three-word line the corner produces the same six words
 > (`$4000 $3444 $1337 $2000 $1222 $0111` unchanged): Hatari agrees with the guest on the pre-LOP shift, and
 > **Q3 stays split** because no published capture covers `X COUNT > 1` with `NFSR` — the guest's shape is
 > kept and the corner is Hatari's, not because Hatari fires nothing there (the 2026-12-12 note's aside,
