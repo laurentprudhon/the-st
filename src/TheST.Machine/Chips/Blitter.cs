@@ -754,11 +754,21 @@ public sealed partial class Blitter : Chip, IBlitterView
             // on the corner draws it as a band one `SKEW` wide in its own raster — `#262`'s AES icon
             // through U101, 4 pixels at the cell's left edge, where the same click drawn by the CPU
             // path is single.
-            if (Nfsr && _xCount == 1 && !_needSource)
+            // `NFSR`'s corner at `x_count == 1` is Hatari's, by the owner's ruling of 2026-12-28 ("we
+            // follow the Hatari model until proven wrong when the silicon implementation research +
+            // deep internet search return no answer on implementation design"): its block
+            // (`blitter.c:762-766`) shifts the remainder and fills it from the last bus word —
+            // without reading the bus — before the LOP, and again after the write (`:782-786`). The
+            // gate is the register's `x_count == 1`, so it is the last word of a longer line (whose
+            // source read was suppressed by `x_count == 2`) and the only word of a one-word line.
+            // At `SKEW 0` this reproduces Zietz's hardware capture (`blitemu.c`, `test_out.txt`);
+            // at `SKEW ≠ 0` no hardware observation exists, so it is Hatari's model, not the chip's
+            // (`design/blitter.md` §8.1's second divergence — where the six words of #262's
+            // three-word line are unchanged under it, because Hatari's corner produces the same
+            // window there).
+            if (Nfsr && _xCount == 1)
             {
-                bool reversedSource = (short)_sourceXIncrement < 0;
-                _remainder = reversedSource ? _remainder >> 16 : _remainder << 16;
-                _remainder |= reversedSource ? (uint)_busWord << 16 : _busWord;
+                LoadSource(_busWord);
             }
 
             ushort operand = Merge();
@@ -769,6 +779,10 @@ public sealed partial class Blitter : Chip, IBlitterView
 
             WriteWord(instant, _destAddress, value);
             Writes++;
+            if (Nfsr && _xCount == 1)
+            {
+                LoadSource(_busWord);        // the word just written: Hatari's second shift (:782-786)
+            }
             FinishWord();
         }
 
@@ -833,18 +847,28 @@ public sealed partial class Blitter : Chip, IBlitterView
     /// </summary>
     void FetchSource(long instant, bool extra)
     {
-        bool reversed = (short)_sourceXIncrement < 0;
-        _remainder = reversed ? _remainder >> 16 : _remainder << 16;
-
         ushort word = ReadWord(instant, _sourceAddress);
-        _remainder |= reversed ? (uint)word << 16 : word;
+        LoadSource(word);
 
         // `FXSR`'s extra read takes the X increment and never the line's Y (`bltCounters.isX`;
-        // Hatari `blitter.c:736`). It read as `extra || ...` until #686: the VDI's 8 px screen
-        // shift (X -2, Y -8, skew 8) then read four words left of the frame's own word and the
-        // text line came out as a dotted band.
+        // Hatari `blitter.c:736`; fixed on main as c8ec30c0, #686 — this branch carried the same
+        // line): the VDI's 8 px screen shift (X -2, Y -8, skew 8) then read four words left of
+        // the frame's own word and the text line came out as a dotted band.
         bool lastOfLine = !extra && (_xCount == 1 || (_xCount == 2 && Nfsr));
         _sourceAddress = Step(_sourceAddress, lastOfLine ? _sourceYIncrement : _sourceXIncrement);
+    }
+
+    /// <summary>
+    /// Hatari's `Blitter_SourceShift` + `Blitter_SourceFetch` (`blitter.c:532-553`): the 32-bit
+    /// remainder takes a word into the half its increment fills — the high half when the source X
+    /// increment is negative — and the operand is the remainder shifted right by `SKEW`. On a
+    /// one-word line with `NFSR` the word is the bus latch, not a read (`Blitter_SourceFetch(true)`).
+    /// </summary>
+    void LoadSource(ushort word)
+    {
+        bool reversed = (short)_sourceXIncrement < 0;
+        _remainder = reversed ? _remainder >> 16 : _remainder << 16;
+        _remainder |= reversed ? (uint)word << 16 : word;
     }
 
     /// <summary>
