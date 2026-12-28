@@ -1,5 +1,16 @@
 # #283 — B7 at `SKEW ≠ 0`: follow Hatari's model until proven wrong
 
+> **EXECUTED — #283 is CLOSED** (2026-12-28). Merge `c17387c67ae50fa46b26a6a96570e06fd07d6b25`
+> (PR #717); the merged tree is identical to `d362422d`. Code `8abbf5e7` on the merged tree
+> `48dbb1ad` (`origin/main` `82c6cc5d`); docs `964d3353`, `dbb273d6`, `d362422d` and the landing
+> record. The after-record is `docs/handoffs/the-st-283-after-blitter-nfsr-hatari.md`; the gate
+> stamp `runs/20261228T213032Z` (PASS — 3 182 `ok`, 0 `FAIL`, G8 11.32 ms of the 11.50 budget);
+> `check-blitter` 106 → 114 (six NFSR-corner rows + main's two `FXSR` rows from #686); both folds
+> unmoved (colour `82335cea…`/`8c4f675e…` desktop 1121; mono `12c25539…`/`7ab87ff8…` desktop
+> 1191). Q1 and Q2 are Hatari's model by the owner's ruling of 2026-12-28; Q3 (`X COUNT > 1` with
+> `NFSR`) stays split; trap 1 corrected in the record. `FXSR`'s extra-read fix had already landed
+> on main as `c8ec30c0` (#686).
+
 > **Brief, 2026-12-28** (host wslc). Numbers taken on `the-st` `main` at `bb719785`; re-grep the
 > lines on the day. Machine-side ticket (`src/TheST.Machine/Chips/Blitter.cs`): a dotnet build,
 > `check-blitter`, the boot pair and the record. Ticket body: #283.

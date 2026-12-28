@@ -3,8 +3,12 @@
 **2026-12-28, on `283-blitter-nfsr-hatari`.** Code commit `8abbf5e7` off `origin/main` at `faadfc2f`,
 merged with the inbound `e4f37d0f` (`27c46061`), `ee2d745a` (`8d9a7f94`), `12a2908a` (`8788d427`)
 and `82c6cc5d` (`48dbb1ad`, the tree the gate ran on); the docs commits that add this file and
-update it sit above `8d9a7f94` and `8788d427`, the record's final update above `48dbb1ad`. The
-owner's ruling of 2026-12-28 —
+update it sit above `8d9a7f94` and `8788d427`, the record's final update above `48dbb1ad`. **Merged
+as `c17387c6` (PR #717, 2026-12-28T22:20Z)**; the merged tree is identical to `d362422d`
+(`git diff --stat d362422d c17387c6` empty; the compiled-source hash
+`git ls-tree -r c17387c6 -- src tools tests '*.sln' | sha256sum` =
+`4fb0087d7fc6820f1855d021aaa065330b894a898fbc6fb947de9563cd7c5205`, the same as `48dbb1ad`'s).
+The owner's ruling of 2026-12-28 —
 *"we follow the Hatari model until proven wrong when the silicon implementation research + deep
 internet search return no answer on implementation design"* — closed B7's `SKEW ≠ 0` questions in
 the model: Q1 and Q2 are Hatari's semantics at `x_count == 1`; Q3 (`X COUNT > 1` with `NFSR`) stays
