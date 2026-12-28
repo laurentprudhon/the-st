@@ -70,7 +70,8 @@ $H boot --frames 1400 --screen-out /tmp/s.bin --out /tmp/run      # the guest's 
 | `--vdi-log PATH` | one line per entry at the VDI's own doors: the caller's `CONTRL`/`INTIN`/`PTSIN` (through `_local_pb`), the workstation's font and clip words, `ptsout`/`intout`, and sixteen words of the stack |
 | `--watch SYM[,SYM]` | any `.sym` names, at their entry, with the return address and the stack — the guest's call ladder |
 | `--peek ADDR:LEN` | guest memory at the end of the run, words beside their ASCII: a tree, a TEDINFO, a workstation |
-| `--click X Y` | a pointer walk and a press, posted at `paint + 20` frames, then the second press of a double click at +46/+52: a single press only *selects* (the AES redraws the icon in its selected state and draws nothing else), the drive — and its `I/O error number 35` dialog — opens on the double click |
+| `--click X Y` | a pointer walk and a press pair (down +6, up +10) posted at `paint + 20` frames, then the second press of a double click at +16/+20: a single press only *selects* (the AES redraws the icon in its selected state and draws nothing else), the drive — and its `I/O error number 35` dialog — opens on the double click. **The presses are 10 frames apart because the AES's `gl_dclick` (450 ms over the VDI tick, `aes/gemevlib.c:305`, `aes/geminput.c:120`) is ~22 frames — the old +6/+46 pair (40 frames) was past it and only selected; verified 2026-12-28 (#698)** |
+| `--click FRAME:X:Y[:d]` | #698: the same option repeated is a **script** — a click at the run's absolute frame FRAME (`--peek-at`'s clock), a single press pair unless `:d` asks for the double press (+6, +10, +16, +20). Launch a desktop app as a list (Disk A `470:33:44:d`, the `WORDPLUS.PRG` icon `700:225:237:d`, the dialogs' OK `1650:252:362` / `1950:271:229`), then `--type abc --type-frame 2250` and `--scancode 0x1C:2300:2301` for Return. The run's settle counts from the script's last action, not the desktop's paint; `run.state` carries `clicks=`, `click_frames=`, `pointer_events=`. A launch's frames are deterministic on one image/disk: measure them by booting with `--keep-frames --frames F --screen-out` at candidate F values (EmuTOS 1.4 UK + the 1st Word Plus disk: desktop 381, paint 426, window by 620, item selector by 1550, editor 2150) |
 | `--probe-every N`, `--ring` | the once-N-frames probe line, and the last forty instructions in `probes.log` |
 
 Report `face_bar`/`face_desktop` before believing a picture ticket: they are two counts, red at zero
@@ -86,8 +87,12 @@ and green at a few hundred, and they cost nothing beyond the boot the gate alrea
   includes whatever the linker put next door; 282 instructions "inside `_v_gtext`" can mean the routine
   was never entered. Watch the entry address (`--watch`) or count entries, not addresses in a range.
 - **The VDI's block is read through `_local_pb`**: `_GSX_ENTRY` copies the caller's five array pointers
-  there (CONTRL, INTIN, PTSIN, INTOUT, PTSOUT), so a dump taken *inside* a `_vdi_v_*` routine is the
-  caller's block. `CONTRL[0]` is the opcode, `CONTRL[6]` the handle, `CONTRL[3]` the intin count.
+  there (CONTRL, INTIN, the *local* PTSIN copy, INTOUT, PTSOUT), so a dump taken *inside* a `_vdi_v_*`
+  routine is the caller's block. Read the fields the VDI actually reads, not the count fields a GEM
+  manual describes: `CONTRL[1]` is the PTSIN entry count (`vdi_asm.S` reads `2(a0)`), the source and
+  destination MFDB pointers sit in `CONTRL[7..8]` and `CONTRL[9..10]` (`vdi_raster.c` `setup_info()`)
+  with `fd_addr == 0` meaning the screen, and the first argument is `INTIN[0]` (for `vro_cpyfm`, the
+  writing mode) — a live `vro_cpyfm` block read `CONTRL[2] = 0` while `INTIN[0] = 3` was in use.
 - **The AES's own arrays are `_contrl`/`_intin`** and they hold the *previous* VDI call's values between
   calls: an `_ob_draw` entry sees `contrl` from whatever ran last, so never read a call's opcode from a
   function that does not dispatch on it.
@@ -277,3 +282,46 @@ of the sound block. Grading it is the same instrument (`boot --tos PATH`) with a
 
 `references/second-os-gate.md` carries the acceptance recipe with the three refusals, the anchor
 symbols the rows ask for, and the two chip defects a second OS found first.
+
+## 9. Catching the write in a running guest — the seam's debug doors
+
+When the symptom is "this byte of screen RAM is garbage after an action", the question is *which
+routine wrote it*, and the seam answers it with no harness flag: drive the guest to the state through a
+probe shell, arm `debug-break mem:<addr>`, trigger the action, and read the CPU and the VDI block at the
+pause. The probe loop, the EmuTOS 1.4 UK address table (VDI entries, `_local_pb`, `vdi_info`, the blitter
+register block and the `blit_frame` offsets) are in `references/seam-debug-and-vdi-probes.md`.
+
+- **Pick a cell the action actually rewrites.** A `mem:` break on a byte the action leaves alone (a
+  static title-bar cell) never fires; find the cell by diffing two 32 000-byte dumps at `_v_bas_ad`.
+- **`debug-break mem:` fires at the batch boundary after the store**: the reported PC can sit a few
+  instructions past the writing instruction. Name the writer from the cell's `setAt` plus a
+  `debug-disasm` window, and confirm it against the code's own register writes (the blitter registers
+  `$FFFF8A20…$FFFF8A3D` appear as `move.b/w #…` stores right before the `tas $FFFF8A3C` wait loop).
+- **`debug-break pc:<addr>` is unreliable on a hot entry** (a `pc:` break on `_GSX_ENTRY` did not fire
+  across a keystroke); a `mem:` break on the write the routine performs (every VDI call writes
+  `_local_pb` at `$20CA`) does. Use the write, not the entry address.
+- **A VDI block read at the entry is one call stale in PTSIN.** `_GSX_ENTRY` writes the pointers first
+  and copies PTSIN afterwards, so a break on `mem:20ca` sees the current CONTRL/INTIN pointers but the
+  previous call's local PTSIN. Read the caller's own block through `debug-cpu` `d1`.
+- **`debug-mem <addr>:<len>` takes the length in decimal** (`:20` is 20 bytes, not `$14`); lengths that
+  look hex silently read a different number of bytes. `debug-poke` and a `pause` are host writes while
+  the machine is stopped.
+- **Rule out a chip's flag with a fresh run, not a mid-run poke.** Poking a VDI's blitter enable after the
+  artefact is on the screen only re-copies it; power-cycle with the flag set through `debug-poke` before
+  the launch and retype. With the flag off the VDI takes its CPU path, so an identical picture rules out
+  the chip model — and only the chip model, since both paths share the caller's arguments.
+- **`debug-disasm` misprints some `move.b #imm,abs.W` operands** (the destination repeats the immediate,
+  e.g. `11FC 0002 8A3A` prints as `move.b #$02,$000002`). Quote instruction words from `debug-mem` or from
+  the ROM at `address − $E00000` and decode from those.
+- **A GUI drive by seam pointer posts is fragile.** Icon and button coordinates move with the window's
+  geometry and scroll state, the pointer starts at the desktop's centre and resets on power-on, and a
+  dialog's default selection can differ — check the title bar (or the editor's screen dump) before
+  trusting a run. The post's `dx`/`dy` must be **int**s: a float fails the request's integer decode and
+  the server answers a bare error with no `id`, so the request/answer client waits for a timeout that
+  reads like a hung machine. On a loaded host the desktop takes longer than a fixed sleep to paint: poll
+  the screen dump's non-zero byte count before the first click.
+- **Read the screen through `debug-mem`, not the page's frames.** 32 000 bytes is 125 small reads; a
+  client that paints from the seam's frame rectangles goes stale the first time a frame is dropped,
+  while screen memory stays true.
+
+Depth: `references/seam-debug-and-vdi-probes.md`.

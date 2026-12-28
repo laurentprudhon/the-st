@@ -481,6 +481,9 @@ internal static class Program
             case "check-play":
                 return PlayChecks.Run(args[1..]);
 
+            case "check-wordplus":
+                return WordplusChecks.Run(args[1..]);
+
             case "cpu-tests":
                 return CpuTestsCommand.Run(args[1..]);
 
@@ -756,7 +759,7 @@ internal static class Program
                                                  wire's own rects, across a burst of pointer motion
                                                  (an instrument, not a gate row)
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
-                   [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
+                   [--screen-out PATH] [--click X Y] [--click FRAME:X:Y[:d]] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
                    [--vdi-log PATH] [--watch SYM[,SYM]] [--peek ADDR:LEN]
                    [--scancode MAKE:DOWN:UP] [--stick PORT:LEVELS:DOWN:UP] [--window NAME:FROM:TO]
@@ -790,6 +793,13 @@ internal static class Program
                                                  tree, a documented skip without it), graded on the
                                                  guest's own state at frame boundaries and on the
                                                  four frame-price windows boot/title/briefing/play.
+              check-wordplus [--floppy PATH]
+                                                 #686's witness through #698's scripted pointer: the
+                                                 desktop launches 1st Word Plus from the owner's
+                                                 disk (a documented skip without it), `abc` is typed
+                                                 in the editor, and the screen memory at _v_bas_ad
+                                                 is read back — the typed cells hold ink and every
+                                                 cell right of the cursor and below reads $00.
               diff --a DIR --b DIR
                                                  compare two runs' digest streams: the first differing
                                                  batch, the instant it drained at, and each run's tail
