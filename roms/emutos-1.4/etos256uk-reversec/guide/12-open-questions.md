@@ -127,13 +127,13 @@ settled, what is not, and where a reader can check either.
 - **The low memory variables.** They are named since #625: the declarations carry `enum TosSysvar`
   — 82 names for the addresses `tosvars.ld` names once (the linker symbol without its leading
   underscore and upper-cased; `0x400` carries two symbols and keeps its raw number) — and the
-  statements address them by those constants (`d0 = *(u32*)RESVECTOR;`, `(*(u16*)VBLSEM)--;`,
+  statements address them by those constants (`reg_d0 = *(u32*)RESVECTOR;`, `(*(u16*)VBLSEM)--;`,
   `*(u16*)abs_l(BOOTDEV) = d0;`), 69 of the 82 names used across 267 statements. The name is a
   constant, not a declared object: no byte is added to the rebuilt ROM, and the `tosvars.ld`
   symbol stays in the annotation beside each statement. The Line-A block (`lineavars.S`) is
   named the same way since #636: `enum LineAVar` carries 112 names accumulated from the block
   base `_v_planes` `$20C6` (the source fixes no address; its labels are offsets), 104 of them
-  spelled across 642 statements (`d4 = *(u16*)abs_l(V_REZ_HZ);`); the four addresses two labels
+  spelled across 642 statements (`reg_d4 = *(u16*)abs_l(V_REZ_HZ);`); the four addresses two labels
   share keep their raw number.
 - **The guide's coverage.** Part II walks the main paths — boot, trap dispatch, BIOS, XBIOS,
   GEMDOS, the filesystem, VDI and AES — through the functions that carry the system's weight; the
