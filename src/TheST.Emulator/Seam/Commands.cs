@@ -236,10 +236,16 @@ public sealed partial class CommandSet
     /// argument is one string, <c>"&lt;drive&gt;:&lt;entry&gt;"</c>, and the entry is named by its content
     /// hash's handle — never a path, because a page never names a host path (ADR 0016).</para>
     ///
-    /// <para><b>A disk is inserted with the machine on or off</b> (#310, the owner's ruling: <i>"this is a
-    /// mecanical action"</i>): the medium goes into the socket and a running machine reads it at once,
-    /// while a machine that is off learns it at the next <c>power on</c> — which is how a title boots from
-    /// a disk it never saw.</para>
+    /// <para><b>A disk is inserted with the machine on or off, and whatever the drives are doing</b>
+    /// (#310, #331 — the owner's ruling: <i>"we should be able to insert and eject a disk from drive
+    /// anytime, whatever is the current machine or drive status"</i>): the medium goes into the socket and
+    /// a running machine reads it at once, while a machine that is off learns it at the next
+    /// <c>power on</c> — which is how a title boots from a disk it never saw.</para>
+    ///
+    /// <para>A disk the other drive is holding is **moved**, never refused: the host flushes and empties
+    /// the leaving socket inside its own gate, then opens the file for this drive after that flush
+    /// (<see cref="MachineHost.Insert(int, string?, Func{string, LoadedImage})"/>) — one file, one store
+    /// is the move's invariant. A drive that holds another disk is replaced directly, the same way.</para>
     ///
     /// <para>The answer is the drive's own <c>drive-views</c> object, so the page needs no second question:
     /// a mount bumps the media version and puts the carriage at track 0 in the same sample the page reads.</para>
@@ -279,30 +285,19 @@ public sealed partial class CommandSet
                 $"disk-insert: '{entry.Handle}' is a TOS 1.62 image, not a disk — choose it in the operating-system selector");
         }
 
-        // One file, one store: two drives over the same file would each flush their own copy of it, and
-        // the last one to leave would win. The other drive's eject is one verb away.
-        for (int other = 0; other < 2; other++)
-        {
-            if (other != drive && string.Equals(_host.StorePathOf(other), entry.Path, StringComparison.Ordinal))
-            {
-                return CommandResult.Refused(
-                    $"disk-insert: '{entry.Handle}' is in drive {other} — eject it there first");
-            }
-        }
-
-        LoadedImage image;
         try
         {
-            image = Spool.Open(entry);
+            // #331: the host moves a disk the other drive holds (flushing and emptying that socket
+            // under its gate, then opening the file at the path the flush left it — a write-back can
+            // rename it) and replaces the drive's own disk the same way.
+            if (!_host.Insert(drive, entry.Path, path => Spool.Open(path)))
+            {
+                return CommandResult.Refused($"disk-insert: {drive} is not a drive");
+            }
         }
         catch (ImageLoadException failure)
         {
             return CommandResult.Refused($"disk-insert: '{entry.Handle}' does not load: {failure.Message}");
-        }
-
-        if (!_host.Insert(drive, image))
-        {
-            return CommandResult.Refused($"disk-insert: {drive} is not a drive");
         }
 
         return CommandResult.Done(_projections.DriveViewsJson());
@@ -311,7 +306,7 @@ public sealed partial class CommandSet
     /// <summary>
     /// Ejects a drive (`design/host-layer.md` §9): the store is synced and flushed before the media is
     /// dropped — a title's last sector is in the spool and nowhere else. The answer is the drive's own
-    /// <c>drive-views</c> object.
+    /// <c>drive-views</c> object. Any machine state, any drive (#310, #331).
     /// </summary>
     CommandResult DiskEject(string? argument)
     {

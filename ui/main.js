@@ -1097,11 +1097,12 @@ function showStore(store) {
         continue;
       }
 
+      // #331: a disk in the other drive is not disabled — selecting it here moves it, the host
+      // flushing and emptying the other socket in the same command. The label says where it sits.
       const elsewhere = entry.insertedIn !== null && entry.insertedIn !== index;
       const option = new Option(
         elsewhere ? `${entry.name} — in ${entry.insertedIn === 0 ? 'A' : 'B'}` : entry.name,
         entry.handle);
-      option.disabled = elsewhere;   // one file, one store: two drives on it would fight over the flush
       options.push(option);
       if (entry.insertedIn === index) {
         held = entry;
@@ -1639,8 +1640,11 @@ canvas.addEventListener('pointerenter', arm);
 canvas.addEventListener('pointermove', arm);
 
 // A click is the gesture the browser accepts a lock request from, and the one the announcement names.
+// **Only while the machine runs** (#331): the `showStatus` release hands the pointer back when the
+// machine stops, and a `pointerdown` that re-armed and re-locked it while off or paused left the cursor
+// hidden over the picture and the drive selects unreachable until Escape.
 canvas.addEventListener('pointerdown', () => {
-  if (!mousePlugged()) {
+  if (!mousePlugged() || machineState !== 'running') {
     return;
   }
   setCapture(true);

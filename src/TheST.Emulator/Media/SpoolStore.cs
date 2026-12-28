@@ -247,9 +247,16 @@ public sealed class SpoolStore
     }
 
     /// <summary>Opens a spooled entry as the machine's media and its write-back store.</summary>
-    public LoadedImage Open(SpoolEntry entry)
+    public LoadedImage Open(SpoolEntry entry) => Open(entry.Path);
+
+    /// <summary>
+    /// Opens the spooled file at <paramref name="path"/> — the entry's path when it is mounted, or the
+    /// path a flush's rename left it at (#331: a move flushes the leaving socket first, and a write-back
+    /// renames its file to the hash of what it now holds, #253).
+    /// </summary>
+    public LoadedImage Open(string path)
     {
-        LoadedImage image = DiskImageLoader.Open(entry.Path);
+        LoadedImage image = DiskImageLoader.Open(path);
 
         // **The entry keeps its name and its identity after a write-back** (#253): the file is named by the
         // hash of its bytes, so a flush that changes the bytes leaves it misnamed. The store calls this when
