@@ -205,10 +205,67 @@ then connect to `ws://127.0.0.1:8081/seam?token=<token>` and speak the text prot
 
 Traps that cost a retry each: **`welcome` carries no `id`** (match on `type` or continue without waiting); the
 command's argument field is **`arg`**, not `argument` (the server ignores `argument` and the command answers
-not-ok); **the Host starts with the machine powered on**, so a floppy boot is `power off` → `disk-insert` while
-off → `power on` (a disk inserted into a running machine needs `reset` or is simply read when the guest polls);
-and read the fields the projection already has (`drive-views` carries `side`, `track`, `latchedActivity`) before
-ing the wire. Binary frame messages arrive on the same socket — ignore them.
+not-ok), and **a projection's argument is `arg` too** — a `debug-mem` asked with `argument` answers the default
+64-byte window at the PC and reads like the address was ignored; **post events' numbers are decoded with
+`GetInt32`**, so a JSON float (`"dx": -287.0`) throws and the whole message is dropped with **no `post-ack`** at
+all (send ints; a missing ack is a malformed post, not a refusal); **the Host starts with the machine powered
+on**, so a floppy boot is `power off` → `disk-insert` while off → `power on` (a disk inserted into a running
+machine needs `reset` or is simply read when the guest polls); and read the fields the projection already has
+(`drive-views` carries `side`, `track`, `latchedActivity`) before inventing the wire. `scripts/seam-probe.py`
+wraps all of this (commands, projections, posts, frame compose, PCM peak, screen fetch).
+
+**Reading the frame on the probe socket.** Binary frame messages arrive on the same socket: after `TSTF` the
+header is `<HBBHHIddHII` — `u16 version, u8 raster, u8 flags, u16 cols, u16 rows, u32 frame, i64 firstTick,
+f64 frameMs, u16 rectCount, u32 payloadLength, u32 pcmCount` = **42 bytes** (frameMs is 8 bytes, not 4: a `<…f…`
+struct mis-parses every field after it), then `rectCount × (u16 x,y,w,h)`, then the RGBA payload, then the PCM
+tail as `2 × pcmCount` little-endian int16. The first message after connect is a full-raster rect; thereafter
+rects are deltas, so paste them into your own buffer — and `PIL.Image.size` is `(w, h)`, never compare it with a
+3-tuple or the buffer is rebuilt black on every frame.
+
+**Listening to the machine without audio.** Take the peak absolute sample of each frame's PCM tail: a TOS key
+click is 4–5 frames of peak ~15 000 and silence between; a key held on the machine (a make with no break) makes
+TOS's own repeat tick, ~4 loud frames every 4 frames (one burst ≈ 14 a second) — that cadence is the "constantly
+beeping as if a key were pressed" report, and the editor also receives the repeated character.
+
+**Driving the GEM desktop from the seam (launching an app that has no boot sector).** Many program disks boot to
+the desktop with the disk in A:; the pointer starts at the centre of the picture (320, 200 in 640 × 400).
+`screen-geometry` gives the scale: one count is `Display.Width / pictureColumns × zoom` host pixels in X and
+`Display.Height / pictureRows × zoom` in Y (mono Z 1: 1 × 1.108; colour low-res Z 1: 2 × 2.4215). Face pixels
+are `display.x + picture_x × scaleX`, so to move the machine's pointer to a face pixel:
+`dx_counts = (face_x − display.x) / scaleX`, `dy_counts = (face_y − display.y) / scaleY`, and post
+`dx_host = counts × scale` (i.e. the face delta itself at zoom 1). A GEM double click is two
+`button: 2` / `button: 0` pointer posts 70–90 ms apart (the pointer event carries no motion); a single click is
+one pair. The sequence for a PRG on disk A: double-click the `DISK A` icon (top-left of the picture), the
+`A:\*.*` window opens with an icon grid and scroll arrows, scroll to the file, double-click the `.PRG`, then
+click OK in the app's own dialogs (an OPEN FILE selector, then a "file does not exist — create it?" alert). Every
+step is cheap to verify with one `frame` save.
+
+**Split "the guest wrote it" from "the paint wrote it" in one reading.** `_v_bas_ad` is the sysvar at **$00044E**
+(the long; not `$04F2`, which reads `$00E00000` in EmuTOS) and on a mono 640 × 400 screen it is 32 000 bytes,
+80 bytes a line, **bit 1 = ink / bit 0 = white**. Read it through `debug-mem` (bytes are `PeekByte` RAM), decode
+and compare with the face sampled one point per picture row over the display rect (`face_y = display.y +
+(row + 0.5) × display.height / rows`, `face_x = display.x + col` at mono Z 1). Zero differing pixels says the
+paint is faithful and the defect is in the guest's own bytes; a difference confined to the changed region says
+the wire/encoder.
+
+**A/B the VDI's blitter path by poking EmuTOS's flag.** EmuTOS 1.4 keeps `_blitter_is_enabled` and
+`_has_blitter` at `$00359A` / `$00359C` (symbols in `roms/emutos-1.4/etos256*.src`; the VDI reads the flag on
+every blit). `pause` → `debug-poke 359a:0000` → `resume` switches the VDI to its CPU path; if the guest's output
+is unchanged, the VDI's blitter is not implicated (the app may still poke the blitter directly — do not read
+`debug-mem` at `$FF8A00` as a register file through `SystemByte`, it answers a bus-latch pattern that does not
+move with guest activity).
+
+**The keystroke seam's two diagnostic signatures (both are the wire, not the guest).** `SeamSession.Key` passes
+`Position: character`, and `KeyResolver` keys its pending list by that code point: a `key-up` whose character
+differs from its `key-down` (a modifier pressed or released mid-stroke — on AZERTY releasing Shift before the
+key turns `7` into `è` or `a` into `A`) matches no pending entry and emits **no break**, so the make sticks on
+the machine and TOS repeats it (beeps + repeated char). And the page drops modifier keys (`ui/main.js`'s
+`characterOf` returns null for anything but one code point) although ADR 0017 §3.3 says the host's Shift, Ctrl
+and Alt are sent as keys by position: a shifted host digit (AZERTY digits are Shift+key, the page posts `held: 1`)
+for a character the image table prints unshifted resolves to `$AA <make>` / `<break> $2A`, leaving `ShiftMake`
+latched in the machine — the next unshifted letter prints uppercase and the shifted twin of a digit (`&` for `7`
+in the UK table) appears. Reproduce each with two posts: `key-down 'x' held 0` + `key-up 'X' held 1` (stuck make,
+PCM shows the repeat) and a `held: 1` digit then `key-down/up 'a' held 0` (prints `A`).
 
 **The harness's `boot --type` only fires once a GEM desktop frame exists** — a game booted from a floppy never
 reaches the desktop, so `run.state` reads `type_frame=never`, `type_bytes=0`. To press a key inside a game use
@@ -217,3 +274,35 @@ the seam `post` above (characters resolve through the image's keyboard table, th
 file.ppm` writes a P6 PPM of the face — 1024 × 758 colour or 896 × 555 mono — and Pillow reads PPM directly; a
 bounding box in that picture (desktop, display, border) is in face cells, so a crop question is arithmetic:
 canvas px ÷ CSS scale + the window's source offset = face columns/rows.
+
+**A pointer move posted while the machine is booting is lost, and a click on an unfocused GEM window only focuses
+it.** TOS's desktop init re-centres the mouse when the desktop appears, overwriting any move posted during the
+boot (on a loaded box TOS 1.62 took ~2 000 frames to show its desktop; poll `status.frames` and read a screenshot
+before moving). Aim the arrow's tip at the icon's centre — a move that lands on the icon's edge selects nothing
+and the double-click reads as a silent miss. The first click inside a window that is not the front one activates
+it without passing the click to the icon: click once, then double-click. TOS 1.62's desktop differs from EmuTOS's:
+seven disk icons, and its `A:\*.*` window lists all the files with no scrolling (EmuTOS's needs the scroll arrow).
+
+**A guest crash is triaged from the panic screen's own numbers.** An EmuTOS panic prints `Panic: <class>`,
+`misc`/`opcode`/`addr`/`sr`/`pc`, the data and address registers, `USP`, `basepage=`, `text= data= bss=` and
+`Crash at text+<offset>`: an address-error frame's saved `pc` is the faulting instruction's address + 2 (the 68000
+pushes the opcode's position, not the next instruction's), and `opcode` is the word at `pc - 2` — so the faulting
+instruction starts at `pc - 2` (`text+offset - 2` when the offset names the pc). Disassemble from there: an 8-byte
+instruction read at the pc shows only the tail of its extension words. `pause` first — `debug-disasm` is a
+**command**, not a projection, and is refused while the machine runs; `debug-mem <addr>:<len>` gives the words
+with each cell's `setAt`, and the bytes are the authority — check that `debug-disasm`'s words equal `debug-mem`'s
+at that address before copying either into a record or a patch's `original`. Resolve a pointer the guest dereferenced against the image's own symbols (`roms/emutos-1.4/etos256*.sym`
+names an address's routine — `_kbdvecs` at `$002588` in EmuTOS 1.4; its `vkbderr` is a two-byte `rts` at
+`$00E00DA6`). An app that walks a TOS 1.x vector's code with a fixed offset (XBIOS 34 `Kbdvbase` → `vkbderr` →
+the word at `+$1C` taken as an offset → an odd address inside `_ascii_out`) is reading EmuTOS's own bytes, not a
+chip's wrong answer — an OS-compatibility limit, not a machine defect. **The split is the same read under the
+other OS** (`boot-image tos162-uk`, launched with `--tos-dir`): TOS 1.62's `Kbdvbase` answers `$00000E6E`, its
+nine vector longs are `$E0412E, $E03D08, $E03D08, $E03814, $E10C32, $E03336, $E03814, $E03CC6, $E03CD4`,
+`vkbderr` is `$E03D08` (`4E 75` then TOS keyboard-error code), the word at `+$1C` is `$0100` → the app's `lea`
+computes `$E03E24` (even) and the read at `+2` answers `$0EBD` with no fault — same code, two OS answers. TOS
+1.62 ships no `.sym`: follow a trap vector into the ROM's dispatch table (trap #14 is vector 46, the long
+at address `$B8`; its dispatcher's `lea N(pc)` names a table of a max-function word then longs indexed
+by function × 4 — read the entry with `debug-mem`). The register of measured OS differences and the hash-keyed per-image patch plan
+live in `design/os-incompatibilities.md` — a new difference extends that register, never a chip branch or an OS
+ROM. `debug-break pc:<addr>` / `mem:<addr>` / `chip:<i>:<n>` / `time:<t>` / `record:<wire>`
+arms a pause at that event; `mem:` fires on any RAM write to the byte, the instrument for naming a writer.

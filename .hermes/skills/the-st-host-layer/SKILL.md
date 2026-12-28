@@ -146,6 +146,24 @@ loop starting and being stopped — with the prove-the-injection-ran probe that 
   key. A brief that calls `Scancode(position)` "the join" is wrong about the tree: pass the resolver's byte to
   `Press` untouched, as `--type` already does, and let the ring read witness it (the UK image's `a` comes back
   `$1E`, which is its scancode and no cell index).
+- **A stuck key on the machine is TOS's repeat, and it is nearly always a break the seam never sent.**
+  `KeyResolver` keys pending by the character code point (`SeamSession.Key` passes `Position: character`) and the
+  page drops modifier keys, so a release whose character changed and a shifted host digit both leave a make (or
+  `ShiftMake`) latched — the machine beeps at TOS's repeat rate (PCM: bursts every ~4 frames) and the next
+  unshifted letter prints shifted. Reproduce with two seam `post`s before blaming the guest; depth in
+  `references/handing-the-page-to-the-owner.md` §11.
+- **A guest halt on a pointer read is triaged to the image's own bytes before it is called a machine defect.**
+  An EmuTOS panic carries `opcode`, `addr`, `pc`, `basepage`/`text` and `Crash at text+offset`; **the `opcode` is
+  the word at `pc - 2`** (an address-error frame saves the faulting instruction's address + 2, not the next
+  instruction's), so the instruction to disassemble starts at `pc - 2` (`text+offset - 2` when the offset names
+  the pc) — `pause` first, `debug-disasm` is a command, refused while running — and resolve the dereferenced
+  pointer through `roms/emutos-1.4/etos256*.sym`. An app that walks `Kbdvbase` → `vkbderr` + `$1C` assumes TOS
+  1.x's vector code; EmuTOS 1.4's `vkbderr` is a two-byte `rts`, so the chain lands on an odd address inside
+  `_ascii_out` — an OS-compatibility limit, not a chip fault. **The split is the same read under the other OS**
+  (`boot-image tos162-uk`): TOS 1.62's `Kbdvbase` answers `$00000E6E`, `vkbderr` `$E03D08`, the `+$1C` word
+  `$0100` → `$E03E24` even → no fault. Every such difference goes into the register at
+  `design/os-incompatibilities.md` (C1..C5, the dossiers, the hash-keyed per-image patch plan — patches on the
+  media only, never a chip or an OS ROM). Depth in `references/handing-the-page-to-the-owner.md` §11.
 - **A host ticket's witness can be the machine's own memory, and `InternalsVisibleTo` is how the harness gets
   it.** `TheST.Emulator.csproj`'s `<InternalsVisibleTo Include="validation-harness" />` lets a row read
   `host.Machine` — TOS's `_ikbdiorec` ring, `Cpu.PC`, `Controllers.PressedCells`, `CountsSpent` — while
@@ -425,7 +443,11 @@ The campaign's last mile is the owner opening the page in his own browser and re
 runs several rounds, and each round's output is tickets, not prose. **Depth: `references/handing-the-page-to-the-owner.md`**
 — the nine steps and their traps: proving the URL from his side, probing on a second port, measuring the machine
 and the page separately, one screen per state, no host cursor, triage by magic bytes, the chrome's one scale, the
-bar as a state (and a verb that must not start the machine), and the one-ticket-per-finding shape.
+bar as a state (and a verb that must not start the machine), and the one-ticket-per-finding shape. Its §11 drives a
+probe shell over the raw seam without a browser: the protocol's traps (`arg`, int-only posts, the 42-byte frame
+header, PCM peak as a sound witness), launching a PRG from the GEM desktop with pointer posts, splitting the
+guest's screen memory (`_v_bas_ad` = `$00044E`) from the paint, the `$00359A` blitter A/B, and the guest-panic triage (panic numbers, `text+offset`, the image's `.sym`), and the two keystroke signatures
+(`scripts/seam-probe.py` is the ready-made client for all of it).
 
 **A round of his reports is measured before it is briefed** — reproduce each one, write a reproduced /
 not-reproduced / partial table with its readings, then the suspects cheapest-first; filing the tickets is the
@@ -494,7 +516,12 @@ Findings from the sitting become their own tickets filed against it.
   follows the **operating system chosen on the bar**, which means the shell re-picks the table when
   `images.current` changes — it is read once at start-up today, so a French image leaves an AZERTY guest with a
   QWERTY panel; a disk insert/eject is a **mechanical action**, allowed with the machine on *or* off (a disk is
-  inserted before power-on precisely to boot from it); and where the **browser** needs a gesture the page says so
+  inserted before power-on precisely to boot from it), **and any time whatever the drive's own status too** — a
+  selector that disables the option for a disk the other drive holds, or a verb that refuses it (one file, one
+  store), breaks that rule: the host moves the disk (flush and empty the other drive) in the same command,
+  keeps the one-store invariant, and the page disables nothing (and `insertedIn`, read from `StorePathOf` while
+  `PowerOff` keeps the media, must flip with the move and drop on eject or a signature-deduped select keeps a
+  stale option); and where the **browser** needs a gesture the page says so
   in words (Chrome exposes a gamepad only after a button press inside the document, and an empty list reads as
   "no pad"), exactly as it says why a choice the machine cannot honour exists (one pad, one stick path). A UI
   that omits either sentence sends him back with the same report.
@@ -508,7 +535,11 @@ Findings from the sitting become their own tickets filed against it.
   for a page that loads with the cursor already inside (reload, refresh, a power cycle), and without the Pointer
   Lock API the host's cursor leaves the canvas after half a diagonal, so the guest's arrow can never reach the
   bottom half. Lock on the first click, `Escape` releases, a lost lock ends capture, and capture also arms on
-  `pointerdown`/`pointermove` over the canvas (the arming rule and the lock are two different jobs). **A refused
+  `pointerdown`/`pointermove` over the canvas (the arming rule and the lock are two different jobs). **Gate
+  the `pointerdown` arm on the machine's state as well as `arm()`**: a `showStatus` that releases capture when
+  off or paused while the `pointerdown` handler still calls `setCapture(true)` + `lockPointer()` leaves one
+  click on the picture while the machine is off holding the pointer — cursor hidden, the selects
+  unreachable until Escape. **A refused
   lock must not un-arm capture**: Chrome answers `WrongDocumentError` ("The root document of this element is not
   valid for pointer lock") for a hidden document, and clearing the capture state on that rejection loses the
   pointer the page already had. `pointerlockchange` is the authority; `pointerlockerror` changes nothing.

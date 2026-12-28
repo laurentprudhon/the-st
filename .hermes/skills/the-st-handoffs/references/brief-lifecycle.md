@@ -49,6 +49,15 @@ closing state names a successor whose brief is not on `origin/main` yet, write t
 - **A closing state's residue is not a to-do list for this sitting** — each piece names the ticket that owns it;
   running the closed file's §0 block on a tree where the ticket already landed measures nothing and reads as the
   session's regression.
+- **The owner asks for a handoff file under a ticket number: read the ticket before writing the file.**
+  `gh api repos/<owner>/<repo>/issues/<n> --jq '{state,title}'` settles it. A 404 means the number is nobody's
+  yet — the owner may have misremembered it, so name the subject from the conversation and check the tracker
+  rather than minting a file under a number that does not exist. A closed ticket whose brief is already the
+  closing state is the residue case: the handoff is its **successor's** — file the successor ticket first
+  (`gh api --method POST …/issues` returns the number), assign it, write
+  `the-st-<returned>-<slug>.md` naming the closed ticket as the predecessor, and PATCH the new ticket's body
+  with the handoff path. A closed ticket never gets a second brief, and its closing state is never rewritten
+  into a program.
 - **A brief's attribution of a measured thing is a claim about the tree, checked before anything is named after
   it.** "These pieces are <file>'s array" (for a ROM data piece, which source object owns the bytes) is verified
   against the tree's own markers — for EmuTOS data, the nearest preceding `<file>.o` row of the `.sym`,
@@ -75,6 +84,27 @@ written.
   no follow-up question needs it, delete it rather than leaving a 300 MB file; if the brief hands an open
   question on (who called this routine, where the flicker starts), the dump and its excerpts are the next
   session's first instrument and move out of scratch with the brief.
+
+## A brief's stated repair for a red gate row is a hypothesis about the checker
+
+A brief names a file to edit for a gate failure and a one-line fix ("one row plus the renderer"); the check
+may derive its expectation from a second file the brief never names. Read the checker's own source for where
+the expected set is built before editing, and let the gate's own next message (not the brief's) decide what
+is left: a book-gate `register-copy` failure lives half in the chapter's printed copy and half in the
+register's `## 10` closing-list table that `render-appendices.py` builds the open set from, and a row added
+to the chapter and its section alone only moves the FAIL from the chapter to the appendix
+(`the-st-research-studies`' `references/book-gate.md`). Then move the prose totals each file keeps beside
+its table: a sentence whose own parts already do not sum is stale before your row lands, so recount it from
+the table and say in the record the delta and that the previous figure was already off.
+
+## Grep the claim's other spellings when sweeping a correction
+
+A correction brief quotes one sentence and one phrase; the same claim is restated in the words of the
+neighbouring chapters, design rows and source lists (an `external slot boundary` also reads `not aligned
+to the grid waits for the next window`, `a cycle that loses its slot waits two clocks`, `round up to 4 as
+the slot phase`). Write two or three paraphrases of the claim and grep those over the tree, the numbered
+"where this comes from" summaries included, and fix every hit in the same commit — the ticket's sites are a
+sample, not a census.
 
 ## A brief's §0 block carries its own `TMPDIR` and env exports
 
@@ -250,6 +280,15 @@ execute on `main` — the ticket body is the program. Do it in this order:
   `docs/handoffs/the-st-<n>-<slug>.md` name the record's header names). The record's header says the
   brief did not exist when the sitting began, so a later reader does not hunt for the program that
   was followed. Both files land in the same docs-only commit.
+- **A decision ticket's own scope list is a hypothesis about the tree; measure it before refusing
+  anything.** A ticket body that enumerates "old spellings" or "deprecated forms" can conflate the
+  legacy emitter with canonical syntax the emitter, rename/retype passes, the equivalence table's
+  fallback column or pinned witnesses still use. Before implementing refusals, classify each named
+  form by who produces and consumes it (grep the source and harness, render the table, compile the
+  shipped projects): refuse only what the tree proves legacy-only, keep the canonical forms, and
+  record the corrected scope in the design doc, after-record and closing comment rather than
+  stopping to re-ask — unless a genuine owner-only choice remains. A refusal that deletes shipped
+  or table-graded syntax is a regression, not a contraction.
 - **After the merge, patch the ticket body** to name the brief and the record (`gh api --method
   PATCH .../issues/N` with the JSON `{"body": ...}` built from the body you just read), and post
   the closing comment that carries the answer table, the stamps and the residue pointers — the

@@ -41,6 +41,16 @@ several times between the first reading and the merge call. The drift, and its r
   open` may be empty while a branch `origin/<n>-…` exists (`git branch -r | grep -E 'origin/<n>-'`) —
   an open ticket with a branch and no brief is a sibling's work in flight, not a candidate.
 
+## The bar starts from the gate's verdict on `origin/main`
+
+- **Run the ticket's own gate on `origin/main` before writing its bar**, and quote any pre-existing
+  failure verbatim with its cause and its one-line fix (a register row missing from a generated copy, stale
+  rendered appendices → run the regenerate command). A bar that reads green over a tree that is already red
+  sends the sitting into someone else's defect and makes its own pass look like it broke the gate.
+- **A red gate has its own owner unless the brief names it.** Do not fold an unrelated fix into your
+  ticket's commit uninvited: record the cause and the fix in the brief's record (or file it), and say in the
+  brief whether the ticket takes it.
+
 ## The §0 throwaway: remove the branch too
 
 §0's own first command is `git worktree add -b <branch> <path> origin/main` — the next sitting's first

@@ -209,3 +209,42 @@ addresses:
 `CheckEmutosReversible.cs`, `CheckEmutosStep.cs`, `CheckMachineVocabulary.cs`'s expected strings
 (it reads source files itself), the project README, `design/analysis-toolchain.md`, the guide
 chapters/schemas that quote the counts, and the csproj comment naming the embedded artifact.
+
+## The deeper matcher (#690) — what made the second pass work, and what lied
+
+- **Read a function from its head `@ 0xADDR {` to the closing `}` at column 0.** Splitting the
+  statements text at every column-0 line drops everything after the first `L_…:` label; half the
+  bodies read as empty or short, and a function like `monstersetdt` (inlined `extract_date` and
+  `write_ds1307`) only resolves with its full body.
+- **Match both ways.** Observed ⊆ source closure is not enough: a candidate with no required
+  names (calls nothing, reads no data — `convert_drive_and_side`) matches any head with the same
+  slots. Require also that the candidate's required names (its own non-inlined calls and
+  referenced symbols, after macro/static-inline expansion) appear in the observed `uses(...)`,
+  or the candidate is a clone/inlined function whose refs appear instead. Unresolved `sub_XXXX`
+  calls in the observed body cannot discharge a missing required name — a candidate accepted on a
+  subset check (`byteswap` at 0xE040D0) was a range check, not the swap loop.
+- **OS-call sugars are evidence.** `bios_bconin`/`xbios_supexec`/`gemdos_fopen` come from
+  `TrapTable.cs` (`family.ToLower() + "_" + name.ToLower()`); map each back to its source macro
+  name (`Bconin`, `Supexec`, `Fopen`) and add it to the observed names. Without them `get_key`
+  and every trap-heavy function looks evidence-free.
+- **The macro table is global across headers and can carry several definitions** (`#if`
+  branches): union them (`KINFO` is `kprintf args` in one and `NULL_FUNCTION()` in the other); keep
+  only identifiers that are known functions / `.sym` data names, or `__extension__`/`volatile`
+  flood the closure.
+- **Constants are a score, not a filter** (see above): requiring observed ⊆ source reds almost
+  everything because the compiler rewrites `%10`/`/10` into `mulu #0xCCCD` and shifts; scoring
+  found `extract_time` and `vdi2ste`, and falsely favoured `extract_date` for a body that is
+  `monstersetdt` (its 9/15/31 came from the inlined `extract_date`). Read the body before
+  accepting a scoring win.
+- **Compile-time constant-propagation clones** have no parameter slot (`get_fdc_reg(FDC_CS)`,
+  `fdc_start_dma_read(1)`): they are emitted copies named after the source function. A function
+  with one call and one constant is expected to appear once, parameter-less.
+- **Duplicate candidates disqualify each other:** when one source candidate matches two heads at
+  the same depth, neither is accepted; leave both `sub_` and record both names.
+- **A head's evidence is only as good as the parser that extracted it.** Count heads, not
+  `sub_`-prefixed names (continuations `<sub_owner>_cont` share the prefix). The 16 object-scoped
+  candidates of #623 remain a ruling: put the question with the evidence table and treat an
+  unanswered form as no — do not land them on translation-unit scope alone.
+- **The harness's step check reds its 120 s budget row on a busy host** (load 9.6 read 134 s;
+  17 other rows passed; the same tree passed 18 ok in 70.6 s at load 7.4). Re-run alone before
+  reading it as a regression.

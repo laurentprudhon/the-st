@@ -134,6 +134,23 @@ read the PR back (`head`, `body_start`, `files`) after creating or patching it.
   gate). A clock residue the brief told you to leave alone is resolved by the brief's own instrument and the
   design's handshake law (request armed N clocks after a write, grant at the end of the CPU's current cycle):
   a residue that reproduces the law is *recorded* in the record with the tick arithmetic, not fixed;
+- **A correction ticket's sweep greps the claim's synonyms, and its witness must be written so it can
+  hold.** The same retired sentence is worded differently in each file (a slot-grid wait, "loses its
+  slot", "slot phase"), so grep the synonyms over `book/ design/ docs/`, not only the phrase the ticket
+  quotes. **A witness reading "the phrase greps to nothing" is false by construction when the fix is an
+  ADR blockquote** — the blockquote quotes the retired wording and the decision text stays as written;
+  grade the *unquoted* sentences instead and name each surviving class (a deadline name, the chip's own
+  timetable, a same-instant arbitration notion, quoted decision text). Count the hits per file
+  (`grep -c`) before editing rather than repeating a drafted number in the brief or the record.
+- **An `open` register row sits in three tables, and the rendered appendix reads the register's closing
+  list, not its sections.** A new open row joins the register's section table, `design/emulator-limitations.md`
+  §10's closing-list table, and `book/part-4/4.7`'s copy: the register-copy check builds its expected set
+  from the section tables (so 4.7 alone still fails on the appendix), while `book/tools/render-appendices.py`
+  builds its open set from §10 alone (so the appendix misses a row §10 never gained). Move §10's own count
+  sentence and 4.7's counts and classification buckets by the row, say whose pass the surviving numbers are,
+  and re-render with `python3 book/tools/render-appendices.py` — a green `verify-book.sh` needs all three
+  tables and the render. The re-render also picks up appendix text stale beyond the ticket (it is a file
+  diff, say so in the record).
 - the bar: the rows, the folds **from the branch's own run**, and G8 quoted with `loadavg` beside the parent;
 - **A sitting that both files and lands its tickets records inside the ticket, not in a brief.** When the
   owner asks for the findings to be handled in the session, file each ticket with his sentence verbatim,
