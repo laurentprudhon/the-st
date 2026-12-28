@@ -9,6 +9,22 @@ every timestamp and every ordering unchanged, so it can be added without touchin
 
 **Status**: accepted (2026-11-04), on the owner's instruction. Ticket: #7 (scheduler), #10 (walking skeleton).
 
+> ### Correction — 2026-12-28 (book #475, sweep #682): the answer is one full bus cycle on the CPU clock's 4-tick grid
+>
+> §Decision's "at the instant its slot schedule allows" and the 2026-11-07 revision's "the cycle's
+> *minimum*, with the answer instant (slot phase, overscan, bus grant) deciding the actual value" read
+> the flip-flop as snapping the answer to the external slot. Measured against the machine (#467), the
+> answering instant is one full bus cycle past the assertion on the CPU clock's own 4-tick grid —
+> 16 ticks (4 clocks) later for an assertion on that grid, whichever slot of the window it stood in.
+> Overscan is a recorded fidelity gap and not a modelled wait (ADR 0011 §2 point 3). See ADR 0011's
+> correction of 2026-12-20 and `design/system-control-unit.md` §3 and §5. The decision text and the
+> revisions below stay as written.
+>
+> No count moves: the uniformity argument, the bill, the memory leaf's boundary, the wire rules and
+> the slot schedule as the chip's own timetable are unchanged; the CPU's own cycle has no slot-lost
+> wait state. A granted master still waits on the grant, and a contended slot still costs 250 ns
+> (two clocks).
+
 > ### Correction — 2026-11-11 (ticket #31, owner's ruling)
 >
 > The virtual chip this file calls *Memory* is the **System Control Unit**, and the DRAM and the TOS
