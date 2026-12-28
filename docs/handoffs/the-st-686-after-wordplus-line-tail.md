@@ -1,121 +1,156 @@
-# #686 — after: 1st Word Plus 2.02 draws garbage cell bitmaps after the end of a line (mono high res)
+# #686 — after: 1st Word Plus's 8 px line shift read the wrong words — the blitter's `FXSR` extra read stepped by Y
 
-> **Record, 2026-12-28** (host wslc; probe shell `--port 8186 --store` a copy of the owner's, Release `TheST.Host`
-> built from the worktree, EmuTOS 1.4 UK, `monitor mono`). Brief executed as it stands on `origin/main` at
-> `7ddb7bff`; the readings below are re-taken on `e58547bc` (`src/TheST.Machine` = `1cfd9ee2…` on both; the full
-> `git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum` is `1b292f2e…` on `e58547bc` and on this docs commit
-> — #690/#695 landed analysis sources and harness changes between the brief's `ab6334d7…` and `e58547bc`, none in
-> the machine). Docs only: no source line moved.
+> **Record, 2026-12-28** (host wslc). Search sitting on `7ddb7bff` / `e58547bc` (A1: PR #700, `e4f37d0f`); the fix
+> sitting on `origin/main` `f38da28e` (after #687 and #704) in `/opt/data/the-st-wt/686-blit-frame`. Probe: a
+> headless driver on the Machine API (`/opt/data/cache/scratch-686b/driver`, EmuTOS 1.4 UK `etos256uk.img`,
+> `monitor mono`, the owner's disk `718297d3b38e787b` from the store copy).
 >
-> **Verdict: A1 answered — the writer is EmuTOS's VDI `vro_cpyfm` → `bit_blt` (a screen-to-screen copy of
-> `_v_bas_ad`, not an app buffer) and the blitter chip is not the cause. A2 and A3 are not landed; the ticket
-> stays open.** A1 is the comment on #686 (2026-12-28); findings beside it filed as #698 (harness desktop-launch
-> door) and #699 (`debug-disasm` abs.W operand). The brief is revised in the same docs commit for the remainder.
+> **Verdict: A1 answered (the writer is EmuTOS's VDI `vro_cpyfm` → `bit_blt` on the blitter); A2 fixed — one
+> condition in `Blitter.cs` (`FXSR`'s extra source read took the line's Y increment, not X); A3 open — the
+> app-level gate row needs #698 and the owner's disk is not in the tree.** The fix moves no EmuTOS fold pair
+> (colour and mono identical); `check-blitter` 106 → 108 rows (two new, red on the parent, green here).
 
-## 1. the writer, measured (A1)
+## 1. the cause (A2)
 
-- **The break.** `debug-break mem:fbe90` (a dot in the page the Return redraw fills) fired on Return; at the
-  pause `debug-cpu` PC = `$E1B80C`, inside EmuTOS `vdi_raster.o` (`$E1B600` in `etos256uk.sym`; `debug-emutos`
-  names no statement there). The bytes around it are the VDI's blitter driver — `hwblit_raster()` inlined in
-  `bit_blt()` (`vdi_raster.c` 365–415, 588–773):
+`src/TheST.Machine/Chips/Blitter.cs`, `FetchSource` — the line that steps the source pointer after a read:
 
-  ```
-  $E1B7E4  222F 003A       move.l 58(sp),d1
-  $E1B7E8  31C1 8A38       move.w d1,$FFFF8A38   ; Y COUNT
-  $E1B7EC  11C4 8A3B       move.b d4,$FFFF8A3B   ; LOP
-  $E1B7F0  11FC 0002 8A3A  move.b #$02,$FFFF8A3A ; HOP = source
-  $E1B7F8  11C0 8A3D       move.b d0,$FFFF8A3D   ; SKEW / FXSR / NFSR
-  $E1B7FC  11FC FF80 8A3C  move.b #$80,$FFFF8A3C ; BUSY (start)
-  $E1B802  41F8 8A3C       lea $FFFF8A3C,a0
-  $E1B806  4AD0            tas.b (a0)
-  $E1B808  4E71            nop
-  $E1B80A  6BFA            bmi.s $E1B806        ; the wait loop
-  ```
+```csharp
+// before
+bool lastOfLine = extra || _xCount == 1 || (_xCount == 2 && Nfsr);
+// after
+bool lastOfLine = !extra && (_xCount == 1 || (_xCount == 2 && Nfsr));
+```
 
-  (Words quoted from `debug-mem`; `debug-disasm` misprints the abs.W operands — see #699.)
-- **The VDI call.** `vro_cpyfm`, opcode 109 = `$6D`, from the app's block (`CONTRL` `$38EF0`, `INTIN` `$38F06`,
-  `PTSIN` copied to `$77E4`): `CONTRL` `[6D 0004 0000 0001 0001 0000 0002 0003 0003A2F4 0003A2F4]`. Source and
-  destination MFDB are the same pointer `$0003A2F4`, whose `fd_addr` is 0 → **the screen** (`s_form = d_form =
-  v_bas_ad = $0F8000`, `v_planes` `$20C6` = 1, `v_lin_wr` `$20C8` = 80, all read and right). No app buffer and no
-  font source in the path: the copy reads the screen and writes the screen.
-- **The two frames seen.** The character-insertion shift — PTSIN (32,120)-(612,135) → (40,120)-(620,135), the
-  rest of the text line copied 8 px right (typing a character also calls `vswr_mode(3)` → `vsf_interior(1)` →
-  `vr_recfl` of the new 8 × 16 cell `(24,56)-(31,71)` → `vswr_mode(0)`; the cell fill comes back white, no
-  dots). The Return page scroll — `vdi_info` at `$8474`: `b_wd=597 b_ht=256 s_xmin=24 s_ymin=72 d_xmin=24
-  d_ymin=88 s_xmax=620 s_ymax=327 d_ymax=343 plane_ct=1 s_form=d_form=$0F8000 s_nxln=d_nxln=80 op_tab=3`:
-  (24,72)-(620,327) copied to (24,88).
-- **The skew path.** For the 8 px shift `bit_blt()` takes `skew_idx=2` (equal spans, right-to-left, skew +8):
-  `src_x_inc = dst_x_inc = -2`, skew byte `FXSR|NFSR|8 = $C8`, end masks `$00FF / $FFFF / $FFF8`.
-- **The blitter is ruled out.** On a fresh power-on, `_blitter_is_enabled` (`$359A`) poked 1 → 0 **before**
-  launching (read back `0000`): typing `ABCD` + Return gives the same dotted page as the flag-on run (screen
-  memory `sum(byte != 0)` = 6775 in both; same page bytes). With the flag 0 the VDI runs `fast_bit_blt()`
-  (`vdi_blit.S`, pure CPU) on the same frame and writes the same garbage. Two independent implementations
-  produce it, so neither the blitter model nor a chip register is implicated.
-- **When it starts.** On a fresh boot the first typed character on line 1 is clean (its cell fill is white);
-  the dots appear with the next character — the first 8 px shift blit — and the Return scroll then copies the
-  dotted line down the page. A `vr_recfl` cell fill is white, so the fill is not the writer.
+`extra` is `FXSR`'s repeated first source read of a line. The method's own summary, the RTL (`bltCounters.isX`)
+and Hatari (`blitter.c:736`: `src_addr += src_x_incr; /* always increment after doing the FXSR */`) all say that
+read takes the **X** increment; the code took the Y (the line step). With the line step on the extra read the
+first word of every line was read from four words left of where the frame's own pointer said.
 
-## 2. the witness, before/after
+**Why 1st Word Plus trips it.** Typing a character makes the app call `vro_cpyfm` (op 109) to shift the rest of
+the text line 8 px right — PTSIN source (32,56)-(612,71), dest (40,56)-(620,71). `bit_blt()` picks
+`skew_idx=2` (equal spans, right to left, skew +8) and writes the blitter (driver log, frame 1838):
 
-| witness | before | after this session |
+```
+frame:  wd=581 ht=16 plane=1 op_tab=0300 S=(32,56)..(612,71) D=(40,56)..(620,71)
+        form=0F8000 nxwd=2 nxln=80  p_addr=0
+blitter: op=3 hop=2 skew=C8 (FXSR|NFSR|8) ctrl=80 srcx=-2 srcy=-8 dstx=-2 dsty=-8
+        em1=FFF8 em2=FFFF em3=00FF src=0F967C dst=0F967C x=37 y=16
+```
+
+**The earlier "blitter ruled out" was wrong** (corrected on #686): the flag-off A/B poked `_blitter_is_enabled`
+(`$359A`) before the launch, but the flag reads back **1 at the editor** — the desktop's `Blitmode(G.g_blitter)`
+and then the app set it again after the poke. Poked 0 *at the editor* and read back at each key (driver log:
+`flag at editor = 0`, `flag before b = 0`), the CPU path `fast_bit_blt` draws the line clean; so the blitter path
+was the faulty one. The `bit_blt()` frame itself is right — its blitter registers are exactly the arithmetic in
+`vdi_raster.c` (655–732) gives.
+
+## 2. the fix and its rows
+
+- One condition in `src/TheST.Machine/Chips/Blitter.cs` (`FetchSource`) plus a comment; `src/TheST.Machine` hash
+  moves from `1cfd9ee2…` to the new value (see §5).
+- `tools/validation-harness/CheckBlitter.cs`, `TheSkew`, two new rows after the existing `FXSR` row (which
+  could not see it: its X and Y increments are both 2):
+  - "`FXSR`'s extra read steps by the X increment, not the line's Y — X 2, Y 6 reads the line's two words"
+    — parent: value `$4AAA`, pointer `$000C`; child: `$4567`, `$0008` (wanted).
+  - "a reversed `FXSR` line reads down the words: X −2 on the extra read, the line's Y −8 only at the end"
+    — parent: `$0012 $AA00`, pointer `$FFF0`; child: `$7812 $BC56`, `$FFF6` (the VDI shift's own direction).
+- `check-blitter`: 106 rows on the parent → **108 rows, 0 FAIL** here; the two new rows FAIL on the parent
+  (`blitter FAIL — 2 assertion(s)` with the parent's `Blitter.cs`, verified by stashing the one file).
+
+## 3. the witness, before and after
+
+Driver `/opt/data/cache/scratch-686b/driver` (Machine API, Release; the desktop driven by `Controllers.Move`
+posts at fixed frames: Disk A (33,44) select + double-click → `WORDPLUS.PRG` (225,237) double-click → OPEN
+FILE OK (252,362) → "This file does not exist" OK (271,229) → editor `A:\UNTITLED.DOC`; keys by
+`Controllers.Press`/`Release`: `a` make $1E, `b` $30, `c` $2E, Return $1C).
+
+| step | parent `f38da28e` | with the fix |
 |---|---|---|
-| band byte `$0F8A03` after typing on line 1 | `$55` | unchanged (no code changed) |
-| `check-view` / `check-picture` / `check-frame-rgba` / `check-frame-rect` / `check-boot-image` / `check-seam` / `check-host-loop` | 96 / 23 / 11 / 17 / 27 / 23 / 27, 0 FAIL (brief, `7aee8325`) | 96 / 23 / 11 / 17 / 27 / 23 / 27, 0 FAIL on `e58547bc` (re-taken) |
-| `src/TheST.Machine` | `1cfd9ee2…` | `1cfd9ee2…` (unchanged) |
+| editor, before typing | nz 5579 | nz 5579 |
+| key `a` (cell fill, first shift, one word) | nz 5698 | nz 5574 |
+| key `b` (8 px shift over the `a` line) | nz 5835 | nz 5586 |
+| key `c` | — | nz 5595 |
+| Return (page scroll) | dotted page (seam probe: nz 6775) | nz 5595, page rows 72–343 read `$00` |
+| the `a`→`b` 8 px shift compared with the ideal bit shift, rows 56–71 × x 40..620 | **932 bits off** of 9 280 | **0 bits off** |
 
-The sharpest proof of the session is the break itself: the write that puts the dot into `$0FBE90` lands at
-`$E1B80C`, inside the VDI's blitter driver started by a `vro_cpyfm` whose source is `$0F8000`.
+The screen dumps are `/opt/data/cache/scratch-686b/screen-{A,B,C,R}.bin` (fixed) and the parent's in the same
+directory (`screen-A.bin`/`screen-B.bin` before the fix was rebuilt — re-run the driver on the parent if a
+number is needed: the 932 is `simblit.py` against the sitting's own dump). The simulated model reproduces the
+parent's screen (`236` bits off the observed `screen-B`, the rest being the app's own later cell/​glyph draws)
+and with the extra read on X reproduces the ideal shift exactly.
 
-## 3. what the tree hands the next session (A2)
+## 4. the pairs (boot folds) — none moved
 
-- The two VDI blit paths (`bit_blt` on U101 when `_blitter_is_enabled`, `fast_bit_blt` on the CPU when 0) agree
-  byte for byte on the same garbage: the common input is the 76-byte `blit_frame` (`vdi_info` at `$8474`) that
-  `bit_blt()`/`cpy_raster()` build from PTSIN and the MFDBs, plus the screen bytes they read.
-- Next concrete step: dump `vdi_info` (`$8474:76`) **at the `vro_cpyfm` entry of the 8 px shift** (the first
-  character after the first — not the scroll), and check `s_addr`, `d_addr`, `s_xmax`, `d_xmax`, `inner_ct`,
-  `dst_wr`, `src_wr` against `vdi_raster.c` 655–732 for the `skew_idx=2` case (s_addr/d_addr are computed for
-  the lower-right corner there). The value seen at rest after a scroll was `s_addr=0x000177D6`,
-  `d_addr=0x000FF8EC` — not the screen pointers that arithmetic gives; re-read it at the shift to see whether
-  that is a stale field or the wrong arithmetic.
-- Blocked on #687 for the OS split: the TOS 1.62 comparison of the same blit is still unavailable (C3 of
-  `design/os-incompatibilities.md`).
+`boot --frames 1400` (Debug, from the worktree root), parent `f38da28e` and with the fix:
 
-## 4. traps that were real
+| fold | parent | with the fix |
+|---|---|---|
+| EmuTOS 1.4 UK colour | digest `82335cea320b75b51e784dd63c552ec551994c399f5ecf8fc91b1f1038d2a56f`, stream `8c4f675eb487d285952e6c6b0df91a85fa98edb1b071d72d961f433396cd3395`, desktop 1121, 17 103 054 instructions, 68 251.5 pops | identical |
+| EmuTOS 1.4 UK mono | digest `12c25539dd573d0d4e9f77ccecda7d7df9d4d59f78badb3bb84f1dc1f4cd750e`, stream `7ab87ff80d0705aecb23748249d6d762fd1bcfb7a99b9bd0c8b0313abfc8d16d`, desktop 1191, 17 802 497 instructions, 73 460.0 pops | identical |
 
-1. **A seam `pointer` post's `dx`/`dy` must be integers.** A float (`-287.0`) fails `DecodePost`'s
-   `GetInt32()`; the server answers a bare `Error` message with no `id`, so a request/answer client waits for a
-   timeout that reads like a hung machine. The answer's `acted: 1` only proves a `Move()` call, not a moved
-   cursor.
-2. **`debug-mem <addr>:<len>` takes the length in decimal** (`:20` = 20 bytes; `:14` is 14 bytes, not `$14`).
-3. **The VDI block read at `_GSX_ENTRY` is one call behind for PTSIN.** `local_pb` (`$20CA`) is written before
-   the PTSIN copy loop, so a break on `mem:20ca` with PC `$E16806` gives the app's CONTRL/INTIN pointers (right)
-   but the *previous* call's local PTSIN. Read the app's own PTSIN through `debug-cpu` `d1` (its parameter
-   block) to see the current call's points.
-4. **A `debug-break pc:<addr>` on `_GSX_ENTRY` (`$E167F4`) did not fire on a keystroke in 12 s**; a break on
-   `mem:20ca` (the write at the entry) did. Use the memory write for VDI-call probes.
-5. **The desktop/app drive by seam pointer posts is fragile**: icon and button coordinates depend on the
-   window layout and scroll state (the sitting's `(218,196)` for `WORDPLUS.PRG` was `(225,237)` in another
-   window geometry), the desktop pointer resets to the centre, and one run opened `A:\FORMATS\FORMAT.DOC`
-   instead of `A:\UNTITLED.DOC` because the `OPEN FILE` selection was not the one assumed. Check the title bar
-   (or the editor dump's hash) before trusting a run; the harness door is #698.
-6. **`debug-disasm` misprints `move.b #imm,abs.W`** (the destination echoes the immediate — #699). Quote
-   instruction words from `debug-mem`.
-7. **The probe host reset the machine once mid-session** (frames and machineTime restarted; the screen kept
-   the stale RAM image). Re-boot and check `status.frames` before comparing two dumps.
+The desktop boot never reads an `FXSR` line whose X and Y increments differ, so no re-bless and no owner's word
+for the pair. (The mono boot's `G5 is red, G6 is red` line is Debug's own timing report — the gate measures
+those in Release; the folds are the digits quoted.)
 
-## 5. the bar as it stands
+## 5. the bar
 
-- The seven quick checks on `e58547bc`: `check-view` 96, `check-picture` 23, `check-frame-rgba` 11,
-  `check-frame-rect` 17, `check-boot-image` 27, `check-seam` 23, `check-host-loop` 27 — 0 FAIL. `validate.sh`
-  was not run in this docs-only sitting (no code changed); `src/TheST.Machine` stays `1cfd9ee2…`.
-- The seam scenario quoted: on a fresh document after one typed character the line's tail is `$00` (white) on
-  a correct machine; on this tree the 8 px shift blit writes the dot pattern (`$0FBE90` = `$80` at the break).
+- Seven quick checks on the fixed tree (Debug): `check-view` 96, `check-picture` 23, `check-frame-rgba` 11,
+  `check-frame-rect` 17, `check-boot-image` 27, `check-seam` 23, `check-host-loop` 27 — 0 FAIL; `check-blitter`
+  108 ok, 0 FAIL.
+- `scripts/validate.sh` (the tree as it leaves this branch, stamp `runs/20261228T190245Z`): **3156 ok, 1 FAIL —
+  G8** (mean 13.38 ms of 20.03, budget 11.50, 12.22 on the desktop, n 1399, 12th Gen Intel i7-12700H × 20,
+  68 251.5 pops a frame): the box's, not the change — host wslc, `loadavg 2.72 3.33 2.89` at exit with a sibling
+  session's harness boot running (the #687 record measured 13.5 ms at loadavg 6.44 on its own branch). Everything
+  else green: G5/G6 per-chip rates and clocks, G1/G2 digests identical, G9 typed boots, L1 alive, TOS 1.62 and
+  PLAY_DISK rows skipped (user-supplied media).
+- `src/TheST.Machine` `git ls-tree -r HEAD -- src/TheST.Machine | sha256sum`: parent `f38da28e` =
+  `fd0764abd95c9e07bc59ef0f4955a4434c655f564d65eae14f4f40a9187bc3ed2` → fixed =
+  `833453cbe3a29bb00c9754f809ca20ef2f819ea05ae4202e76610dd334b774f0` (one line of `Blitter.cs` plus a four-line comment).
 
-## 6. reading list for A2
+## 6. what remains: A3 — what is missing
 
-- `design/os-incompatibilities.md` §2 C3 (this ticket's row; not an OS difference yet).
-- `/opt/data/cache/scratch-686/` — this session's probe scripts (`probe686.py`, `trace-app-vdi.py`,
-  `clean-run.py`, `capture-calls2.py`) and dumps (`fr-typedA.bin`, `fr-B.bin`, `fr-R1.bin`, `bl-off-return.bin`,
-  `bl-on` not stored; `typed-A.bin` from the first probe).
-- `emutos-src-1.4/vdi/vdi_raster.c` 588–773 (`bit_blt`), 365–415 (`hwblit_raster`), 79–90 (`skew_flags`),
-  `vdi/vdi_blit.S` (`fast_bit_blt`).
+The witness exists as a seam/driver scenario (§3) and the unit rows pin the chip behaviour (§2). A **gate row**
+in `scripts/validate.sh` — "after typing on a fresh document the screen memory right of the cursor reads
+`$00`" — cannot be written yet. What is missing:
+
+1. **The harness door (#698, open).** `boot --click X Y` is one press-and-hold (`BootCommand.cs:155–170`); a
+   GEM desktop needs double-clicks and a sequence with waits (Disk A → the window → `WORDPLUS.PRG` → the item
+   selector's OK → the create-file alert's OK → the editor), which only a probe shell or the driver can drive
+   today. `--type` exists and is not the gap.
+2. **The disk is not in the tree.** The witness needs the owner's 1st Word Plus disk 1
+   (`718297d3b38e787b.stx`, copyright; the store is not tracked). A gate row has to skip cleanly when the
+   store lacks it (the TOS 1.62 row's convention), or the owner runs it against his store.
+3. **The row itself and its failure on the parent.** The row's assertion is clear (§3): after `--type abc` at
+   the editor, `_v_bas_ad` rows 56–71 right of the text and rows 72–343 all `$00`; it fails on `f38da28e` (the
+   dotted line and page) and passes here. It must be written once (1) lands; the driver's stage machine is the
+   reference for the click/frame script.
+4. **The TOS 1.62 variant** is now unblocked (#687 landed) and would need the same door plus the owner's TOS image
+   (`--tos` skips in the gate).
+
+## 7. traps that were real
+
+1. **The blitter flag is re-enabled after a poke** — `_blitter_is_enabled` (`$359A`) reads 1 again by the time
+   the editor draws (the desktop's `Blitmode(G.g_blitter)`, then the app): an A/B must be poked *at the drawing*
+   and read back beside it (the driver prints the flag at the editor and before each key).
+2. **A seam `pointer` post's `dx`/`dy` must be integers** (float fails `DecodePost`'s `GetInt32()`, the server
+   answers a bare `Error` with no id and the client hangs).
+3. **`debug-mem <addr>:<len>` takes the length in decimal**; `debug-break mem:` fires a few instructions after
+   the store; a `debug-break pc:` on `_GSX_ENTRY` did not fire on a keystroke, `mem:20ca` did (the PTSIN copy is
+   one call behind).
+4. **The desktop/app drive by pointer coordinates is geometry-dependent** (`WORDPLUS.PRG` was (218,196) in the
+   sitting's window, (225,237) in another; the OPEN FILE OK button's hit area ends above the dialog border at
+   y 369–371 — a click at y 370 misses). Check the screen dump (or its non-zero count) at each step.
+5. **The driver's `dotnet build` needs the edit to change the file on disk**: a python edit that replaced
+   `static void DumpScreen(string name)` with `` left a broken build that the `-v q` tail hid for one run —
+   check `error CS` lines, not just the tail.
+6. **`debug-disasm` misprints `move.b #imm,abs.W`** (#699); quote words from `debug-mem`.
+
+## 8. reading list
+
+- `src/TheST.Machine/Chips/Blitter.cs` 834–846 (`FetchSource`), 795–827 (`BeginWord`, `suppressed`/`fxsrDue`),
+  723–785 (`PerformAccess`).
+- `emutos-src-1.4/vdi/vdi_raster.c` 588–773 (`bit_blt`), 79–90 (`skew_flags`); `vdi/vdi_blit.S`
+  (`fast_bit_blt`); `hatari/src/blitter.c` 540–560, 726–740, 860–900 (the reference for the reads' steps).
+- `/opt/data/cache/scratch-686b/`: `driver/Program.cs` (the headless desktop driver), `simblit.py` (the model
+  simulation), `screen-*.bin`, `run-log.txt` (the VDI call and blitter-register log), `validate.log`.
+- #686 comments (A1, A2), #698, #699; `design/blitter.md` §4, `design/os-incompatibilities.md` §2 C3.
