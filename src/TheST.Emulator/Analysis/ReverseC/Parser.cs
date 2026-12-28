@@ -797,7 +797,12 @@ public static class Parser
         public ImmutableArray<RDataDecl> ParseDataDecls()
         {
             int line = Peek.Line;
-            bool external = Accept("extern");
+            if (IsKeyword("extern"))
+            {
+                Fail("old spelling 'extern' (#669): the v2 notation replaces an overlay with a piece that owns its extent");
+            }
+
+            bool external = false;
             ReverseCType type = ParseType();
             string first = ExpectIdent("a declaration name");
             (int arrayLength, long untilValue, int untilWidth) = ParseArraySuffix();
@@ -1061,8 +1066,7 @@ public static class Parser
             {
                 if (IsKeyword("void") && Lookahead(1).Text == ")")
                 {
-                    Next();
-                    Expect(")");
+                    Fail("the (void) parameter list is the old notation (#669); write () after the function name");
                 }
                 else
                 {

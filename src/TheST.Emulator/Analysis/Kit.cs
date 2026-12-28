@@ -562,7 +562,6 @@ public static partial class Cli
         uint loadBase = 0;
         bool baseGiven = false;
         bool emitSugars = true;
-        ReverseC.Notation notation = ReverseC.Notation.V2;
         string skillSource = Path.Combine(".hermes", "skills", "the-st-disk-analysis");
         var disks = new List<string>();
         for (int index = 1; index < arguments.Count; index++)
@@ -587,9 +586,6 @@ public static partial class Cli
                     break;
                 case "--no-sugars":
                     emitSugars = false;
-                    break;
-                case "--notation":
-                    notation = ParseNotation(Next(arguments, ref index, "--notation"));
                     break;
                 case "--disks":
                     disks.Add(Next(arguments, ref index, "--disks"));
@@ -646,11 +642,11 @@ public static partial class Cli
             }
 
             SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
-            decompiled = Decompiler.DecompileRom(inputBytes, loadBase, symbols, emitSugars, notation);
+            decompiled = Decompiler.DecompileRom(inputBytes, loadBase, symbols, emitSugars);
         }
         else
         {
-            decompiled = Decompiler.Decompile(inputBytes, loadBase, emitSugars, notation);
+            decompiled = Decompiler.Decompile(inputBytes, loadBase, emitSugars);
         }
 
         string inputKind = isRom ? "rom" : "prg";

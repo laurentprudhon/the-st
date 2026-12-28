@@ -1947,7 +1947,7 @@ public static class Lowerer
         if (target.IsRawAlias && target.IsDataReg && target.Name.Length >= 2)
         {
             string bare = target.Name[..2];
-            Fail(env, $"width mismatch: '{valueName}' is {valueWidth} bytes ({valueType}), '{bare}' is written {SizeName(SizeCodeOfBytes(statement))} ({target.Name}); write '{bare}{SizeLetter(valueWidth)} = {valueName}' or cast the lvalue");
+            Fail(env, $"width mismatch: '{valueName}' is {valueWidth} bytes ({valueType}), '{bare}' is written {SizeName(SizeCodeOfBytes(statement))} ({target.Name}); write the statement at the value's width or cast the lvalue");
         }
 
         Fail(env, $"width mismatch: '{valueName}' is {valueWidth} bytes ({valueType}), '{target.Name}' is {target.Bytes} bytes ({target.TypeText})");
@@ -1957,6 +1957,11 @@ public static class Lowerer
         expr is RIdent id && !env.Bindings.ContainsKey(id.Name) &&
         MachineObjects.TryParseRegister(id.Name, out OperandKind kind, out _, out _, out _) &&
         kind == OperandKind.AddressRegister;
+
+    static bool IsRawDataAlias(RExpr expr, LowerEnv env) =>
+        expr is RIdent id && !env.Bindings.ContainsKey(id.Name) &&
+        MachineObjects.TryParseRegister(id.Name, out OperandKind kind, out _, out int aliasSize, out _) &&
+        kind == OperandKind.DataRegister && aliasSize >= 0;
 
     static bool IsV2TypedSource(RExpr expr, LowerEnv env)
     {
@@ -2750,6 +2755,11 @@ public static class Lowerer
 
         if (target.IsDataReg)
         {
+            if (target.IsRawAlias)
+            {
+                Fail(env, $"old spelling '{target.Name} = …' (#669): the v2 notation writes the destination register bare ('{target.Name[..2]} = …') and carries the width on the value side or in a declaration");
+            }
+
             if (constant && !typedValue)
             {
                 // An untyped constant on a register target: the raw alias keeps today's moveq rule;
@@ -2805,6 +2815,11 @@ public static class Lowerer
 
         if (target.IsAddrReg)
         {
+            if (IsRawAddressRegister(assign.Value, env))
+            {
+                Fail(env, $"old spelling '{target.Name} = {ValueDisplayName(assign.Value)}' (#669): the v2 spelling is movea_l({ValueDisplayName(assign.Value)}, {target.Name})");
+            }
+
             if (constant)
             {
                 int literalWidth = typedValue ? valueWidth : 4;
@@ -2823,9 +2838,13 @@ public static class Lowerer
                 Fail(env, "width mismatch: an address register holds an address (4 bytes), the value is a byte");
             }
 
+            if (valueWidth == 2 && !IsV2TypedSource(assign.Value, env))
+            {
+                Fail(env, $"old spelling '{target.Name} = {ValueDisplayName(assign.Value)}' (#669): the word movea is movea_w({ValueDisplayName(assign.Value)}, {target.Name}); a typed literal or a declared width moves with the operator");
+            }
+
             // The word form of movea is inferred from a declared width (a binding, field, element
-            // or typed literal); the old raw-alias and cast-deref spellings keep their refusal so
-            // the decompiler keeps emitting movea_w for the shipped projects (§5.5.13).
+            // or typed literal); a raw alias or cast deref is refused above (#669).
             int moveaSize = valueWidth == 2 && IsV2TypedSource(assign.Value, env) ? 1 : 2;
             Resolved source = ResolveOperand(assign.Value, moveaSize, moveaSize, env, 1);
             if (!source.Register && !source.Memory && source.Operand.Kind != OperandKind.Immediate)
@@ -2843,6 +2862,16 @@ public static class Lowerer
             if (s < 0)
             {
                 Fail(env, "the destination has no width");
+            }
+
+            if (assign.Target is RDeref && IsRawDataAlias(assign.Value, env))
+            {
+                Fail(env, $"old spelling '{ValueDisplayName(assign.Value)}' as the source of a raw cast lvalue (#669): the target already carries the width; write the bare register '{((RIdent)assign.Value).Name[..2]}'");
+            }
+
+            if (assign.Target is RDeref && constant && !typedValue)
+            {
+                Fail(env, "old spelling: a raw cast lvalue takes a typed literal (#669) — write 5b, 5w, 0x00010001l, or declare the object");
             }
 
             if (valueWidth > 0 && valueWidth != target.Bytes)
@@ -3128,6 +3157,11 @@ public static class Lowerer
             }
 
             bool add = op == "+=";
+            if (IsRawAddressRegister(opAssign.Value, env))
+            {
+                Fail(env, $"old spelling '{target.Name} {op} {ValueDisplayName(opAssign.Value)}' (#669): the v2 spelling is {(add ? "adda_l" : "suba_l")}({ValueDisplayName(opAssign.Value)}, {target.Name})");
+            }
+
             if (TryEvalValue(opAssign.Value, env, false, out long c))
             {
                 if (c < 1 || c > 8)
@@ -3147,6 +3181,11 @@ public static class Lowerer
                 Fail(env, "width mismatch: adda/suba has no byte form");
             }
 
+            if (addaWidth == 2 && !IsV2TypedSource(opAssign.Value, env))
+            {
+                Fail(env, $"old spelling '{target.Name} {op} {ValueDisplayName(opAssign.Value)}' (#669): word adda/suba has no operator form; write {(add ? "adda_w" : "suba_w")}({ValueDisplayName(opAssign.Value)}, {target.Name})");
+            }
+
             int addaSize = addaWidth == 2 && IsV2TypedSource(opAssign.Value, env) ? 1 : 2;
             source = ResolveOperand(opAssign.Value, addaSize, addaSize, env, 1);
             M68000.Family addaFamily = add ? M68000.Family.Adda : M68000.Family.Suba;
@@ -3158,6 +3197,17 @@ public static class Lowerer
         if (target.IsDataReg)
         {
             int s = target.SizeCode >= 0 ? target.SizeCode : 2;
+            if (IsRawAddressRegister(opAssign.Value, env))
+            {
+                string intrinsic = op switch { "+=" => "add", "-=" => "sub", "&=" => "and", "|=" => "or", "^=" => "eor", _ => "add" };
+                Fail(env, $"old spelling '{target.Name} {op} {ValueDisplayName(opAssign.Value)}' (#669): the v2 spelling for an address-register source is the {intrinsic}_w/{intrinsic}_l intrinsic");
+            }
+
+            if (target.IsRawAlias && WidthOf(opAssign.Value, env) > 0)
+            {
+                Fail(env, $"old spelling '{target.Name} {op} …' (#669): the v2 notation writes the destination register bare ('{target.Name[..2]} {op} …') when the value carries the width");
+            }
+
             if (TryEvalValue(opAssign.Value, env, false, out long c))
             {
                 switch (op)
@@ -3227,6 +3277,11 @@ public static class Lowerer
         {
             int s = target.SizeCode;
             int memoryValueWidth = WidthOf(opAssign.Value, env);
+            if (opAssign.Target is RDeref && IsRawDataAlias(opAssign.Value, env))
+            {
+                Fail(env, $"old spelling '{ValueDisplayName(opAssign.Value)}' as the source of a raw cast lvalue (#669): the target already carries the width; write the bare register '{((RIdent)opAssign.Value).Name[..2]}'");
+            }
+
             if (memoryValueWidth > 0 && memoryValueWidth != target.Bytes)
             {
                 FailTargetWidth(env, target, opAssign.Value, memoryValueWidth);
@@ -4149,6 +4204,11 @@ public static class Lowerer
                 Fail(env, $"'{name}' names a branch form: bra_s/bra_w/bsr_s/bsr_w");
             }
 
+            if (name.StartsWith("bra_", StringComparison.Ordinal))
+            {
+                Fail(env, $"old spelling '{name}' (#669): the v2 notation writes {(wordForm ? "goto target" : "goto.s target")}");
+            }
+
             Need(args, 1, name, env);
             uint target = TargetAddress(args[0], env);
             M68000.Family family = name.StartsWith("bra", StringComparison.Ordinal) ? M68000.Family.Bra : M68000.Family.Bsr;
@@ -4172,61 +4232,19 @@ public static class Lowerer
             string middle = name[1..^2];
             if (Conditions.TryParse(middle, out int condition))
             {
-                Need(args, 1, name, env);
-                bool wordForm = name.EndsWith("_w", StringComparison.Ordinal);
-                var instruction = new Instruction
-                {
-                    Address = address,
-                    Family = M68000.Family.Bcc,
-                    Size = wordForm ? 1 : 0,
-                    Condition = condition,
-                    BranchWord = wordForm,
-                    Target = TargetAddress(args[0], env),
-                    Operands = ImmutableArray<Operand>.Empty
-                };
-                Emit(outcome, instruction, env);
-                return;
+                Fail(env, $"old spelling '{name}' (#669): the v2 notation writes if (sr.{Conditions.Name(condition)}) goto{(name.EndsWith("_w", StringComparison.Ordinal) ? string.Empty : ".s")} target");
             }
         }
 
         if (name.Length >= 3 && name.StartsWith("db", StringComparison.Ordinal) &&
             Conditions.TryParse(name[2..], out int dbCondition))
         {
-            Need(args, 2, name, env);
-            (int register, _) = DataRegisterArgument(args[0], env, name);
-            var instruction = new Instruction
-            {
-                Address = address,
-                Family = M68000.Family.Dbcc,
-                Size = 1,
-                Condition = dbCondition,
-                BranchWord = true,
-                Target = TargetAddress(args[1], env),
-                Operands = ImmutableArray.Create(new Operand(OperandKind.DataRegister, Register: register))
-            };
-            Emit(outcome, instruction, env);
-            return;
+            Fail(env, $"old spelling '{name}' (#669): the v2 notation writes dbranch(d0w, sr.{Conditions.Name(dbCondition)}, target)");
         }
 
         if (name.Length is 2 or 3 && name[0] == 's' && Conditions.TryParse(name[1..], out int setCondition))
         {
-            Need(args, 1, name, env);
-            Resolved ea = ResolveOperand(args[0], 0, 0, env, 1);
-            if (!ea.Memory && ea.Operand.Kind != OperandKind.DataRegister)
-            {
-                Fail(env, $"{name} takes a data register or a byte memory lvalue");
-            }
-
-            var instruction = new Instruction
-            {
-                Address = address,
-                Family = M68000.Family.Scc,
-                Size = 0,
-                Condition = setCondition,
-                Operands = ImmutableArray.Create(ea.Operand)
-            };
-            Emit(outcome, instruction, env);
-            return;
+            Fail(env, $"old spelling '{name}' (#669): the v2 notation writes target = sr.{Conditions.Name(setCondition)}");
         }
 
         // ---- address, move and exchange intrinsics ----------------------------------------------
@@ -4259,26 +4277,11 @@ public static class Lowerer
                 return;
             }
             case "link":
-            {
-                Need(args, 2, name, env);
-                int an = AddressRegisterArgument(args[0], env, name);
-                int displacement = ConstArgument(args[1], env, name);
-                if (displacement < short.MinValue || displacement > short.MaxValue)
-                {
-                    Fail(env, $"link displacement {displacement} is outside -32768..32767");
-                }
-
-                Emit(outcome, Instr(M68000.Family.Link, 2, address,
-                    new Operand(OperandKind.AddressRegister, Register: an, Displacement: (short)displacement)), env);
+                Fail(env, "old spelling 'link(An, disp)' (#669): the v2 notation writes enter_frame(An, disp)");
                 return;
-            }
             case "unlk":
-            {
-                Need(args, 1, name, env);
-                int an = AddressRegisterArgument(args[0], env, name);
-                Emit(outcome, Instr(M68000.Family.Unlk, 2, address, new Operand(OperandKind.AddressRegister, Register: an)), env);
+                Fail(env, "old spelling 'unlk(An)' (#669): the v2 notation writes leave_frame(An)");
                 return;
-            }
             case "swap":
             {
                 Need(args, 1, name, env);
@@ -4559,6 +4562,12 @@ public static class Lowerer
             };
             if (stem == "cmp")
             {
+                if (a.Kind != OperandKind.Immediate &&
+                    !(a.Kind == OperandKind.AddressRegister && size != 0))
+                {
+                    Fail(env, $"old spelling '{name}' (#669): a comparison against a register or memory is 'sr = ...'; cmp_* is the #imm or address-register form");
+                }
+
                 if (b.Kind != OperandKind.DataRegister)
                 {
                     Fail(env, "cmp's destination is a data register");
@@ -4614,6 +4623,11 @@ public static class Lowerer
                 Fail(env, $"{stem}'s destination is an address register");
             }
 
+            if (stem == "cmpa" && !(size == 1 && a.Kind == OperandKind.AddressRegister && b.Kind == OperandKind.AddressRegister))
+            {
+                Fail(env, $"old spelling '{name}' (#669): write sr = <relation>; cmpa_w(aN, aM) is only the word address-to-address row");
+            }
+
             ValidateSourceForAlu(ra, stem switch { "adda" => M68000.Family.Adda, "suba" => M68000.Family.Suba, _ => M68000.Family.Cmpa }, size, env);
             Emit(outcome, Instr(stem switch { "adda" => M68000.Family.Adda, "suba" => M68000.Family.Suba, _ => M68000.Family.Cmpa }, size, address, a, b), env);
             return;
@@ -4624,6 +4638,11 @@ public static class Lowerer
             if (size < 0)
             {
                 Fail(env, $"{stem} needs a size suffix (_b, _w, _l)");
+            }
+
+            if (stem == "cmpi")
+            {
+                Fail(env, $"old spelling '{name}' (#669): the v2 notation writes sr = <relation> (for example sr = d0w >= 5)");
             }
 
             Need(args, 2, name, env);
@@ -4743,6 +4762,11 @@ public static class Lowerer
             if (size < 0)
             {
                 Fail(env, $"{stem} needs a size suffix (_b, _w, _l)");
+            }
+
+            if (stem == "tst")
+            {
+                Fail(env, $"old spelling '{name}' (#669): the v2 notation writes sr = test(operand)");
             }
 
             Need(args, 1, name, env);

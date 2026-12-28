@@ -156,7 +156,7 @@ internal static class EmutosReversibleChecks
         Console.WriteLine("2. the decompiled project — plain and symbol-named, both verified byte-identical");
 
         string plainPath = Path.Combine(directory, "plain.json");
-        string plainOut = RunCli($"decompile {imagePath} --base 0x00e00000 --notation old --out {plainPath}", out int plainExit);
+        string plainOut = RunCli($"decompile {imagePath} --base 0x00e00000 --out {plainPath}", out int plainExit);
         using (JsonDocument document = JsonDocument.Parse(plainOut))
         {
             Check(plainExit == 0 && document.RootElement.GetProperty("ok").GetBoolean(),
@@ -179,11 +179,11 @@ internal static class EmutosReversibleChecks
         }
 
         string symbolPath = Path.Combine(directory, "symbol.json");
-        string first = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {symbolPath}", out int symbolExit);
+        string first = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {symbolPath}", out int symbolExit);
         byte[] firstBytes = File.ReadAllBytes(symbolPath);
 
         string secondPath = Path.Combine(directory, "symbol-again.json");
-        string second = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --out {secondPath}", out int secondExit);
+        string second = RunCli($"decompile {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --out {secondPath}", out int secondExit);
         byte[] secondBytes = File.ReadAllBytes(secondPath);
         Check(symbolExit == 0 && secondExit == 0 && firstBytes.AsSpan().SequenceEqual(secondBytes),
             "the symbol-named decompile is byte-identical across two runs",
@@ -210,22 +210,22 @@ internal static class EmutosReversibleChecks
                                manifest.GetProperty("entry").GetUInt32() == 0x00E00000 &&
                                manifest.GetProperty("imageLength").GetInt32() == 262144 &&
                                manifest.GetProperty("original").GetProperty("image").GetString()!.Length == 262144 * 2 &&
-                               instructions == 54528 &&
-                               tier1 == 25690 && tier2 == 28353 && tier3 == 485 &&
+                               instructions == 54519 &&
+                               tier1 == 25794 && tier2 == 28240 && tier3 == 485 &&
                                tier1 + tier2 + tier3 == instructions &&
-                               statements == 54178 &&
-                               functions == 1287 &&
+                               statements == 54169 &&
+                               functions == 1282 &&
                                symbolResolved(census) &&
                                symbolsInImage == 1199 &&
                                codeBytes + dataBytes == 262144 &&
-                               unknownBytes == 82934;
+                               unknownBytes == 82966;
             Check(censusShape,
                 "the census prints statements, tiers, functions, data bytes, symbols resolved and unknown bytes",
                 $"instructions {instructions} (tier1 {tier1}, tier2 {tier2}, tier3 {tier3}), statements {statements}, functions {functions}, dataBytes {dataBytes}, codeBytes {codeBytes}, symbolsResolved {symbolsResolved}/{symbolsInImage}, unknownBytes {unknownBytes}");
 
             string statementsText = root.GetProperty("statements").GetString() ?? string.Empty;
-            bool named = statementsText.Contains("void _main(void) @ 0x00E00030", StringComparison.Ordinal) &&
-                         statementsText.Contains("void _biostrap(void) @ 0x00E00BB2", StringComparison.Ordinal) &&
+            bool named = statementsText.Contains("void _main() uses(_main_cont) @ 0x00E00030", StringComparison.Ordinal) &&
+                         statementsText.Contains("void _biostrap() uses(bios_ent, bios_vecs) @ 0x00E00BB2", StringComparison.Ordinal) &&
                          !statementsText.Contains("void _v_bas_ad", StringComparison.Ordinal) &&
                          !root.GetProperty("declarations").GetString()!.Contains("_v_bas_ad @", StringComparison.Ordinal);
             Check(named,
@@ -260,7 +260,7 @@ internal static class EmutosReversibleChecks
         Console.WriteLine("3. the init directory — the project's shape and its verify command");
 
         string projectDir = Path.Combine(directory, "emutos-project");
-        string init = RunCli($"init {projectDir} --rom {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --notation old --skill-source .hermes/skills/the-st-disk-analysis", out int initExit);
+        string init = RunCli($"init {projectDir} --rom {imagePath} --base 0x00e00000 --symbols {symPath} --src {srcPath} --skill-source .hermes/skills/the-st-disk-analysis", out int initExit);
         using (JsonDocument document = JsonDocument.Parse(init))
         {
             JsonElement root = document.RootElement;

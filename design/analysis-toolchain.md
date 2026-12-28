@@ -583,20 +583,22 @@ and the value sets (`MachinePsgRegister`, `MachineMfpSource`, `MachineMfpRegiste
 `MachineTrapNumber`) — 14 enums, 272 enumerators, declared whether or not any program uses them.
 
 **Placement** (the one extension): a top-level declaration may carry `@ expression` —
-`extern struct Player player @ 0x00123456;`, `void ReadByte @ 0x00012345;` — which the compiler binds
+`struct Player player @ 0x00123456;`, `void ReadByte @ 0x00012345;` — which the compiler binds
 to that address. Offsets, sizes and addresses are the truth the round trip checks. The **v2
 declaration and function syntax** ruled in #551 — typed literals, enums, memory/register/stack
 placement, frame and push, comparisons/conditions/branches over `sr`, named labels, parameters,
 locals, structs, arrays, the blob split and the comment rule — is **§5.5**; #552 implements it
-and #554/#555 migrated both shipped projects (EmuTOS, then the four Rick Dangerous projects), and
-today's spellings stay accepted until the contraction.
+and #554/#555 migrated both shipped projects (EmuTOS, then the four Rick Dangerous projects); the
+contraction landed in #669: the old spellings are refused with named errors and `--notation old`
+is retired.
 
 **The three tiers of statement lowering.** Every tier compiles to one instruction or one fixed pattern:
 
 1. **Operators** — the data instructions C can name unambiguously because the operand types pin the
-   size: `d0l = d1l;` → `move.l d1,d0`; `d0w = 5;` → `moveq` (the compiler's one rule for a constant
-   that fits s8) or `move.w #5,d0` when it does not; `d0w += d1w;` → `add.w d1,d0`; `a0 += d1l;` →
-   `adda.l`; `*(u16*)(a0 + 4) = d0w;` → `move.w d0,4(a0)`; `*(u16*)(a0++)` → `(a0)+`; `*(u16*)(--a0)`
+   size: `d0 = d1l;` → `move.l d1,d0`; `d0 = 5;` → `moveq` (the compiler's one rule for a constant
+   that fits s8 on a bare register) or `move.l #5,d0` when it does not; `d0 = 5w;` → `move.w #5,d0`;
+   `d0 += d1w;` → `add.w d1,d0`; `a0 += d1l;` → `adda.l`;
+   `*(u16*)(a0 + 4) = d0;` → `move.w d0,4(a0)`; `*(u16*)(a0++)` → `(a0)+`; `*(u16*)(--a0)`
    → `-(a0)`; `*(u16*)(a0 + d1l)` → `d8(a0,d1.l)`; `d0w &= 0x0F;` → `andi.w`; `d0l <<= 3;` → `lsl.l`; …
    The lowering table is written in S4 from the decoder's own families, one row per family, and is
    **total by construction with the next tier**. The per-family summary is `LoweringTable`; the
@@ -605,9 +607,11 @@ today's spellings stay accepted until the contraction.
    is generated from the tree by `scripts/derive-reverse-c-notation.sh` and is graded by
    `check-lowering-table` (#550). That file is the authority for what a statement means as bytes.
 2. **Mnemonic intrinsics** — one declared call per instruction that has no unambiguous operator form,
-   typed in its operands and parameterised by size — `cmp_w(a, b)`, `tst_w(a)`, `addi_w(4, d0w)`,
-   `bne_s(L_1234)`, `bne_w(L_1234)`, `bra_s(L)`, `bsr_w(L)`, `jmp(addr)`, `lea(0x1234, a0)`,
-   `movem_l_to(mask, ea)`, `seq(d0b)`, `tas(ea)`, `trap(1)`, … . The family list is the
+   typed in its operands and parameterised by size — `sr = a == b;`, `sr = test(a);`,
+   `if (sr.ne) goto L_1234;`, `goto L_1234;`, `d0b = sr.eq;`, `addi_w(4, d0w)`, `bsr_s(L_1234)`,
+   `bsr_w(L_1234)`, `jmp(addr)`, `lea(0x1234, a0)`, `movem_l_to(mask, ea)`, `tas(ea)`, `trap(1)`, … .
+   The old mnemonic spellings the v2 forms unwrap (`cmp_w`, `tst_w`, `bne_s`, `bra_s`, `dbcc`, `seq`,
+   `cmpi_*`, `cmpa_*`, `link`, `unlk`) are refused with named errors (#669). The family list is the
    decoder's: because the decoder is graded over all 65 536 first words (`tests/680x0/decode-golden.txt`),
    the intrinsic table derived from it is total — every instruction of the machine has a spelling.
 3. **Sugars** — structured shapes over the instruction tiers, each with one fixed lowering.
@@ -713,10 +717,11 @@ ours because the bar is ours. And the decompiled project's `verify` is one comma
 `proposed` The owner's rulings of 2026-12-26 (#550 §7, #551) ask for a declaration and function
 syntax in which every name has a declared type, storage location and — where relevant — initial
 value, and the compiler infers the instruction from the declarations. This subsection is that
-syntax. It is **additive**: every form below lowers to the same instructions as today's notation,
-and today's spellings stay accepted until the contraction (expand, then contract); #554 and #555
-converted both shipped projects — EmuTOS (`project.json` 3 907 561 B) and the four Rick Dangerous
-projects — on the default v2 emitter, their `compile --verify` equal. The instruction equivalence table is `design/reverse-c-notation.md` (1 839 rows —
+syntax. It is **additive** in its own window and the **contraction landed in #669**: every form
+below lowers to the same instructions, #554 and #555 converted both shipped projects — EmuTOS
+(`project.json` 3 907 561 B) and the four Rick Dangerous projects — on the default v2 emitter,
+their `compile --verify` equal, and the old spellings are now refused with named errors while
+`--notation old` is retired. The instruction equivalence table is `design/reverse-c-notation.md` (1 839 rows —
 726 operator, 1 113 intrinsic; 77 decodable families; 15 addressing modes = `OperandKind`): the rows
 named below are that table's rows, and **no row's instruction or bytes move** — what changes is the
 spelling of an assignment and the declarations around it. #552 implements the compiler side, #553
@@ -773,14 +778,15 @@ decimal literal, or as a view (owner's ruling, 2026-12-28, #597).
    none; a bare register (`d0`, `a0`) carries none by itself.
 2. **The width both sides carry is the operation's size.** If both sides carry widths they must be
    equal; a mismatch is a compile error at the statement naming both (`width mismatch: 'player_x'
-   is 2 bytes (u16), 'd0' is written long (d0l); write 'd0w = player_x' or cast the lvalue`).
+   is 2 bytes (u16), 'd0' is written long (d0l); write the statement at the value's width or cast
+   the lvalue`).
 3. **If exactly one side carries a width, that width is the operation's size**: `d0 = drive;` with
-   `u16 drive` is a word move; `*(u16*)a0 = 5;` is the lvalue's word; `d0 = 5w` is the literal's
-   word.
+   `u16 drive` is a word move; `u16 frame @ d4; frame = 5;` is the declaration's word move;
+   `d0 = 5w` is the literal's word.
 4. **If neither side carries a width, an untyped constant on a bare data register is long**: fits a
    signed byte (-128..127) → `moveq` (today's rule: `d1 = 1;` → `moveq #1,d1`); otherwise `move.l
    #c,d0`. Two bare registers and no width (`d0 = d1;`) is a compile error — one side must carry
-   the width (`d0w = d1w`, a declared variable, or the intrinsic `move_w(d1w, d0w)`).
+   the width (`d0 = d1w`, a declared variable, or the intrinsic `move_w(d1w, d0w)`).
 5. **A typed literal is always the sized immediate move**: `d0 = 5w;` → `move.w #$0005,d0` (`Move |
    w | #imm, Dn`), `d0 = 5b;` → `move.b #$05,d0`, `d0 = 5l;` → `move.l #$00000005,d0` (`Move | l |
    #imm, Dn`). `moveq` is the untyped small constant (rule 4) or the intrinsic `moveq(5, d0)`. A
@@ -828,12 +834,13 @@ memory-to-memory `move.l` stays `move_l(player_anim_idle[0], entities[1].frame);
 `sr = a <op> b;` and `sr = test(a);` of §5.5.5 — one statement per instruction, the same rows
 and bytes.
 
-The op-assignment constants keep today's value rules (§3 of the notation doc): 1..8 is `addq`/`subq`
+The op-assignment constants keep the value rules (§3 of the notation doc): 1..8 is `addq`/`subq`
 (1 is `++`/`--`), anything else `addi`/`subi`; `cmpi`/`cmp` are the comparison statements of §5.5.5
-(`sr = index > 3;` → `cmpi.w #$0003,index`), with the intrinsics `cmpi_w(c, ea)` /
-`cmp_w(src, dst)` still accepted; a shift count and a bit number stay plain numbers or
-a register. Today's spellings remain accepted as written (`d0w = 0x80`, `d0w = 5` → `moveq`), so
-nothing in the shipped projects changes.
+(`sr = index > 3;` → `cmpi.w #$0003,index`). The old comparator intrinsics `cmpi_w(c, ea)` /
+`cmp_w(src, dst)` are refused by the contraction (#669); the canonical `cmp_*` calls remain only
+for the table's #imm and address-register rows (and `cmpa_w(aN, aM)` for its word row). The old
+spellings the expansion window accepted (`d0w = 0x80`, `d0w = 5`, `d0w = a`, `d0b += d1b`) are
+refused with named errors (#669); every shipped project was already v2, so nothing in them moved.
 
 
 #### 5.5.2 Enums
@@ -1743,7 +1750,7 @@ struct from the image (the magic word and the two `0x7300 rts` / `0x7301 rts` st
 declaration and `bios/natfeat.h`, and its pins move with the census; `CheckEmutosReversible`'s
 artifact pins and `CheckMachineVocabulary`'s piece row move with it; the artifact is 3 973 004 B
 (sha256 `623711c6…`) with its gzip 836 701 B (sha256 `48c9918d…`); `compile --verify` stays
-`equal: true`; the legacy `--notation old` census is unmoved.
+`equal: true` (the legacy `--notation old` emitter and its census are retired by #669).
 
 **The machine's hardware names as the notation's own vocabulary (#602).** The machine block
 (`MachineObjects.Header()`, `declarations.c` and `init`'s `decl/machine.h`) opens with the
@@ -1767,7 +1774,7 @@ the shipped project's use of it. The EmuTOS ROM's four data symbols the linker s
 three font headers and the version string) no longer seed code in the v2 emitter
 (`EmutosRomData.Matches` keys on the image's base, length and those bytes): 54 528 → 54 521
 instructions, 54 178 → 54 171 statements, 1 287 → 1 283 functions, data 84 198 → 84 226 bytes;
-the legacy `--notation old` emitter keeps its frozen census.
+the legacy `--notation old` emitter that kept its frozen census is retired by #669.
 
 **Emission.** The decompiler keeps emitting one declaration per piece (a view with `@ addr` and an
 explicit count or structured type where the store/analysis knows one; a residue for the rest; an
@@ -1874,31 +1881,32 @@ the intrinsic for the same reason.)
 
 #### 5.5.13 Compatibility and the order
 
-- **Expand, then contract.** Every v2 form is additive; today's notation stays accepted:
-  `void name(void) @ addr`, the `d0w`/`d0b`/`d0l`/`a0`… aliases, `*(u16*)…` casts, `u8 name[n] @
-  addr = { … };`, `struct`, `const`/`#define`, `extern` (a name bound to an address whose bytes
-  another piece owns — kept parseable; v2 migration replaces an overlay with a piece that owns the
-  extent), and the instruction intrinsics the v2 spellings unwrap (`link(a6, -4)`,
-  `*(u32*)(--sp) = a2;`, `cmpi_w(c, ea)`, `bge_s(L_…)`, `dbf(d0w, L_…)`, `tst_b(ea)`).
-  During the expansion window old and v2 spellings coexist: each v2 spelling lowers to its
-  row and each old spelling keeps its current lowering (`d0w = 5` is `moveq`; `d0 = 5w` is `move.w
-  #5,d0`; `d0w = 0x80` and `d0 = 0x80w` are both `move.w #$0080,d0`).
-  `design/reverse-c-notation.md`'s "one spelling, one lowering" is the post-contraction invariant:
-  the v2 spelling is the canonical one #553 emits, the old one is accepted until the contraction.
-  Both shipped projects are v2 now — EmuTOS since #554, the four Rick Dangerous projects since
-  #555 — and nothing an existing project compiles moved a byte across the window: every
-  `compile --verify` stayed `equal: true` (EmuTOS's 262 144-byte image `3bfdc561…`, the Rick
-  Dangerous body's 226 120-byte image `e4afba32…`, its `unpacked`, `rickdat` and `rickprg`
-  beside it). The bar is `check-reversec` 137, `check-emutos-reversible` 18 and the four Rick
-  Dangerous projects' `./verify` equal.
-- **Order**: #552 compiler v2 (the syntax above, old spellings side by side) → #553 the emitter,
-  rename/excerpt pass on v2 → #554 EmuTOS migrated first → #555 the Rick Dangerous projects → #556
-  the shared structures and tables (Entity, SubScreen, Exit, LevelDef, anim lists, spawn records).
+- **Expand, then contract — contracted (#669).** The expansion window is closed. The compiler accepts
+  the equivalence table's canonical v2 spelling and its intrinsic fallback; the legacy emitter's
+  alternatives are refused with a named error at their line (`old spelling … (#669)`) and
+  `--notation old`, `Notation.Old` and `BuildProjectOld` are deleted. Refused: the `(void)` function
+  head; `extern` overlays; a width-suffixed data-register alias as the destination of `=` or of a
+  width-carrying `+= -= &= |= ^=` (`d0w = a`, `d0b += d1b`, `d0l = 1`); a raw cast lvalue with an
+  untyped literal or an alias source (`*(u16*)a0 = 5`, `*(u16*)a0 = d0w`); address-register moves
+  and adds from an address register (`a0 = a1`, `a0 += a1`, `a1 -= a0`) and the word-form
+  alias/cast operator (`a0 = d0w`, `a0 += d0w`); and the instruction intrinsics the v2 statements
+  unwrap: `link`/`unlk`, `cmpi_*`, `tst_*`, `cmp_*` against a register or memory, `cmpa_l` and
+  `cmpa_w` except `cmpa_w(aN, aM)`, `bra_*`, the condition branches `b<cc>_s/_w` (`bsr_*` stays),
+  the `db<cc>` and `s<cc>` calls. Kept because they are v2 syntax, not old spellings: the register
+  aliases and cast derefs the table uses, `struct`, `const`/`#define`, spelled initialisers
+  (`u8 name[n] @ addr = { … };` — the #597 witness), the table's intrinsic fallbacks (`move_w`,
+  `add_b`, `ori_w`, `movea_w`, `adda_w`, `bsr_*`, …) and the sugar calls.
+- **Both shipped projects are v2** — EmuTOS since #554, the four Rick Dangerous projects since #555
+  — and nothing an existing project compiles moved a byte across the window: every `compile --verify`
+  stayed `equal: true` (EmuTOS's 262 144-byte image `3bfdc561…`, the Rick Dangerous body's 226 120-byte
+  image `e4afba32…`, its `unpacked`, `rickdat` and `rickprg` beside it). After #669 the bar is
+  `check-reversec` (section 15's old-spelling refusals and the CLI refusal of `--notation old`),
+  `check-emutos-reversible` 18 on the v2 projects, and the four Rick Dangerous projects' `./verify`
+  equal.
+- **Order**: #552 compiler v2 → #553 the emitter, rename/excerpt pass → #554 EmuTOS migrated first →
+  #555 the Rick Dangerous projects → #556 the shared structures and tables → #669 the contraction.
   The generated table in `design/reverse-c-notation.md` is the authority for spellings: where a new
   spelling and a row disagree, the row wins and the generator is fixed in the same commit.
-- **Not in this ticket**: no parser, lowerer, compiler or decompiler edit; a docs-only landing
-  proved by the sources' content hash, `src/TheST.Machine` untouched. #551 closes on this ruled
-  text; #552 is the compiler.
 
 
 #### 5.5.14 The owner's rulings (2026-12-26)
@@ -1925,10 +1933,9 @@ over `sr`, and named labels (§5.5.5); enums (§5.5.2); typed pointer fields in 
 `enter_frame` / `leave_frame` / `push` / `pop` for `link`, `unlk` and `-(sp)` (§5.5.4);
 `[until S]` (§5.5.9).
 
-**Landed (#553).** `Decompiler.Decompile`/`DecompileRom` emit the v2 notation by default (`--notation
-v2`); `Notation.Old` (`--notation old`) keeps the legacy emitter for the acceptance window — both
-shipped projects are v2 now (EmuTOS since #554, the four Rick Dangerous projects since #555), so no
-project in the tree uses it. The emitter writes declarations
+**Landed (#553).** `Decompiler.Decompile`/`DecompileRom` emit the v2 notation; the legacy
+`Notation.Old` emitter and `--notation old` were deleted by the #669 contraction. Both
+shipped projects are v2 (EmuTOS since #554, the four Rick Dangerous projects since #555). The emitter writes declarations
 partitioning TEXT+DATA exactly once (typed placements and views; spelled initialisers only where the
 manifest's fixup slots demand them), v2 statements verified through the compiler's own lowering, typed
 function heads (`out`/`inout`, `uses`, `TBD`), locals before first use and function-scoped labels.
@@ -2069,13 +2076,13 @@ stable for an agent to script (S3–S6):
 | `depack <file> [--out <prg>]` | the Medway Boys / Zippy packer decoder (#479): the packed GEMDOS PRG's bytes to the GEMDOS PRG it holds — `outlen`, the output `sha256`, `words` (32-bit stream words consumed), the decoded `header` (`magic`, `tlen`, `dlen`, `blen`, `slen`, `flags`, `absflag`); `--out` is the decoded PRG (the verb's own flag, like `extract`, so stdout keeps the one envelope); malformed streams are the named `ok:false` refusal, exit 1 |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
-| `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation v2\|old]` | the C project (statements + declarations + manifest) in the v2 notation by default (#553); `--notation old` keeps the legacy emitter (acceptance window; both shipped projects are v2 since #555); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
+| `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]` | the C project (statements + declarations + manifest) in the v2 notation (#553; the legacy emitter and `--notation old` were deleted by the #669 contraction); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
 | `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch (four segments for a PRG, one `image` segment for a ROM) |
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map. `assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>] [--tile-width N --tile-height N] --map <offset> --cols <n> --rows <n> [--cell 2] [--index-mask M] [--scale 1] [--palette <16 words>] [--png <path>] [--png-roundtrip] [--rows-out <path>]` is the tilemap renderer (#518): tiles read through `Tiles.Decode` in the layout's own rule (tile shape derived from `--tile-bytes` and the layout: 8 px wide for `plane-byte-rows`, 16 for `word-interleaved`/`contiguous-planes`), cells big-endian in `--cell` bytes with the tile index their low `--index-mask` bits, composed cols × rows at `--scale` into a `PlanarImage` written through `Png`/`PictureAsset` (`--png-roundtrip` re-reads the PNG's metadata and pixels) and `--rows-out` one text line a cell row (the masked tile indices in hex, `2 × --cell` digits) — the brief's `--rows <n>` and `--rows <path>` collide, so the text path is `--rows-out`; `assets gif <file> --width W --height H --frames <i,j,…> [--count N] [--offset N] [--delay 4] [--loop 0] [--transparent 0] [--scale 1] [--palette <16 words>|--palette-file <file>] [--write <path.gif>]` is the animated GIF writer (#568): the named frames of a longword-row sprite file written as one GIF89a (16-entry global colour table from the palette's own 8-bit colours — the STE 12-bit rotation expanded nibble × 17 — LZW with the 4-bit minimum code size, transparent index 0, disposal 2 restore-to-background, a NETSCAPE2.0 loop block, no timestamps or comments so two writes are byte-identical), read back through `Gif.Read` (canvas, colour table, every frame's indices, the per-frame delays, the loop count and its block count, the transparent index) with the round trip and determinism in the payload; `Gif.cs` holds the writer and the reader over `GifFrame`/`AnimatedGif` — no title constant, no game address |
 | `keys <rom> [--floppy <image>] [--frames N] [--type <text> --type-frame F --layouts <file> --layout <id>\|--image <name>] [--scancode MAKE:DOWN:UP]… [--stick PORT:LEVELS:DOWN:UP]… [--expect ADDR:MASK:VALUE]… [--stop-when ADDR:MASK:VALUE]… [--stop-when-pc LO:HI]… [--peek FRAME:ADDR:LEN]… [--peek-diff <file>]` | the input map with the raw IKBD instrument (#490, the S4 witness row): `--type` resolves characters through the image's own keyboard table; `--floppy` mounts the image in drive 0 before `Start` (the mount `ReplayProbe` makes: `DiskImageLoader.Open` → `Disk.Drive(0).Insert`); each `--scancode` (make byte ≤ `$7F`) closes and opens one matrix cell (`Controllers.Press`/`Release`) and each `--stick` (port 0–1, levels bits 0–3 up/down/left/right and bit 7 trigger) offers a port's record then releases it to all-false (`Controllers.Stick`), repeatable in argument order on the machine's `Ticks.Frame` clock (byte fields hex, frames decimal inside `[0, frames)`, down < up); the payload is the `keys` envelope unchanged and `injected[]` adds `{kind:"scancode",make,downFrame,upFrame}` / `{kind:"stick",port,levels,downFrame,upFrame}` rows after the `--type` rows; the run's conditions (#519): `--expect ADDR:MASK:VALUE` (repeatable — a word test the run must reach), `--stop-when ADDR:MASK:VALUE` (repeatable — ends the run without failing), `--stop-when-pc LO:HI` (repeatable), `--peek FRAME:ADDR:LEN` (repeatable, the `probe --peek` form, frames `[1, frames]`) and `--peek-diff <file>` (a text file beside the JSON). A word test is 16 bits, `(word & MASK) == (VALUE & MASK)`, read at an even ADDR through the RAM window `$000000–$0FFFFF`; `LO <= HI`; every refusal names its field (the grammar, the RAM window, the width, an odd address, a `LEN` of 0, a frame outside `[1, frames]`, `--peek-diff` with no `--peek`). Frames run `1..--frames` (frame `f` = instant `f x Ticks.Frame`), the schedule's frame-0 events posted before the first boundary: at each boundary the events due there are posted first, then the peeks read and the conditions evaluated; the run stops at the first boundary any condition holds (the first in option order named). `--stop-when-pc LO:HI` holds on `machine.Cpu.PC` — the 68000's address adder at that boundary, not an executing address (`design/machine-debugging.md` §4.1, #531): the next fetch address (opcode + 4) at an instruction boundary, the stream's read position inside an instruction and a leftover inside an exception entry, so a range test can hold mid-entry and can miss a handler that ran between two boundaries (the #519 `--stop-when-pc` witness rows use the spin guest: no interrupts, at a boundary). The envelope adds `peeks[]` (`{frame, address, bytes}`, option order then frame order) and `stop {reached, frame, kind, condition}` always present (`kind` `expect`|`stop-when`|`stop-when-pc`; `null`s when the run reached `--frames`; spelled as the payload's own `Hex()` — `expect 0003C33E:FFFF:000A`, `stop-when-pc 0003F968:0003F990`); `reached` stays the reached instant (`Engine.Run` leaves it at its last event inside the frame); `ok:false` and exit 1 iff an `--expect` was given and no `--expect` held (a `--stop-when`/`--stop-when-pc` that holds is success; an expect cut short is a failure). `--peek-diff` writes `<frame> <addr:x6> -- -> <value>` for each watched word's first reading, then `<frame> <addr:x6> <old> -> <new>` per change, in frame order, ending with a newline |
 | `session [--store <dir>] [--lint] [--merge <file>] [--derive <file>]...` | the session store for an image: show, lint (evidence; including `location`/`scope`/`offset` rows, #553), merge, `--derive <file>` (record an image derived from this one: its `{id, sha256, bytes}` in the document's `derived` rows, #606); `session --store <dir> --lint` without an image lints the whole store (exit 1 while flagged) |
-| `init <dir>` | the decompiled project's shape (§7.3): `--prg <file> [--base <addr>]` or `--rom <file> --base <addr> [--symbols <sym>] [--src <src>] [--notation v2\|old]` |
+| `init <dir>` | the decompiled project's shape (§7.3): `--prg <file> [--base <addr>]` or `--rom <file> --base <addr> [--symbols <sym>] [--src <src>]` |
 | `library [calls\|registers\|vectors] [--family <F>]` | the Atari ST standard library catalogue (#442): the TOS trap rows with signature, argument locations, result, clobbers and provenance plus the four family conventions; the chip register rows with direction, value fields, source link, reset and provenance, beside the 16 PSG registers and 16 MFP sources; the vector and sysvar rows with source, enable, ack, handler and the handler convention |
 | `probe --rom <file> [--floppy <file>] [--insert-at FRAME[:PATH]] --frames N --dir DIR [--frames-csv] [--ram-at F,…] [--ram-hit H,…] [--peek F:ADDR:LEN]… [--call-lo HEX --call-hi HEX --call-max N --call-from F --ring N] [--trace F0:F1] [--no-digest] [--picture-at F,…] [--fdc-log] [--read-watch LO:HI --write-watch LO:HI --watch-from F --watch-to F]` | the deterministic replay probe (#472, `design/machine-debugging.md` §4): `ReplayProbe` drives a `TheST.Machine.Machine` frame by frame (`Engine.Run(frame * Ticks.Frame)`), writes `trace.txt`, `calls.txt`, `frames.csv`, `ram-F.bin` / `ram-hit-H.bin`, `picture-F.ppm`, `peek.txt`, `fdc.txt` and (Debug only) `cycles.txt` under `--dir`; the cycle watch is a Release refusal named in the payload; `--out` stays the CLI payload file |
 | `sound-record --rom <file> [--floppy <file>] [--frames N] [--from-frame F] [--rate Hz] --wav <file> [--log <file>] [--peek FRAME:ADDR:LEN]…` | the machine's sound out (#516): boots as `probe` boots, steps frames with `MachineDebugger.RunTo(frame × Ticks.Frame)`, pushes each new committed block (`Sound.BlockCompletions`; `Sound.BlockCount` entries — 5 008 colour / 3 507 SM124) through `BlockResampler` at `--rate` (default 44 100) and writes a PCM 16-bit **stereo** WAV (the block's own two interleaved channels; nothing summed or decimated) to `--wav`; `--from-frame` opens the recording at that frame (earlier frames still run); `--log` writes one JSON object a recorded frame (`{frame, blocks, samples, peeks}`, `blocks` = `Sound.BlockCount`, `peeks` = `{address, bytes}` hex); `--out` stays the CLI payload file and the stdout envelope is `{ok, verb, outBytes}` |
@@ -2198,7 +2205,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
 | `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
-| `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address; the v2 emitter (statements, heads, views, structs, enums, `[until S]`) round-trips; the rename and retype passes cover every declaration kind, refuse unknown/ambiguous names by name, and keep the project directory `compile --verify` `equal: true` with store rows lint-clean; section 11 (#604) grades the frameless sp rule, section 13 (#625) the TOS sysvar address spelling, section 14 (#595) the register-alias local rule — 181 `  ok  ` | S4, #553, #595, #604, #625 |
+| `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address; the v2 emitter (statements, heads, views, structs, enums, `[until S]`) round-trips; the rename and retype passes cover every declaration kind, refuse unknown/ambiguous names by name, and keep the project directory `compile --verify` `equal: true` with store rows lint-clean; section 11 (#604) grades the frameless sp rule, section 13 (#625) the TOS sysvar address spelling, section 14 (#595) the register-alias local rule, section 15 (#669) the contraction's old-spelling refusals and the CLI refusal of `--notation old` — 185 `  ok  ` | S4, #553, #595, #604, #625, #669 |
 | catalogue sugars (§8, §11 of `check-reversec`) | the 856-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines; section 11: the four EmuTOS-sourced GEMDOS rows (Cconos 0x10, Cprnos 0x11, Cauxos 0x13, Super 0x20) and the packed-Pea BIOS/XBIOS calls (`_selpack`/`_pack`, both shapes, prefix-pushed form, five stack adjusts) compile to hand-written words, decompile to one statement each and round-trip equal; GEMDOS 0x16 / XBIOS 11 / XBIOS 255 stay unrowed named refusals — 102 `ok` | S8, #461 |
 | `check-lowering-table` | the instruction equivalence table (#550, `design/reverse-c-notation.md`): 1 839 rows over 77 decodable families (726 operator, 1 113 intrinsic; the v2 templates add the typed literals, bare registers and `sr` conditions of #553), derived from the 65 536 first words × 12 extension probes through reader → `RenderStatement` → `Lowerer` → `InstructionEncoder`; the 15 modes are `OperandKind`; every row's spelling lowers to its witness and its fallback lowers too; the census agrees with `LoweringTable`; the zero-extension sweep lands on a row; the document's generated block parses back and is byte-identical to the generator's — 17 `  ok  ` | #550 |
 | `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player; the tilemap renderer (`#518`: a literal two-tile tileset and a 3 × 2 cell grid — composed pixel sha256, the PNG read back pixel for pixel and `--png-roundtrip`, the rows text, byte-identical second run, `--scale 2`, `--index-mask 1`, the refusals); `Channels.PsgRegisters` equals the bus-wire capture's writes in register and value, and `check-sound` compares the anchors with the decoded bus-wire cycles record for record, instant for instant (#451); the STE DMA capture (#450): a literal 68000 program's 15 programmed-state writes, three completed `FrameBlock`s equal to `FrameSnapshotProjection.Of`, the literal buffer's `SREQ`/`SLOAD` words and the Microwire/LMC commands, the reset 60 Hz field's block cut at 534 416 ticks; the animated GIF writer (#568): three literal indexed frames written to a GIF89a and read back through the tree's own reader — canvas, the 16-entry colour table equal to the palette's own 8-bit colours, every frame's indices, per-frame delay 4 cs, one NETSCAPE2.0 loop block with loop 0, transparent index 0 on every frame — the byte-identical second write, the 2× nearest-neighbour scale, the negative proof (a corrupted signature refused, a colour-table byte unequal, an LZW byte a different picture), the CLI verb's play order, `--palette-file`, `--write` and its refusal of a frame the file does not carry — 120 `  ok  ` | S5, #450, #451, #518, #568 |
@@ -2219,7 +2226,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-reversec` section 11 | a frameless function's sp-relative parameters (#604): the sp delta rule (push −4, pop +4, addq.l #2,sp +2, lea −4(sp),sp −4, movem d0-d7/a0-a6 −60, jsr/rts 0, unlk unknown), the compiler rebasing a slot at entry offset k to k − delta (hand words 2F03 302F 0008 3F40 000C 261F 4E75), the refusals (sp + 2 return-address overlap, a use after unlk), the emitter naming `inout u16 arg_04 @ sp + 4` and the `u32 arg_06 @ sp + 6;` local from a literal ROM, and the raw fallback after an unknown sp change — 5 `ok` | #604 |
 | `check-reversec` section 13 | the TOS low-memory sysvars (#625) and the Line-A block (#636): the generated table carries tosvars.ld's 83 addresses minus the ambiguous 0x400 (82 rows: RESVALID, RESVECTOR, PROC_LIVES), the rewrite spells a cast / `abs_l(...)` / `pea(...)` / `lea(...)` address by name, a value-position number equal to a sysvar address (a movem mask, a comparison constant) and the ambiguous 0x0400 are left alone, `ApplyConstants` + the lowering reproduce the original words (`2038 042A`, `2839 0000 04C6`, `4878 0380`), and the wrong width is refused by the word comparison; #636: `EmutosSourceNames.LineAVars` carries bios/lineavars.S's 112 single-label addresses (V_REZ_HZ 0x20BA, SEEDABORT 0x213C) and refuses the ambiguous 0x20C6/0x20CA, the rewrite spells `abs_l(0x20BA)` as `abs_l(V_REZ_HZ)` and the Line-A half of the both-table statement (`V_BAS_AD` untouched, `abs_l(0x20A4)` → `abs_l(V_CUR_AD)`), and `d4 = *(u16*)abs_l(V_REZ_HZ)` lowers to `3839 0000 20BA` — 6 `ok` | #625, #636 |
 | `check-reversec` section 14 | register-alias locals (#595): a word-only pair gets `u16 reg_d0 @ d0; u16 reg_d1 @ d1;` and spells the names; a mixed register (word + `moveq` long) gets no declaration and stays raw; a `moveq`-only register is `u32 reg_d2 @ d2;`; an index mention (`lea 0(a1,d0.w),a1`) is named when the lowering is the same words; a save/restore-only register is `u32` with `push(reg_d2)`/`pop(reg_d2)`; a refused named lowering (the dynamic bit register of `btst`) leaves the register raw; the EmuTOS worked example `meminit_cont` names its long-only `d1` (`u32 reg_d1 @ d1; a0 += reg_d1;`) and keeps its `moveq`+word `d0` raw — 7 `ok` | #595 |
-| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named legacy decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 040 055 B v2 project, 846 653 B gzip, GPL-2 notice, 54 169 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 42 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602, #623, #624 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named v2 decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), their census (54 519 instructions, 54 169 statements, 1 282 functions, 84 230 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 040 055 B v2 project, 846 653 B gzip, GPL-2 notice, 54 169 statements) regenerated byte-identically through the default v2 emitter and embedded in the Emulator — 36 s inside a stated 120 s budget (row in `validate.sh`) | S9, #602, #623, #624, #669 |
 | `check-machine-vocabulary` | the S7 catalogue is the vocabulary: 89 `HardwareRegisters` rows + 16 palette + 16 halftone words as `MachineRegister` at their 68000 addresses, 52 vector slots as `MachineVector`, 16 PSG + 16 MFP sources + 24 MFP registers, the documented value sets, 272 unique enumerators; `MachineObjects.Header()` carries the block; the shipped EmuTOS project carries the 14 machine enum types and the 7 EmuTOS domain enums (505 enumerators), names 189 hardware operands and 41 vector slots, declares `FontHead`/the typed tables, `bios_ent`/`bios_vecs`/`xbios_ent`/`xbios_vecs`, `struct KeyTbl _keytbl_uk` and its six tables, 1 577 source-named body stack slots (332 `arg_XX` left), `_aestrap` and the cookie/magic/TRAP #2 names; #618: 25 static C functions named (165 `sub_` + 2 `run_` left after #623), 1 757 parameter rows, 20 `MCH_`/`VDO_` references, 154 `out`/`inout` head parameters, `_disk_rw`'s three head parameters with the tail-call stores raw; #622: 143 continuations named `<owner>_cont`, 2 `run_` shared tails left, `_lookup_builtin`'s `argc`/`argv`; #623: 79 more `sub_` heads named (62 tree-unique static C functions, 3 through a matched caller, 14 `strcpy` inline copies), `_flopio`/`_strcpy`/`_conout` and their parameters, the source agreement for `flopio`/`iorec`/`strcpy`; #624: `_set_dma_addr`'s `in u32 addr @ sp + 4` head parameter with `addr_b1`..`addr_b3`, the `x`/`c` flag-named slots, no flag declarations in the header; the source agreement for `flopio`/`iorec`/`strcpy`; #625: the 82 TOS sysvars read back from `tosvars.ld` (0x400 ambiguous, collision-free), `enum TosSysvar` declared and 69 names spelled in 267 statements; #636: the 112 Line-A names read back from `bios/lineavars.S` and `etos256uk.sym` (117 labelled addresses / 122 labels, 5 ambiguous refused, 116 B symbols / 112 addresses agreeing, collision-free with the vocabulary and the sysvars), `enum LineAVar` declared and 104 names spelled in 642 statements (the 4 used ambiguous addresses raw); the generated table agrees with the source tree (the source files above); #622 item 5: the source-named data pieces (485 pieces = 53 named / 10 763 B + 432 `d_` views / 73 467 B; the font glyph tables, the chardev dispatch tables, the VDI blit tables, the OS header words, the NatFeat cookie record, EmuCON2's `cmdtable` and 22 `help_*` arrays); #654: `struct NatFeatCookie _natfeat_cookie @ 0x00E0A552` beside `struct Command`, the NatFeat function gone — 21 `ok` | #602, #614, #618, #622, #623, #624, #625, #636, #654 |
 | `check-emutos-step` | the project's address ↔ line bijection over 54 169 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
@@ -2309,7 +2316,8 @@ functions (the four data symbols EmuTOS's linker spells `T` — the three font h
 version string — are declared as views instead of decoded as bogus functions since #602, and the
 `T`-spelled NatFeat cookie record since #654), 1 019 of
 the 1 199 image symbols resolved to a function entry or data piece, and two decompiles are
-byte-identical; the legacy `--notation old` emitter keeps its own 54 528/54 178/1 287 census. The
+byte-identical; the legacy `--notation old` emitter and its 54 528/54 178/1 287 census are retired
+by #669. The
 declarations carry the machine vocabulary (14 enums, 272 enumerators: every hardware register,
 vector and documented value set from the S7 catalogue) and the ROM's `FontHead` structs, typed
 tables and version bytes, `bios_vecs`/`xbios_vecs` and the UK `KeyTbl` — and since #622 item 5 the
@@ -2327,7 +2335,7 @@ with every mention in the function spelled by the name; the 3 remaining single-w
 named lowering the compiler refuses (the dynamic bit register of `btst`/`bset`) stay raw. The tier
 split moved 25 592/28 442 → 25 794/28 240 while instructions, statements and functions are unmoved.
 `compile --verify` rebuilds the image byte-identically (one `image` segment; rebuilt sha256
-`3bfdc561…`) on the shipped project, the plain and symbol-named legacy projects, and the init
+`3bfdc561…`) on the shipped project, the plain and symbol-named v2 projects, and the init
 directory. The shipped artifact is `roms/emutos-1.4/etos256uk-reversec/` — `project.json` in the
 v2 notation since #554, 4 040 055 B (sha256 `847167cf…`), `project.json.gz` 846 653 B (sha256
 `4ee94d80…`) embedded in `TheST.Emulator`, `LICENSE.txt` (GPL-2, 17 987 B), `README.md`,

@@ -4,9 +4,9 @@ The C is a **notation**, not a compiled language: one statement lowers to exactl
 instruction (or to the one fixed pattern a sugar names), and the parser/lowerer is the oracle — a
 statement is accepted only when lowering it reproduces the exact words. The authority is
 `design/analysis-toolchain.md` §5.5 (the ruled syntax) and `design/reverse-c-notation.md` (the
-instruction equivalence table: every operator and intrinsic row). A legacy project (`decl/machine.h`,
-`sub_XXXXXXXX`, `d0l` spellings without a head) stays readable with `--notation old`; read it, never
-extend it. `project.json` says which notation a project is.
+instruction equivalence table: every operator and intrinsic row). Every shipped project is v2; the
+legacy emitter and `--notation old` were deleted by the #669 contraction, and the old spellings
+are refused with named compile errors. `project.json` says which notation a project is.
 
 ## The file shape
 

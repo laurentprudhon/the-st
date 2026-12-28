@@ -32,11 +32,11 @@ is the one instrument that counts the result and pins it (exit 1 on drift).
   it as its own ticket.
 - **When naming a `T`-spelled record is in scope, the seed change's footprint is the ticket's
   content.** One `Objects` entry of the struct's full length (its address joins `IsDataSymbol`;
-  `DecompileRom` skips it, V2 only; the object name equals the `.sym` name, so symbols resolved
+  `DecompileRom` skips it; the object name equals the `.sym` name, so symbols resolved
   stay put). Measured footprint of a 12-byte record the linker spelled `T` whose first word had
   decoded as a two-instruction function: instructions −2 (tier 1 −2, tier 2/3 unmoved), statements
   −2, functions −1, code −4 / data +4, `unknownBytes` +4; `cfg` on the ROM unmoved (the `cfg`
-  verb seeds every `T` row) and the legacy `--notation old` census frozen (`romData` is V2-only).
+  verb seeds every `T` row); the legacy `--notation old` census is retired (#669).
   The piece partition replaces the old sub-pieces with one struct: pieces fall by the number of
   pieces replaced minus one, the extent rises by the code bytes the struct absorbs, named bytes
   move by `struct − replaced` (486 / 54 named / 10 759 B → 485 / 53 / 10 763 B). Statements that

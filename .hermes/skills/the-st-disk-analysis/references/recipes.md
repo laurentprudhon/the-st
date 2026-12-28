@@ -54,8 +54,9 @@ analysis-cli compile --verify work/project       # a project directory
 - `--base` is the address of the PRG's first byte; the entry is `base + 28`. For a program loaded
   by GEMDOS the TEXT sits at the process's text base (`base page + $100`). A raw image needs
   `--rom <file> --base <addr>`; `--symbols <sym>` seeds code entry points (`T` lines).
-- `decompile` emits **v2 by default** (typed heads with `uses(...)`, placed declarations, sugars;
-  `--no-sugars` drops the sugars, `--notation old` is the legacy spelling) and answers `manifest`
+- `decompile` emits **v2** (typed heads with `uses(...)`, placed declarations, sugars;
+  `--no-sugars` drops the sugars; the legacy emitter and `--notation old` are retired, #669) and
+  answers `manifest`
   (original bytes, header, relocations), `declarations`, `statements`, `census`.
 
 ## 4. The session store

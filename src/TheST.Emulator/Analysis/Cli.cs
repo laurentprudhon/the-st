@@ -684,22 +684,14 @@ public static partial class Cli
     // decompile / compile (#429, the reversible C)
     // =========================================================================================
 
-    static ReverseC.Notation ParseNotation(string value) => value switch
-    {
-        "old" => ReverseC.Notation.Old,
-        "v2" => ReverseC.Notation.V2,
-        _ => throw new ArgumentException($"unknown notation '{value}': write old or v2")
-    };
-
     static JsonOut DecompileVerb(List<string> arguments)
     {
         RequirePositional(arguments, 1,
-            "decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation old|v2]");
+            "decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
         string path = arguments[0];
         uint loadBase = 0;
         uint? baseGiven = null;
         bool emitSugars = true;
-        ReverseC.Notation notation = ReverseC.Notation.V2;
         string? symbolsPath = null;
         string? sourcePath = null;
         for (int i = 1; i < arguments.Count; i++)
@@ -729,14 +721,10 @@ public static partial class Cli
             {
                 emitSugars = false;
             }
-            else if (arguments[i] == "--notation")
-            {
-                notation = ParseNotation(Next(arguments, ref i, "--notation"));
-            }
             else
             {
                 throw new ArgumentException(
-                    $"unknown option '{arguments[i]}'; decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars] [--notation old|v2]");
+                    $"unknown option '{arguments[i]}'; decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
             }
         }
 
@@ -750,7 +738,7 @@ public static partial class Cli
                 throw new ArgumentException("decompile --symbols names a ROM image; a PRG's names come from its relocations");
             }
 
-            decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars, notation);
+            decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars);
         }
         else
         {
@@ -760,7 +748,7 @@ public static partial class Cli
             }
 
             SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
-            decompiled = ReverseC.Decompiler.DecompileRom(bytes, loadBase, symbols, emitSugars, notation);
+            decompiled = ReverseC.Decompiler.DecompileRom(bytes, loadBase, symbols, emitSugars);
         }
 
         var json = new JsonOut();
