@@ -59,7 +59,9 @@ public static partial class Cli
             .Prop("pairs", report.Pairs)
             .Prop("mentions", report.Mentions)
             .Prop("unresolved", report.Unresolved)
-            .Prop("clean", report.Clean);
+            .Prop("clean", report.Clean)
+            .Prop("codeBlocks", report.CodeBlocks)
+            .Prop("codeFragments", report.CodeFragments);
 
         json.BeginArray("gaps");
         foreach (CitationGap gap in report.Gaps)
@@ -97,23 +99,73 @@ public static partial class Cli
         return json;
     }
 
+    const string ExcerptUsage = "excerpt <project> <function> [--book] [--lines <first>..<last>]";
+
     static JsonOut ExcerptVerb(List<string> arguments)
     {
-        RequirePositional(arguments, 2, "excerpt <project> <function>");
-        if (arguments.Count > 2)
+        var positional = new List<string>();
+        bool book = false;
+        int first = 0;
+        int last = 0;
+        string? range = null;
+        for (int index = 0; index < arguments.Count; index++)
         {
-            throw new ArgumentException("excerpt takes a project and one function name: excerpt <project> <function>");
+            string argument = arguments[index];
+            if (argument == "--book")
+            {
+                book = true;
+                continue;
+            }
+
+            if (argument == "--lines")
+            {
+                if (index + 1 >= arguments.Count)
+                {
+                    throw new ArgumentException($"--lines needs a range first..last; {ExcerptUsage}");
+                }
+
+                range = arguments[++index];
+                string[] bounds = range.Split("..");
+                if (bounds.Length != 2
+                    || !int.TryParse(bounds[0], NumberStyles.None, CultureInfo.InvariantCulture, out first)
+                    || !int.TryParse(bounds[1], NumberStyles.None, CultureInfo.InvariantCulture, out last)
+                    || first < 1
+                    || last < first)
+                {
+                    throw new ArgumentException($"--lines takes a 1-based range first..last with first <= last, not '{range}'; {ExcerptUsage}");
+                }
+
+                continue;
+            }
+
+            if (argument.StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"unknown option '{argument}'; {ExcerptUsage}");
+            }
+
+            positional.Add(argument);
         }
 
-        CitationExcerpt excerpt = GuideCitations.Excerpt(arguments[0], arguments[1]);
+        if (positional.Count != 2)
+        {
+            throw new ArgumentException(ExcerptUsage);
+        }
+
+        CitationExcerpt excerpt = GuideCitations.Excerpt(positional[0], positional[1], book, first, last);
 
         var json = new JsonOut();
         json.BeginObject();
         json.Prop("ok", true).Prop("verb", "excerpt")
             .Prop("name", excerpt.Name)
             .Prop("address", "0x" + excerpt.Address.ToString("X8", CultureInfo.InvariantCulture))
+            .Prop("book", book)
             .Prop("lines", excerpt.Lines)
             .Prop("fenced", excerpt.Fenced);
+        if (range is not null)
+        {
+            json.Prop("range", range);
+        }
+
         json.EndObject();
         return json;
     }
