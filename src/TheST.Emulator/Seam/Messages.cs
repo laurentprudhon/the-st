@@ -47,12 +47,13 @@ public enum SeamType
 /// <summary>
 /// One posted input event, as the page sends it (`design/input-path.md` §6 owns what it means).
 /// <para><b>One shape, five kinds</b> (<c>design/host-layer.md</c> §2.1): <c>key-down</c> and <c>key-up</c>
-/// carry the character the host produced, the block its key sits in and the modifiers held;
-/// <c>pointer</c> carries the motion in host pixels and the two button levels; <c>stick</c> carries the
-/// pad's four switches, its trigger as one mask, and **which socket it is in** (<c>port</c>, 0 or 1 —
-/// #311: the machine reads both); <c>blur</c> carries nothing. <c>at</c> is the page's
-/// own number and is kept for the log — the machine stamps every event with its own drained instant
-/// (ADR 0017 §4, <c>design/input-path.md</c> §7).</para>
+/// carry the character the host produced, the block its key sits in and the modifiers held — and the
+/// host key's own machine <c>position</c> (#685, optional: absent from a V1 recording, where the
+/// character's code point is the key's identity); <c>pointer</c> carries the motion in host pixels and
+/// the two button levels; <c>stick</c> carries the pad's four switches, its trigger as one mask, and
+/// **which socket it is in** (<c>port</c>, 0 or 1 — #311: the machine reads both); <c>blur</c> carries
+/// nothing. <c>at</c> is the page's own number and is kept for the log — the machine stamps every event
+/// with its own drained instant (ADR 0017 §4, <c>design/input-path.md</c> §7).</para>
 /// </summary>
 public readonly record struct SeamEvent(
     string Kind,
@@ -64,7 +65,8 @@ public readonly record struct SeamEvent(
     int Dx = 0,
     int Dy = 0,
     int Levels = 0,
-    int Port = 1);
+    int Port = 1,
+    int Position = -1);
 
 /// <summary>
 /// One drive sound to play, as the seam carries it (#233's follow-up): which socket, which of the six, and
@@ -197,6 +199,11 @@ public static class SeamCodec
                         if (posted.Character is { } character)
                         {
                             writer.WriteString("character", character);
+                        }
+
+                        if (posted.Position >= 0)
+                        {
+                            writer.WriteNumber("position", posted.Position);
                         }
 
                         writer.WriteNumber("block", posted.Block);
@@ -493,7 +500,13 @@ public static class SeamCodec
                     // carried before the page learned to send it, so an old recording replays unmoved.
                     Port: item.TryGetProperty("port", out JsonElement port) && port.ValueKind == JsonValueKind.Number
                         ? port.GetInt32()
-                        : 1));
+                        : 1,
+                    // #685: the host key's own machine position. Absent in a V1 recording, where the
+                    // character's code point is the only identity the wire carries (the Port default's
+                    // precedent: an old post replays as it did).
+                    Position: item.TryGetProperty("position", out JsonElement position) && position.ValueKind == JsonValueKind.Number
+                        ? position.GetInt32()
+                        : -1));
             }
         }
 
