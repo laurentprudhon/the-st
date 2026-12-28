@@ -71,6 +71,7 @@ internal static class StxChecks
         FuzzyPointers();
         DuplicateIds();
         IndexCrossing();
+        PlacedSizes();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "stx PASS" : $"stx FAIL — {_failures} assertion(s)");
@@ -778,6 +779,79 @@ internal static class StxChecks
         Check(linearPhase.Fdc.DataByteInstant(0) == linearExpected,
             "a linear read from a head between the ID and its data mark waits for the next ID pass",
             $"byte 0 at +{(linearPhase.Fdc.DataByteInstant(0) - linearAt) / Floppy.ByteTicks} bytes, expected +{TrackBytes + 734 - 690}");
+    }
+
+    // =========================================================================================
+    // #702 — a placed field keeps its descriptor's size code (the image's sync is not byte-aligned).
+    // =========================================================================================
+    static void PlacedSizes()
+    {
+        Console.WriteLine("#702 — a placed field keeps its descriptor's size code");
+
+        // The Lemmings shape: a track image whose sync runs are not byte-aligned (all $4E here, so
+        // no field is described at all), one sector placed from its descriptor's bitPosition with
+        // IdSize = 3 and a 1024-byte external payload.
+        {
+            var payload = Payload(71, 1_024);
+            var image = NewImage();
+            var descriptors = new List<byte>();
+            const int start = 300;
+            AddDescriptor(descriptors, 2u + (uint)image.Length, (start + 16) * 8, 0, 101, 3, 0);
+            var bytes = StxBytes(0x41, 1, TrackBytes, descriptors, fuzzy: null, image, payload);
+
+            var media = LoadMedia("placed-1024.stx", bytes);
+            var map = media.GetTrack(0, 0)!;
+            Block? idField = map.Blocks.Where(block => block.Kind == BlockKind.IdField && block.Sector == 101)
+                .Cast<Block?>().FirstOrDefault();
+            Check(idField is { } id && map.Bytes[id.Start + 3] == 3,
+                "the placed field's ID carries its descriptor's size code 3 (1024 bytes), not 2",
+                idField is null ? "no IdField block for sector 101" : $"ID size byte = {map.Bytes[idField.Value.Start + 3]}");
+            Block? dataBlock = map.Blocks.Where(block => block.Kind == BlockKind.Data && block.Sector == 101)
+                .Cast<Block?>().FirstOrDefault();
+            Check(dataBlock is { Length: 1 + 1_024 },
+                "a placed 1024-byte field describes 1025 bytes (mark + payload)",
+                dataBlock is null ? "no Data block for sector 101" : $"{dataBlock.Value.Length} bytes");
+            Check(dataBlock is { } data && map.Bytes.AsSpan(data.Start + 1, 1_024).SequenceEqual(payload),
+                "all 1024 descriptor payload bytes are placed into the field");
+            if (dataBlock is { } block)
+            {
+                var covered = new byte[4 + 1_024];
+                covered[0] = Sync; covered[1] = Sync; covered[2] = Sync;
+                covered[3] = map.Bytes[block.Start];
+                payload.CopyTo(covered, 4);
+                ushort expected = Crc16(covered);
+                int crc = (map.Bytes[block.Start + 1 + 1_024] << 8) | map.Bytes[block.Start + 2 + 1_024];
+                Check(crc == expected, "and the field's CRC bytes follow the placed 1024-byte payload",
+                    $"${crc:X4} against ${expected:X4}");
+            }
+        }
+
+        // The same field placed around the circle (#494's shape): its 1024-byte payload wraps the index.
+        {
+            var payload = Payload(72, 1_024);
+            var image = NewImage();
+            var descriptors = new List<byte>();
+            int wrappedStart = TrackBytes - 42;
+            AddDescriptor(descriptors, 2u + (uint)image.Length, (wrappedStart + 16) * 8, 0, 1, 3, 0);
+            var bytes = StxBytes(0x41, 1, TrackBytes, descriptors, fuzzy: null, image, payload);
+
+            var media = LoadMedia("placed-1024-circular.stx", bytes);
+            var map = media.GetTrack(0, 0)!;
+            Block? idField = map.Blocks.Where(block => block.Kind == BlockKind.IdField && block.Sector == 1)
+                .Cast<Block?>().FirstOrDefault();
+            Check(idField is { } id && map.Bytes[id.Start + 3] == 3,
+                "the index-crossing placed field's ID also carries size code 3",
+                idField is null ? "no IdField block for sector 1" : $"ID size byte = {map.Bytes[idField.Value.Start + 3]}");
+            Block? dataBlock = map.Blocks.Where(block => block.Kind == BlockKind.Data && block.Sector == 1)
+                .Cast<Block?>().FirstOrDefault();
+            Check(dataBlock is { Start: 17, Length: 1 + 1_024 },
+                "its data field wraps to byte 17 and describes 1025 bytes",
+                dataBlock is null ? "no Data block for sector 1" : $"Data block at {dataBlock.Value.Start}, {dataBlock.Value.Length} bytes");
+            Check(dataBlock is { } data && map.Bytes.AsSpan(data.Start + 1, 1_024).SequenceEqual(payload),
+                "and all 1024 placed payload bytes wrap around the index in order");
+        }
+
+        Console.WriteLine();
     }
 
     // =========================================================================================

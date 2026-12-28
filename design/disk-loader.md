@@ -316,6 +316,11 @@ linear track nothing moves: its first mark is its first ID field. The unit witne
 `#494` rows (a field at byte 6 208 of 6 250, data mark at 17, read clean by the FDC); the replay
 witness is Xenon II disk 1 → disk 2 at frame 3 000 leaving the prompt for the title screen.
 
+Both placement calls pass the descriptor's `ID_Size` (masked to its two bits) as the placed field's ID
+size code — not the default 512-byte code 2 — so a placed 1024-byte sector's ID reads 3 and its data
+block describes 1 025 bytes (Lemmings' sectors 101–105 read 512 bytes wide and the loader looped for
+ever, #702).
+
 ### 5.5 `.stt` — STEEM's track container
 
 `read` Header `"STEM"`, version 1, flags, all-track flags, track count (≤ 86), sides; then a per-track
