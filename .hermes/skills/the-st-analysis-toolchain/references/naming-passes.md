@@ -174,10 +174,11 @@ second witness. This file is the procedure and the traps, measured on the Rick D
   `clr_b(player_moving[0])` all round-trip; add the symbol to the head's `uses(...)` list (it
   must name an existing symbol) and drop a symbol from `uses(...)` when the literal that named it
   was rewritten away.
-- **A field plus a constant is not an address term**: `*(u8*)(entity_array[1].y + 1)` fails
-  "unsupported term in an address expression" — the low byte of a word field stays a literal
-  address, and the same #612 limit (a data symbol as an operand value) keeps a sprite-frame
-  pointer store literal; list both in the record as residue.
+- **A field plus a constant is an address term since #620** (`*(u8*)(entity_array[1].y + 1)`,
+  `p->b + 1`, `abs.l` for a placed struct array): the older refusal "unsupported term in an address
+  expression" is gone, and the displacement is a byte offset whatever the literal's width suffix.
+  What stays literal is the #612 limit: a data symbol refused in a pointer store's value or a
+  `cmpa` bound keeps the literal, listed in the record as residue.
 - **A named local may be mixed with the raw register**: with `u8 joy_byte @ d0`, `u8 count @ d1`,
   `u16 next_x @ d2`, `u16 next_y @ d3` — `joy_byte = ikbd_byte_after_ff;`, `count = bullets_left;`,
   `btst(2, joy_byte)`, `d1 = joy_byte;`, `d4 = joy_byte;`, `d6 = next_x;`, `d7 = next_y;`,
@@ -187,6 +188,100 @@ second witness. This file is the procedure and the traps, measured on the Rick D
   `swap(d3l)`) and the comparisons raw where a named register is ambiguous.  Two locals on one
   location may be declared in sequence (`point_x @ d0` then `point_y @ d0` as in `check_level_exit`),
   but the store's place key allows one row for them.
+
+## Re-applying the current emitter's features (the last pass)
+
+When the emitter gains a notation feature after a project was hand-named (register aliases #595, a
+frameless `@ sp + k` argument #604, field-address spellings #620), do not re-decompile the live
+project — that discards the names and the typed declarations. Use a fresh decompile as the oracle
+and splice only the new feature in:
+
+1. **Decompile the manifest original to scratch with the current CLI**: `image` for a ROM,
+   `header`+`text`+`data`+`relocations` for a PRG (see the main skill: the relocation stream is
+   mandatory). Copy the live project dir to scratch as the edit target; never edit in place first.
+2. **Parse both `statements.c` files into functions by their `@ 0xADDR {` head and statements by
+   the `// 0xADDR` comment.** For each fresh function with `u8|u16|u32 reg_dN @ dN;` declarations:
+   - collect the live function's bound registers as `@ (d[0-7])[wbl]?[,);]` over the body **and**
+     the head parameters — hand-named locals are often `u16 name @ d0w;` and a regex without the
+     width suffix misses them;
+   - skip a register the live function already binds (a different width or a hand name wins);
+   - for the rest, require that on every statement address where the fresh code mentions `reg_dN`,
+     the live code mentions the raw register the same number of times — count only the code part
+     (`line[:line.find('  // ')]`), because the trailing listing comment repeats the register.
+3. **Insert the declaration at the first live statement that uses the register** (before any
+   `L_…:` label lines above it), and rewrite every raw mention in those statements to the alias.
+   Apply **all replacements first, then insert the declarations in descending line order**: insert
+   then replace at the same index overwrites the new declaration and the compiler answers
+   `'reg_d1' is not an assignment target` or `'reg_d7' is not a register, a constant or a
+   non-constant expression`.
+4. **Verify the scratch copy, then copy `statements.c` into the worktree and verify again.** The
+   four projects' fresh decompiles differ from their live text only in the alias lines (statement
+   count, functions, head/uses counts identical); a normalised structural diff that leaves only the
+   intended hand-typed spellings proves no other feature was missed.
+5. **Semantic improvements use the same probe loop**: a `u32 arg_04 @ sp + 4; a5 = arg_04;` the
+   emitter writes can carry a real name (`base_page`, from the base-page reads at +8/+16) — land a
+   store row (`kind parameter`, `location "sp + 4"`, scope the function) with the evidence. The
+   automatic `reg_dN` aliases may stay row-less (the emitter's convention, as in EmuTOS), but a
+   later residue pass that renames one for its role
+   (`booking_id`, `red_threshold`, `phase`, `item_kind`, …) lands one `variable` row per alias
+   (`location` the register, `scope` the function, the evidence naming the sites); a split data
+   piece lands its own row too (`data`/`array`). **The row's name must equal the declaration's
+   spelling in C** — neither `--lint` nor `check-citations` compares the two, so a rename in the
+   project without its row (or a row whose name another row already uses, e.g. `screen_base` for
+   the body's word) is silent residue: grep the store for the new spelling first, and change the
+   declaration, the statements and the row's `name` in one pass. A field address works in a sugar
+   argument too: `pea(rick_params.text)` / `.file` / `.com` compile equal.
+6. **Store row edits stay pretty-printed**: load the analysis document, insert/patch the row, dump
+   `json.dumps(d, indent=2, ensure_ascii=False) + "\n"` (round-trips the live file byte-identically),
+   then lint a scratch copy of `store/analyses/` with `session --store <dir> --lint`.
+7. **Re-take the guide's fenced excerpts and rebuild the page**: `check-citations` reports each
+   stale fence as `the excerpt of '… @ 0x…' has N lines against the function's M` (or `differs from
+   the statements at its line K`); replace the ```` ```c ```` block with the `fenced` field of
+   `analysis-cli excerpt <project> <fn> --book`, update a partial fragment's changed line by hand,
+   fix prose that names the old raw register, then `guide build` + `guide check` and re-quote the
+   README figures. Match the fence by a regex on the function name (```` ```c\n…\bname\(…````),
+   never by the exact head line: adding a symbol to `uses(...)` changes the head and a literal
+   match silently finds nothing or replaces the wrong block.
+8. **Check whether the other shipped project already carries everything before editing it**: run
+   `scripts/build-emutos-reversec.sh` with the current CLI and compare both sha256 to the committed
+   files; byte-identical means every current feature is already in the artifact — say so, do not
+   churn it.
+9. **Splitting a covering view into named pieces is a declaration text edit plus a statement
+   sweep**: replace the `u8 d_X[N] @ addr;` line with contiguous named pieces whose extents sum to
+   N (scalars `u32 saved_ssp @ …;`, a `u16` word, `u8 banner[32]`, the residual `u8
+   packed_stream[99092]`), then rewrite every literal address in the statements to the symbol
+   (`lea(pc + stream_end, a2)`, `*(u32*)(pc + text_base)`, `lea(pc + packer_banner + 3, a1)` for a
+   byte inside a piece). The compiler does not validate a function's `uses(...)` list, so add the
+   new names by hand or the head lies about the body. A name that is already a parameter or local
+   of the function is refused (`'mixer' is already a parameter`) — pick the name after grepping
+   the function's identifiers. Probe the split in scratch, verify equal, then edit the worktree.
+10. **A sibling landing on the same guide mid-pass is normal**: rebase on `origin/main`, resolve a
+   README conflict by keeping the sibling's new figures and re-applying your count changes, re-run
+   `check-citations`, then run `guide build` + `guide check` LAST and quote the rebuilt page's
+   size and sha — the numbers drift whenever someone else's chapter lands.
+
+## Counting an EmuTOS project (heads, slots and placed pieces)
+
+- **Count heads, not `sub_`-prefixed names.** An unnamed head's continuations are named
+  `<sub_owner>_cont` / `<owner>_cont_2`, so they start with `sub_` too: in the EmuTOS project 189
+  heads carry a `sub_`-prefixed name while the unnamed heads are 165 (the other 24 are named
+  continuations of an unnamed owner). Parse the head lines and drop `_cont`, or quote the check's own
+  row (`check-machine-vocabulary` prints `sub 165, run 2`); a bare `grep -c 'sub_' project.json` reads
+  189 and makes a brief's count wrong.
+- **The artifact is regenerated by later passes — a closing brief's bytes/sha and census are
+  filing-day figures.** Take the sizes, shas, census counts and the check's `ok` counts on
+  `git show origin/main:roms/emutos-1.4/etos256uk-reversec/project.json` (or the worktree copy) before
+  quoting them in a new brief, and write the header's sha as the tip the readings were taken on.
+  A docs-only delta above the sha the checks ran on leaves the readings valid; say so in the header
+  rather than re-taking a 42 s check for nothing.
+- **The placed-data census has two dictionaries**: `scripts/census-emutos-unknown.py` counts the
+  pieces (`named N / d_ views M`) and `CheckMachineVocabulary.cs` builds its own `dataSizes` from the
+  declaration text. A newly named struct or data piece must be added to **both** dictionaries or
+  both silently skip it (the pieces total drops by one and the check still reads green).
+- **A pass that matches against `project.json` (sub_ heads, slots, views) copies the base artifact to
+  scratch before its first regeneration** — once `derive-emutos-source.py` has rebuilt the project,
+  re-running the matcher against the worktree collapses the candidates; read the matcher's input from
+  the scratch copy (or `git show`) and keep the generator idempotent (run it twice, diff empty).
 
 ## The typed struct a naming pass creates
 
@@ -247,9 +342,10 @@ and then `jmp`-ed is a routine, and the record says the brief's reading was supe
 - **A retired store row is a guide citation**: dropping `player_type_word` @ 0x3C33A turned the two
   backticked mentions in chapters 5 and 9 into unresolved citations; reword them to the C view
   (`entity_array[1].type`) instead of keeping a row the C does not carry, and re-run the check.
-- The guide's single-file HTML edition has no builder in the tree: editing the markdown leaves it
-  stale; say so where the guide is described (`revivals/rick-dangerous/README.md`) rather than
-  claiming it matches.
+- The guide has a builder in the tree: after any markdown edit rebuild the page with
+  `analysis-cli guide build <guide-dir>` and run `analysis-cli guide check <page.html>`, then
+  update the README figures the build moves (page bytes and sha256, markdown line total, the
+  `check-citations` counts) in the same commit.
 
 ## Store hygiene for the record
 

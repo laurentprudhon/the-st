@@ -34,9 +34,20 @@ the two wake chains and G8 stay exactly where they are.
   `scripts/hatari-shots.py` (the screenshot + 1 MiB `savebin` ladder at chosen hit numbers) or
   `scripts/decode-bank.py` — all in the tree now; do not rebuild them in scratch.
 - Writing a replay/bench witness for a machine-behaviour defect.
+- Measuring what a game draws on a screen no input can reach (a name entry, a level select, an
+  epilogue): a scratch driver outside the repo over the tree's `Machine` + `Controllers` +
+  `MachineDebugger` — `Machine.PokeBytes` at a frame boundary to set the game's own variables (no
+  pause needed), the `keys` loop to inject stick/scancode records, `VideoView.DecodePlanar(<the
+  game's own screen_base>)` for the picture. Recipe and traps: the-st-game-revival skill, its
+  guide-writing reference ("Measuring the screens the code alone describes").
 - The owner has played a demo or a game on the host page and reported sentences — serve the page
   (`references/process.md` §0), reproduce each sentence headlessly on the same store image, and
-  file one ticket + brief per finding (`the-st-handoffs`).
+  file one ticket + brief per finding (`the-st-handoffs`). **A guest crash (an EmuTOS panic on the
+  page) is triaged from the panic's own numbers first:** `pc` sits just past the faulting instruction,
+  so disassemble `text+<offset>` over the seam (pause first) and resolve any pointer the guest
+  dereferenced against `roms/emutos-1.4/etos256*.sym` — a chain into EmuTOS's own bytes is an
+  OS-compatibility limit, not a chip fault. The ladder is `the-st-host-layer`'s
+  `references/handing-the-page-to-the-owner.md` §11.
 
 ## Serving the page for the owner's sitting
 
@@ -297,6 +308,7 @@ button or port 0's trigger, the model's `Controllers.ButtonState`) ahead of the 
 | an STX sector field across the index | a track image whose hidden-sync bytes give no decodable field is rebuilt from `bitPosition`; a descriptor near the image end has its data field wrapped to byte 0..531 — the placement must be circular (`DiskFormat.WriteFieldCircular`) and `DiskLayout.Describe` attributes a data mark to the ID ahead of it on the circle; a dropped field reads RNF every 4 revolutions (40 frames, `fdc.txt` only `$80`) | `design/disk-loader.md` §5.4 (#494) |
 | head position on a long track | `Floppy.ByteTicks` (1 024) is exact only on a 6 250-byte track; place a head at `index + pos × RevolutionTicks / length` or the sampled byte is 33 further on by the end of a 6 295-byte image | `tools.md` |
 | a fixed search instant re-times another check's scenario | a check that issues a command after the sector's ID has passed (e.g. `check-write`'s gate-refusal rows at the window start) only opened its gate in the same pass under the early start; with the anchor the command waits for the next ID pass, the gate opens a revolution later and the row reads status `$81`, no INTRQ. Issue the command before the sector's ID (at the IDAM instant, 29 bytes ahead of the window) so the gate opens at the instant the drive rule grades; `check-write` is a `validate.sh` row, not one of the seven quick readings | `process.md` |
+| `VideoView.DecodePlanar()` reads TOS's `$44E` | a game that double-buffers at its own `screen_base` and flips bit 15 is blank there — decode `PeekLong(screen_base)` and `^ 0x8000` and take the page the game shows; a polled input loop is read once per its own cycle (hold the stick for the loop's period, verify by peeking the state byte); `dbranch`/`dbf` runs its body count + 1 times | the-st-game-revival skill, its guide-writing reference |
 
 ## References
 

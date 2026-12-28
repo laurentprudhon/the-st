@@ -120,7 +120,7 @@ the measurement a brief deferred to another ticket is taken *before* the batch i
 whether the batch is one mechanism or three), and the absorption of a sibling's single-ticket brief —
 **`references/batch-briefs.md`**.
 
-**Campaign brief:** `references/campaign-brief.md`.
+**Campaign brief:** `references/campaign-brief.md`. **Closing a map** (a sweep or the owner's word): `references/closing-the-map.md`.
 
 ## Rules that keep a brief executable
 
@@ -344,20 +344,13 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   plans the five finds three already done and re-derives each one to be sure. The leftover wording usually
   needs a **ruling**, not code — say so and put the question in the brief rather than guessing which reading
   the ticket meant.
-- **A brief's acceptance count can undercount the rows its own sections describe.** §3 names three rows and
-  §4 asks for a fourth, while the count line says "13 `ok` to 16": the tree then prints 17. Land the rows
-  the sections describe and record the discrepancy in the same docs commit — a session that deletes a row
-  to hit the number has dropped an assertion, and one that hides the delta leaves the next session
-  measuring a count it cannot reach. **The same file can also name two different *places* for one row** — a
-  §2 that adds the rows to an existing check beside a §3/§2.6 that pins that check's count as unmoved. The
-  **bar** wins: land the rows where the count bar allows (its own check, or a new one), keep the pinned
-  count, and have the record name the reading taken and quote both sentences.
-- **A brief's site count is a file reading, and its bulk can be comments.** A shape ticket that says "1 558
-  sites" over a scripts file means 1 558 *references*: on `the-st` 736 of the 852 lines that carry `_au`
-  are the microcode listing transcribed above the code, 116 are code and 19 statements write the cell
-  (#208). Split a grep's hits into code lines and comment lines before sizing anything, and count twice —
-  a pattern like `(?<![\w.])_au` misses `cpu._au = …` in the harness, and 17 against 19 is two different
-  tickets.
+- **A brief's acceptance count can undercount the rows its own sections describe.** Land the rows the
+  sections describe and record the discrepancy in the same docs commit; when the file names two places
+  for one row, the **bar** wins (land where the count bar allows, keep the pinned count, quote both
+  sentences in the record).
+- **A brief's site count is a file reading, and its bulk can be comments.** Most lines a grep hits in a
+  transcribed listing are comments, not code (#208: 736 of 852) — split hits into code and comment lines,
+  and count twice (a pattern like `(?<![\w.])_au` misses `cpu._au = …` in the harness).
 - **A design doc's reading that a measurement contradicts is a defect, not a ruling to wait for.** Tell the
   two apart before parking a ticket: a *ruling* is his verdict on a question no source settles (a budget, a
   shape he chose, a difference he accepts), while a *reading* is one source being wrong about what the
@@ -883,7 +876,7 @@ whether the batch is one mechanism or three), and the absorption of a sibling's 
   not found), and in a `-F` file a line starting with `#` is stripped as a comment — write "the ticket", not
   a leading number sign. Long, backticked, multi-paragraph messages are the norm here, so this bites on the
   first commit of every session: `write_file` the message, then `git commit -F <file>`.
-- **Quote a count from the gate's own log.** Count with `^ *ok ` or the check's own summary — never arithmetic on rows: the indent differs (`check-sound` three spaces, the others two), so a brief's `^  ok ` counts 0 and `grep -c` exits 1 for `check-sound`. A `validate.sh` row with the wrong pattern prints "0 assertions" beside a green PASS. Rows per assertion or a neighbouring ticket's row make arithmetic wrong while the log stays right; an invented delta is worse than none. **`grep -c` exits 1 when it counts zero**, so never chain a build and a gate with
+- **Quote a count from the gate's own log.** Count with `^ *ok ` or the check's own summary — never arithmetic on rows: the indent differs per check (three spaces in most; two in `check-input-map` and `check-assets`), so a fixed `'   ok '` counts 0 on a two-space check and `grep -c` exits 1; `check-input-map` also runs for minutes (2–3 on this host), so a short timeout reads as a failure. A `validate.sh` row with the wrong pattern prints "0 assertions" beside a green PASS. Rows per assertion or a neighbouring ticket's row make arithmetic wrong while the log stays right; an invented delta is worse than none. **`grep -c` exits 1 when it counts zero**, so never chain a build and a gate with
   `&&` through it (`dotnet build … | grep -cE "error CS" && bash scripts/validate.sh` skips the gate on a
   clean build and reports a failure that never ran, costing a full re-run): separate them with `;`. **And a
   check's `ok` count is a property of the check's source, not of the last run:** rewriting a check's rows
@@ -988,9 +981,10 @@ reads as thirty sittings and is not one.
 
 ## Answering a design question — the design doc's own tables first
 
-`references/design-question-answers.md` — the design doc's own tables before principle, and its four rules
+`references/design-question-answers.md` — the design doc's own tables before principle, its four rules
 (two layers are normal; a residue no ticket carries is a ticket; a residue ticket's first act is a search; a
-table's own row is the smallest true answer).
+table's own row is the smallest true answer), and the document the owner asks for: ticket first, the dossier
+shape, measured values only.
 
 ## House voice the owner reads well
 
