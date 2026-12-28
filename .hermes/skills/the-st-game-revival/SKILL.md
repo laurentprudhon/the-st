@@ -37,7 +37,7 @@ plane decoders and the tracker port; #490 raw IKBD injection on a floppy boot; #
 the store/guide checks, `check-citations` and `excerpt`, `assets map`, the run conditions), and the
 projects became **v2** (#552 the compiler, #553 the emitter/rename/retype, #554 EmuTOS, #555 the
 four Rick Dangerous projects, #556 the game's shared structures and tables, #557–#560 the four
-naming passes N1–N4 — the body reads by name: 680 store names, no `field_` placeholder, 0 `d_`
+naming passes N1–N4 — the body reads by name: 776 store names, no `field_` placeholder, 0 `d_`
 names, 4 563 statements). The body-side work continues in the map **#549**'s book tickets
 (#561 sound render, #562 the book's sound, #563 level scene data, #565 the guide builder, #569 the
 standalone book, #570–#577 the chapters, figures and the closing sweep); the compiler residue is
@@ -45,9 +45,15 @@ standalone book, #570–#577 the chapters, figures and the closing sweep); the c
 #555 migration: the emitter's register-alias locals (#595; 78 in the body, 2 in `rickdat`, 2 in
 `unpacked`; a register already bound by a hand-written local is left alone), `rickdat`'s
 `u32 base_page @ sp + 4;` argument (#604) and `rickprg`'s `pea(rick_params.text/file/com)` (#620).
-The guide's fenced excerpts were re-taken from the projects (`analysis-cli excerpt --book`) on the
-five changed functions and the fragment, and the page rebuilt; `check-citations` flags a stale
-fence line-for-line (`the excerpt of … has N lines against the function's M`).
+Then the residue was cleared: the 82 automatic `reg_dN` locals were renamed for their role
+(`booking_id`, `red_threshold`, `phase`, `item_kind`, …) with a variable row each, and the two
+stubs' data views were split into named pieces with rows — `rickdat`: `slide_stub`, `saved_ssp`,
+`stream_end`, `unpacked_header`, `unpacked_length`, `text_base`, `saved_palette0`, `unpacked_end`,
+`physbase`, `packer_banner`, `packed_stream`; `unpacked`: `body_copy_stub`, `cracktro_text`,
+`body_image`. The guide's fenced excerpts were re-taken from the projects (`analysis-cli excerpt
+--book`) on the five changed functions and the fragment, and the page rebuilt; `check-citations`
+flags a stale fence line-for-line (`the excerpt of … has N lines against the function's M`), and
+after a rebase on a sibling landing rebuild the page last so the README numbers match it.
 
 A sitting takes its slice, files the next ticket and brief, and writes down what
 it measured.
@@ -340,7 +346,7 @@ it measured.
 | the tracker engine port stopped at `sound_tick` | **ported since #561** (`TrackerEngine.TimerInterrupt`): but the ISR belongs to command 2 (the timer lanes), not to the effects — an effect booking (command 1) is continued by `sound_mix_update` in the following `Tick`s (the voice's volume ramp and its duration countdown), end at flag bit 7 clearing. A guide that says "the effects' continuation is the Timer A ISR" has the two commands swapped | `assets-and-inputs.md` (`the-st-analysis-toolchain`) |
 | an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
 | a revival project's manifest holds a body or a PRG, not the disk | `rename`/`retype --store` resolves the owning analysis document by content: without a `--derive` row for the project's bytes the run writes a stray `analyses/<projectId>.json` (or fails "more than one document"); run `session <spool.st> --store <dir> --derive <file>…` once per project image | `the-st-disk-analysis` `naming-with-evidence.md` |
-| a store row is a citation | dropping or renaming a row (or renaming a function in the C) leaves the guide's backticked mentions unresolved; sweep the chapters in the same pass and re-run `check-citations` — the store's 680 names are graded, not just filed | `process.md` §4.5, `the-st-analysis-toolchain` `naming-passes.md` |
+| a store row is a citation | dropping or renaming a row (or renaming a function in the C) leaves the guide's backticked mentions unresolved; sweep the chapters in the same pass and re-run `check-citations` — the store's 776 names are graded, not just filed | `process.md` §4.5, `the-st-analysis-toolchain` `naming-passes.md` |
 | a table's numbers are its bytes, not the prose that quotes them | the high-score table's `008000`..`001000` was read as 800 000..100 000 in the guide (chapters 2 and 11) and in the field comment — decode the glyphs and read the compare rule (`score_high` +0x02 word, `score_low` +0x04 long) before repeating a figure | `the-st-analysis-toolchain` `naming-passes.md` |
 
 ## References
