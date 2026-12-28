@@ -31,12 +31,13 @@ settled, what is not, and where a reader can check either.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
   at their entry-relative positions: 94 function heads carry 155 `out`/`inout` parameters and
-  1 908 read-only slot locals are declared at first use. Since #623, 1 611 of those slots carry
+  1 909 read-only slot locals are declared at first use. Since #623, 1 624 of those slots carry
   the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
   `u32 amount @ sp + 4;`); #624 adds 21 byte views named `<param>_b<k>` (with the parameter itself
   declared in the head: `_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;`) and the
-  32 slots whose source parameter is called `x`, `n` or `c`, and #690 adds 29 heads whose bodies
-  the deeper matcher resolved — so 1 611 carry a name and 297 keep the positional `arg_XX` form. #618 raised the count from
+  32 slots whose source parameter is called `x`, `n` or `c`, and #690 adds 45 heads (29 on the
+  deeper matcher, 16 accepted on the owner's translation-unit ruling) — so 1 624 carry a name and
+  285 keep the positional `arg_XX` form. #618 raised the count from
   1 200 by fixing the signature reader (35 functions whose brace is on the next line, typedef'd
   types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
   two widths sharing the slot, and matching 25 static C functions to their source by stack
@@ -60,7 +61,7 @@ settled, what is not, and where a reader can check either.
 
 ![The residue, measured](schemas/20-residue-census.svg)
 
-*Figure 12.1 — the body stack-slot declarations and what the 297 positional slots are; the 137 generated function names beside them.*
+*Figure 12.1 — the body stack-slot declarations and what the 285 positional slots are; the 122 generated function names beside them.*
 
 ## What is not settled
 
@@ -87,17 +88,18 @@ settled, what is not, and where a reader can check either.
   when a number moves. What remains of the residue is attributed, not named: the generated `.rsc`
   resource blocks (`desk_rsc.o`, `gem_rsc.o`), the unreached code (`nova.o`, `vdi_gdp.o`, the
   printer, serial, SCC and MIDI paths) and the unmatched literals.
-- **Unnamed functions.** 137 of the recovered function entries have generated names — 135
+- **Unnamed functions.** 122 of the recovered function entries have generated names — 120
   sub_… entries and 2 run_… entries — rather than a symbol: they are code the CFG reached through
-  an address in a data table, a jump or a branch, not through the `.sym`. 133 static C
+  an address in a data table, a jump or a branch, not through the `.sym`. 149 static C
   functions matched in #618/#623/#690 took their source names (`_just_draw`, `_win_blt`, `_execute`,
   `_flopio`, `_iorec`, …); the rest are static C functions or assembly local entries with no
   symbol the build carries. #623 named 79 of them (62 tree-unique on slots and calls, 3 through
-  a matched caller, 14 `strcpy` inline copies) and #690 named 29 more on a deeper evidence pass
-  (complete bodies, macro-expanded calls and data, OS-call sugars, distinctive constants and
-  instruction shape, the compiler's `_get_fdc_reg`/`_fdc_start_dma_read` constant-propagation
-  copies); 136 remain — 27 assembly entries, the 16 object-scoped candidates awaiting the
-  owner's ruling, and heads whose evidence matches no source function or more than one. The 143 continuation
+  a matched caller, 14 `strcpy` inline copies) and #690 named 45 more — 29 on a deeper evidence
+  pass (complete bodies, macro-expanded calls and data, OS-call sugars, distinctive constants
+  and instruction shape, the compiler's `_get_fdc_reg`/`_fdc_start_dma_read`
+  constant-propagation copies) and 16 object-scoped candidates accepted on the owner's
+  translation-unit ruling; 120 remain — 27 assembly entries and heads whose evidence matches no
+  source function or more than one. The 143 continuation
   heads — runs that start after a gap (a table or an unknown span) — carry their owner's name
   since #622 (`_main_cont`, `meminit_cont`, `_settime_cont`; a second continuation of one
   function is `<owner>_cont_2`), the owner being the function whose branch reaches the run, read
@@ -114,11 +116,11 @@ settled, what is not, and where a reader can check either.
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The 297 remaining `arg_XX` slots are positions, not meanings:
-  167 belong to the 136 unnamed sub_ functions, 69 to assembly functions, 47 to continuation
+- **The names of the arguments.** The 285 remaining `arg_XX` slots are positions, not meanings:
+  154 belong to the 120 unnamed sub_ functions, 69 to assembly functions, 48 to continuation
   bodies (`<owner>_cont`), and 14 lie beyond the parameters or are runtime helpers, header
   inlines, width mismatches and residual slots — the #623 residue less the 32 flag-named and 21
-  byte-view slots #624 named and the 29 heads #690 named. Reading each body may still suggest a
+  byte-view slots #624 named and the 45 heads #690 named. Reading each body may still suggest a
   name; that is a later pass, not a machine fact. #622 read the last unread C signature
   (`LONG (*lookup_builtin(WORD argc, char **argv))(WORD, char **)`, `cli/cmdint.c:168`), which
   named `_lookup_builtin`'s two arguments; #624 gave the bare flag letters back to the program

@@ -2846,6 +2846,42 @@ public static class EmutosSourceNames
         new(0x00E32478, 4, 4, "tree"),
         new(0x00E32478, 8, 4, "pa"),
         new(0x00E32478, 12, 2, "amount"),
+        // 0x00E05916 _fdc_start_dma_write  bios/floppy.c  static void fdc_start_dma_write(WORD count) {
+        new(0x00E05916, 4, 2, "count"),
+        // 0x00E07144 _ata_request_sense  bios/ide.c  static LONG ata_request_sense(WORD dev, WORD buflen, UBYTE *buffer) {
+        new(0x00E07144, 4, 2, "dev"),
+        new(0x00E07144, 6, 2, "buflen"),
+        new(0x00E07144, 8, 4, "buffer"),
+        // 0x00E0F0B4 _create_chain  bdos/fsbuf.c  static void *create_chain(UBYTE *p,LONG n) {
+        new(0x00E0F0B4, 4, 4, "p"),
+        new(0x00E0F0B4, 8, 4, "n"),
+        // 0x00E13064 _find_mpb  bdos/umem.c  static MPB *find_mpb(void *addr) {
+        new(0x00E13064, 4, 4, "addr"),
+        // 0x00E16D8C _build_vwk_chain  vdi/vdi_control.c  static void build_vwk_chain(void) {
+        // 0x00E1B600 _hwblit_raster  vdi/vdi_raster.c  hwblit_raster(BLITVARS *blt) {
+        new(0x00E1B600, 4, 4, "blt"),
+        // 0x00E1BDA6 _setup_width_height  vdi/vdi_text.c  static void setup_width_height(const Fonthead *font) {
+        new(0x00E1BDA6, 4, 4, "font"),
+        // 0x00E1C41A _make_header  vdi/vdi_text.c  static void make_header(Vwk * vwk) {
+        new(0x00E1C41A, 4, 4, "vwk"),
+        // 0x00E20D6C _path_changed  aes/gemfslib.c  static WORD path_changed(char *path) {
+        new(0x00E20D6C, 4, 4, "path"),
+        // 0x00E20DD0 _select_drive  aes/gemfslib.c  static void select_drive(OBJECT *treeaddr, WORD drive, WORD redraw) {
+        new(0x00E20DD0, 4, 4, "treeaddr"),
+        new(0x00E20DD0, 8, 2, "drive"),
+        new(0x00E20DD0, 10, 2, "redraw"),
+        // 0x00E218F4 _gsx_xline  aes/gemgraf.c  static void gsx_xline(WORD ptscount, WORD *ppoints) {
+        new(0x00E218F4, 4, 2, "ptscount"),
+        new(0x00E218F4, 6, 4, "ppoints"),
+        // 0x00E228CE _gr_setup  aes/gemgrlib.c  static void gr_setup(WORD color) {
+        new(0x00E228CE, 4, 2, "color"),
+        // 0x00E248F4 _menu_fixup  aes/gemmnlib.c  static void menu_fixup(void) {
+        // 0x00E30B44 _fl_free  desk/deskfpd.c  static void fl_free(PNODE *pn) {
+        new(0x00E30B44, 4, 4, "pn"),
+        // 0x00E30F8A _build_selected_path  desk/deskfun.c  static BOOL build_selected_path(PNODE *pn, char *pathname) {
+        new(0x00E30F8A, 4, 4, "pn"),
+        new(0x00E30F8A, 8, 4, "pathname"),
+        // 0x00E34FF2 _get_key  desk/desksupp.c  static WORD get_key(void) {
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -3001,6 +3037,22 @@ public static class EmutosSourceNames
         new(0x00E285BC, "_w_nilit", "aes/gemwmlib.c static w_nilit, matched by stack signature and the named functions it calls"),
         new(0x00E30FEA, "_remove_one_level", "desk/deskfun.c static remove_one_level, matched by stack signature and the named functions it calls"),
         new(0x00E32478, "_scroll_conf_funkeys", "desk/deskinf.c static scroll_conf_funkeys, matched by stack signature and the named functions it calls"),
+        new(0x00E05916, "_fdc_start_dma_write", "bios/floppy.c static fdc_start_dma_write, matched by stack signature and the named functions it calls"),
+        new(0x00E07144, "_ata_request_sense", "bios/ide.c static ata_request_sense, matched by stack signature and the named functions it calls"),
+        new(0x00E0F0B4, "_create_chain", "bdos/fsbuf.c static create_chain, matched by stack signature and the named functions it calls"),
+        new(0x00E13064, "_find_mpb", "bdos/umem.c static find_mpb, matched by stack signature and the named functions it calls"),
+        new(0x00E16D8C, "_build_vwk_chain", "vdi/vdi_control.c static build_vwk_chain, matched by stack signature and the named functions it calls"),
+        new(0x00E1B600, "_hwblit_raster", "vdi/vdi_raster.c static hwblit_raster, matched by stack signature and the named functions it calls"),
+        new(0x00E1BDA6, "_setup_width_height", "vdi/vdi_text.c static setup_width_height, matched by stack signature and the named functions it calls"),
+        new(0x00E1C41A, "_make_header", "vdi/vdi_text.c static make_header, matched by stack signature and the named functions it calls"),
+        new(0x00E20D6C, "_path_changed", "aes/gemfslib.c static path_changed, matched by stack signature and the named functions it calls"),
+        new(0x00E20DD0, "_select_drive", "aes/gemfslib.c static select_drive, matched by stack signature and the named functions it calls"),
+        new(0x00E218F4, "_gsx_xline", "aes/gemgraf.c static gsx_xline, matched by stack signature and the named functions it calls"),
+        new(0x00E228CE, "_gr_setup", "aes/gemgrlib.c static gr_setup, matched by stack signature and the named functions it calls"),
+        new(0x00E248F4, "_menu_fixup", "aes/gemmnlib.c static menu_fixup, matched by stack signature and the named functions it calls"),
+        new(0x00E30B44, "_fl_free", "desk/deskfpd.c static fl_free, matched by stack signature and the named functions it calls"),
+        new(0x00E30F8A, "_build_selected_path", "desk/deskfun.c static build_selected_path, matched by stack signature and the named functions it calls"),
+        new(0x00E34FF2, "_get_key", "desk/desksupp.c static get_key, matched by stack signature and the named functions it calls"),
     ];
 
     /// <summary>EmuTOS domain enums (declarations text, appended for the EmuTOS ROM).</summary>
