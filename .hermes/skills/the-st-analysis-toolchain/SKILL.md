@@ -856,6 +856,17 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   resolver throws on an unknown name (sugar arguments naming a register local needed it). The EmuTOS
   guide fences are graded in the book form (`excerpt --book`; #576): partial blocks drop their head to
   be fragments, and removing listings pulls the guide's address tokens 228 -> 90.
+- **Re-applying a later notation feature to an already hand-named v2 project (a "last pass"):
+  re-decompile the project's own manifest original to scratch with the current emitter and use the
+  fresh decompile as the oracle for what the emitter now emits** — never re-decompile over the
+  hand-named project, which would lose every store name and typed declaration. Compare function by
+  function and statement by address: a live function gets the emitter's `u8|u16|u32 reg_dN @ dN;`
+  alias only when the fresh function emits it, the live function has no binding for that register,
+  and every fresh statement using `reg_dN` matches the live statement's raw register count (strip
+  the `// 0xADDR …` comment first — its listing also names the register). The same comparison spots
+  a `@ sp + k` argument (#604) and a field-address spelling (#620) the live project still writes
+  raw. Procedure, binding regex and edit-order traps: `references/naming-passes.md` → "Re-applying
+  the current emitter's features (the last pass)".
 - **The v2 emitter is a function of the bytes, so re-decompiling an old project is not a re-spelling of it.** Measure both sides before choosing a conversion route: the statement count can move on its own (the grown sugar catalogue collapses a GEMDOS call sequence into one sugar — a 19-statement PRG project re-decompiled to 5 statements over 19 instructions) while another project keeps its 132 function heads at the same addresses and its 4 563 statements; the declaration text becomes *views* partitioned by accessed width (a 17 452-line spelled-byte file is 200 lines of `u8 d_XXXX[N] @ addr;` plus `u16`/`u32` pieces). Consequences for the names: `rename <project> d_XXXX name` attaches a name to the piece at its address and its extent is that piece's type (a 32-byte block becomes a 4-byte `u32`); `retype` refuses a region that crosses several declarations (`the retyped region 0x… is outside the declaration 'd_…'`) — it needs one covering view; a hand-declared `u8 name[N]` view with casts at its use sites (`*(u32*)(name + 4)`) compiles equal under §5.5.12(a), which is how an old block's extent is kept; and a spelled struct initialiser (`struct X v @ addr = {…}`) becomes a bare view (`struct X v @ addr;`) that compiles equal when no relocation slot lies inside the extent. Budget the names before asking: placeholders match `^(d|sub|fn|run|L)_[0-9A-Fa-f]{6,8}$`, so grep the old text for the rest and check each against the session store — that residue is all a re-decompile can lose.
 - **Citations read declarations through the compiler's parser.** `GuideCitations` uses
   `Parser.ParseProject` for placed declarations (typed scalars, structs, enums, arrays and `[until S]`
@@ -935,10 +946,12 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
     literal in the compiler-input sample of the same check file: scope the edit to the output
     expectations — a sample rewritten to a vocabulary name (`VEC_…`) fails `compile` with "needs
     a constant here", not a diff.
-16. After an emitter change, re-take every function quoted in a guide: `check-citations` grades
-    names and addresses, not whether a fenced block still matches the project — stale excerpts
-    keep passing. Re-run `analysis-cli excerpt <project> <fn>` for each quoted head and update
-    the prose that describes the old syntax (parameter counts, "no named parameters").
+16. After an emitter change, re-take every function quoted in a guide: `check-citations` grades a
+    fenced block line-for-line against the project (`the excerpt of '… @ 0x…' has N lines against
+    the function's M`, kind `excerpt`, partial fragments included), so a function that gained
+    declaration lines turns red until its fence is regenerated with
+    `analysis-cli excerpt <project> <fn> --book`; it still does not grade the prose describing the
+    old syntax (parameter counts, "no named parameters") — update that by hand.
 17. A harness check's literal ROM/PRG words for a new shape must be decoded first (or let the
     round-trip fail): 68000 has no memory-to-memory `move`, and `move.l d3,-(sp)` = `2F03`,
     `move.w d0,12(sp)` = `3F40 000C`, `addq.l #2,sp` = `548F` (`508F` is #8), `unlk a6` = `4E5E`,

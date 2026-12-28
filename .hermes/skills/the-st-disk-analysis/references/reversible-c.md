@@ -66,14 +66,16 @@ not `0x6`.
 - A label is a column-0 line `L_000368BA:`; the branch forms are `if (sr.eq) goto L_…;`,
   `goto L_…;`, `dbranch(d0w, sr.f, L_…);`, `if (cc) { A } else { B }`, `while`, `do`, `for` (each
   has one fixed lowering).
-- Frame: `enter_frame(n)`, `leave_frame()`, `push(x)`, `pop(x)` for `link`/`unlk`/`-(sp)` moves.
+- Frame: `enter_frame(a6, -4)`, `leave_frame(a6)`, `push(x)`, `pop(x)` for `link`/`unlk`/`-(sp)` moves.
 - Operators lower to the exact bytes only in the table's rows: `x -= 2` on a typed local is `subq`
   — when the file's words say `subi.w #$0002`, write `subi_w(2, x)`; `d0 = 0` is `moveq`, not `clr`.
 - Intrinsics are the mnemonic in lower case with underscores, arguments in the decoder's operand
   order: `move_l`, `move_w`, `lea(addr, aN)`, `add_w`, `addi_w`, `subi_w`, `btst(bit, x)`, `bclr`,
-  `bset`, `test(x)`, `cmp_w`, `cmpa_l`, `dbra`, `dbranch`, `rts()`, `movem_l_from(mask, ea)`,
-  `movem_l_to(mask, ea)`, `abs_l(addr)`, `abs_w`, `jmp(f)`, `jsr(f)`, `asl_w(3, d2w)`, `seq(d0b)`,
-  `tas(ea)`, `trap(1)` (the selector is a pushed word, never a trap argument).
+  `bset`, `dbranch`, `rts()`, `movem_l_from(mask, ea)`,
+  `movem_l_to(mask, ea)`, `abs_l(addr)`, `abs_w`, `jmp(f)`, `jsr(f)`, `asl_w(3, d2w)`,
+  `tas(ea)`, `trap(1)` (the selector is a pushed word, never a trap argument). Comparisons and Scc
+  are the statements `sr = a <op> b;`, `sr = test(x);`, `target = sr.eq;`; the old comparator,
+  loop and Scc intrinsics (`cmp_w` against a register/memory, `cmpa_l`, `dbra`, `seq`) are refused.
 - Casts: `*(u16*)addr`, `*(u8*)(p + i)` (cast the pointer, then add a byte index). `entity_array[1].y`
   is an address term; a struct field **plus a constant** is not (#620) — `(u8*)entity_array + 0x53`
   round-trips flat but is opaque. A data symbol as an operand value is limited (#612); a second
@@ -88,7 +90,7 @@ not `0x6`.
 
 ## The three tiers and the sugars
 
-1. **tier 1 — operators**: `x = y + 2;`, `d0w += d1w;` (add.w), `*(u16*)(a0 + 4) = d0w;`,
+1. **tier 1 — operators**: `x = y + 2;`, `d0 += d1w;` (add.w), `*(u16*)(a0 + 4) = d0;`,
    `*(u16*)(a0++)`, `*(u16*)(--a0)`, `*(u16*)(a0 + d1l)` (d8(a0,d1.l)), `if (sr.ne) goto L_…;`.
 2. **tier 2 — mnemonic intrinsics**: one call per instruction with no unambiguous operator form;
    every family the decoder produces has a tier-2 spelling — coverage is never at risk.
@@ -101,8 +103,9 @@ not `0x6`.
 
 - **No constant folding, no dead-code removal, no loop normalisation, no expression merging.** One
   statement per instruction, in both directions.
-- The compiler's small-constant rule: `d0w = 5` lowers to `moveq`; therefore `move.w #5,d0` in the
-  original is `move_w(5, d0w)` — an operator form would encode different bytes. Absolute addresses
+- The compiler's small-constant rule: `d0 = 5;` (untyped, bare register) lowers to `moveq`;
+  therefore `move.w #5,d0` in the original is `d0 = 5w;` (or the intrinsic `move_w(5, d0w)`), not
+  `d0 = 5;` — an operator form that reaches `moveq` encodes different bytes. Absolute addresses
   that sign-extend from 16 bits encode `abs.w`; anything else `abs.l`.
 - A zero displacement is still the displacement mode: render it `a0 + 0`, never `a0` (which parses
   back as `(An)`). A postfix `++` on a memory lvalue needs parentheses: `(*(u16*)(a0))++`.
@@ -114,6 +117,29 @@ not `0x6`.
   and a code address is `base + file offset`.
 - A name is free: renaming or retyping a declaration does not change a byte as long as the widths
   and places stay; a wrong width fails at the first statement whose bytes moved.
+
+## Tightening the notation: legacy emitter vs the v2 surface
+
+When a contraction or refusal change lands, classify every named form by who produces and consumes it
+before writing a refusal:
+
+- **Refuse only what the legacy emitter uniquely produced.** The v2 emitter, `rename`/`retype`, the
+  equivalence table's canonical spellings and its graded fallback column (`move_w`, `add_b`, `ori_w`,
+  `movea_w`, `adda_w`, `bsr_*`, the `cmp_*` #imm/address rows, `cmpa_w(aN, aM)`) are accepted surface;
+  deleting them breaks the shipped projects, the table check and pinned witnesses (the #597 typed
+  initialiser). Register aliases, cast derefs, `struct`, `const`/`#define` and spelled initialisers
+  are v2 syntax, not legacy spellings. `extern` overlays, the `(void)` head, alias-target moves,
+  raw-cast untyped/alias moves, address-register operator moves and the old `link`/`cmpi`/`tst`/`cmp`/
+  `cmpa_l`/`bra`/`bcc`/`dbcc`/`scc` intrinsics are the legacy set.
+- **Two canonical exceptions to keep in mind while implementing refusals:** `dN = sr.cc` is the Scc
+  spelling and must dispatch before an alias-target refusal; and an alias source is canonical when
+  the target is a declared variable, field or array element (`reg_d1 = d0w;`, `player.x = d1;`) —
+  refuse it only on a raw cast lvalue (`*(u16*)a0 = d0w;`).
+- **When migrating harness fixtures en masse, never global-replace a token across the source file:**
+  `(void)` also occurs in C signatures inside expected strings (`long Cconos(void)`). Restrict the
+  rewrite to function heads and statements, rebuild, run `check-reversec` and
+  `check-lowering-table`, and compile `--verify` every shipped project; move `check-emutos-reversible`'s
+  plain/symbol/init census pins with the emitter.
 
 ## What the decompiler emits, and what it refuses
 

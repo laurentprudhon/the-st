@@ -22,8 +22,9 @@ metadata:
 - **Writing or revising a chapter of the book under `book/`** — load `references/book-chapter.md` first;
   the rule there (every numbered section names its sources, every chapter is read twice, one figure per claim that
   needs a drawing) is stronger than the study gate. When `scripts/verify-book.sh` is red, `references/book-gate.md`
-  maps each message prefix (`paths:`, `model-table:`, `register-copy:`, `stale:`) to its repair and carries the two
-  renderer traps that keep a green run honest.
+  maps each message prefix (`paths:`, `model-table:`, `register-copy:`, `stale:`) to its repair and carries the
+  three renderer traps that keep a green run honest (the open set has two readers: the register's `## 10`
+  closing-list table is what the appendix renderer reads, not only the chapter's copy).
 - Correcting one of those studies, or landing its corrections in `design/`, `atari-st-hardware/` or the campaign index.
 - Executing a design-only handoff: a dated design revision in `design/` plus an evidence note under `research/`, with the owner's open questions left for ruling (see "Design-only handoffs").
 - Running a closing audit of a per-chip (or per-thread) campaign, or asking whether the work is finished.

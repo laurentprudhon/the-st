@@ -22,7 +22,7 @@ file is gone **and the state word is a false claim about the machine**. Replacin
 file the behaviour now lives in, confirm the state from what is there (a `modelled` claim needs the register
 file, the counter or the routine to exist), and move the row's register ids and `declared` word with it.
 
-## Two renderer traps, both invisible in a green run
+## Three renderer traps, all invisible in a green run
 
 - **A composite state cell is classified by its first word.** A renderer that scans a state list and takes the
   first match in *its own* order turns `` `documented` + `derived` `` into `derived` — that is, a settled row
@@ -32,6 +32,14 @@ file, the counter or the routine to exist), and move the row's register ids and 
   of the id against a prefix table; add a section to the register with a prefix the table does not carry and the
   totals rise while the section prints nothing. Any new part group is two edits: the rows, and the renderer's
   prefix table. The symptom is the gate's `not in this section` on rows you can see in the register.
+- **The open set has two readers, and they do not read the same table.** `check-book-sources.py`'s
+  `register-copy` takes a row's state from its own row in the register's `§§1–8` (and forces `open` for the ids
+  `§10`'s closing-list table prints), while `render-appendices.py`'s open set is built from `§10`'s table
+  alone. A new open row joins three places: its chip's section, `4.7`'s table and `§10`'s table. Add it to
+  `4.7` and its section and the gate only moves — `4.7` passes and Appendix B fails on the same id
+  (`register-copy: row <id> is open in the register and not in this section`). Move `§10`'s own prose count
+  with the table row, recounting it from the table (it can already disagree with the table beneath it), then
+  re-render both appendices and re-run the gate.
 
 ## What a generated appendix owes its source
 

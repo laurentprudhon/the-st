@@ -60,6 +60,28 @@ ends with a section addressed to him:
 A brief that says "his look closes it" without the questions turns his next reply into another round; and once
 the record exists, say plainly that the look is what is owed, not the implementation.
 
+## "What is still open?" and "is #N still relevant?" — read from the tree, not from the tracker's state
+
+- **An open issue is a claim, not owed work.** Before listing it as takeable or briefing it, search the
+tree for the landing: `git log --all --oneline --grep '#<n>'`, the commit that adds the file or type the
+ticket names (`git log --diff-filter=A -- <path>`), then `git merge-base --is-ancestor <sha> origin/main`.
+A ticket stays open when the commit lacked a closing keyword or when it waited only on the owner's own
+look. Close it with a comment naming the landing sha — not just the merge message.
+- **An answered ticket closes as answered.** When the body's question was settled by measurement (two files
+in the store with their sizes, a drive decode, the guest's boot order), post that table as the closing
+comment and close; "not a bug" is the same close.
+- **"Still relevant?" is graded on `origin/main`.** Read the code path the ticket names in the current
+  tree and say what is fixed and what stands (partial: this guard is in, that click path lacks it, this
+  design question is unanswered). A yes/no off the title is wrong both ways: a fixed ticket kept open for
+  the owner's look is not work, and a partly-fixed one hides a one-line residual.
+- **A map issue is its children, not its state.** List the open sub-issues with
+  `gh api repos/<owner>/<repo>/issues/<n>/sub_issues?per_page=100 --jq '.[] | "\(.number) \(.state) \(.title)"'`
+  and add the open issues whose body says "Part of #<n>". The map row itself stays open forever and says
+  nothing.
+- **After a close, sweep the docs for sentences that call the ticket open.** Design registers, intros and
+  guides carry "still open", "unresolved", "owed", "left to build" as dated claims; correct them in the
+  same pass — a doc that still calls a closed ticket open contradicts the tracker.
+
 ## Questions before building — when the owner says "ask if you are not sure"
 
 A brief whose ticket leaves the ambition or the design open (a language, a compiler contract, a data format)
