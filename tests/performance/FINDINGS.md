@@ -2350,3 +2350,232 @@ reads `frame_budget_ms` from the run rather than spelling the number again) go 1
 instruction of 2026-12-04 (`#167` Decision 4c). The gate's own G8 reads **5.73 ms**, so the row is green
 with ~0.4–0.5 ms of margin: it is a steady-state measure and a loaded host still reds it for byte-identical
 code, exactly as it did at 12.
+
+## 31. The measures from zero (#65, 2026-12-28): 111 422 wakes a frame, 12.48 ms of chips, and a boot that is mostly one polling loop
+
+#65's 2026-12-28 orientation made this the ticket's work: *every measure from zero, now that the machine
+is fully implemented — and a workload that boots and plays a disk, not only a boot to the TOS desktop.*
+§15–§30 were taken before the beam-raster tube, the blitter, the sound path and the IKDC instrument
+existed, on a machine whose workload stopped at the desktop and under a 6 ms bar; the bar is 11.50 ms
+(#467), the tree is `main` at `faadfc2f` (`src/TheST.Machine` ls-tree `1cfd9ee2f836…`, unchanged by this
+ticket) and the workload now has a second clock (§31.5). Every number below is taken on that tree on
+2026-12-28, on this WSL host (12th Gen Intel Core i7-12700H, 20 cores, shared: sibling sessions were
+booting harnesses through the session, `loadavg` 2.0–8.0 unless a line says otherwise).
+
+### 31.1 The instrument, and why its counts are quotable
+
+A scratch copy of the tree (`/opt/data/cache/scratch-65/st-census`, outside the checkout, as §18's was):
+`WakeCensus.cs` plus one call at each of the engine's three resume sites (`ExecuteDate`,
+`ExecuteImmediate`, `Execute(QueuedResume)`). Per chip it counts:
+
+- **origin** by call site: a held date (#40, no pop) or a wire/own-write pop (`awaited_writes` is 0.0 on
+  both workloads, so every non-date wake is a wire wake);
+- **work**: a delta of the chip's own work counters across its continuation — CPU bus cycles +
+  instructions; SCU bus answers + group deliveries + events + line ends + bus faults + register writes +
+  the bus-assertion acknowledgements `ConsumeBusRecords` takes; Video groups processed + pixels emitted +
+  word loads + reloads + palette replays; Timers A/B/C expiries + DE counts + IRQ assertions + register
+  writes + TAI edges + executed acknowledges; Sound reads/writes + block completions + samples drained +
+  request edges + words latched + envelope steps + tone toggles; Controllers columns scanned + bytes +
+  stick/pointer events; ACIA reads/writes; Blitter accesses/grants/transfers; Disk reads/writes/bursts.
+  A delta of zero is a wake that **found no work** by the chip's own counters.
+
+**It is inert, and the folds say so.** Debug, 1400 frames, with the counters in (`ST_CENSUS_MODE=count`):
+`run.digest` **`82335cea…`** (58 633 305 words), `run.stream` **`8c4f675e…`**, the desktop executed at
+**1121**, `pops_per_frame` **68 251.5**, and every machine counter identical to the clean Release boot
+(`instructions` 17 103 054, `bus_cycles` 40 487 532, `groups` 5 601 863, `queue_pops` 95 552 168,
+`read_suspensions` 115 085 355, `subscriptions` 158 186 079, `stale_wakes` 126 844). The counter build
+is not timing-inert — its frame reads 12.85 ms against the clean 12.42 ms — so no frame mean is quoted
+from it; the **shares and counts** are the finding, exactly as §18 said.
+
+### 31.2 The three buckets per chip (Release, 1400 frames / 1 399 timed, per frame)
+
+| chip | resumes a frame | by a wire | by a date | did work | **found no work** | of which — the work unit |
+|---|---:|---:|---:|---:|---:|---|
+| CPU | **36 980.3** | 29 015.5 | 7 964.9 | 32 881.9 | **4 098.4** (11.1 %) | 28 919.7 bus cycles, 12 216.5 instructions |
+| SystemControlUnit | **67 386.6** | 32 952.3 | 34 434.4 | 63 273.4 | **4 113.2** (6.1 %) | 28 919.7 bus answers, 4 001.3 groups, 8 923.8 beam events |
+| Video | **4 401.5** | 4 001.3 | 400.1 | 4 201.4 | **200.1** (4.5 %) | 4 001.3 group chunks processed, each with its 16 pixels |
+| TimersAndEvents | **2 195.8** | 2 191.8 | 4.0 | 204.1 | **1 991.7** (90.7 %) | 4.0 Timer C expiries, 200.1 DE counts |
+| Controllers | 455.3 | 0.0 | 455.3 | 455.3 | 0 | 455.3 column scans |
+| Sound | 1.0 | 0.0 | 1.0 | 1.0 | 0 | 1 frame-end block a frame |
+| Blitter | 1.5 | 0.9 | 0.6 | 0.6 | 0.9 | 0.6 bus accesses (8 transfers in the run) |
+| U201 ACIA | 0.1 | 0.0 | 0.1 | 0 | 0.1 | — |
+| Disk (DMA/FDC chip) | 0.03 | 0.02 | 0.003 | 0 | 0.03 | — |
+| **the machine** | **111 422.1** | **68 161.8** | **43 260.3** | **101 017.8** | **10 404.4** (9.3 %) | |
+
+**It reconciles against the engine's own counters, before any ratio is quoted.** `pops_per_frame`
+68 251.5 = 68 161.8 wire wakes + 89.7 stale wakes (`stale_wakes_per_frame` 90.6) — a wire wake is a pop,
+and a stale pop is not a resume. The 43 260.3 held-date wakes are in no pop counter at all. And
+`read_suspensions` (82 203.8 a frame) is a *different* counter (every dated read + subscription), not
+the resume count — the traps of §48/§20 hold.
+
+What moved against §18: the CPU's wake count is 2.6× its 14 408.8 (a bus cycle now crosses 1.28 wakes
+instead of 1, and the boot issues 28 919.7 bus cycles a frame, not 14 227), the SCU's 67 386.6 is 1.8×
+its 38 001.7 (the tube's groups on the same wire), Video's 4 401.5 is 1.1× its 3 994.5, and the Timers
+chip's **6 008.7 Timer D expiries are gone** (#63), leaving 2 195.8 wakes of which 1 800 are the
+MFPCS re-arms §31.4 names.
+
+### 31.3 What a wake costs, and the machinery-versus-work split
+
+Three alternating runs each of two modes, Release, 1400 frames: `mach` places one `Stopwatch.GetTimestamp`
+pair around the engine's dispatch and one around the continuation; `null` is one bare pair per resume in
+the same binary. Rent of a pair in situ: **17.03 ns** (median of 17.03 / 16.60 / 17.58). Every figure
+below has one pair subtracted from each interval. "Machinery" is `DropDate`/`Disarm`, the clock write,
+the debug hooks and the continuation's structure; "body" is the continuation itself — the coroutine's
+step plus the chip's own code, which this bracket cannot split.
+
+| chip | resumes a frame | ns a wake | **ms a frame** | share | machinery ns | body ns |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU | 36 980.3 | **171.2** | **6.33** | 50.7 % | 2.9 | 168.3 |
+| SystemControlUnit | 67 386.6 | **76.1** | **5.13** | 41.1 % | 2.7 | 73.4 |
+| Video | 4 401.5 | **143.2** | **0.63** | 5.0 % | 2.9 | 140.3 |
+| TimersAndEvents | 2 195.8 | **118.1** | **0.26** | 2.1 % | 3.1 | 115.0 |
+| Controllers | 455.3 | 219.3 | 0.10 | 0.8 % | 2.9 | 216.4 |
+| Sound | 1.0 | 17 722.9 | 0.02 | 0.1 % | 8.6 | 17 714.3 |
+| **the chips** | **111 422.1** | | **12.48** | **100 %** | **0.31** | **12.16** |
+
+The three bracketed series (CPU body 185.34 / 194.53 / 183.95 ns; SCU 90.42 / 93.05 / 90.96; Video
+157.29 / 157.12 / 153.50; Timers 132.07 / 131.28 / 120.42; machinery 19.76–20.84 ns before the 17.03 ns
+rent) are a spread of ±6 %, the box's own; the median is the number. **Closure: 12.48 ms of chips
+against the clean Release boot's 12.42 ms** (`frame_n` 1 399, `loadavg` 4.04, same host — `frame_budget_ms`
+11.50); the unnamed rest (the drain's switch and pick, the dequeue, the prologue, GC at 0.00 ms) sits
+inside that 0.06 ms and the host's spread, as §22's 0.01 ms closure did.
+
+- **The engine's resume path is 2.7–3.1 ns a wake, 0.31 ms of the frame (2.5 %)** — the §18 bracket's
+  8–18 ns under `ValueTask` is gone with `SimTask` (#168): a resume is a struct continuation call.
+- **Allocation is 0.00 MB a frame and GC 0.00 ms a frame** (clean Release; §29's landing). There is no
+  allocation lever left to price.
+- **Video is 5.0 % of the chips' bill**, up from 3.2 % in §18: the tube paints its pixels inside the
+  chip's own continuation (4 001.3 groups a frame, 140.3 ns a body wake against §18's 133.3 under the
+  old geometry, on a machine whose groups now carry a per-pixel raster).
+- **The Timers chip is 0.26 ms but 90.7 % of its wakes find no work** — the MFPCS re-arm wakes of §31.4.
+
+### 31.4 The workload, found beside the bill: a desktop boot spends 20.7 s of its 28 s polling GPIP
+
+The census's MFP register histogram has one entry that dominates everything: **2 515 373 guest reads of
+register 1, GPIP (`$FFFA01`) in 1 400 frames — 1 796.7 a frame**. The first reads show the loop's own
+cadence: after frame 18.6 a read every **264 ticks (8.25 µs)** for the rest of the run; 2 515 373 × 264
+ticks = 664 M ticks = **20.7 s of the boot's 28 s emulated time**. It is EmuTOS 1.4's empty-drive
+timeout loop (`bios/mfp.c` `timeout_gpip`: `while (hz_200 < next) if ((mfp->gpip & 0x20) == 0) return 0;`),
+and at 8–10 instructions a pass the loop's ~1 258 000 passes are **about 10–12 M of the run's 17.1 M
+instructions (≈2/3)**. The run's own `waits=` line names the same three empty-drive probes
+(`f328-577@e0a2b6/5005ms`, `f638-880@e0a2c0/4865ms`, `f170-275@e13ca2/2120ms`, …).
+
+Two consequences for how the boot's G8 row is read:
+
+- **The Timers chip wakes once per one of those reads.** Every MFP access writes one `MFPCS` crossing
+  (one record per access, design's own rule), so the Timers chip gets **1 800 register-select records a
+  frame** and wakes for each — to re-arm the same deadlines, because a GPIP *read* moves none. Of its
+  2 195.8 wakes a frame, 1 991.7 find no work, and their share of its 118.1 ns wake is **0.23 ms a
+  frame**. §18 met the same record at 206.2 a frame; the 1 800 is this loop.
+- **An idle boot is an idle loop, not an idle machine.** The desktop boot's frame is ~20 % real desktop
+  and ~74 % a tight poll on a 200 Hz tick; that is the guest's own behaviour (a real ST does the same
+  with an empty drive), but it means the boot says little about a machine under a workload that plays
+  a disk — which is what the second clock in §31.5 is for. With the disk mounted the same poll drops
+  to 1 034 944 reads / 2 600 frames = **398 a frame**, and the Timers chip to 804 wakes a frame.
+
+### 31.5 The second clock: a workload that plays a disk
+
+`boot` gained the `keys` verb's raw schedule on the frame clock (`--scancode`, `--stick` — parsed by the
+same `RawInjection`, posted at the same boundary, never `--inject`), a frame-price window (`--window
+NAME:FROM:TO`, the harness's own timing loop, the warm-up frame excluded as G8 excludes it), and a
+frame-boundary peek (`--peek-at FRAME:ADDR:LEN`); `check-play` runs the S4 start schedule on the owner's
+Rick Dangerous image (never in the tree, ADR 0010 §4: a documented skip without it, and a skipped row in
+`validate.sh` under `PLAY_DISK`). Schedule: `0x14` (T) 1300–1301, `0x39` (Space) 1600–1601, trigger
+`0x80` held 1700–2100, right `0x08` held 2200–2225; 2 600 frames; four windows: **boot 1–1300, title
+1301–1700, briefing 1701–2100, play 2101–2600**. The desktop boot stays G8's row — the play windows are
+reported, never gated.
+
+`check-play --floppy <disk>` PASS (Release, 2026-12-28, 1 m 18 s): both runs exit 2 (the guest is the
+game, never the AES desk), 8 schedule postings, and the guest's own words at the boundaries: f1701
+`0x3C33E` = `0008 008b` (`level_load`'s start position), f2230 = `0022 008b` (the right hold moved the
+player from 0x0008 to 0x0022), f2600 `0x3D172` = `0000` (`current_level` 0 — the first level is the play
+level), `0x3C33A` = `0001` (the player entity — the play loop, not the title), `0x3C340` = `008b 0100`.
+Two runs of the schedule read identical `--peek-at` rows.
+
+| window | run A | run B | frames |
+|---|---:|---:|---:|
+| boot 1–1300 | 13.20 ms | 14.23 ms | 1 299 (warm-up excluded) |
+| title 1301–1700 | 16.01 | 15.50 | 400 |
+| briefing 1701–2100 | 15.20 | 16.86 | 400 |
+| **play 2101–2600** | **16.72** | **15.88** | 500 |
+
+(Release, shared box, `loadavg` 4.9–6.4; an earlier boot at `loadavg` 6.4 read 15.34 / 19.03 / 26.20 /
+24.61. The windows are the host's numbers and move with its load — reported, never gated.)
+
+The same workload through the census (Release, 2 600 frames, 0.00 MB allocated a frame): **109 532
+resumes a frame** — CPU 36 619.8, SCU 67 243.0, Video 4 400.8, Timers 804.2, Controllers 455.3 — 66 961.2
+pops a frame, `frame_mean_ms` 12.06 over 2 599 frames. It is priced **in the same chips as the desktop
+boot**: the play window is not a second machine, it is the same machine doing the game's two-frame pass
+instead of EmuTOS's tick poll.
+
+### 31.6 The ladder, re-priced
+
+| lever | old price (§15–§30) | today | what settles it |
+|---|---|---|---|
+| **L1** runtime async | 3.72 ms, landed then superseded by `SimTask` (#168) | gone; alloc 0.00 MB/frame, GC 0.00 ms | closed |
+| **L2** pooled boxes | subsumed by `SimTask` (no boxes exist) | alloc 0.00 MB/frame | closed |
+| **L3** fold the instruction layer into one dispatch | ~375 ns a cycle ≈ 5.3 ms (ADR 0009 decision) | the CPU runs **1.28 wakes a bus cycle** (36 980.3 / 28 919.7; 1.42 resumes a cycle in the bench) — one dispatch removes the extra 0.28–0.42 a cycle = 8 100–12 150 wakes a frame = **1.4–2.1 ms** at 171.2 ns a wake; the coroutine frame that is not a suspension (bench B−C, §31.7) is 8–18 ns a cycle = **0.23–0.52 ms** | one line, no build: the prize shrank 2.5–4× with #62/#169; still an ADR 0009 decision |
+| **L4** the memory leaf (#42) | 0.16 ms, measured no | unchanged; permission (ADR 0008 §7 condition 5) untouched | closed |
+| **L5** Timer D (#63) | 6 008.7 expiries a frame, 0.52 ms | landed: 4.0 expiries a frame (Timer C only) | closed |
+| **L6** the residual | "never decomposed" (24 450 `ApplyWrite`, 36 007 instants) | the engine's resume path is **2.7–3.1 ns a wake = 0.31 ms**; the chips' 12.48 ms closes on the clean 12.42 ms, so the rest (switch, pick, dequeue, prologue, GC) is ≤ ~0.1 ms | closed as a question — there is no second residual to file |
+| **new: the Timers MFPCS re-arm wake** | not on the old ladder | **1 800 of 2 195.8 wakes a frame; the 1 991.7 that find no work cost 0.23 ms** — a GPIP *read* moves no deadline, yet wakes the chip to re-arm | a guard (wake on a write or on a moved deadline) is 0.23 ms and a stream question (a removed wake renumbers arrivals, #44's precedent); filed on this ledger, not built |
+| **new: the tube** | not on the old ladder | Video 0.63 ms = **5.0 %** of the chips (3.2 % in §18), 4 001.3 groups a frame, 140.3 ns a body wake; the play workload prices the same line | no lever inside it: one group one wake (`GroupsProcessed` = resumes) |
+| **new: the sound render** | not on the old ladder | 1 wake a frame, 17.7 µs = **0.02 ms** a frame | not a lever today; it would be one if the mixer or PSG work per frame grew |
+| **new: the workload's own polling** | — | the boot's 20.7 s of 28 s in `timeout_gpip`; mounting the disk takes the GPIP poll from 1 797 to 398 reads a frame and the Timers chip from 2 196 to 804 wakes | a workload ruling, not a machine lever: a second clock that plays (§31.5) |
+
+**The budget is the owner's word and this ticket did not move it** (11.50 ms, #467): today's clean
+Release boot reads 12.42 ms at `loadavg` 4.04 on this shared box (the brief's 12.5 with a session
+running; the closing sweep's quiet reading was ~11.1) — a host figure, not a machine verdict.
+
+### 31.7 §15's per-cycle split, re-taken on today's core
+
+`tools/cpu-dissection` needed one fix before it could replay a current boot (§"found beside"): its
+`AppendAnswer` wrote the Answer record before the MD record, the reverse of what the System Control Unit
+writes at one instant (#467) and of what `EndCycle`'s `ReadAnswerWord` reads. With MD appended first
+(`6cc02784`) a fresh trace replays: `check` — **300 000 cycles, 158 076 instructions, pc `e0cdc2`, sr
+2300, d0 `0001049a`, a7 `00000f16`, A/D resumes 425 377 (1.42 a bus cycle), B/C 0, `same_work yes`**.
+(The trace: `boot --frames 120` Debug with a temporary `DissectCapture`, 3.7 M cycles captured, the
+first 300 000 kept — a replay must start at cycle 0.) The capture and the scratch copies stay outside
+the checkout.
+
+`gen.py` (Sync + Folded) and a Release build of the bench on today's CPU sources, then `bench` with
+alternating passes — three 8-pass series at `loadavg` ~4 and one 16-pass series at `loadavg` 8 (sibling
+harness boots were running through the session):
+
+| series | passes | A (suspend) | B (answer inline) | C (no async) | **A − B (suspension)** | **B − C (async frame)** |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 (load 4.0) | 8 | 242.7 ns/cy | 109.8 | 101.5 | **132.9** (paired 127.1) | **8.3** (paired 18.4) |
+| 2 (load 4.0) | 8 | 275.4 | 127.1 | 106.9 | **148.3** (paired 142.2) | **20.1** (paired 15.3) |
+| 3 (load 4.0) | 8 | 423.4 | 210.9 | 199.0 | **212.6** (paired 229.1) | **11.9** (paired 7.9) |
+| 4 (load 8.0) | 16 | 335.8 | 155.3 | 116.8 | **180.5** (paired 166.1) | **38.5** (paired 34.6) |
+
+(Each figure is the median of the passes' ms × 10⁶ / 300 000 cycles; the paired column is the median of
+the per-pass differences, which is the protocol's own datum.) §15's pre-`SimTask` split was suspension
+**421 ns**, state machine **42.7 ns**, work **40.8 ns** a bus cycle; today the suspension is **133–213 ns** a cycle across the three load-4 series (181 at load 8), the
+async frame with the answer inline **~8–20 ns** (38 at load 8), and the no-async variant's
+own work (C) reads **101–107 ns** a cycle on this host and load (against 40.8 in §15 — the core's own
+work has grown with the 4-clock answer grid and the full die, and the absolute moves with the host's
+load: 199 ns/cycle at load 8). The census is the arbiter for the frame's own bill (171 ns a wake,
+1.28 wakes a cycle = 219 ns a cycle); the bench's split says where inside a cycle it sits.
+
+### 31.8 Inertness and the bar (this ticket lands tools and docs only)
+
+- `git ls-tree -r HEAD -- src/TheST.Machine | sha256sum` = **`1cfd9ee2f836…`**, identical on `origin/main`
+  and on this branch; `git diff origin/main HEAD -- src` is empty; the branch touches
+  `tools/validation-harness/*`, `tools/cpu-dissection/Engine.cs` and `scripts/validate.sh` only.
+- The folds are the bar's: Debug 1400 frames on this branch's machine code (census build, proved inert
+  above) reproduces `82335cea…` / `8c4f675e…`, desktop 1121; the clean boot's counters are the clean
+  Release boot's to the digit (§31.1).
+- `scripts/validate.sh` on the branch: see the record (`the-st-65-after-measures-refresh.md`) — G8's row
+  is quoted there with the host, cores and `loadavg`, and `check-blitter` still reads 106.
+
+### 31.9 Found beside the ticket
+
+- **`cpu-dissection`'s replay order — fixed in `6cc02784`**: `AppendAnswer` wrote Answer before MD;
+  the machine (#467) writes MD then Answer and `EndCycle` reads the MD immediately before the answer.
+  Answer-first replayed the previous cycle's word and diverged at cycle 4 of a current trace.
+- **Named only, not filed**: `Chips/Disk.cs` and `Chips/Floppy.cs` both construct with the chip name
+  `"Disk"` (two chips answer to one name in a census); and `Sound.Run` is `async ValueTask` — the one
+  remaining compiler-state-machine coroutine after #168 (1 wake a frame, 17.7 µs). Neither moves a
+  reading; a two-line rename and a `SimTask` swap if a sweep asks.
+
