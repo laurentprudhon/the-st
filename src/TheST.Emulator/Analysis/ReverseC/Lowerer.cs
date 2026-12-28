@@ -1103,6 +1103,19 @@ public static class Lowerer
                     return true;
                 }
 
+                if (env.Bindings.TryGetValue(ident.Name, out Binding? bound))
+                {
+                    if (allowSymbols && bound.Place.Kind == RPlacementKind.Absolute)
+                    {
+                        value = bound.Place.Address;
+                        return true;
+                    }
+
+                    // A register or stack variable is neither a constant nor a symbol: never ask
+                    // env.Symbols for it (the compiler's resolver throws on an unknown name).
+                    return false;
+                }
+
                 if (allowSymbols)
                 {
                     uint? symbol = env.Symbols(ident.Name);

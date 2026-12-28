@@ -84,6 +84,41 @@ public static partial class Decompiler
         public int SpDelta;
         public bool SpDeltaKnown = true;
 
+        /// <summary>
+        /// The function's declared register-alias locals (#595), keyed by data register: a register used at
+        /// exactly one width in the function gains one declaration and its mentions spell that name.
+        /// </summary>
+        public Dictionary<int, (string Name, int Width)> RegisterNames = new();
+
+        public bool TryRegisterName(int register, int width, out string name)
+        {
+            if (RegisterNames.TryGetValue(register, out (string Name, int Width) named) && named.Width == width)
+            {
+                name = named.Name;
+                return true;
+            }
+
+            name = string.Empty;
+            return false;
+        }
+
+        public string RegisterName(int register, int sizeCode) =>
+            TryRegisterName(register, SizeCodeBytes(sizeCode), out string named)
+                ? named
+                : Alias(register, sizeCode);
+
+        public string RegisterNameOrBare(int register, int sizeCode, bool bare)
+        {
+            if (TryRegisterName(register, SizeCodeBytes(sizeCode), out string named))
+            {
+                return named;
+            }
+
+            return bare
+                ? "d" + register.ToString(CultureInfo.InvariantCulture)
+                : Alias(register, sizeCode);
+        }
+
         public int NextCondition = -1;
 
         public bool TryMemoryName(Operand operand, int sizeCode, out RExpr expression)
@@ -122,19 +157,17 @@ public static partial class Decompiler
         }
 
         public RExpr Mem(Operand operand, int sizeCode) =>
-            TryMemoryName(operand, sizeCode, out RExpr declared) ? declared : MemoryExpr(operand, sizeCode, Names);
+            TryMemoryName(operand, sizeCode, out RExpr declared) ? declared : MemoryExpr(operand, sizeCode, Names, this);
 
         public RExpr Reg(Operand operand, int sizeCode, bool bare) =>
-            new RIdent(bare
-                ? "d" + operand.Register.ToString(CultureInfo.InvariantCulture)
-                : Alias(operand.Register, sizeCode));
+            new RIdent(RegisterNameOrBare(operand.Register, sizeCode, bare));
 
         public RExpr Arg(Operand operand, int aliasSize)
         {
             switch (operand.Kind)
             {
                 case OperandKind.DataRegister:
-                    return new RIdent(Alias(operand.Register, aliasSize));
+                    return new RIdent(RegisterName(operand.Register, aliasSize));
                 case OperandKind.AddressRegister:
                     return new RIdent(AddrName(operand.Register));
                 case OperandKind.StatusRegister:
@@ -160,7 +193,7 @@ public static partial class Decompiler
                 case OperandKind.AddressRegister:
                     return new RIdent(AddrName(operand.Register));
                 case OperandKind.DataRegister:
-                    return new RIdent(Alias(operand.Register, sizeCode));
+                    return new RIdent(RegisterName(operand.Register, sizeCode));
                 default:
                     return IsMemory(operand.Kind) ? Mem(operand, sizeCode) : null;
             }
@@ -424,14 +457,14 @@ public static partial class Decompiler
                 {
                     RExpr target = b.TryMemoryName(ops[0], 1, out RExpr declared)
                         ? declared
-                        : new RDeref(ReverseCType.Pointer(signed ? ReverseCType.S16 : ReverseCType.U16), AddrExpr(ops[0], b.Names));
+                        : new RDeref(ReverseCType.Pointer(signed ? ReverseCType.S16 : ReverseCType.U16), AddrExpr(ops[0], b.Names, b));
                     Add(new ROpAssign(op, target, Number(1)), opTier);
                 }
                 else if (ops.Length == 2 && ops[1].Kind == OperandKind.DataRegister)
                 {
                     RExpr count = ops[0].Kind == OperandKind.Immediate
                         ? Number(ops[0].Value)
-                        : new RIdent(Alias(ops[0].Register, 2));
+                        : new RIdent(b.RegisterName(ops[0].Register, 2));
                     Add(new ROpAssign(op, b.Reg(ops[1], s, false), count), opTier);
                 }
 
@@ -527,7 +560,7 @@ public static partial class Decompiler
             }
             case M68000.Family.Dbcc when instruction.Target is { } dbTarget && ops.Length >= 1 && ops[0].Kind == OperandKind.DataRegister:
             {
-                Add(Call("dbranch", new RIdent(Alias(ops[0].Register, 1)),
+                Add(Call("dbranch", new RIdent(b.RegisterName(ops[0].Register, 1)),
                     new RMember(new RIdent("sr"), Conditions.Name(instruction.Condition)),
                     new RIdent(V2Label(dbTarget, b.Names))), 2);
                 Add(BuildIntrinsicV2(instruction, b), 2);
@@ -573,7 +606,7 @@ public static partial class Decompiler
         RExpr Arg(Operand operand, int aliasSize) => b.Arg(operand, aliasSize);
         RExpr RegisterArg(Operand operand, int aliasSize) => operand.Kind == OperandKind.AddressRegister
             ? new RIdent(AddrName(operand.Register))
-            : new RIdent(Alias(operand.Register, aliasSize));
+            : new RIdent(b.RegisterName(operand.Register, aliasSize));
 
         switch (instruction.Family)
         {
@@ -591,9 +624,9 @@ public static partial class Decompiler
             case M68000.Family.Movep:
                 return Call("movep_" + t, Arg(ops[0], s), Arg(ops[1], s));
             case M68000.Family.Lea:
-                return Call("lea", AddrExpr(ops[0], names), new RIdent(AddrName(ops[1].Register)));
+                return Call("lea", AddrExpr(ops[0], names, b), new RIdent(AddrName(ops[1].Register)));
             case M68000.Family.Pea:
-                return Call("pea", AddrExpr(ops[0], names));
+                return Call("pea", AddrExpr(ops[0], names, b));
             case M68000.Family.Exg:
                 return Call("exg", RegisterArg(ops[0], 2), RegisterArg(ops[1], 2));
             case M68000.Family.Swap:
@@ -711,14 +744,14 @@ public static partial class Decompiler
                 return Call(mnemonic + suffix, BranchTarget(instruction.Target ?? 0, names));
             }
             case M68000.Family.Dbcc:
-                return Call("db" + Conditions.Name(instruction.Condition), new RIdent(Alias(ops[0].Register, 1)),
+                return Call("db" + Conditions.Name(instruction.Condition), new RIdent(b.RegisterName(ops[0].Register, 1)),
                     BranchTarget(instruction.Target ?? 0, names));
             case M68000.Family.Scc:
                 return Call("s" + Conditions.Name(instruction.Condition), Arg(ops[0], 0));
             case M68000.Family.Jmp:
-                return Call("jmp", AddrExpr(ops[0], names));
+                return Call("jmp", AddrExpr(ops[0], names, b));
             case M68000.Family.Jsr:
-                return Call("jsr", AddrExpr(ops[0], names));
+                return Call("jsr", AddrExpr(ops[0], names, b));
             case M68000.Family.Rts:
                 return Call("rts");
             case M68000.Family.Rtr:
@@ -1861,32 +1894,370 @@ public static partial class Decompiler
                 resultType ?? ReverseCType.Void, parameters.ToImmutableArray(), ImmutableArray<string>.Empty, false);
             Lowerer.BindFunctionScope(function, env);
 
-            var builder = new V2Builder
+            var rawChoices = new Dictionary<int, V2StatementChoice>();
+            Dictionary<int, V2StatementChoice> finalChoices = new Dictionary<int, V2StatementChoice>();
+            List<(int Position, RDataDecl Declaration)> finalDeclarations = [];
+            var registerFirst = new Dictionary<int, int>();
+
+            V2Builder MakeBuilder(Dictionary<int, (string Name, int Width)> registerNames)
             {
-                Names = names,
-                Stack = stackNames,
-                SpSlots = builderSpSlots
-            };
-            foreach (KeyValuePair<uint, (string Name, int Width)> pair in memoryBuilder)
+                var made = new V2Builder
+                {
+                    Names = names,
+                    Stack = stackNames,
+                    SpSlots = builderSpSlots,
+                    RegisterNames = registerNames
+                };
+                foreach (KeyValuePair<uint, (string Name, int Width)> pair in memoryBuilder)
+                {
+                    made.Memory[pair.Key] = pair.Value;
+                }
+
+                return made;
+            }
+
+            (bool Ok, string Text, int Tier, int Covered, SugarEntry? Sugar) ChooseAt(
+                int position, V2Builder chooseBuilder, LowerEnv chooseEnv)
             {
-                builder.Memory[pair.Key] = pair.Value;
+                Instruction instruction = run[position];
+                if (emitSugars && TryMatchSugar(run, position, names, out RStmt sugar, out SugarEntry matched, out int span))
+                {
+                    string rawSugar = Renderer.Render(sugar);
+                    string sugarText = RewriteRegisterAliases(rawSugar, chooseBuilder.RegisterNames);
+                    if (!string.Equals(sugarText, rawSugar, StringComparison.Ordinal))
+                    {
+                        try
+                        {
+                            RStmt parsed = Parser.ParseSingleStatement(sugarText);
+                            if (!LowerSpanMatchesV2(parsed, run, position, span, chooseEnv))
+                            {
+                                return (false, string.Empty, 3, span, matched);
+                            }
+                        }
+                        catch (ReverseCException)
+                        {
+                            return (false, string.Empty, 3, span, matched);
+                        }
+                    }
+
+                    if (HasRawRegisterMention(sugarText, chooseBuilder.RegisterNames))
+                    {
+                        return (false, string.Empty, 3, span, matched);
+                    }
+
+                    return (true, sugarText, 3, span, matched);
+                }
+
+                chooseBuilder.NextCondition = position + 1 < run.Count &&
+                    run[position + 1].Family is M68000.Family.Bcc or M68000.Family.Scc or M68000.Family.Dbcc
+                        ? run[position + 1].Condition
+                        : -1;
+                chooseEnv.Address = instruction.Address;
+                string? chosen = null;
+                int chosenTier = 2;
+                foreach ((RStmt candidate, int candidateTier) in V2Candidates(instruction, chooseBuilder))
+                {
+                    if (LowerMatchesV2(candidate, instruction, chooseEnv))
+                    {
+                        chosen = Renderer.Render(candidate);
+                        chosenTier = candidateTier;
+                        break;
+                    }
+                }
+
+                if (chosen is not null && romData && TryRewriteLiterals(instruction.Address, chosen, out string rewritten))
+                {
+                    try
+                    {
+                        RStmt parsed = Parser.ParseSingleStatement(rewritten);
+                        if (LowerMatchesV2(parsed, instruction, chooseEnv))
+                        {
+                            chosen = rewritten;
+                        }
+                    }
+                    catch (ReverseCException)
+                    {
+                    }
+                }
+
+                if (chosen is null)
+                {
+                    RStmt fallback;
+                    if (TryOperator(instruction, names, out RStmt operatorStatement) && LowerMatchesV2(operatorStatement, instruction, chooseEnv))
+                    {
+                        fallback = operatorStatement;
+                        chosenTier = 1;
+                    }
+                    else
+                    {
+                        fallback = BuildIntrinsic(instruction, names);
+                        if (!LowerMatchesV2(fallback, instruction, chooseEnv))
+                        {
+                            if (chooseBuilder.RegisterNames.Count > 0)
+                            {
+                                return (false, string.Empty, 2, 1, null);
+                            }
+
+                            throw new ReverseCException("reversec", "decompile", 0,
+                                $"no v2 spelling of family {instruction.Family} reproduces the bytes at 0x{Hex8(instruction.Address)}");
+                        }
+
+                        chosenTier = 2;
+                    }
+
+                    chosen = Renderer.Render(fallback);
+                }
+
+                if (HasRawRegisterMention(chosen, chooseBuilder.RegisterNames))
+                {
+                    return (false, string.Empty, chosenTier, 1, null);
+                }
+
+                return (true, chosen, chosenTier, 1, null);
+            }
+
+            List<(int Position, RDataDecl Declaration)> BuildDeclarations(
+                Dictionary<int, (string Name, int Width)> registerNames)
+            {
+                var declarations = new List<(int Position, RDataDecl Declaration)>(localDecls);
+                foreach (KeyValuePair<int, (string Name, int Width)> pair in registerNames)
+                {
+                    var place = new RPlacement(RPlacementKind.DataRegister, Register: pair.Key);
+                    declarations.Add((registerFirst[pair.Key],
+                        new RDataDecl(pair.Value.Name, V2ScalarTypeValue(pair.Value.Width, false), 0, null, null, false, 0, place)));
+                }
+
+                declarations.Sort((left, right) =>
+                {
+                    int byPosition = left.Position.CompareTo(right.Position);
+                    return byPosition != 0 ? byPosition : string.CompareOrdinal(left.Declaration.Name, right.Declaration.Name);
+                });
+                return declarations;
+            }
+
+            Dictionary<int, V2StatementChoice> Simulate(
+                Dictionary<int, (string Name, int Width)> registerNames,
+                List<(int Position, RDataDecl Declaration)> declarations,
+                out List<int> failedRegisters)
+            {
+                failedRegisters = [];
+                var choices = new Dictionary<int, V2StatementChoice>();
+                LowerEnv simEnv = env.Clone();
+                Lowerer.BindFunctionScope(function, simEnv);
+                V2Builder simBuilder = MakeBuilder(registerNames);
+                int cursor = 0;
+                int line = 0;
+                for (int position = 0; position < run.Count;)
+                {
+                    while (cursor < declarations.Count && declarations[cursor].Position <= position)
+                    {
+                        RDataDecl declaration = declarations[cursor].Declaration;
+                        if (declarations[cursor].Position == position)
+                        {
+                            line++;
+                            simEnv.Line = line;
+                            Lowerer.DeclareLocal(declaration, simEnv);
+                        }
+
+                        cursor++;
+                    }
+
+                    Instruction instruction = run[position];
+                    simBuilder.SpDelta = spDeltaBefore[position];
+                    simBuilder.SpDeltaKnown = spDeltaKnown[position];
+                    simEnv.StackDelta = spDeltaBefore[position];
+                    simEnv.StackDeltaKnown = spDeltaKnown[position];
+                    simEnv.Line = line + 1;
+                    (bool Ok, string Text, int Tier, int Covered, SugarEntry? Sugar) attempt = ChooseAt(position, simBuilder, simEnv);
+                    if (!attempt.Ok)
+                    {
+                        var mentioned = new List<int>();
+                        foreach (Match match in V2RegisterMention.Matches(rawChoices[position].Text))
+                        {
+                            int register = match.Groups[1].Value[0] - '0';
+                            if (registerNames.ContainsKey(register) && !mentioned.Contains(register))
+                            {
+                                mentioned.Add(register);
+                            }
+                        }
+
+                        var culprits = new List<int>();
+                        foreach (int register in mentioned)
+                        {
+                            V2Builder probeBuilder = MakeBuilder(new Dictionary<int, (string Name, int Width)>
+                            {
+                                [register] = registerNames[register]
+                            });
+                            if (!ChooseAt(position, probeBuilder, simEnv).Ok)
+                            {
+                                culprits.Add(register);
+                            }
+                        }
+
+                        if (culprits.Count == 0)
+                        {
+                            culprits = mentioned;
+                        }
+
+                        failedRegisters = culprits;
+                        return choices;
+                    }
+
+                    choices[position] = new V2StatementChoice(true, attempt.Text, attempt.Tier, attempt.Covered, attempt.Sugar);
+                    line++;
+                    if (instruction.Address != head && names.Name(instruction.Address) is not null)
+                    {
+                        line++;
+                    }
+
+                    position += attempt.Covered;
+                }
+
+                return choices;
+            }
+
+            // ---- register-alias locals (#595): mention widths first, on the raw statements ----
+            var emptyRegisters = new Dictionary<int, (string Name, int Width)>();
+            var stackDeclarations = BuildDeclarations(emptyRegisters);
+            rawChoices = Simulate(emptyRegisters, stackDeclarations, out List<int> rawFailures);
+            if (rawFailures.Count > 0)
+            {
+                throw new ReverseCException("reversec", "decompile", 0,
+                    $"raw statement emission failed at 0x{Hex8(run[rawFailures[0]].Address)}");
+            }
+
+            var mentionWidths = new Dictionary<int, HashSet<int>>();
+            var mentionUnknown = new HashSet<int>();
+            foreach (KeyValuePair<int, V2StatementChoice> pair in rawChoices.OrderBy(entry => entry.Key))
+            {
+                int position = pair.Key;
+                int? listingWidth = V2ListingWidth(run[position]);
+                foreach (Match mention in V2RegisterMention.Matches(pair.Value.Text))
+                {
+                    int register = mention.Groups[1].Value[0] - '0';
+                    int width = 0;
+                    if (mention.Groups[2].Success)
+                    {
+                        width = mention.Groups[2].Value switch { "b" => 1, "w" => 2, _ => 4 };
+                    }
+                    else if (listingWidth is { } known)
+                    {
+                        width = known;
+                    }
+
+                    if (width == 0)
+                    {
+                        mentionUnknown.Add(register);
+                        continue;
+                    }
+
+                    if (!mentionWidths.TryGetValue(register, out HashSet<int>? widths))
+                    {
+                        widths = [];
+                        mentionWidths[register] = widths;
+                    }
+
+                    widths.Add(width);
+                    if (!registerFirst.ContainsKey(register) || registerFirst[register] > position)
+                    {
+                        registerFirst[register] = position;
+                    }
+                }
+            }
+
+            var registerNames = new Dictionary<int, (string Name, int Width)>();
+            bool SafeRegisterName(string candidate)
+            {
+                if (!IsSafeSlotName(candidate) || env.Consts.ContainsKey(candidate) || env.StructSizes.ContainsKey(candidate) ||
+                    sourceSlotNames.Contains(candidate) || viewedParameters.Contains(candidate))
+                {
+                    return false;
+                }
+
+                foreach ((int Position, RDataDecl Declaration) declaration in localDecls)
+                {
+                    if (declaration.Declaration.Name == candidate)
+                    {
+                        return false;
+                    }
+                }
+
+                foreach (RParam parameter in parameters)
+                {
+                    if (parameter.Name == candidate)
+                    {
+                        return false;
+                    }
+                }
+
+                foreach ((string Name, int Width) named in registerNames.Values)
+                {
+                    if (named.Name == candidate)
+                    {
+                        return false;
+                    }
+                }
+
+                foreach ((string Name, int Width) slot in builderSpSlots.Values)
+                {
+                    if (slot.Name == candidate)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            foreach (int register in Enumerable.Range(0, 8))
+            {
+                if (!mentionWidths.TryGetValue(register, out HashSet<int>? widths) || mentionUnknown.Contains(register) ||
+                    widths.Count != 1)
+                {
+                    continue;
+                }
+
+                string baseName = "reg_d" + register.ToString(CultureInfo.InvariantCulture);
+                string name = baseName;
+                int suffixNumber = 2;
+                while (!SafeRegisterName(name))
+                {
+                    name = baseName + "_" + suffixNumber.ToString(CultureInfo.InvariantCulture);
+                    suffixNumber++;
+                }
+
+                registerNames[register] = (name, widths.First());
+            }
+
+            finalChoices = rawChoices;
+            finalDeclarations = stackDeclarations;
+            while (registerNames.Count > 0)
+            {
+                List<(int Position, RDataDecl Declaration)> candidateDeclarations = BuildDeclarations(registerNames);
+                Dictionary<int, V2StatementChoice> simulated = Simulate(registerNames, candidateDeclarations, out List<int> failedRegisters);
+                if (failedRegisters.Count == 0)
+                {
+                    finalChoices = simulated;
+                    finalDeclarations = candidateDeclarations;
+                    break;
+                }
+
+                foreach (int failed in failedRegisters)
+                {
+                    registerNames.Remove(failed);
+                }
             }
 
             var bodyText = new StringBuilder();
             var uses = new SortedSet<string>(StringComparer.Ordinal);
-            localDecls.Sort((left, right) =>
-            {
-                int byPosition = left.Position.CompareTo(right.Position);
-                return byPosition != 0 ? byPosition : string.CompareOrdinal(left.Declaration.Name, right.Declaration.Name);
-            });
             int localCursor = 0;
 
             void EmitLocalsDue(int position)
             {
-                while (localCursor < localDecls.Count && localDecls[localCursor].Position <= position)
+                while (localCursor < finalDeclarations.Count && finalDeclarations[localCursor].Position <= position)
                 {
-                    RDataDecl declaration = localDecls[localCursor].Declaration;
-                    if (localDecls[localCursor].Position == position)
+                    RDataDecl declaration = finalDeclarations[localCursor].Declaration;
+                    if (finalDeclarations[localCursor].Position == position)
                     {
                         bodyText.Append("  ").Append(RenderLocalDecl(declaration)).Append('\n');
                         statementLine++;
@@ -1902,8 +2273,6 @@ public static partial class Decompiler
             {
                 EmitLocalsDue(position);
                 Instruction instruction = run[position];
-                builder.SpDelta = spDeltaBefore[position];
-                builder.SpDeltaKnown = spDeltaKnown[position];
                 env.StackDelta = spDeltaBefore[position];
                 env.StackDeltaKnown = spDeltaKnown[position];
                 string? label = instruction.Address == head ? null : names.Name(instruction.Address);
@@ -1913,77 +2282,13 @@ public static partial class Decompiler
                     statementLine++;
                 }
 
-                int covered = 1;
-                int tier;
-                string text;
-                SugarEntry? sugarEntry = null;
-                if (emitSugars && TryMatchSugar(run, position, names, out RStmt sugar, out SugarEntry matched, out int span))
+                V2StatementChoice choice = finalChoices[position];
+                int covered = choice.Covered;
+                int tier = choice.Tier;
+                string text = choice.Text;
+                SugarEntry? sugarEntry = choice.Sugar;
+                if (tier != 3)
                 {
-                    text = Renderer.Render(sugar);
-                    tier = 3;
-                    covered = span;
-                    sugarEntry = matched;
-                }
-                else
-                {
-                    builder.NextCondition = position + 1 < run.Count &&
-                        run[position + 1].Family is M68000.Family.Bcc or M68000.Family.Scc or M68000.Family.Dbcc
-                            ? run[position + 1].Condition
-                            : -1;
-                    env.Address = instruction.Address;
-                    env.Line = statementLine + 1;
-                    string? chosen = null;
-                    int chosenTier = 2;
-                    foreach ((RStmt candidate, int candidateTier) in V2Candidates(instruction, builder))
-                    {
-                        if (LowerMatchesV2(candidate, instruction, env))
-                        {
-                            chosen = Renderer.Render(candidate);
-                            chosenTier = candidateTier;
-                            break;
-                        }
-                    }
-
-                    if (chosen is not null && romData && TryRewriteLiterals(instruction.Address, chosen, out string rewritten))
-                    {
-                        try
-                        {
-                            RStmt parsed = Parser.ParseSingleStatement(rewritten);
-                            if (LowerMatchesV2(parsed, instruction, env))
-                            {
-                                chosen = rewritten;
-                            }
-                        }
-                        catch (ReverseCException)
-                        {
-                        }
-                    }
-
-                    if (chosen is null)
-                    {
-                        RStmt fallback;
-                        if (TryOperator(instruction, names, out RStmt operatorStatement) && LowerMatchesV2(operatorStatement, instruction, env))
-                        {
-                            fallback = operatorStatement;
-                            chosenTier = 1;
-                        }
-                        else
-                        {
-                            fallback = BuildIntrinsic(instruction, names);
-                            if (!LowerMatchesV2(fallback, instruction, env))
-                            {
-                                throw new ReverseCException("reversec", "decompile", 0,
-                                    $"no v2 spelling of family {instruction.Family} reproduces the bytes at 0x{Hex8(instruction.Address)}");
-                            }
-
-                            chosenTier = 2;
-                        }
-
-                        chosen = Renderer.Render(fallback);
-                    }
-
-                    text = chosen;
-                    tier = chosenTier;
                     foreach (Match identifier in Regex.Matches(text, @"[A-Za-z_][A-Za-z0-9_]*"))
                     {
                         if (useableNames.Contains(identifier.Value))
@@ -2230,6 +2535,120 @@ public static partial class Decompiler
 
         name = string.Empty;
         return false;
+    }
+
+    sealed record V2StatementChoice(bool Ok, string Text, int Tier, int Covered, SugarEntry? Sugar);
+
+    static readonly Regex V2RegisterMention = new(@"\bd([0-7])([bwl])?\b", RegexOptions.Compiled);
+
+    /// <summary>The listing mnemonic's own width: its size suffix, <c>moveq</c> long, <c>dbcc</c>/<c>swap</c> word.</summary>
+    static int? V2ListingWidth(Instruction instruction)
+    {
+        Match match = Regex.Match(instruction.Text, @"^([a-z_0-9]+)(?:\.([bwl]))?");
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        if (match.Groups[2].Success)
+        {
+            return match.Groups[2].Value switch { "b" => 1, "w" => 2, _ => 4 };
+        }
+
+        string mnemonic = match.Groups[1].Value;
+        if (mnemonic == "moveq")
+        {
+            return 4;
+        }
+
+        return mnemonic.StartsWith("db", StringComparison.Ordinal) || mnemonic == "swap" ? 2 : null;
+    }
+
+    /// <summary>Spell every declared register alias in a rendered statement text by its local name (#595).</summary>
+    static string RewriteRegisterAliases(string text, Dictionary<int, (string Name, int Width)> registerNames)
+    {
+        if (registerNames.Count == 0)
+        {
+            return text;
+        }
+
+        return V2RegisterMention.Replace(text, match =>
+        {
+            int register = match.Groups[1].Value[0] - '0';
+            if (!registerNames.TryGetValue(register, out (string Name, int Width) named))
+            {
+                return match.Value;
+            }
+
+            if (match.Groups[2].Success)
+            {
+                int width = match.Groups[2].Value switch { "b" => 1, "w" => 2, _ => 4 };
+                if (width != named.Width)
+                {
+                    return match.Value;
+                }
+            }
+
+            return named.Name;
+        });
+    }
+
+    /// <summary>Whether a rendered statement still spells a declared register by its raw alias.</summary>
+    static bool HasRawRegisterMention(string text, Dictionary<int, (string Name, int Width)> registerNames)
+    {
+        if (registerNames.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (Match match in V2RegisterMention.Matches(text))
+        {
+            if (registerNames.ContainsKey(match.Groups[1].Value[0] - '0'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool LowerSpanMatchesV2(RStmt statement, List<Instruction> run, int index, int count, LowerEnv env)
+    {
+        try
+        {
+            var outcome = new LowerOutcome();
+            Lowerer.LowerInto(statement, env, outcome);
+            int expected = 0;
+            for (int k = 0; k < count; k++)
+            {
+                expected += run[index + k].Words.Length;
+            }
+
+            if (outcome.Words.Count != expected)
+            {
+                return false;
+            }
+
+            int at = 0;
+            for (int k = 0; k < count; k++)
+            {
+                foreach (ushort word in run[index + k].Words)
+                {
+                    if (outcome.Words[at] != word)
+                    {
+                        return false;
+                    }
+
+                    at++;
+                }
+            }
+
+            return true;
+        }
+        catch (ReverseCException)
+        {
+            return false;
+        }
     }
 
     static bool LowerMatchesV2(RStmt statement, Instruction instruction, LowerEnv env)

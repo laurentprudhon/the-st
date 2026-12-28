@@ -59,9 +59,9 @@ keeps its low two bits **(static)**:
 
 ```c
 u16 _getrez() @ 0x00E0AC24 {
-  d0 = *(u8*)HW_SHIFTER_VIDEO_RESOLUTION_MODE;  // 0x00E0AC24  move.b $00FF8260,d0  ; Video resolution mode (bits 1-0: 00 = 320x200 16 colours (4 planes, low), 01 = 640x200 4 colours (2 planes, medium), 10 = 640x400 2 colours (1 plane, mono), 11 = stopped; one write reaches both the SCU timing latch (mde1/mde0) and the Shifter plane latch (shmode); read-back masked to bits 0-1)
-  d0w &= 3;  // 0x00E0AC28  andi.w #$0003,d0
-  rts();  // 0x00E0AC2C  rts
+  d0 = *(u8*)HW_SHIFTER_VIDEO_RESOLUTION_MODE;
+  d0w &= 3;
+  rts();
 }
 ```
 
@@ -70,24 +70,25 @@ when the machine is a STE, and taking the Nova card's answer when one is fitted 
 
 ```c
 u8 _physbase() uses(_get_novamembase) @ 0x00E0ABE2 {
-  sr = test(*(u16*)abs_l(0x3D38));  // 0x00E0ABE2  tst.w $00003D38  ; _has_nova (~bios/nova.c:34 int has_nova;)  ; nova.o (-)
-  if (sr.eq) goto.s L_00E0ABF8;  // 0x00E0ABE8  beq.s $00E0ABF8
-  sr = test(*(u8*)abs_l(0x35FC));  // 0x00E0ABEA  tst.b $000035FC  ; screen.o (-)
-  if (sr.eq) goto.s L_00E0ABF8;  // 0x00E0ABF0  beq.s $00E0ABF8
-  jmp(_get_novamembase);  // 0x00E0ABF2  jmp $FFE0DA8A
+  sr = test(*(u16*)abs_l(0x3D38));
+  if (sr.eq) goto.s L_00E0ABF8;
+  sr = test(*(u8*)abs_l(0x35FC));
+  if (sr.eq) goto.s L_00E0ABF8;
+  jmp(_get_novamembase);
 L_00E0ABF8:
-  d0 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_HIGH;  // 0x00E0ABF8  move.b $00FF8201,d0  ; Video base address high (bits 5-0: A23-A18 of the video base (stored & 0x3F); a write to high or middle resets base low ($FF820D = 0))
-  d0l &= 0xFF;  // 0x00E0ABFC  andi.l #$000000FF,d0
-  d0l <<= 8;  // 0x00E0AC02  lsl.l #8,d0
-  d1 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_MIDDLE;  // 0x00E0AC04  move.b $00FF8203,d1  ; Video base address middle (bits 7-0: A17-A10 of the video base; a write resets base low ($FF820D = 0))
-  d0 |= d1b;  // 0x00E0AC08  or.b d1,d0
-  d0l <<= 8;  // 0x00E0AC0A  lsl.l #8,d0
-  sr = test(*(u16*)abs_l(0x35A8));  // 0x00E0AC0C  tst.w $000035A8  ; _has_ste_shifter (~bios/machine.c:67 int has_ste_shifter;)
-  if (sr.eq) goto.s L_00E0AC1A;  // 0x00E0AC12  beq.s $00E0AC1A
-  d1 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_LOW_STE;  // 0x00E0AC14  move.b $00FF820D,d1  ; Video base address low (STE) (bits 7-1: A9-A2 of the video base (word aligned); reset to 0 by a write to $FF8201 or $FF8203)
-  d0 |= d1b;  // 0x00E0AC18  or.b d1,d0
+  d0 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_HIGH;
+  d0l &= 0xFF;
+  d0l <<= 8;
+  u8 reg_d1 @ d1;
+  reg_d1 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_MIDDLE;
+  d0 |= reg_d1;
+  d0l <<= 8;
+  sr = test(*(u16*)abs_l(0x35A8));
+  if (sr.eq) goto.s L_00E0AC1A;
+  reg_d1 = *(u8*)HW_SHIFTER_VIDEO_BASE_ADDRESS_LOW_STE;
+  d0 |= reg_d1;
 L_00E0AC1A:
-  rts();  // 0x00E0AC1A  rts
+  rts();
 }
 ```
 

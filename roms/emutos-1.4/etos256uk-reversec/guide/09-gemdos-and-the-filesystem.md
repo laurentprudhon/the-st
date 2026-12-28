@@ -29,22 +29,23 @@ looks at the current process's flag byte and calls `_xmxalloc` with the mode **(
 ```c
 void _xmalloc() uses(_xmxalloc) @ 0x00E1325C {
   u32 amount @ sp + 4;
-  d0 = amount;  // 0x00E1325C  move.l 4(sp),d0
-  lea(pc + _xmxalloc, a0);  // 0x00E13260  lea $00E13168(pc),a0  ; _xmxalloc (bdos/umem.c:235 void *xmxalloc(long amount, int mode) {)
-  a1 = *(u32*)abs_l(0x649C);  // 0x00E13264  movea.l $0000649C,a1  ; _run (~bdos/proc.c:52 PD      *run;           /* ptr to PD for current process */)  ; proc.o (-)
-  btst(2, *(u8*)(a1 + 0x2B));  // 0x00E1326A  btst.b #2,43(a1)
-  if (sr.eq) goto.s L_00E1327E;  // 0x00E13270  beq.s $00E1327E
-  *(u16*)(--sp) = 3w;  // 0x00E13272  move.w #$0003,-(sp)
-  push(d0l);  // 0x00E13276  move.l d0,-(sp)
-  jsr(a0);  // 0x00E13278  jsr (a0)
-  sp += 6;  // 0x00E1327A  addq.l #6,sp
-  rts();  // 0x00E1327C  rts
+  u32 reg_d0 @ d0;
+  reg_d0 = amount;
+  lea(pc + _xmxalloc, a0);
+  a1 = *(u32*)abs_l(0x649C);
+  btst(2, *(u8*)(a1 + 0x2B));
+  if (sr.eq) goto.s L_00E1327E;
+  *(u16*)(--sp) = 3w;
+  push(reg_d0);
+  jsr(a0);
+  sp += 6;
+  rts();
 L_00E1327E:
-  clr_w(*(u16*)(--sp));  // 0x00E1327E  clr.w -(sp)
-  push(d0l);  // 0x00E13280  move.l d0,-(sp)
-  jsr(a0);  // 0x00E13282  jsr (a0)
-  sp += 6;  // 0x00E13284  addq.l #6,sp
-  rts();  // 0x00E13286  rts
+  clr_w(*(u16*)(--sp));
+  push(reg_d0);
+  jsr(a0);
+  sp += 6;
+  rts();
 }
 ```
 
@@ -52,7 +53,8 @@ Bit 2 of the byte at offset `$2B` of the process descriptor selects mode 3 (allo
 low RAM) or mode 0 (anywhere); the amount to allocate arrived on the stack at `4(sp)` — the
 function is frameless, so the reversible C names that entry-relative argument slot
 `amount @ sp + 4` — EmuTOS's own name in `bdos/umem.c`, `void *xmalloc(long amount)` — and reads
-it as `d0 = amount` **(static)**.
+it as `reg_d0 = amount` — `d0` is used at one width only in this function, so the emitter names it
+`u32 reg_d0 @ d0;` **(static)**.
 
 
 ![GEMDOS memory: PD and MD](schemas/10-pd-md.svg)

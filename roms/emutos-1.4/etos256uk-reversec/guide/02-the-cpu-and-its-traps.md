@@ -75,12 +75,11 @@ restores everything and pops the frame back **(static)**. The start of the XBIOS
 two pieces: the selector is read from the stack, and `_savptr` is the pointer to the block.
 
 ```c
-void _xbiostrap() uses(xbios_ent, xbios_vecs) @ 0x00E00BC0 {
-  d1 = *(u16*)xbios_ent;  // 0x00E00BC0  move.w $FFE0183A,d1
-  lea(xbios_vecs, a0);  // 0x00E00BC6  lea $FFE0183C,a0
+  d1 = *(u16*)xbios_ent;
+  lea(xbios_vecs, a0);
 L_00E00BCC:
-  a1 = *(u32*)SAVPTR;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
-  pop(d0w);  // 0x00E00BD0  move.w (sp)+,d0
+  a1 = *(u32*)SAVPTR;
+  pop(d0w);
 ```
 
 `_xbiostrap` and `_biostrap` share the second half of the routine: both end up at the same label,

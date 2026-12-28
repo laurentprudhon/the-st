@@ -32,43 +32,43 @@ saves the caller's registers and dispatches **(static)**:
 
 ```c
 void _xbiostrap() uses(xbios_ent, xbios_vecs) @ 0x00E00BC0 {
-  d1 = *(u16*)xbios_ent;  // 0x00E00BC0  move.w $FFE0183A,d1
-  lea(xbios_vecs, a0);  // 0x00E00BC6  lea $FFE0183C,a0
+  d1 = *(u16*)xbios_ent;
+  lea(xbios_vecs, a0);
 L_00E00BCC:
-  a1 = *(u32*)SAVPTR;  // 0x00E00BCC  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
-  pop(d0w);  // 0x00E00BD0  move.w (sp)+,d0
-  *(u16*)(--a1) = d0;  // 0x00E00BD2  move.w d0,-(a1)
-  pop(*(u32*)(--a1));  // 0x00E00BD4  move.l (sp)+,-(a1)
-  sr = test(*(u16*)LONGFRAME);  // 0x00E00BD6  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
-  if (sr.eq) goto.s L_00E00BDE;  // 0x00E00BDA  beq.s $00E00BDE
-  pop(*(u16*)(--a1));  // 0x00E00BDC  move.w (sp)+,-(a1)
+  a1 = *(u32*)SAVPTR;
+  pop(d0w);
+  *(u16*)(--a1) = d0;
+  pop(*(u32*)(--a1));
+  sr = test(*(u16*)LONGFRAME);
+  if (sr.eq) goto.s L_00E00BDE;
+  pop(*(u16*)(--a1));
 L_00E00BDE:
-  movem_l_from(0xF8F8, *(u32*)(--a1));  // 0x00E00BDE  movem.l d3/d4/d5/d6/d7/a3/a4/a5/a6/a7,-(a1)
-  *(u32*)SAVPTR = a1;  // 0x00E00BE2  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
-  btst(0x0D, d0l);  // 0x00E00BE6  btst.l #13,d0
-  if (sr.ne) goto.s L_00E00BEE;  // 0x00E00BEA  bne.s $00E00BEE
-  move_from_usp(sp);  // 0x00E00BEC  move.l usp,a7
+  movem_l_from(0xF8F8, *(u32*)(--a1));
+  *(u32*)SAVPTR = a1;
+  btst(0x0D, d0l);
+  if (sr.ne) goto.s L_00E00BEE;
+  move_from_usp(sp);
 L_00E00BEE:
-  d0 = 0;  // 0x00E00BEE  moveq #$00,d0
-  pop(d0w);  // 0x00E00BF0  move.w (sp)+,d0
-  sr = d0w == d1w;  // 0x00E00BF2  cmp.w d1,d0
-  if (sr.cc) goto.s L_00E00C02;  // 0x00E00BF4  bcc.s $00E00C02
-  d1 = d0l;  // 0x00E00BF6  move.l d0,d1
-  d1 += d1l;  // 0x00E00BF8  add.l d1,d1
-  d1 += d1l;  // 0x00E00BFA  add.l d1,d1
-  a0 += d1l;  // 0x00E00BFC  adda.l d1,a0
-  a0 = *(u32*)a0;  // 0x00E00BFE  movea.l (a0),a0
-  jsr(a0);  // 0x00E00C00  jsr (a0)
+  d0 = 0;
+  pop(d0w);
+  sr = d0w == d1w;
+  if (sr.cc) goto.s L_00E00C02;
+  d1 = d0l;
+  d1 += d1l;
+  d1 += d1l;
+  a0 += d1l;
+  a0 = *(u32*)a0;
+  jsr(a0);
 L_00E00C02:
-  a1 = *(u32*)SAVPTR;  // 0x00E00C02  movea.l $000004A2,a1  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
-  movem_l_to(0xF8F8, *(u32*)(a1++));  // 0x00E00C06  movem.l (a1)+,d3/d4/d5/d6/d7/a3/a4/a5/a6/a7
-  sr = test(*(u16*)LONGFRAME);  // 0x00E00C0A  tst.w $0000059E  ; _longframe (~tosvars.ld:105 _longframe      = 0x59e;        /* if not 0, then not 68000 - use long stack frames */)
-  if (sr.eq) goto.s L_00E00C12;  // 0x00E00C0E  beq.s $00E00C12
-  push(*(u16*)(a1++));  // 0x00E00C10  move.w (a1)+,-(sp)
+  a1 = *(u32*)SAVPTR;
+  movem_l_to(0xF8F8, *(u32*)(a1++));
+  sr = test(*(u16*)LONGFRAME);
+  if (sr.eq) goto.s L_00E00C12;
+  push(*(u16*)(a1++));
 L_00E00C12:
-  push(*(u32*)(a1++));  // 0x00E00C12  move.l (a1)+,-(sp)
-  push(*(u16*)(a1++));  // 0x00E00C14  move.w (a1)+,-(sp)
-  *(u32*)SAVPTR = a1;  // 0x00E00C16  move.l a1,$000004A2  ; _savptr (~tosvars.ld:75 _savptr         = 0x4a2;        /* pointer to BIOS save register block */)
+  push(*(u32*)(a1++));
+  push(*(u16*)(a1++));
+  *(u32*)SAVPTR = a1;
 }
 ```
 
@@ -106,12 +106,12 @@ The body explains the whole calling convention **(static)**:
 
 ```c
 void _trap1() @ 0x00E13C34 {
-  pop(*(u32*)abs_l(0x7580));  // 0x00E13C34  move.l (sp)+,$00007580  ; miscasm.o (-)
-  movem_l_from(0x0404, *(u32*)abs_l(0x7584));  // 0x00E13C3A  movem.l d2/a2,$00007584
-  trap(1);  // 0x00E13C42  trap #1  ; GEMDOS trap
-  movem_l_to(0x0404, *(u32*)abs_l(0x7584));  // 0x00E13C44  movem.l $00007584,d2/a2
-  push(*(u32*)abs_l(0x7580));  // 0x00E13C4C  move.l $00007580,-(sp)  ; miscasm.o (-)
-  rts();  // 0x00E13C52  rts
+  pop(*(u32*)abs_l(0x7580));
+  movem_l_from(0x0404, *(u32*)abs_l(0x7584));
+  trap(1);
+  movem_l_to(0x0404, *(u32*)abs_l(0x7584));
+  push(*(u32*)abs_l(0x7580));
+  rts();
 }
 ```
 
