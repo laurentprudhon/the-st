@@ -82,6 +82,24 @@ tree already settle (a file format pinned by the decoder, an `--out` rule in the
   offset) are defaults the session takes and states, not questions. Keep the list to the points where two
   readings are both defensible and the build differs — typically four or fewer.
 - **A brief that makes its own first ask a ruling gate — "the mechanism is a ruling first (measure, then ask)" with named routes — is this case, even though it asks for measurement first.** Measure both routes into scratch to concrete counts (they decide whether the batch is one mechanism or an order of magnitude of work), dry-run the mechanical slices so his answer changes one decision, and put the options with your recommendation in the message body when the clarify form times out; the live artefacts stay untouched until he answers. Name what the measurement already proves (a route that round-trips today, the count of names that survive it) so his reply is one line.
-- **Record the answers when they land.** The chosen readings become the brief's traps or the record's
-  "questions settled" section; a recommendation he declined is worth one line so the next session does not
-  re-open it.
+- **Record the answers when they land, on the ticket as well as in the brief.** Post the ruling as a comment
+  on the ticket — the options as they were put to him, his choice, and the mechanism each route costs — then
+  carry the chosen readings into the brief's steps or the record's "questions settled" section; a
+  recommendation he declined is worth one line so the next session does not re-open it. The ticket's comment
+  is what the next session reading the tracker sees; a brief is rewritten in place, a comment is not.
+- **A ruling owed by a ticket that is not yet briefed goes on that ticket too.** When the ticket already exists
+  (the residue of a landed pass, a follow-on filed the same turn), post the question with its named options,
+  the price of each and what must not move as a comment on it, beside the chat ask: a form that times out
+  leaves the question in the transcript only, and the session that next opens that ticket reads the tracker,
+  not this chat. Such a ticket is waiting on his word, not a sitting — say so when asked what is next instead
+  of listing it with the takeable work.
+- **A ruling question carries its evidence, or it comes back as "explain the question".** For each option give
+  the concrete case from the tree — the statement as it stands, the source signature, the refusal the tool
+  printed (a declaration refused as outside the image, a register token the parser reads) — the mechanism that
+  blocks the status quo, and the price in slots / files / fixtures that the reading moves. A question asked
+  with bare labels returns "explain the questions", and the answer he wants is that block, not more option
+  text: the decision is his, the working model behind it is the session's to hand him.
+- **File the follow-on tickets before writing their briefs.** A ticket that splits into residue files each
+  follow-on first (`gh api --method POST …/issues --input`, the measured census and the options in the body),
+  then writes the successor's brief (or rewrites its own as the program for the remainder) and claims it; a
+  residue whose options live only in a brief is a question nobody can pick.

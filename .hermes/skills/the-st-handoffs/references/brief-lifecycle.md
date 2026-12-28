@@ -34,6 +34,27 @@ record then contradicts the ticket.
   in**" makes an empty drive silent forever, which is the opposite of the symptom the ticket reports. Two words
   in a bundle of asks is enough to invert the ticket.
 
+## A brief the owner names can be a closing state of a ticket already done — execute the successor it names
+
+The owner says "execute `docs/handoffs/the-st-<n>-<slug>.md`", and that file can already be the closing state of a
+ticket merged the same day: header says `Executed and closed` with a merge sha, §1 is "what the tree hands you",
+§2 is residue with owners (never asks). Two reads settle it before any work — `gh api repos/<owner>/<repo>/issues/<n>
+--jq .state` (closed) and the merge sha in the body/comment (`git merge-base --is-ancestor <sha> origin/main`) —
+and then the closing state's **next-ticket line is the pointer**: read that ticket's brief on `origin/main` and
+re-read it as the program (its §0 is the block to run, not the closed file's residue). Say in the record which
+file the owner pointed at, that its ticket is closed and merged, and which brief was executed instead; if the
+closing state names a successor whose brief is not on `origin/main` yet, write that brief first.
+
+- **The file can still be the program when the ticket is already merged.** A sibling's merge lands before its docs commit, so the brief on `origin/main` can read as a complete, plausible program while the ticket is already merged and closed seconds earlier. Before cutting a worktree, read the tip's history and the tracker — `git log --oneline origin/main -5`, `gh pr list --state all --limit 3`, `gh api repos/<owner>/<repo>/issues/<n> --jq '{state, closed_at}'`; the merge commit and the closed issue are the tell, not the brief file. When it is already done: do not re-execute the file — verify what the merge landed, report the merge sha and its result, and ask the owner which brief to take next (the sibling's closing state names the successor as it lands, and before it lands the issue's last comment and the PR body say what is left). Racing a sibling still in its closing steps (its scratch directory active) is the same mistake.
+- **A closing state's residue is not a to-do list for this sitting** — each piece names the ticket that owns it;
+  running the closed file's §0 block on a tree where the ticket already landed measures nothing and reads as the
+  session's regression.
+- **A brief's attribution of a measured thing is a claim about the tree, checked before anything is named after
+  it.** "These pieces are <file>'s array" (for a ROM data piece, which source object owns the bytes) is verified
+  against the tree's own markers — for EmuTOS data, the nearest preceding `<file>.o` row of the `.sym`,
+  re-derived in a script — not against the brief's prose; a brief can attach the right count to the wrong
+  object (7 pointer-table views attributed to one file's string arrays that belonged to four other objects).
+
 ## A brief's evidence must leave scratch before the session ends
 
 A dump, decoded disk image, trace or field-table excerpt that a brief tells the next session to read is part of
@@ -43,10 +64,27 @@ git-ignored, so a path under either is a broken reference by the next sitting.
 - **Copy it out** to a stable directory under `/opt/data/cache/` (named by topic, not by ticket number), cite
   that absolute path in the brief, and when the issue body or an earlier comment already names a scratch path,
   post the moved path in a comment so the tracker does not point at a pruned file.
+- **A tool script under scratch dies with the scratch.** The same pruning takes the *programs* a brief tells
+the next session to borrow (`make_walkthrough.py`, `build_html.py` and any extractor the brief names): a
+re-take finds the path gone. Rewrite the pointer to what survives — the committed artefact's own behaviour
+(the page's CSS, ids and script), the named structs in the C, the check that grades it — and say in the header
+that the script is gone, rather than leaving a dead path the session wastes an hour hunting for. A brief that
+relies on a scratch tool should copy it into the tree or into a topic-named stable directory the day it is
+written.
 - **Keep the dump alive only while a question remains open.** Once its field table and RAM reads are recorded and
   no follow-up question needs it, delete it rather than leaving a 300 MB file; if the brief hands an open
   question on (who called this routine, where the flicker starts), the dump and its excerpts are the next
   session's first instrument and move out of scratch with the brief.
+
+## A brief's §0 block carries its own `TMPDIR` and env exports
+
+Every §0 block starts with the two exports the run needs, inside the same command string (a new shell or a
+`background=true` call does not inherit a previous call's `export`): the `.NET` ones and
+`export TMPDIR=/opt/data/cache/scratch-<n>; mkdir -p "$TMPDIR"`. A `dotnet build` without an existing `TMPDIR`
+dies with `MSB4014`/`MSB4223` ("a node of the required type InProc could not be created") on a tree that compiles
+by hand, and the failure outlives the missing directory because the build server holds the old path:
+`dotnet build-server shutdown`, then re-run. Write the `mkdir -p` in the block and check it by running the block
+end to end (§0's own rule); a brief whose block omits it costs the next session the setup hour it exists to save.
 
 ## A physical claim about the part is a hypothesis about this guest's command stream
 
@@ -87,6 +125,18 @@ The brief's §1 table is a measurement like any other, and two of its shapes go 
   labels + heads + braces + blanks + header lines = total — and quote the statement count a census/check
   prints as the authority (`census.instructions`), not a line count. A brief that says "5 391 statement
   lines" over a 4 563-statement file has been read as a line count by every session that inherited it.
+- **A sentence about a ticket's state is dated, and so is a "not yet" about a tool.** `the open ticket #N`,
+  `no tool decodes the tracker yet`, `no builder ships in the tree` — the ticket closes and the tool lands,
+  and the brief or the guide keeps telling the reader it is not done. Run
+  `gh api repos/<owner>/<repo>/issues/<n> --jq .state` on every ticket number the file quotes and re-read every
+  `not yet` / `open ticket` sentence against the verbs the tree prints (`analysis-cli` answers its verb list on
+  a bare call), and fix them in the same edit; a re-take that inherits a closed ticket's name has verified the
+  numbers and left the instructions false.
+- **A declared element count is not a record count.** An array declared `T[N]` can hold per-list terminator
+  slots or end rows beside the records: a 523-slot spawn array is 476 records + 47 terminators (one per
+  screen), and 106 exit rows are 98 inter-screen edges + 8 level-ends. Walk each list head (stopping at the
+  word `0x00FF` / the long `0xFFFFFFFF`) and assert slots, records and terminators apart; an assertion of
+  "523 records" against the walk fails, and a "98 edges" quoted over 106 rows silently drops the ends.
 - **An extent is arithmetic the image settles.** For a blob declaration, `address + declared length` must
   equal the next declaration's address (or the image end); the named pieces plus the residue must sum to
   the length exactly; and a sentinel array's extent ends at the terminator's own width, not at the element
@@ -99,6 +149,20 @@ The brief's §1 table is a measurement like any other, and two of its shapes go 
 - **Correct the figures in the header and the commit when they move**, quote the sum and the boundary
   addresses in the table the design rests on, and say in the commit which of the brief's figures were
   wrong and why — the next session will otherwise re-inherit the brief's number.
+- **A source-derived table's row count is not a usage count.** When the generator reads a source
+  file and never the emitted project (it cannot: the artifact is what it is about to rewrite), the
+  rows it emits are every unambiguous name in the file — a label table carries its unused local
+  labels and untouched globals too. A brief's "N enumerators" can be the count the shipped project
+  *spells*: read the sibling table in the same generator as the precedent (its rows against its
+  used names), land the whole vocabulary, and record the delta (`table rows / names used /
+  enumerators`) in the record and the PR. Trimming rows to hit the brief's figure drops source
+  vocabulary and breaks the symmetry with the sibling enum; the ambiguous-name rule (raw stays) is
+  the only filter a source-only table can take.
+- **A sibling brief's pin is a reading of your base tree, not of your landing.** When your landing moves
+  a pin a sibling brief quotes — the shipped artifact's size/sha, the generator's function or parameter
+  row counts, a check's `ok` count — patch those lines in the sibling brief in your own docs commit and
+  name the landing that moved them; a sibling left on the old artifact sha reds its session's first
+  check before it changes anything.
 
 ## A design ticket's home may have been taken since the brief was written
 
@@ -273,6 +337,15 @@ then merge. Re-read the readings' sha at the same moment: when the sibling's dif
 analysis sources, the machine is unchanged and the brief's header says so ("byte-identical between <old>
 and <new>"), with §0 re-run on the new tip.
 
+- **When the sibling's brief covers a different ticket set (a batch on another track), name both.**
+  Keep your own successor brief and make the closing brief's Next-ticket section say which file is the
+  newest frontier (the sibling's batch, with its merge sha) and which ticket is the next of your own
+  track; mirror the two in §2's residue list and the record's Next bullet. When the sibling's file is
+  the *same* ticket, drop your commit instead (`git reset --hard origin/main`) and name theirs as the
+  authority. Commit your docs on the old base and `git rebase origin/main` over the sibling's merge
+  before the PR — leaving the closing brief naming a sha the tip has moved past is the same stale
+  header the next sitting re-measures.
+
 ## A validation-gate ticket lands the artefact and stays open on the owner's verdict
 
 Some tickets are not done when their rows are green: the ruling asks the owner to validate an artefact
@@ -314,3 +387,24 @@ the API — and then stops with the ticket **open** and assigned to self:
 ## A successor brief runs the successor's own witness before it is written
 
 The ticket body's witness is a claim about the tree like any other, and it can already be red on a row the closing session did not cause. Run it — a project's `./verify`, a check's count — before writing the successor's brief: the green-and-red result goes in the brief's §0 with the exact failure line and the ticket that owns the red (`expected … actual …`, inherited because the owning code is identical on `origin/main`), so the next session does not spend its first hour debugging the tree it was handed or read an inherited red as its own regression. A red that is a ruling question (a notation collision, a budget he sets) is filed as a ticket in the same turn and named as the brief's first trap; a red that is a plain defect in the other tree is named in §2 as not this ticket's own.
+
+## The ticket's own ruling comment outranks the brief's paraphrase, and a filed residue owns its brief
+
+- **When a brief offers a choice, read the ticket's ruling comments before choosing.** A brief is generated
+  from the ticket body and can loosen a decision the owner already settled in a comment ("pick one or keep the
+  raw address" against a ruling that an ambiguous address keeps the raw number). Read
+  `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body'` and follow the owner's words; picking the
+  loosened option is a whole re-do of table, artifact, pins and docs. Where the rule is a precedent from an
+  earlier ticket, cite it in the generator comment and the check row so the next session sees which way it went.
+  A brief that repeats an old tree reading (a `cp -a` of `roms/` that is now tracked, a count from a previous
+  artifact) is the same class: grep the step against the tree before copying it into the new brief.
+- **When the closing session files the residue ticket as the successor, write its brief in the same turn.**
+  The POST returns the number in the same call, so name `the-st-<returned>-<slug>.md` and commit it with the
+  record — filing the ticket and leaving the brief to the owner's next request is the same gap one turn later.
+- **A brief requested later re-measures the ticket body's counts.** A filing-day body count can be a regex
+  artefact (a per-line cross-product of labels and addresses counted a block's labels as its neighbours'):
+  re-derive every count from the project and the `.sym` in the brief itself, say in the header which
+  filing-day figure was wrong, and PATCH the ticket body with the brief's path and the re-taken numbers in
+  the landing turn. Measure a block's addresses from the source by accumulation (`.ds` sizes from the base
+  label) and cross-check the `.sym` B rows; a naive regex over the annotations gives a number the check will
+  disagree with.

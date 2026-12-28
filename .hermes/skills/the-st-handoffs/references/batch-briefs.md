@@ -2,7 +2,9 @@
 
 The owner asks for it in so many words ("write a single handoff file for `<a>` and `<b>`", then for four), and
 the file is named `the-st-<first>-<last>-<slug>.md`: the slug names the **class** the tickets share (the doors
-between page and machine, one machine seen twice), never the first ticket's own title. The sections are the
+between page and machine, one machine seen twice), never the first ticket's own title. Read the number in his
+ask: "write handoff **files** for …" (plural) is the parallel-frontier shape below — one brief per ticket,
+landed in one docs PR; "a handoff **file** for #a, #b, #c, #d" (singular) is this one-file shape. The sections are the
 single-ticket brief's, with these changes.
 
 - **The header carries a per-ticket table** — `ticket | the door | the state on <sha>` — before §0, so a
@@ -83,8 +85,10 @@ single-ticket brief's, with these changes.
   behaviour — that is an instrument ticket, not a row to fudge.
 - **Every ticket in the file gets its own comment when the brief lands**, each carrying *one* new fact the
   tree contributed (the landed sha and the guards it put where, the arithmetic that is wrong, the check that
-  grades a different store, or the owner's ruling) and the pointer to the merged file; claim each ticket in
-  the same turn (`gh issue edit <n> --add-assignee @me`). A batch brief that lands silently leaves four
+  grades a different store, or the owner's ruling) and the pointer to the merged file. A *successor* brief claims
+  its ticket in the same turn (`gh issue edit <n> --add-assignee @me`), while a batch written for the owner's
+  **frontier stays unassigned** (an assignee takes a ticket off his frontier list) — the comment and the
+  `Brief:` body line are still owed for every ticket of the batch. A batch brief that lands silently leaves four
   bodies still asserting premises the tree has left behind, and the next session reads the body first.
 
 ## Building the survey suite
@@ -240,8 +244,9 @@ no request to merge them into one file. Write one brief per ticket, in one sitti
   header still names the sha they were taken on). Removing the worktree at the end clears the batch.
 - **Put the brief's path in the ticket body.** Add `Brief: docs/handoffs/the-st-<n>-<slug>.md` under
   `Part of #<map>` on all of them in one scripted PATCH and read each body back — a session told to open
-  the ticket finds the file without globbing. Do not assign any of them: an assignee removes the ticket
-  from the frontier.
+  the ticket finds the file without globbing. Leave the frontier batch unassigned (an assignee takes the
+  ticket off the owner's frontier list; SKILL.md's `--add-assignee @me` claim is for a *successor* brief a
+  session files as its next sitting, or for a ticket you are about to execute).
 - **One branch, one docs PR, merged at once**: title `docs(#<map>): briefs for the parallel frontier —
   #a, #b, …`, body listing each file and the readings; merge through the REST payload, fast-forward the
   shared clone, delete the branch, `git worktree remove --force` the throwaway. Prove docs-only with the
@@ -256,3 +261,92 @@ no request to merge them into one file. Write one brief per ticket, in one sitti
   `CLI=` at that worktree's Release binary, never at the shared clone.
 - **A ticket outside the machine's own path passes by not moving it**: its brief's bar names the
   content-address hash unchanged or re-takes the cheap harness rows on the branch.
+- **A brief written before its blockers land opens §0 with a precondition that detects them, not a
+  hope.** The owner often asks for the briefs while a door's blocker is still in flight (a builder
+  assigned to a sibling, a kit behind it). Write the program whole, then under the §0 readings put
+  the checks that answer from the tree, not the tracker — the verb's name in the CLI's own
+  `no verb given; expected …` list, and `git log --oneline origin/main --grep '#<blocker>'` — each
+  with today's reading as a trailing comment, and the stop rule in words: if either is absent the
+  ticket is still blocked — comment one line on the blocker naming the tickets that wait, take
+  nothing, and never hand-draw the artefact the missing kit exists to generate. The header says the
+  same conditionally ("still blocked by #a, which is blocked by #b") so the session knows before §0
+  that starting at all depends on it.
+- **A brief for the tool the other briefs wait on is sized by their demand tables, not by the ticket's
+  one-paragraph scope.** When the ticket builds a vocabulary or instrument the consumer tickets will draw
+  with (a figure kit behind four chapter rewrites), read the consumers' briefs' own §2 tables, tabulate
+  `figure | kind it is | family`, and say plainly which shapes the precedent lacks — a block layout that
+  draws a cycle where the precedent only chains stages, a record layout where it only draws spans — the
+  precedent being `the-st`'s own book tools, `book/tools/draw-blocks.py` (`blocks`/`edges`/`layout`,
+  `bands`, `figure`, a `GEOMETRY` cell per block, `figures/MANIFEST.json` provenance) and
+  `draw-timing.py` (`grid`/`signals`, audits that are fatal, red/green fixtures under
+  `book/tools/tests/`) — so the
+  kit's layout set is sized by demand rather than invented, and each consumer's "take the kit's own
+  layout" has something to point at. For the in-flight blocker's surface, read its brief and its live
+  branch (`git log --oneline -1 origin/main..<branch>`, the `README.md` in its worktree) and quote it with
+  the commit ("as its branch's README documents at `<sha>`"); the §0 precondition stays the landing check,
+  answered from the tree (`$CLI 2>&1 | grep -c guide`, `git log --oneline origin/main --grep '#<blocker>'`).
+- **The book and revival tickets live in the `the-st` tracker, not in the work repo's.**
+  `gh api repos/<owner>/the-st-software/issues/<n>` answers 404 for a number that exists: the map, its
+  chapters and the tooling tickets are issues on `the-st` even when the work lands in `the-st-software`.
+  Read the ticket, its state and its comments from the repo its `Part of #<map>` points at, and read the
+  work repo's `origin/main` separately (`git log --oneline -3`) — the two move independently, and a branch
+  pushed by a sibling can put a ticket's artefact on `the-st-software` `main` while the ticket is still
+  open and its builder source not landed at all.
+- **Resolve the map's handle names to ticket numbers in the same PATCH that adds the `Brief:` line.**
+  A body reading "Blocked by D1 and D3" is a pointer into the map's ticket table, not a fact a
+  session can act on: replace it with the real numbers and their state (which landed, at which sha;
+  which open, blocked by which) in the same scripted PATCH, and put the same sentence in the brief's
+  header — a body still saying "blocked by D1" after the brief lands hides the one thing the
+  session's first step depends on.
+- **A figure brief reads the declarations' own comments against the chapter's prose.** When the
+  ticket asks for a drawing over a data structure, the drawing is generated from the code and the
+  declarations, so a prose sentence the declaration contradicts becomes visible: put the
+  declaration's field and comment beside the chapter's sentence (a match window the prose calls
+  "within 2" against `cmp 0; blt` / `cmp 2; bgt`; a word the prose calls "the length" against a
+  declared `banner_first` that feeds six glyph writes). Name each discrepancy in the brief with the
+  code's own comparison, and say which chapter's ticket owns the fix — the brief is where it is
+  found cheapest and where two parallel sessions are told not to edit each other's chapter.
+- **A shared landing above the header sha is re-read, not inherited.** When `origin/main` moves while
+  the briefs are being written, diff the old sha against the tip first: a docs-only landing keeps
+  the readings (write "sources unchanged above `<old>`"); a landing that touches sources means
+  rebuilding the CLI in the new throwaway worktree and re-running every reading, because a
+  `check-…` verb's counts and vocabulary are the binary's, not the header's. **With the work in a sibling
+  repo** (a revival's guide and assets in `the-st-software`, a catalogue beside it) the header names **both**
+  shas — the-st's and the sibling's `origin/main` — and the sibling's readings are taken in a worktree cut at
+  its own `origin/main` (never the shared clone's working tree, which an hourly snapshot commit leaves behind
+  or ahead); a move above the header sha on either side is then checked with
+  `git -C <sibling> diff --stat <old> <new> -- <the ticket's path>`: an empty diff keeps those readings while
+  the-st's are re-taken, a non-empty one means both move. The sibling's own worktree's guide-check script takes
+  the guide directory as an argument, so its readings need no edit to the sibling's shared clone.
+
+## A ticket already in flight, and "can I execute both in parallel?"
+
+The owner asks for handoff files for a few tickets without saying which are already taken. Read the
+live state before writing any of them:
+
+- `git worktree list` in `the-st`, then `git log --oneline origin/main..<branch>` for any `<n>-…`
+  worktree — a commit ahead of `main` is a session executing that ticket; `ps -eo pid,etime,args |
+  grep 'validate\.sh'` names the worktree whose gate is running; the ticket's assignees and its last
+  comment (`gh api …/issues/<n>/comments --jq '.[-1].body'`) confirm it; a fresh commit on the
+  sibling repo's `origin/main` naming the ticket shows what it has already pushed.
+- **An in-flight ticket gets no new brief and no edit while it runs.** Its brief is the program the
+  session is executing, and its closing state and record follow from that sitting; a rewrite now
+  lands under its docs rebase as a conflict. Report its state — worktree path, commit, gate, what is
+  pushed — and write the brief for the ticket that has none. Never build or run a check beside the
+  running gate: the build reds its G8.
+- **Answer "can I execute both in parallel?" by the shared-file census, not by the map's
+  dependency column.** Two tickets that add verbs or subcommands of one `analysis-cli` family, or
+  that both touch `Cli.cs`'s usage list and exit rules, the verb's dispatch switch, the harness
+  `Program.cs` case list, a `scripts/validate.sh` step, the design row, or one directory of the
+  sibling repo, share those files: they are sequenced — a new subcommand cuts its branch after the
+  verb family's merge, and its §0 step 0 greps `git log --oneline -4 origin/main` for that merge.
+  Name the partner that is actually free from another subtree of the open list (a reverse-C residue
+  ticket, not the next row of the same family), and say in one paragraph why the two collide.
+- **A §0 the box forbids: mark the lines you did not run.** When a sibling's gate holds the host,
+  run every §0 reading that does not build, and write in the brief one sentence naming the lines
+  that were not run and why, attributing each inherited count to the commit or record that produced
+  it; the sitting re-takes them at the start on the merged `main`.
+- **A body with no `Brief:` line gets one added** above `## What to build` in the same PATCH
+  (`gh api …/issues/<n> --jq .body > <file>`, patch the file, `gh api --method PATCH … -F
+  body=@<file>`), then read the body back — a frontier ticket that has never carried a brief line
+  is the ordinary state when the ticket predates the brief.

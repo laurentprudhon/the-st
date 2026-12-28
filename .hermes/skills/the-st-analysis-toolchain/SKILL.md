@@ -26,7 +26,7 @@ gate, merge or record. Depth tables (PRG, DRI, FAT12, annotation shapes) are in
 PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`; the naming passes
 (rename/retype at scale on a v2 project: order of work, CLI facts, v2 spelling limits, store
 hygiene) are in `references/naming-passes.md` (its step-4 probe loop is `scripts/apply-v2-edits.py`: a
-function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on anything but EQUAL); the guide's SVG schemas (facts to draw, helper, embedding, citation traps, preview loop) are in `references/guide-schemas.md`; the generated EmuTOS source-name table and its matcher (signature parsing, width-conflict slots, static-function matching, regeneration pins) are in `references/emutos-source-names.md`.
+function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on anything but EQUAL); the guide's SVG schemas (facts to draw, helper, embedding, citation traps, preview loop) are in `references/guide-schemas.md`; the generated EmuTOS source-name table and its matcher (signature parsing, width-conflict slots, static-function matching, regeneration pins) are in `references/emutos-source-names.md`; the ROM's data pieces — the `EmutosRomData` source-named objects, the piece census and its predicates, how each name is re-verified from the source tree, and the residue classes — are in `references/emutos-data-pieces.md`.
 
 ## When to Use
 
@@ -54,8 +54,12 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   Keep `Cli.Run` callable in-process (the harness uses it), one JSON object per call on stdout,
   stable key order, no timestamps or absolute host paths, exit 0/1, and errors as
   `{"ok":false,"error":"...","where":"..."}`.
-- `--out` is the payload file for each verb, except `extract`, where `--out` is the destination
-  directory; do not let the generic `--out` pre-parse consume it for `extract`.
+- `--out` is the payload file for each verb, except the verbs that own it in their arguments:
+  `extract` (the destination directory), `depack` (the decoded PRG) and `guide build` (the page it
+  writes). `Cli.Run` strips `--out <file>` from every other verb's arguments before the verb sees
+  them, so a new verb that owns `--out` and is not exempted in that `if` writes its JSON payload to
+  the named file and its real output to the default place — exit 0, no complaint; run it once with
+  `--out` and look at both files.
 - Add the CLI project with `dotnet sln add tools/analysis-cli/analysis-cli.csproj --solution-folder tools`;
   never hand-edit the `.sln`.
 - CLI and library paths are relative and deterministic: extraction writes `File.Name` under its
@@ -64,6 +68,10 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   exit code must be gated on both `"equal":false` and `"ok":false` — grepping only for the diff
   silently exits 0 on a compile refusal. A project's `verify` script `exec`s the CLI and reads that
   exit; `session --lint` exits 1 while anything is flagged, same contract.
+- **A refusal message a check row asserts is a contract:** extending a verb dispatch (the `assets`
+  kinds list, an option's allowed names) changes the `unknown asset kind …` / `unknown asset
+  option` text an existing `check-assets` row does `Contains` on — grep `tools/validation-harness`
+  for the old message and update the row in the same pass.
 - A brief's literal JSON blocks, option names and failure signals are the contract: implement them
   as written — no added fields (`expects`, `expectReached`), no renamed keys; when the tree already
   carries a name the brief's object wants (`reached` = the instant in `keys`), the brief's object
@@ -73,8 +81,11 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   the witness: extend that check (its own sections, its count) rather than adding a sibling check
   file the brief did not ask for.
 - A landing that edits the repo's skill copies (`.hermes/skills/the-st-*/…`) leaves the agent's loaded
-  copy at `/opt/data/skills/the-st-*/…` stale: copy the edited files across in the same turn
-  (`cp .hermes/skills/... /opt/data/skills/...`), or the next session loads the pre-landing text.
+  copy at `/opt/data/skills/the-st-*/…` stale, but **diff the two before copying**: a sibling session
+  working in parallel patches the profile copy in place for its own ticket, so the profile copy can be
+  *ahead* of the repo file. Copy across only when the repo file is the complete one; when the profile
+  copy carries text the repo does not, patch the profile copy with your hunk in place — never clobber a
+  sibling's unlanded paragraph, and never commit profile-only text you did not author.
 - The kit verbs live in `Analysis/Kit.cs` (`run`, `session`, `init`) and `Analysis/Session/SessionStore.cs`:
   `run <image>` boots the image under `MachineDebugger.RunTo` and answers the phase map from
   `Debugger.DiskView.Phases` (one row per issuing PC and contiguous DMA range), the stop's
@@ -88,6 +99,14 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   analysis document is the tell), so lint a scratch copy holding only the analysis documents. The v2 name-row fields `location`/`scope`/`offset` and kinds `parameter`,
   `field`, `array`, `table`, `enum` are additive: the place key is `(address, location, scope)`; old
   documents parse and lint clean; `rename`/`retype` record their row with `--store --evidence`.
+  **A label row's address is the label's own address** — a global label at its declared address with
+  no scope, a local label at the address the compiler's layout binds it to (the next statement that
+  emits bytes) with its function as scope — so one function's two labels are two places and the
+  place key and lint stay unchanged. A label emits no bytes, so `CompileResult.Statements` cannot
+  place it: layout pass 1 records the bindings and the compiler exposes them as
+  `CompileResult.LocalLabels` (`LabelBinding` rows). `rename`/`retype --store` record the row
+  **before** writing the project C — a refused store or a missing `--evidence` leaves the C
+  byte-identical.
   **A document lists the images derived from its image** (`derived` rows `{id, sha256, bytes}`,
   written by `session <image> --store <dir> --derive <file>...`), and `rename`/`retype --store`
   resolve the home document by content — the image's own document or the one whose derived row
@@ -232,6 +251,14 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   `ParseAssetOptions` accepts `--png`/`--png-roundtrip` for every asset kind while only `assets
   screen` writes one (`assets tile`/`assets sprite` silently ignore them — no error, no file); wire a
   new option in the verb's own handler and have the check assert the file appeared and round-trips.
+- Animated GIF (`Assets/Gif.cs`, `assets gif`): GIF89a with a global colour table from
+  `Palette.Colour(i)`, LZW at the 4-bit minimum code size (clear code again at 4096), transparent
+  index 0, disposal 2, one NETSCAPE2.0 loop block, no timestamps (two writes byte-identical).
+  `assets gif <frames-file> --width W --height H --frames i,j,… [--delay 4] [--loop 0] [--scale 1]
+  [--palette …|--palette-file …] [--write out.gif]` over longword-row sprite frames, title-agnostic
+  (no game address, no title constant); proved by the `Gif.Read` round trip, a one-byte corruption
+  going red, and an independent decoder (a browser). Facts, LZW rules and payload keys:
+  `references/assets-and-inputs.md`.
 - PSG capture reads the **shared bus wire** (`Wires.Bus`), not a Sound channel. #451 gave
   `Channels.PsgRegisters` (0x4B) its anchor from `Sound.Register` — one record per accepted
   data-port write, `Mask = 0xFFFF`, `Value = (register << 8) | byte` as written; a select write and
@@ -280,7 +307,24 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   game binary. Print `  ok  ` rows and verify the exact count in the check output; mutate one
   expected value, observe the FAIL rows, restore, then record the green run. The harness's
   `RunCli` splits its argument string on spaces, so a CLI fixture's `--evidence` text (and any
-  other option value) must be a single token.
+  other option value) must be a single token. **Inserting a row whose C# string literals carry `\n`
+  escapes can trip the patch tool's escape-drift guard** (it reports that halving the anchor's
+  backslashes would match): insert it with a Python exact-string replace over the file instead
+  (`assert text.count(anchor) == 1`, write back) rather than re-escaping the anchor.
+- **A ticket whose ruling ratifies existing behaviour lands docs and rows, not code — its new rows
+  are green on the parent by construction.** Do not hunt for a parent-red witness or read green as a
+  missing test: the behaviour witness is the reproduction before the change (`compile --verify`
+  naming the altered byte, the lowered words) and the new rows pin it. Prove the rows grade the rule
+  with a temporary mutation of the shared rule, quote every FAIL it produces, restore the file by
+  path, rebuild and re-read the green count; when the rule is one shared path (a typed-literal suffix
+  splitter serves every size, so disabling the `b` suffix for hex also reds the existing `0x80b`
+  rows and can abort a later runner), the existing rows failing beside the new ones is the proof the
+  mutation moved the right rule, not a defect to hunt. Write in the record that the rows are green on
+  the parent by construction.
+- **`StatementLayout.Text` is the rendered statement, never the source line.** The statement renderer
+  normalises literals (`0x6b` renders as `6b`, `0x6B` as `0x6B`) and rewrites spellings, so a harness
+  row that searches `Compiled.Statements` for `0x6b` finds nothing; match a statement by its function
+  and layout order (or its source `Line`), then assert its `Words`.
 - Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
   existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
   check-reversec/disasm/volume/st-calls/check-assets/check-input-map/check-input-inject/check-citations/check-rebuild, `   ok ` for the
@@ -355,6 +399,64 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   verbatim (never re-render it) from its `name(...) @ 0xADDR {` line to the closing brace at column 0,
   fenced as ```` ```c ````; an unknown or an ambiguous name is refused by name. `check-citations` is
   the witness (`tools/validation-harness/CheckCitations.cs`).
+  `--store` is the session **file** (`store/analyses/<id>.json`), not its directory — a directory is
+  refused with an access error; the Rick Dangerous guide needs all four `--project` dirs (`body`,
+  `rickdat`, `rickprg`, `unpacked`) plus the store file (a bare guide dir reports 13 unresolved
+  disk-chapter addresses; with all four it is 275 / 0 / 477, unresolved 0).
+
+### The guide's page — `guide build` and `guide check` (`Analysis/Guide/`)
+
+- Two verbs of the `check-citations` family: `analysis-cli guide build <guide-dir> [--out <page.html>]`
+  (one self-contained HTML page: every asset the markdown names inlined as a data URI, every link an
+  in-page anchor, the palette placeholders filled, deterministic, no new dependency) and
+  `analysis-cli guide check <guide-dir|page.html>` (the structural rules, exit 1 on any). The files:
+  `GuideMarkdown.cs` (the markdown subset), `GuideManifest.cs` (an optional `guide.json` beside the
+  markdown: title, output, hero, sidebar lines, footer, chapter list with anchor ids and sidebar
+  labels, the palette words of the `sw-grid` fill), `GuideBuilder.cs` + `GuideTemplate.cs` (the
+  page's chrome — stylesheet, sidebar, filter and Download script — kept as constants), `GuideCheck.cs`
+  (the rules), `GuideBuildCli.cs` (the verbs: in their own partial, not in the `GuideCli.cs` that
+  holds `check-citations`/`excerpt`), and `Analysis/Guide/README.md` — the authority for the directive
+  set and the manifest fields the book's later tickets write against. `guide` owns its `--out`.
+- **The hook set is a directive line, and it is a contract**: `::audio{src=audio/x.mp3}` → a
+  `<p><audio controls preload="metadata" src="data:audio/mpeg;…"></audio></p>` (`preload="none"`
+  shows `0:00/0:00` on a data URI), `::name{k=v …}` → `<div class="guide-name" data-k="v" …>` with
+  `src=`/`href=` inlined, and raw `<audio …>` / `<a class="dl-file" href=… download>` lines inlined
+  the same way. An unexpanded `::name{…}` left in the page fails the check.
+- **Changing how the builder inlines an asset breaks `CheckGuide.cs`'s fixture rows:** fixtures pin
+  the counts and shapes the builder emits (`srcs`, `dataUris`, "assets inlined", "directives", the
+  markup of a repeated asset). A dedupe or markup change turns rows red until their expectations
+  are re-cut in the same pass — re-run `check-guide` and quote its own printed ok count.
+- **The browser's `<img>` count exceeds the build's `images`** when an interactive figure carries a
+  second image (the `::map` viewer's pane beside its thumbnail): compare browser counts against the
+  report only after allowing for the panes.
+- **`guide maps <levels.json> --images <dir> --out <dir>` stitches the level maps (#564)**:
+  `Analysis/Guide/LevelMaps.cs` — BFS placement on the scene's `exits[]` (`x(B) = x(A) ± 256`,
+  `y(B) = y(A) + (x − entry_x) × 8`); a back or self edge implies another position and becomes a
+  `"back"`/`"self"` connector, never a move; markers, 1-px rect outlines (`#FF00FF`) and 7 × 7
+  glyphs (`#00FFFF`) on the PNG, `<text>` labels and connector lines (`#FFFF00`) on the SVG, a
+  layout JSON whose schema is derived from the scene's own (`the-st/<game>/levels/<v>` →
+  `the-st/<game>/level-layout/<v>`) — and `Analysis/Guide/RgbImage.cs`, an 8-bit truecolour PNG
+  reader/writer, because the guide's screen maps are colour type 2 and the indexed
+  `Assets/Png.cs` codec refuses them. Compose every level before writing any file so a refusal
+  leaves no partial set; an SVG's namespace (`http://www.w3.org/2000/svg`) is the one `http` a
+  "no external reference" check may allow — subtract it and assert the rest.
+- **`guide check` is structural — no browser is on the host — and its `decode` row says so**: every
+  href an in-page anchor or a `data:` download, every anchor an `id`, every src a data URI whose
+  bytes carry its media type's signature (PNG/GIF/JPEG/WEBP, MP3 `ID3` or frame sync, WAV, gzip or
+  `SNDH` magic for `application/octet-stream`), no `http(s)` in an href or src, the optional
+  `banned-tokens.txt` (one regex per line, `#` comments) against the page's visible text, no
+  `<ul>`/`<ol>` inside a `<p>` (the collapsed nested list), no empty `sw-grid`, no unexpanded
+  directive. `banned-tokens.txt` is read from the guide directory **and** from the page's own
+  directory when a page path is given: a check that reads it on one path only passes what the other
+  fails on.
+- **A ported generator is proved by feeding it its input snapshot**: `git log --oneline -- <the
+  committed output>` names the commit the artefact was built from, `git archive <sha> <dir> | tar -x
+  -C <scratch> --strip-components=N` extracts that input, the new tool runs on it, the data URIs are
+  normalised (`data:"[^"]{30}[^"]+` → prefix) and the diff against the committed file should be the
+  defects you fixed plus cosmetic choices — every other byte identical. Python-Markdown escaped `"`
+  as `&quot;` inside code spans and blocks (not in prose); a fidelity diff that flags the quotes is
+  the port, not a bug. Manifest fields, palette-word arithmetic, the subset's edge rules and the
+  check's rule names: `references/guide-page.md`.
 - A contiguous run of decoded instructions is one placed function (`void sub_XXXXXXXX(void) @ 0x...)`
   for a PRG; a recovered function entry inside a run is a label `sub_XXXXXXXX:`; branch targets are
   `L_XXXXXXXX:`; data pieces are `d_XXXXXXXX` (u8 arrays, split at fixup longs which become `u32` with
@@ -531,8 +633,8 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   assertion.
 - **The shipped EmuTOS artifact is v2 since #554.** `Decompiler.Decompile`/`DecompileRom` default to
   `Notation.V2`; `scripts/build-emutos-reversec.sh` and the Shipping row of `CheckEmutosReversible.cs`
-  run the default emitter (`project.json` 3 960 792 B, gzip 831 624 B since #625, regenerated
-  byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
+  run the default emitter (the sizes and sha256 are pinned in `CheckEmutosReversible.cs`, re-cut
+  whenever the artifact moves; regenerated byte-identically; `check-emutos-reversible` 18 ok); `--notation old` serves no shipped project
   since #555. **#602 added the machine vocabulary and the ROM's typed data to the v2 emitter**:
   `MachineVocabulary.cs` generates 14 enums (272 enumerators) from the S7 catalogue into
   `MachineObjects.Header()` — every `HardwareRegisters` row at its 68000 address (`HW_*`), the 16
@@ -645,6 +747,37 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   compiler's own lowering reproduces the exact words; otherwise the tier-2 intrinsic stands. The
   generated table's templates follow the emitter's default notation (1 839 rows: 726 operator, 1 113
   intrinsic after #553; `check-lowering-table --write` rewrites the block).
+- **A field or element plus a constant displacement is an address term.** `ResolveAddress`'s sum
+  loop accepts an `RMember`/`RArrow`/`RIndex` term (it used to be refused as an unsupported term):
+  the term resolves through the same `ResolveFieldOperand`/`ResolveIndexedOperand` the bare form
+  uses, and the rest of the sum's constant folds into the operand through `AddOffset` — `abs.l` for
+  a placed struct array (`*(u8*)(entity_array[1].y + 1)`), `d16(An)` for a pointer in an address
+  register (`p->b + 1`), `d8(An,Xn)` for an indexed element. A negative displacement is the same
+  arithmetic, and the displacement is a byte offset whatever the literal's own width suffix (the
+  `p + 0x50` rule). A field/element term takes only a constant displacement — a second field/element
+  term or a base register, index or `pc` beside it is refused by name. The register modes keep their
+  `-32768..32767` / `-128..127` range refusals; an absolute base has none (`abs.l` is 32 bits, so
+  `field + 40000` is simply another address). No emitter change: the decompiler still emits the flat
+  literal and the EmuTOS artifact stays unmoved.
+- **A declared object's address as a value, an address comparison's bound and a register argument (#612).**
+  `IsAddressObject` is `IsArray` or element bytes not 1/2/4: such a binding at an absolute placement
+  is its own address as a long `Immediate` in a value position (a stack-slot object refuses
+  `'<name>' has no address value: it lives at <loc>, not at an absolute address`; a scalar binding
+  stays a memory read, `WidthOf` reports 4 for the object; the manifest's relocation-slot set still
+  decides relocatable vs absolute). `LowerCompare`'s address-register branch calls
+  `TryNamedAddress` — a placed non-scalar binding, `ResolveAddress` over a member/element, or a
+  declared label/symbol — and emits `cmpa.l #$addr,aN` (`B3FC`); **skip register names and flags
+  before `env.Symbols`**: pass 1 answers a placeholder for any unknown name and pass 2 throws, so a
+  raw `a1` in a bound becomes a bogus immediate / `unknown label or symbol 'a1'`. A data-register
+  compare of a field stays a memory read (`cmp.w abs.l,d0` = `B079`) and an object address there
+  routes to `cmpi`. `AddressRegisterArgument` accepts a binding at an address register (the
+  `enter_frame` rule): `lea(screen_row + 0x500, screen_row)` = `43E9 0500`. **The decoder's family
+  table is the authority on immediate effective addresses**: the sweep refuses 144 first words when
+  the lowerer rejects what `M68000.Decode` accepts — `Add`/`Sub`/`And`/`Or`/`Cmp`/`Mulu`/`Muls`/
+  `Divu`/`Divs`/`Chk`/`Btst` and `Adda`/`Suba`/`Cmpa` take an immediate EA (`D0BC`, `B0BC`, `C0FC`,
+  `41BC`, `013C`, `DFFC`, `B3FC` …); `Neg`/`Negx`/`Not`/`Clr`/`Tst` and `MoveFromSr` do not (refuse
+  those by name in the lowerer).
+- **`unknownBytes` is CFG reachability, not "no declaration", and the two censuses differ by 28 bytes.** `cfg` seeds every `T` row (EmuTOS 1.4 UK: unknown 82 934, 439 ranges) while `DecompileRom` skips the four `T`-spelled data symbols of `EmutosRomData.IsDataSymbol` (unknown 82 962; `--src` does not move it — the guide's "carries the source map" is wrong); measure the delta by running `cfg` on a `.sym` with those four rows deleted. `project.json`'s placed declarations are views that copy the manifest's original bytes, so every non-code byte already sits in one (486 pieces = 84 226 = the complement of code, 0 gaps; 54 named + 432 `d_XXXXXXXX` views after the source-named data pass) — `dataBytes − unknownBytes` (1 264) is arithmetic across two instruments, never "named data". A view over unknown bytes compiles `equal: true` whatever its name: a rename's witness is a second reading (the source array compare, a pinned row carrying the `file:line`). **Adding an object to `EmutosRomData.Objects` puts its address in `IsDataSymbol` and stops a `T` row there seeding code — the CFG census then moves** (a `T`-spelled data record decoded as a two-statement function is the case): under a ticket that forbids a seed change, leave the record, name only the separate pieces around it, measure it, and file it as its own ticket; when the seed change is in scope, its measured footprint (`cfg` verb unmoved, legacy `--notation old` frozen, tier 1 moving with the instructions, the reading statements spelling the raw absolute address, no field access into a typed ROM object), the piece-count arithmetic, and the two copies of the struct-size table (`STRUCT_SIZES` in the census script **and** `dataSizes` in `CheckMachineVocabulary.cs`, both silently skipping a struct they do not know) are in `references/emutos-data-pieces.md`. `scripts/census-emutos-unknown.py` is the one pinned instrument for the residue (piece census, the content classes of the `d_` views with their predicate, the named pieces re-read from the source tree, the object-marker attribution, the printable-run match, the label counts); predicate, mechanism and traps in `references/emutos-data-pieces.md`. And `check-citations`'s 15 ok are the harness fixtures; the EmuTOS guide's citations are `check-machine-vocabulary`'s row (14 guide files, 0 unresolved — its address-token and mention counts move whenever the guide gains quotes or backticked names; quote them from the check's own run).
 - **The four Rick Dangerous projects are v2 since #555** (they live in `the-st-software` under
   `revivals/rick-dangerous/project/`): re-decompile each project from its own manifest original
   (`header`+`text`+`data`+`relocations` for a PRG, `image` for the ROM body) and apply the store's
@@ -655,8 +788,13 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   objects share (a function and a word — the C has one namespace) keeps the function's and the word
   stays `d_`, `rename` refusing `'<name>' is already a symbol`; `retype --struct <Name>
   --until <literal>` / `--count N` retypes a region of a named view into a placed struct array and
-  splits the residual to a `d_` piece — measured on this tree: `struct Exit exits_0[until 0x00FFw]`,
+  split the residual to a `d_` piece — measured on this tree: `struct Exit exits_0[until 0x00FFw]`,
   extent 22, `equal: true`). `./verify` is `equal: true` on all four; the store is untouched.
+  **The sibling `the-st-software` clone lags `origin/main` too:** before committing a notation sweep
+  there, `git fetch` and rebase onto `origin/main` — a sibling landing moves the project text under you
+  (a line the sweep names shifts), so re-run each project's `./verify` on the rebased tree and quote the
+  post-rebase commit sha; if a brief or issue comment already recorded the pre-rebase sha, PATCH it in
+  the same turn.
 - **The body's shared records are typed and placed since #556** (19 structs, 3 enums: `Entity`
   `entity_array[until 0xFFFFw]`, 47 `exits_N`, `LevelDef`, `SubScreen`, `LevelScriptEntry`,
   `SpawnRecord`, `ObjectTypeDef`, `HighScoreEntry`, `SoundChannel`/`SoundTimer`/`SoundInstrument`/
@@ -696,13 +834,14 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
   declaration, at its address) and a project that was green stops round-tripping — inherited by any
   old project the v2 default reaches, not by the branch that ran it. Confirm the mechanism before
   filing: copy the project dir to scratch, change that one literal, re-run `compile --verify` and
-  watch the mismatch move to the next lower-case-`b` literal. **The owner's ruling (R1, 2026-12-28,
-  #597): the spelling stands** — a hex literal ending in lowercase `b` is a typed byte literal
-  (`0x6b` is value 0x06, width 1; `$6b` too), a plain hex byte ending in `b` is written uppercase
-  (`0x6B`), as a decimal, or as a view; the before/after table stands (`0x6b`→`0x06`, `0x4b`→`0x04`,
-  `0x6B` ok, `0x6c` ok). R2/R3 are closed; the contraction (§5.5.13, refusing old spellings and
-  retiring `--notation old`) is not ruled — file it as its own ticket rather than folding it in.
-  `check-reversec` section 12 pins the spellings and the witness initialiser.
+  watch the mismatch move to the next lower-case-`b` literal. **The ruled spelling: the suffix
+  stands** — a hex literal ending in lowercase `b` is a typed byte literal (`0x6b` is value 0x06,
+  width 1; `$6b` too), a plain hex byte ending in `b` is written uppercase (`0x6B`), as a decimal,
+  or as a view; the before/after table stands (`0x6b`→`0x06`, `0x4b`→`0x04`, `0x6B` ok, `0x6c` ok).
+  A cast instead of a suffix and a suffix letter off the hex alphabet were both refused; the
+  contraction (§5.5.13, refusing old spellings and retiring `--notation old`) is not ruled — file it
+  as its own ticket rather than folding it in. `check-reversec` section 12 pins the spellings and
+  the witness initialiser.
 - **Re-decompiling an existing project for a notation migration: assemble the input from the project's own `manifest.original`, all of it.** `decompile` takes a file, and a project's `project.json` carries the original only as hex segments: for a PRG concatenate `header` + `text` + `data` + **`relocations`**, for a ROM write out `image`. Leaving the relocation stream off decodes the relocated pointer low-words as instructions and emits a plausible wrong text with no error (`ori.b #$00,d0` / `moveq #$69` for a `pea` abs.l operand; the tells are `manifest.relocations: []` and `original.relocations: ""` in the output, and a `compile --verify` that fails on the `relocations` segment — `expected , actual 00` — rather than on text). Write the assembled file and the decompile JSON to scratch, never over the live project dir (`init` refuses a directory that already holds a `project.json`).
 - **The v2 emitter names single-width data registers (#595)**: a function using a data register at one
   width gets one `u8|u16|u32 reg_dN @ dN;` at the first mention and every mention spells the name; the
@@ -820,3 +959,28 @@ function-scoped edit spec over `src/statements.c`, `compile --verify`, revert on
     count like "named of total" mixes them if it also scans signatures. Quote the two counts
     with their denominators (`N body slot locals = X named + Y arg_XX; H heads carry P out/inout
     parameters`) so a check assertion and the prose agree.
+21. **Scope a name-enforcement rule to the shape it derives, not to every declaration in the range.**
+    `Lowerer.ValidateByteView` refused any slot strictly inside a source parameter's bytes that did not
+    carry the `<param>_b<k>` name — which broke a tail-call fixture whose callee frame reuses the caller's
+    parameter slot under its own name (`popped @ a6 + 14` inside `buffer` at `a6 + 10`). The tail-call /
+    mixed-width rule leaves such reuse raw, so the check is one-directional: a slot inside a parameter's
+    bytes that the emitter derives gets `<param>_b<k>` at its own offset and width, while another-named
+    slot there is legal; only a `<param>_b<k>` name outside the parameter's bytes (or at the wrong
+    index) is refused. An "every X in Y must be named Z" rule collides with any existing mechanism that
+    stores another value in Y, so enforce it on names of the derived shape.
+23. **A `CheckReverseC` refusal row's fragment is the tree's current message, not the ticket's
+    filing-day wording** — run the form once and copy the message: a field on a non-struct value
+    refuses `a field access needs a struct, found 'u16'`; `struct Empty { }` refuses at *parse*
+    (`struct 'Empty' has no fields`, not the placement's `has no size`); an array name in a value
+    position refuses `array '<name>' needs an index`, where an older ticket quoted the
+    non-register wording. And a `Mini` fixture's data sits right after its text: compute a placed
+    declaration's address from the text's word count, and take a field's offset from the struct's
+    own field list (a second `u16` field is at +2, not +1 — an off-by-one there shows as one wrong
+    expected address word in the fixture report).
+22. **A viewed parameter is declared once per function, however many byte views name it.** Keep the
+    viewed-parameter names in their own set beside the slot-name set: `sourceSlotNames.Add(param)` returns
+    false for the second view of it (`addr_b1` then `addr_b2`), and the head declaration is skipped if
+    that is the gate. A 1-byte source parameter occupies a 2-byte promoted slot, so its byte view is at
+    the next offset (`in u8 b @ sp + 4` with `b_b1 @ sp + 5`). The notation itself — bare flag letters
+    are ordinary identifiers and a flag is spelled `sr.<bit>`; a byte inside a parameter is
+    `<param>_b<k>` with the parameter declared in the head — is in `references/emutos-source-names.md`.

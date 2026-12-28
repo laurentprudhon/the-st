@@ -185,6 +185,17 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   and the four-to-five map equals `FiveBit`, and compares the synth's levels with a machine block
   for one PSG tone (the block carries the LMC's 0 dB gain, `Sound.ChannelGain`). Unipolar, no DC
   removal — the machine's `Sound.Block` scale.
+- **The engine's own end word for an effect is the voice's flag bit 7** (`EffectSounding`: set by
+  `Play`'s `bset #7` and cleared by the release's end or `sound_voice_mute`), never the mixer byte —
+  the mixer shadow starts as the driver image's own byte (`$FF`, all sources off, at `0x37026`), so a
+  fixture driver zeroed at that offset never returns to the muted value under a mixer-based end rule
+  and every fixture effect runs to the frame cap (measured: 4 000 frames). Copy that byte into the
+  fixture driver and end on `EffectSounding` in the renderer. A fixture body for `--body` is a
+  ROM-kind project manifest whose `original.image` is the whole body, and it has to carry each timer
+  stream at the exact address its channel-table entry names.
+- **Prove the non-silence row is two-sided**: feed the empty-stream clip to the row's own predicate
+  and watch it fail, then take it out and watch it pass — a negative proof that only asserts the
+  clip is zeros leaves the row itself untested.
 - `check-sound-render` is the witness (24 `  ok  `, Debug): the table equality, the synth against the
   chip, a literal 29-booking driver + body (9/17/3, ended, non-silent, negative proof on an empty
   stream, byte-identical second render, loop length, effect end, ISR rate/lanes/stop), and the
@@ -218,6 +229,53 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   word-interleaved tileset, a 3 × 2 map of 2-byte cells, composed pixel sha256 vs the tiles built
   independently, PNG read back through `Png.Read`, rows text, determinism, `--scale 2`,
   `--index-mask 1`, the refusals.
+
+## Animated GIF (`Assets/Gif.cs`, `assets gif`, #568)
+
+- Types: `GifFrame(width, height, indices)` (`IndexAt`, `Scaled(factor)` nearest-neighbour, `SameAs`),
+  `AnimatedGif(palette, frames, delayCentiseconds = 4, loop = 0, transparentIndex = 0, scale = 1)`
+  (refuses frames of unequal size and any index >= `palette.Count`), `Gif.Write`, `Gif.Read` →
+  `GifReadBack` (`Width`, `Height`, `Palette` as `Rgb24`, `Frames`, `Delays`, `Loop`, `LoopBlocks`,
+  `TransparentIndex`, `EveryFrameTransparent`).
+- Bytes: `GIF89a`; logical screen w/h LE (the scaled size); packed `0x80 | (7 << 4) | (exp - 1)`, the
+  global colour table `2^exp >= palette.Count` entries of `Palette.Colour(i)` (the STE 12-bit
+  rotation expanded nibble × 17 — the same colour the PNG codec writes); one NETSCAPE2.0 application
+  block `21 FF 0B "NETSCAPE2.0" 03 01 lo hi 00` (loop 0 = forever); per frame a graphic control
+  extension `21 F9 04 (2 << 2) | 1 delayLo delayHi transparent 00` (disposal 2, restore to
+  background — disposal 1 leaves the previous frame showing through transparent pixels), an image
+  descriptor `2C` (left 0, top 0, w, h, packed 0), the minimum code size (`max(2, bits)`; 4 for a
+  16-entry table), the LZW data in 255-byte sub-blocks + `00`; trailer `3B`. No timestamps, no
+  comments: two writes are byte-identical.
+- LZW: clear `1 << minCodeSize`, end `clear + 1`, first free `clear + 2`, initial width `min + 1`;
+  emit a code, add `(prefix, symbol)` at `nextCode`, bump the width when `nextCode > (1 << width)`
+  (encoder; the decoder bumps after adding when `nextCode == (1 << width)`), emit a clear and reset
+  the table when `nextCode == 4096`; codes pack LSB-first into bytes, sub-blocks of 255. Reader:
+  `code < clear` is a literal, `code == nextCode` the KwKwK case (`prev + prev[0]`), a code naming no
+  entry is refused by name. An index equal to the palette count (16) in a 4-bit stream is emitted as
+  a literal of 16, which a decoder reads as `clear + 2` and refuses (`an LZW code 18 names no
+  entry`) — hence `AnimatedGif`'s index check.
+- CLI: `assets gif <frames-file> --width W --height H --frames i,j,… [--count N] [--offset N]
+  [--planes 4] [--layout longword-row] [--delay 4] [--loop 0] [--transparent 0] [--scale 1]
+  [--palette <16 words>|--palette-file <32 bytes>] [--write <path.gif>]` — frame indices of a
+  longword-row sprite file in play order (repeats allowed: `--frames 46,47,46,48`); `--count`
+  defaults to `(file.Length - offset) / frameBytes`. Title-agnostic: no game address, no title
+  constant. Payload: `width/height/scale`, `sourceFrames`, `frames[]`, `frameCount`,
+  `delayCentiseconds`, `loop`, `transparentIndex`, `paletteSource` (`words`|`file`|`machine-default`),
+  `paletteEntries`, `bytes`, `sha256`, `signature`, and `roundTrip{width,height,frames,
+  delayCentiseconds,loopBlocks,loop,transparentIndex,everyFrameTransparent,paletteEntries,
+  paletteEqual,framesEqual,delaysEqual,identical,deterministic}`.
+- Witness (`check-assets` `GifWriter`, 7 rows): three literal 8×3 frames round-tripped (canvas,
+  16-entry table equal to the palette's colours, every index, delay 4 cs on every frame, one
+  NETSCAPE block with loop 0, transparent index 0 on every frame), byte-identical second write,
+  2× scale (16 × 6, every pixel a 2 × 2 block), the one-corrupted-byte negative proof (corrupted
+  signature refused, a colour-table byte makes the palette unequal, an LZW byte changes the
+  picture), the CLI verb with `--palette-file` and `--write`, and the refusal of a frame index the
+  file does not carry. `check-assets` 120 ok with it.
+- **The writer is proved twice**: the round trip through the tree's own reader is self-consistency
+  only. Decode a written GIF with an independent decoder as well (a real browser: `img.complete &&
+  img.naturalWidth`, sample one transparent and one opaque pixel), and when a Python generator must
+  produce the same pictures, port the same LZW rules and `cmp` the two outputs — with the same
+  palette, order, delay and scale they come out byte-identical.
 
 ## SNDH (`Assets/Sndh.cs`)
 

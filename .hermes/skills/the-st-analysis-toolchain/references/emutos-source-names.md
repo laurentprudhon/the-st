@@ -18,7 +18,7 @@ and skipped.
 - **`FunctionRenames`** maps a generated name (`sub_XXXXXXXX`) to a source function. Global
 symbols come from `.sym`; unnamed static C functions come from the matcher below.
 - **Domain enums** are EmuTOS's own (`CookieTag`, `MachineId`, `VideoId`,
-  `MemoryValidityMagic`, `Trap2Opcode`); hardware enums come from the repo catalogue
+  `MemoryValidityMagic`, `Trap2Opcode`, `TosSysvar`, `LineAVar`); hardware enums come from the repo catalogue
   (`MachineVocabulary.cs`), never from a source header.
 - **`Literals` / `AddressLiterals`** are applied by `ApplyConstants(env)` only after the emitter
   re-parses the rewritten statement and the compiler's lowering reproduces the exact words.
@@ -44,22 +44,57 @@ symbols come from `.sym`; unnamed static C functions come from the matcher below
 ## Match an unnamed static C function
 
 Do not map unnamed entries to source functions by address order: compiler output is not source
-order within a translation unit, and `.sym` object markers can share a function's address.
+order within a translation unit (in `floppy.o` every static sits before the first global, whatever
+its source line), and `.sym` object markers can share a function's address. The marker is still
+the translation-unit scope: a head's candidates are the static functions of the object's `.c`
+source, plus the static inline functions of the headers it uses.
 
-1. Candidate set: C functions in `src/` that are not global `.sym` entries.
-2. Match on the **stack parameter layout** (entry offsets and widths) **and** the set of named
-   functions the body calls. Before comparing call sets, normalise source macro aliases (e.g.
-   `bzero` against a `bzero_nobuiltin` implementation; drop debug-only macros) and compare call
-   order plus distinctive immediate/string constants when the set alone leaves more than one
-   candidate.
-3. Accept only a **unique** candidate across the tree, and record it explicitly in
-   `STATIC_C_FUNCTIONS` in the generator (address, source file, line, evidence) so the generator
-   fails loudly if the source signature later disappears. Never rename on name similarity or on
-   address order alone.
-4. Assembly `.S` functions have no C prototype: their stack slots stay `arg_XX` unless the
+Read the **base artifact** (`project.json` as committed before the pass — keep a snapshot outside
+the worktree, or read it with `git show origin/main:…`), never the regenerated worktree copy:
+after the first regeneration the matched heads are renamed and the `sub_` set has shrunk, so a
+matcher run on it silently matches against its own output.
+
+The evidence, strongest first, all from the base project and the tracked source:
+
+1. **Stack slots** — entry-relative offset and width of every `arg_XX @ sp|a6 + k` local and
+   `out`/`inout` parameter (`a6` offset minus 4). A promoted `char`/`UBYTE` parameter at source
+   offset `O` is observed as a `u8` slot at `O + 1` (the low byte of its word slot), not `O`; a
+   word slot matches width 2, long/pointer width 4. Require every observed slot to match a source
+   parameter; unused source parameters are allowed (the compiler emits no declaration for them).
+2. **Calls** — the `uses(...)` names plus the direct `jsr`/`jmp` target addresses in the statement
+   comments (normalise the comment addresses through the `.sym`/renames, not through the current
+   pass's own names). Expand through same-file static functions the compiler inlined and through
+   function-like macros (`bzero` -> `bzero_nobuiltin`; `conout` -> `Bconout` -> `jmp_bios`). From
+   macro bodies keep all **called** names (nesting needs them) but only the plain identifiers that
+   are `.sym` names: generic macro locals match every function and make every candidate ambiguous.
+3. **Data symbols** — absolute low-RAM addresses in the body resolved through the `.sym`; the
+   source may reach them through a macro (`IS_STRAM_POINTER` names `phystop`).
+4. **Strings** — `d_XXXXXXXX` references read from the manifest image and matched against the
+   source function's literals; only printable strings count (a data label may point to a table).
+5. **Distinctive constants** — a tie-breaker only: the source uses enums/macros while the project
+   shows raw immediates and structure offsets, so do not require subset equality on them.
+
+Rank candidates by the minimum inline depth at which all observed names are covered (0 direct,
+1 through one inlined static/macro, ...; cap ~4), and accept only when the minimum-depth candidate
+is unique across the whole 1.4 tree. Record each accepted row in `STATIC_C_FUNCTIONS` in the
+generator (address, source file, function, evidence in a trailing comment) so the generator fails
+loudly if the source signature later disappears. Never rename on name similarity or address order
+alone. A head whose only candidate is unique in its translation unit but not across the tree stays
+`sub_` under this rule — list it for a ruling rather than accepting it by object scope.
+
+**Header static-inline copies are real candidates.** `include/string.h`'s
+`static __inline__ char *strcpy` (two pointer slots `(4,4),(8,4)`, the byte-copy loop with
+post-increment loads/stores) is emitted as a separate `sub_` head in many objects, so match its
+body shape to the header definition and add one row per address with the header path
+(`('include/string.h', 'strcpy')`); the emitter's address-order suffix names them `_strcpy`,
+`_strcpy_2`, .... Require empty observed evidence (no calls, data symbols, strings or static
+calls) before calling a head a copy — a function that merely contains a copy loop is not the
+inline, and a body-shape test that skipped this caught a real function.
+
+6. Assembly `.S` functions have no C prototype: their stack slots stay `arg_XX` unless the
    source labels and stack layout give an unambiguous name — do not invent one from the calling
-   convention.
-5. `run_XXXXXXXX` heads are reachable runs whose head is not a function entry (a run split at a
+   convention. Source order does not map them either.
+7. `run_XXXXXXXX` heads are reachable runs whose head is not a function entry (a run split at a
    non-contiguous gap or table target) — they are not static C candidates. Resolve ownership of
    a `run_` separately (owner branch or merge); renaming `run_` to `sub_` is wrong.
 
@@ -82,15 +117,93 @@ streams) and quote both with their denominators.
 ## Emitter rules and data declarations
 
 - The v2 emitter accepts a source slot name only when `TryParameter` matches offset and width,
-  the name is not a global/flag/register and is not repeated in the function.
+  the name is not a global or register name (a flag-named source parameter such as `x` or `c` is
+  accepted: a flag is `sr.<bit>`) and is not repeated in the function. That repetition check is about
+  the *slot* name; a parameter that only byte views name is declared **once** in the head, so keep the
+  viewed-parameter names in their own set beside the slot-name set — the second view (`addr_b2` after
+  `addr_b1`) returns false from the slot set and would skip the parameter's declaration. The compiler
+  validates a view both ways: a `<param>_b<k>` name outside the parameter's bytes or at the wrong index
+  is refused, while a differently named slot inside a parameter's bytes is left to the mixed-width /
+  tail-call rule above.
 - Source-named ROM data lives in `EmutosRomData` (typed views, arrays such as the vector tables,
   `struct KeyTbl _keytbl_uk` and its tables); `EmutosRomData.Structs` feeds the lowering env. A
   data symbol the old emitter decoded as a function (the font heads, offset tables, `_version`)
   becomes a typed declaration, not a renamed function.
 
+## Low-memory names: constants from a linker script, spelled in address positions only
+
+- **Sysvar names are constants, never placed declarations.** The compiler refuses a declaration
+  outside TEXT+DATA (`declaration '_x' at 0x00000426 is outside TEXT+DATA (0x00E00000..0x00E40000)`),
+  so a RAM variable's name lives as an enum enumerator in `VocabularyText` (the compiled project's
+  declarations) **and** is registered by `ApplyConstants` (the emitter's verification env) — both,
+  or the emitter cannot lower the candidate or `compile --verify` cannot parse it.
+- **Read the script**: `parse_tosvars()` strips comments from `tosvars.ld`, takes every
+  `name = 0x…;` line (alias lines `memvalid = _memvalid;` do not match), names the address by the
+  symbol without its leading underscores, upper-cased (`_memvalid` → `MEMVALID`). **An address two
+  symbols share stays out of the table** (the owner's ambiguity rule: `0x400` = `sysvars_start` +
+  `_etv_timer` keeps its raw number; the first cut that picked one was re-done). Names are refused if
+  they collide with the other enums or the `HW_`/`VEC_` prefixes — raise in the generator and add a
+  check row that reads the source file back.
+- **The rewrite is syntactic, not numeric.** `Decompiler.TryRewriteSysvarAddresses` (called from
+  `TryRewriteLiterals`, EmuTOS `romData` only) matches a hex address **in an address position**: a
+  cast dereference `*(u32*)0x042A` → `*(u32*)RESVECTOR`, `abs_l(0x…)`, `pea(0x…)`, `lea(0x…, aN)`,
+  `jsr`/`jmp`. A hex number equal to a sysvar address in a value position — a movem mask `0x040C`, a
+  comparison constant `0x0466` — stays a number; a general `0x…` regex would rewrite them (they fall
+  in the same `0x380–0x800` range by chance). The candidate is re-parsed (`ParseSingleStatement`) and
+  kept only when `LowerMatchesV2` reproduces the instruction's exact words, so a form that flips
+  abs.w/abs.l is refused with no special case: `abs_l(NAME)` lowers to the long form (`2839 0000
+  04C6`), a bare `NAME` under `0x8000` lowers to the 4-byte abs.w (`2838 04C6`) and fails the word
+  comparison.
+- **Count a name's uses in the statement CODE, not in `statementsText`.** The annotation comment
+  carries the source prototype (`; _freeit (bdos/iumem.c:145 void freeit(MD *m, MPB *mp) {)`), whose
+  identifiers match table names (`MD` is a sysvar): split each line at `  // ` before matching, or a
+  check row reports one name more than the statements spell.
+
+## A second table from a block base (the Line-A block)
+
+`bios/lineavars.S` has no `name = 0x…;` lines: labels sit on `.ds.b/.w/.l <count>` rows (size
+1/2/4 × count) with unnamed gaps (`.ds.b 52`, `.ds.w 720`) and a block base. The rule that derives its
+addresses:
+
+- **Accumulate from a base label** (`_v_planes` = `line_a_vars` = `0x20C6` in the 256K UK build):
+  forward for the positive block, backward for the negative one. Read the base from the `.sym`'s own
+  `_v_planes` B row and check `line_a_vars` against it; a hand-copied `0x20C6` hides a misread base
+  behind a check that compares the file only with itself. **A `label:` on its own line takes the
+  address of the next data row**: when that row is unnamed (`.ds.w 45` under `_INQ_TAB:`) the label
+  owns the data and the size advances by it; only when the next row is another *labelled* `.ds`
+  (`_m_pos_hx: .ds.w 1` under `_mouse_cdb:`) is the standalone label a size-0 marker/alias at that
+  address. Treating every standalone label as a marker leaves the unnamed gaps unadvanced and shifts
+  every later address. Two fatal cross-checks: the source's own `// -N` offset comments must meet
+  the accumulated address (69 rows in this file), and every `.sym` B row in the block's range must be
+  the file's label at the accumulated address (`etos256uk.sym`: 116 symbols over 112 addresses —
+  `.globl` labels only, so a block's local labels such as `_TEXTBG` or `_save_addr` are in the file
+  and never in an annotation). Fail loudly (`SystemExit`) on either mismatch.
+- **Gate on the built block.** `#if EXTENDED_PALETTE` labels (to `0x272C`) are absent from this
+  build's `.sym`; a blind walk of the file invents addresses nothing references.
+- **Two-label addresses are ambiguous** exactly as in `tosvars.ld` (a field beside its block
+  marker: `_v_planes`/`line_a_vars`, `_CONTRL`/`_local_pb`, `_m_pos_hx`/`_mouse_cdb`, …; the file
+  carries five — those four the project uses and the unused `_mouse_cursor_save`/`_save_len` pair).
+  Apply the same rule (raw stays) unless the owner rules the field label wins; measure how many
+  statements touch them before asking so the price of the ruling is one number. **The table is the
+  source's vocabulary, not a usage list:** every single-label address of the built block becomes a
+  row (117 labelled addresses / 122 labels → 112 rows, the way the tosvars table carries all 82 names
+  over 69 used), and a brief's "N enumerators" can be the count of names the shipped project
+  *spells* — land the whole table and write the delta (rows / used / enumerators) in the record.
+- **No new emitter path is needed** when every reference is `abs_l(0x…)` (the Line-A block's 720
+  references are): extend the generated lookup (`TrySysvar` or a sibling), keep the proof.
+
 ## Regenerate and grade in one pass
 
-Run the generator, then rebuild with `scripts/build-emutos-reversec.sh` twice and compare
+- **Sibling landings move the generated file and the artifact together.** `EmutosSourceNames.cs`
+  and `project.json` conflict textually in the merge and cannot be resolved by picking a side: take
+  the merged `scripts/derive-emutos-source.py`, rerun the generator, rebuild the CLI, rerun
+  `scripts/build-emutos-reversec.sh`, then re-take every pin and count from the merged tree —
+  `CheckEmutosReversible.cs` (bytes + both sha256), `CheckMachineVocabulary.cs` (row 2's enum and
+  enumerator totals, the named-slot / parameter / `sub_` counts a sibling moved), README, csproj
+  comment, `design/analysis-toolchain.md`, guide ch11/ch12, schemas 21/22 and both skill copies.
+  A docs-only inbound merge needs none of this: merge it with `--no-ff` and prove the source tree
+  with `git ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum` on both sides.
+- Run the generator, then rebuild with `scripts/build-emutos-reversec.sh` twice and compare
 `sha256sum` of `project.json` and `project.json.gz` (`REBUILD-IDENTICAL`), and run
 `compile --verify` for `equal: true`. When counts or names move, update every pin together:
 `CheckEmutosReversible.cs`, `CheckEmutosStep.cs`, `CheckMachineVocabulary.cs`'s expected strings
