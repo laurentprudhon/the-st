@@ -27,10 +27,13 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-485-487-after-asset-decoders.md`). The campaign is
 closed; **#485/#486/#487** (the asset decoders) landed 2026-12-23
 (`the-st-485-487-after-asset-decoders.md`), **#479** (`depack`) landed with
-`MedwayPack.Depack`, `analysis-cli depack`, `check-depack` (`the-st-479-after-depack.md`), while
-**#490** (raw IKBD injection on a floppy boot) stays open and owned — the standing is §5 and the S7
-record's closing table. **Map #549** (2026-12-26 → 28) then took the guide from a markdown tree and a scratch HTML
-recipe to the book the tree's own tools build, check and cite (§4.9); it closed on 2026-12-28.
+`MedwayPack.Depack`, `analysis-cli depack`, `check-depack` (`the-st-479-after-depack.md`); **#490**
+(raw IKBD injection on a floppy boot, with its residue #519) landed 2026-12-25 (`c38b550b`:
+`keys --floppy` with `--scancode` / `--stick`, `check-input-inject` 23 `ok`). **Map #549**
+(2026-12-26 → 28) then took the guide from a markdown tree and a scratch HTML recipe to the book
+the tree's own tools build, check and cite (§4.9); it closed on 2026-12-28, and the one gap the
+book admitted (chapter 15's three static-only screens) was measured in a live run afterwards
+(§4.9, the last paragraph).
 
 ## 1. The rules the campaign runs on
 
@@ -277,11 +280,14 @@ the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and it
   from frame 2 — the cracktro's `Crawcin` (TOS console read) — and `0x3AE16..0x3AE18` stay `00`
   through frame 1399: no input, no body. `boot --floppy … --type t` reports `frames_to_desktop=never`,
   `type_frame=never`, `type_bytes=0` (the `--type` frame is derived only once the desktop is up).
-- **The instrument the slice needed is missing** (filed **#490**): `keys` boots a ROM only, `probe`
-  has no injection, `boot --type` is gated on the desktop. S4 measured on a scratch driver outside
-  the-st (`work/s4-injector/`): the tree's own `Machine` + `Controllers.Press/Release` (scancodes)
-  and `Controllers.Stick` (stick records) at frame boundaries, with `MachineDebugger`/`InputView`
-  (the `keys` verb's own views) for the ACIA ledger — emitting the `keys`-shaped JSON.
+- **The instrument the slice needed was filed as #490 and landed 2026-12-25** (`c38b550b`, PR
+  #533): `keys <rom> --floppy <image> --scancode MAKE:DOWN:UP` / `--stick PORT:LEVELS:DOWN:UP`,
+  with the run conditions and peeks of #519 (`--expect`, `--stop-when`, `--peek`); the code is
+  `Analysis/Inputs/InputSchedule.cs` and `KeysCli.cs`, the check `check-input-inject` 23 `ok`, the
+  record `the-st-490-after-input-inject.md`. S4 had measured on a scratch driver outside the-st
+  (`work/s4-injector/`): the tree's own `Machine` + `Controllers.Press/Release` (scancodes) and
+  `Controllers.Stick` (stick records) at frame boundaries, with `MachineDebugger`/`InputView` for
+  the ACIA ledger — the `keys` verb is that driver in the tree.
 - **The ledger on the title** (2 380 frames, 48 bytes, 4 reading PCs, 24 vector installs):
   `0xE082CA` (EmuTOS boot `$F1`), `0xE00DC0` ×23 (EmuTOS `_int_acia`: the boot bytes and the
   cracktro's `'t'`), **`0x03AE68` ×16** (the game's `ikbd_isr`, the `move.b $FFFFFC02,d0` at
@@ -314,9 +320,18 @@ the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and it
   raises it (0..3) — with 0 the screen is skipped and the up/down bits clamp (measured: down at
   1950–1956 left `0x3B4AC` 0). The flow is title → **mission briefing** (`level_briefing 0x3D1E0`,
   trigger at `0x3D360`) → play (`level_complete` sets the player entity's type word `0x3C33A = 1`).
-- **Unresolved (recorded)**: `enter_high_score` and the level-list branches are static-only
-  (still static-only after S6 — owed to **#490**; §4.7); the scratch driver's `StopWhen` site
-  probe is not a witness. S6 settled the other two: Esc during a fall did not restart (runs
+- **Settled after the map (2026-12-28)**: the branches S6 left static-only — `enter_high_score`'s
+  name entry, the level-select screen (`level_intro_screen`) and the epilogue — were reached in a
+  live run with the #490 instrument (the state each starts from set in memory: `current_level` and
+  the player to the end-of-level edge for the epilogue, the GAME OVER path, then the cheat name
+  typed with the joystick; the screens, the inputs and the outcomes are the game's). What the run
+  settled and corrected is in the guide's chapter 15 and chapter 11: the entry's grid cursor
+  starts on the `END` cell and its field marker on the first cell, the `←` cell steps the entry
+  pointer back one cell (the letter is replaced by the next pick), `POOKY` + `END` sets the flag
+  and writes 700 000 with the name at the top of the table; the winning award is 100 000 per life
+  left **and one more** (700 000 with the six lives a game starts with); the level select draws
+  `unlock+1` names and fire loads the marked mission; the epilogue is the fifth level record's
+  briefing. S6 settled the other two earlier: Esc during a fall did not restart (runs
   10/11) because the "fall" was the death animation (`0x3DB04` set, `game_main` 0x3F816 skips the
   Esc test at 0x03F968 while it is set); after the second P the player "moved without input"
   because a pending death request `0x3DB1A` was waiting during the pause (§4.7).
@@ -551,6 +566,20 @@ players, 111 assets, 66 directives, 16 figures, 9 map figures; `check-citations`
 tokens, 0 pairs, **479** mentions, **0** unresolved over the 18 files (chapter 5 holds the
 addresses); `anim_gifs.py --check` 12/12.
 
+**After the close — the book's last gap.** Chapter 15's three static-only screens — the epilogue,
+the name entry, the level select — were measured in a live run on 2026-12-28 with the #490
+instrument and a scratch driver outside the-st (`work/last-gap/`: the `keys` loop plus a poke at a
+frame boundary and a decoded-screen save): the epilogue's briefing, the GAME OVER screen, the name
+entry (typed `POOKY` → `END` with the joystick: flag `0x3B4B0` = `0xFF`, table row 0 =
+`700000 POOKY`), the hall of fame, the level select (row 2 → EGYPT). Five measured screenshots
+are in the guide. The run also corrected two lines of the book: the winning award is 100 000 for
+every life left **and one more** (7 × 100 000 with the six lives a game starts with), and the
+name entry's `←` cell steps the entry pointer back (the letter is replaced on the next pick)
+rather than erasing it at once. Guide after the change: 18 markdown files, 4 194 lines; page
+10 330 012 B, sha256 `5e705b17…`; `guide check` clean (134 hrefs, 209 ids, 115 srcs / 116 data
+URIs, 86 image slots, 0 external, 0 banned tokens, 25 svgs); `check-citations` 203 address tokens,
+0 pairs, 480 mentions, 0 unresolved, 14 blocks.
+
 ## 5. The missing-tooling register
 
 | tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5 / above `7ba0288c` S6 / above `73dc7ebd` S7) | what it blocks | ticket |
@@ -563,7 +592,7 @@ addresses); `anim_gifs.py --check` 12/12.
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | **landed #485** — `PlanarLayout.PlaneByteRows` + `assets tile --layout plane-byte-rows --png` sheet (grid of ≤ 16 columns, `sheet=` rule in the `tEXt` metadata) | PNG round trip of the font and both tilesets (`identical: true` on the owner's body) | #485 (closed) |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | **landed #486** — `assets sprite --layout longword-row` + `--png` frame sheet (grid of ≤ 16 columns, `sheet=sprites,…` in the `tEXt` metadata) | PNG round trip of the 256 entity frames (`identical: true` on the owner's body) | #486 (closed) |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | **landed #487** — `SoundTrackerDriver`/`TrackerEngine` (decode + per-tick register writes), `SoundTrackerPlayer.Wrap` (relocatable player, subtune 0..8 → booking), `assets sndh --player` / `assets sndh decode`; songs 0..8's 24 ticks equal the machine's `PsgCapture` (268 writes) | a playable SNDH and a decoded song compared with the PSG capture | #487 (closed) |
-| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |
+| raw input injection on a floppy boot with ACIA reading-PC attribution | **landed #490** (with the run conditions and peeks of #519) — `keys <rom> --floppy <image> --scancode MAKE:DOWN:UP` / `--stick PORT:LEVELS:DOWN:UP` with `--expect`/`--stop-when`/`--peek` (`Analysis/Inputs/InputSchedule.cs`, `KeysCli.cs`, `check-input-inject` 23 `  ok  `; record `the-st-490-after-input-inject.md`) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (the guide's chapter 15, measured 2026-12-28) | **#490**, #519 (closed) |
 | the guide's citation checker (every citation resolves) | **landed #517**, extended by #576 — `analysis-cli check-citations <guide-dir> --project … --store <analysis>.json --ledger …` (the store is the **file**; the four projects are `body`, `rickdat`, `rickprg`, `unpacked`) and `excerpt <project> <function> [--book] [--lines a..b]` (`Analysis/Guide/`, `check-citations` 22 `  ok  ` after the book-form rows); on the closed map's guide: 18 files, 203 address tokens, 0 pairs, 479 mentions, **0 unresolved**, 14 fenced blocks / 4 fragments graded | re-checking a guide's citations after an edit | #517 (closed) |
 | **the book's sound**: a player at every mention, chapter 13 rewritten | **landed #562** — `::audio{src=audio/x.mp3}` directives inlined as data URIs, 57 players on the page, each sound's clip beside its mention | the book's sound chapter | #562 (closed) |
 | **the level scene data** (screens, exits, spawns, collision masks, animation lists, level records, palettes, the macro rows and the macro tile table) | **landed #563** — `python3 tools/extract_scenes.py` (stdlib only; every count asserted, the per-screen census checked against chapter 3) → `tools/levels.json` (47 screens, 106 exits, 476 spawns in 523 slots, 2 × 256-byte mask tables, 49 animation lists, 5 level records, 3 palettes, 1 018 macro rows, the 256 × 16 macro tile table) | what maps, overlays and GIFs read | #563 (closed) |
