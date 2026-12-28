@@ -1482,9 +1482,11 @@ volume.addEventListener('change', () => command('volume', volume.value));
 // ---- the input ----------------------------------------------------------------------------------
 //
 // The page sends what a human did and nothing about how the machine is built (`design/host-layer.md`
-// §6): a keystroke is the character the browser resolved (`event.key`), never a position; a pointer's
-// motion is in host pixels, and the session divides by the mode's own scale; the pad is a mask of four
-// switches and a trigger. Every name here is a `post` event kind; nothing here names a scancode.
+// §6): a keystroke is the character the browser resolved (`event.key`) and the place the key sits on
+// the machine's own keyboard — the position the keyboard table the panel draws already names (#685),
+// never a scancode of our own; a pointer's motion is in host pixels, and the session divides by the
+// mode's own scale; the pad is a mask of four switches and a trigger. Every name here is a `post`
+// event kind.
 
 // The control keys whose character the seam types: the browser names them, the machine has a key for
 /// each, and ADR 0017 §3.1's table carries them.
@@ -1495,9 +1497,18 @@ const CONTROL_KEYS = new Map([
   ['Escape', '\u001b'],
 ]);
 
+// The modifier keys the host names in `event.key`, and the cap the keyboard grid prints on them.
+// They carry no character: they travel as keys by position (ADR 0017 §3.3's closing paragraph, #685),
+// so the machine's Shift, Ctrl and Alt track the host's own keys.
+const MODIFIER_SLOTS = new Map([
+  ['Shift', 'Shift'],
+  ['Control', 'Control'],
+  ['Alt', 'Alternate'],
+]);
+
 // The character a keystroke delivers, or null for a key that carries none (an arrow, an F-key, a
-/// modifier): those have their own positions on the machine, and a position is not what this seam carries
-/// in V1 — the table is per character (ADR 0017 §3.1).
+/// modifier). A modifier still goes by position below; a key with neither — and one whose key has no
+/// place in the image's table — is dropped rather than guessed.
 function characterOf(event) {
   if (CONTROL_KEYS.has(event.key)) {
     return CONTROL_KEYS.get(event.key);
@@ -1513,6 +1524,72 @@ function characterOf(event) {
 
 function modifiersOf(event) {
   return (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0);
+}
+
+// The character in the image's own columns, at the event's block first and the main block second,
+// unshifted before shifted — the resolver's order (`design/input-path.md` §6 step 3).
+function tablePosition(character, block) {
+  if (typeof character !== 'string' || character === '' || !keyboardTable || !Array.isArray(keyboardTable.rows)) {
+    return null;
+  }
+
+  for (const column of ['plain', 'shift']) {
+    for (const wanted of [block, 'main']) {
+      const row = keyboardTable.rows.find((entry) => entry.block === wanted && entry[column] === character);
+      if (row) {
+        return row.position;
+      }
+    }
+  }
+
+  return null;
+}
+
+// The host key's own machine position, read from the table the panel already draws (#685): the host
+// key's unshifted character where the browser named it (`getLayoutMap`), else the character the event
+// carried; a modifier has no character and takes the grid's own slot — the two Shifts picked by the
+// host's location, left first and right second in reading order.
+function positionOf(event) {
+  if (MODIFIER_SLOTS.has(event.key)) {
+    if (!keyboardTable || !keyboardTable.grid || !Array.isArray(keyboardTable.grid.rows)) {
+      return null;
+    }
+
+    const name = MODIFIER_SLOTS.get(event.key);
+    const positions = [];
+    for (const row of keyboardTable.grid.rows) {
+      for (const slot of row.slots ?? []) {
+        if (slot.name === name) {
+          positions.push(slot.position);
+        }
+      }
+    }
+
+    if (positions.length === 0) {
+      return null;
+    }
+
+    return positions.length === 2 ? positions[event.location === 2 ? 1 : 0] : positions[0];
+  }
+
+  const block = event.location === 3 ? 'keypad' : 'main';
+  const candidates = [];
+  if (hostKeys instanceof Map && typeof event.code === 'string' && hostKeys.has(event.code)) {
+    candidates.push(hostKeys.get(event.code));
+  }
+
+  if (typeof event.key === 'string' && Array.from(event.key).length === 1) {
+    candidates.push(event.key);
+  }
+
+  for (const candidate of candidates) {
+    const position = tablePosition(candidate, block);
+    if (position !== null) {
+      return position;
+    }
+  }
+
+  return null;
 }
 
 // Every real keystroke teaches the panel one more code → key pair (#264): a browser with no
@@ -1550,18 +1627,42 @@ function keyEvent(event, down) {
   }
 
   const character = characterOf(event);
+  const position = positionOf(event);
+  const block = event.location === 3 ? 1 : 0;
+  const held = modifiersOf(event);
+
   if (character === null) {
+    // A modifier is a key with a place of its own (ADR 0017 §3.3, #685): posted with no character, the
+    // machine's Shift/Ctrl/Alt then track the host's own keys. A key with neither a character nor a
+    // place in the table is dropped.
+    if (!MODIFIER_SLOTS.has(event.key) || position === null) {
+      return;
+    }
+
+    event.preventDefault();
+    post([{
+      kind: down ? 'key-down' : 'key-up',
+      position,
+      block,
+      held,
+      at: performance.now()
+    }]);
     return;
   }
 
   event.preventDefault();
-  post([{
+  const stroke = {
     kind: down ? 'key-down' : 'key-up',
     character,
-    block: event.location === 3 ? 1 : 0,
-    held: modifiersOf(event),
+    block,
+    held,
     at: performance.now()
-  }]);
+  };
+  if (position !== null) {
+    stroke.position = position;   // the host key's own identity, across a modifier change mid-stroke
+  }
+
+  post([stroke]);
 }
 
 window.addEventListener('keydown', (event) => keyEvent(event, true));

@@ -3,8 +3,10 @@ namespace TheST.Emulator.Input;
 /// <summary>The modifiers the host is holding when a key goes down.</summary>
 /// <remarks>
 /// Shift is here because a character's entry decides whether the <i>machine</i> must see Shift, and the
-/// host's own Shift has already been sent as a key by position (ADR 0017 §3.3) — so the resolver has to
-/// know whether it is latched. Control and Alt are passed through untouched; Alt is additionally what
+/// host's own Shift key has already been sent as a key by position (ADR 0017 §3.3, #685) — so the
+/// resolver only supplies the difference: Shift made when the entry needs it and the host holds none,
+/// Shift cut when the host holds it and the entry needs none, and Shift restored to what the host still
+/// holds on the release. Control and Alt are passed through untouched; Alt is additionally what
 /// unlocks an image's Alt layer (ADR 0017 §3.3 step 4). The host's Caps Lock is <b>not</b> read.
 /// </remarks>
 [Flags]
@@ -19,7 +21,8 @@ public enum HeldModifiers
 /// <summary>
 /// One host keystroke as the resolver receives it: the character the host's own layout produced (0 for a
 /// key that carries none — an arrow, an F-key, a modifier), the block its physical key sits in, the
-/// machine's position of that key for the position rule, and the modifiers held at that instant.
+/// machine's position of that key (-1 when the wire carried none — a V1 <c>post</c>, where the
+/// character's own code point is the host identity), and the modifiers held at that instant.
 /// </summary>
 /// <remarks>
 /// The character is an <see cref="int"/> code point, never a <see cref="char"/>: the charsets carry
@@ -66,11 +69,14 @@ public readonly record struct KeyTarget(int Position, bool NeedsShift, Resolutio
 /// (ADR 0017 §3.2).
 /// </para>
 /// <para>
-/// <b>The Shift wrapper is per key, because the criterion's sentence spans two events.</b> A press emits
-/// <c>$2A</c> before the make when the entry needs Shift and the user does not hold it; the release emits
-/// the break and then <c>$AA</c>, restoring what the user actually holds — and the reverse when the user
-/// holds Shift and the entry does not need it (<c>$AA</c> first, <c>$2A</c> after the break). The wrapper
-/// stays pending between the two events, so <see cref="ReleaseAll"/> can retire every key the host has
+/// <b>The Shift wrapper is per key, because the criterion's sentence spans two events.</b> The host's
+/// Shift key is itself a key posted by position (ADR 0017 §3.3, #685), so the machine's Shift already
+/// tracks the host's — the wrapper supplies only the difference a character entry asks for: a press
+/// emits <c>$2A</c> before the make when the entry needs Shift and the host holds none, and cuts the
+/// host's Shift with its break when the host holds Shift and the entry does not need it; the release
+/// restores Shift to what the host still holds — a make for a cut key only while that key is still
+/// down, and the break of a made Shift only while the host's own Shift key is not. The wrapper stays
+/// pending between the two events, so <see cref="ReleaseAll"/> can retire every key the host has
 /// pressed when focus is lost: nothing is left stuck on the machine (ADR 0017 §3.3's last rule).
 /// </para>
 /// <para>
@@ -83,17 +89,35 @@ public sealed class KeyResolver
     /// <summary>The longest a stroke resolves to: `…` and its three periods.</summary>
     public const int MaxTargets = 3;
 
-    /// <summary>The most bytes one press emits: the wrapper, three makes and two breaks between them.</summary>
-    public const int MaxPressBytes = 6;
+    /// <summary>
+    /// The most bytes one press emits: up to two Shift cuts, three makes and two breaks between them.
+    /// </summary>
+    public const int MaxPressBytes = 7;
 
     /// <summary>The most bytes one release emits: the last break and the wrapper's restore.</summary>
-    public const int MaxReleaseBytes = 2;
+    public const int MaxReleaseBytes = 3;
 
-    /// <summary>ST scancode of the left Shift — the one the wrapper sends and releases.</summary>
+    /// <summary>
+    /// The most bytes <see cref="ReleaseAll"/> emits: one break and two restores for each of the
+    /// keyboard's 95 keys.
+    /// </summary>
+    public const int MaxReleaseAllBytes = 4 * KeyboardPositions.Count;
+
+    /// <summary>ST scancode of the left Shift — the one a made wrapper sends and releases.</summary>
     public const byte ShiftMake = 0x2A;
 
-    /// <summary>Its break; the restore byte when the wrapper released Shift for an unshifted entry.</summary>
+    /// <summary>Its break; the cut of the host's left Shift and a made wrapper's release.</summary>
     public const byte ShiftBreak = 0xAA;
+
+    /// <summary>ST scancode of the right Shift — the host key whose cut the wrapper names.</summary>
+    public const byte ShiftRightMake = 0x36;
+
+    /// <summary>Its break.</summary>
+    public const byte ShiftRightBreak = 0xB6;
+
+    const int CutLeft = 1;
+    const int CutRight = 2;
+    const int CutLegacy = 4;
 
     /// <summary>Apostrophe: the ASCII equivalent of both curly single quotes.</summary>
     static readonly int[] Apostrophe = [0x27];
@@ -168,9 +192,11 @@ public sealed class KeyResolver
     }
 
     /// <summary>
-    /// The press: the wrapper's make if the entry needs Shift and the user does not hold it (or its break
-    /// when the user holds Shift and the entry does not need it), then the make — plus a break between the
-    /// taps of a multi-character fallback. The wrapper stays pending for <see cref="Release"/>.
+    /// The press: the wrapper's make if the entry needs Shift and the host holds none, or the break of the
+    /// host's held Shift key(s) when the host holds Shift and the entry does not need it; then the make —
+    /// plus a break between the taps of a multi-character fallback. A key with no character (a modifier,
+    /// an arrow) goes by position and Shift passes through untouched. The wrapper stays pending for
+    /// <see cref="Release"/>.
     /// </summary>
     public int Press(KeyStroke stroke, Span<byte> bytes)
     {
@@ -181,19 +207,41 @@ public sealed class KeyResolver
             return 0;
         }
 
-        var held = (stroke.Held & HeldModifiers.Shift) != 0;
-        var needs = targets[0].NeedsShift;
-        var shiftSent = needs && !held;
-        var shiftCut = !needs && held;
-
         var at = 0;
-        if (shiftSent)
+        var shiftSent = false;
+        var cut = 0;
+        if (targets[0].Source != ResolutionSource.Position)
         {
-            bytes[at++] = ShiftMake;
-        }
-        else if (shiftCut)
-        {
-            bytes[at++] = ShiftBreak;
+            var held = (stroke.Held & HeldModifiers.Shift) != 0;
+            var needs = targets[0].NeedsShift;
+            if (needs && !held)
+            {
+                bytes[at++] = ShiftMake;
+                shiftSent = true;
+            }
+            else if (!needs && held)
+            {
+                // The host's own Shift key(s) are pending strokes by position; cut the ones held, so the
+                // machine prints the unshifted entry. A V1 post carried no modifier key: keep the
+                // wrapper's $AA with the restore on the release, as before (#685).
+                if (HeldByHost(ShiftMake))
+                {
+                    bytes[at++] = ShiftBreak;
+                    cut |= CutLeft;
+                }
+
+                if (HeldByHost(ShiftRightMake))
+                {
+                    bytes[at++] = ShiftRightBreak;
+                    cut |= CutRight;
+                }
+
+                if (cut == 0)
+                {
+                    bytes[at++] = ShiftBreak;
+                    cut = CutLegacy;
+                }
+            }
         }
 
         for (var i = 0; i < count; i++)
@@ -205,20 +253,22 @@ public sealed class KeyResolver
             }
         }
 
-        Remember(new PendingKey(stroke.Position, targets[count - 1].Position, shiftSent, shiftCut));
+        Remember(new PendingKey(HostId(stroke), targets[count - 1].Position, shiftSent, cut));
         return at;
     }
 
     /// <summary>
     /// The release: the break of the position the press left held, then the wrapper's restore — Shift
-    /// released when the press sent it, Shift re-sent when the press cut it. A release with no press
-    /// pending emits nothing.
+    /// released when the press made it and the host's own Shift key is not down, and Shift re-made for
+    /// each cut key the host is still holding (so a Shift released mid-stroke is never re-latched). A
+    /// release with no press pending emits nothing.
     /// </summary>
     public int Release(KeyStroke stroke, Span<byte> bytes)
     {
+        var host = HostId(stroke);
         for (var i = 0; i < _pending.Count; i++)
         {
-            if (_pending[i].Host != stroke.Position)
+            if (_pending[i].Host != host)
             {
                 continue;
             }
@@ -230,11 +280,28 @@ public sealed class KeyResolver
             bytes[at++] = (byte)(key.Make | 0x80);
             if (key.ShiftSent)
             {
-                bytes[at++] = ShiftBreak;
+                // Our made Shift has an owner once the host's own Shift key is down; otherwise retire it.
+                if (!HeldByHost(ShiftMake))
+                {
+                    bytes[at++] = ShiftBreak;
+                }
             }
-            else if (key.ShiftCut)
+            else if (key.Cut != 0)
             {
-                bytes[at++] = ShiftMake;
+                if ((key.Cut & CutLeft) != 0 && HeldByHost(ShiftMake))
+                {
+                    bytes[at++] = ShiftMake;
+                }
+
+                if ((key.Cut & CutRight) != 0 && HeldByHost(ShiftRightMake))
+                {
+                    bytes[at++] = ShiftRightMake;
+                }
+
+                if ((key.Cut & CutLegacy) != 0 && (stroke.Held & HeldModifiers.Shift) != 0)
+                {
+                    bytes[at++] = ShiftMake;
+                }
             }
 
             return at;
@@ -244,8 +311,10 @@ public sealed class KeyResolver
     }
 
     /// <summary>
-    /// The host lost focus: every key it has pressed gets its break, and every wrapper its restore, in the
-    /// order the presses arrived — so no key and no Shift is left latched on the machine.
+    /// The host lost focus: every key it has pressed gets its break, every made wrapper its Shift
+    /// release, and every legacied cut its restore (a cut key the host held is itself in the list and
+    /// gets its break), in the order the presses arrived — so no key and no Shift is left latched on the
+    /// machine.
     /// </summary>
     public int ReleaseAll(Span<byte> bytes)
     {
@@ -257,7 +326,7 @@ public sealed class KeyResolver
             {
                 bytes[at++] = ShiftBreak;
             }
-            else if (key.ShiftCut)
+            else if ((key.Cut & CutLegacy) != 0)
             {
                 bytes[at++] = ShiftMake;
             }
@@ -279,6 +348,26 @@ public sealed class KeyResolver
         }
 
         _pending.Add(key);
+    }
+
+    /// <summary>
+    /// The host key's own identity across its press and release (#685): the machine position the wire
+    /// carried when it carried one, else the character's code point — the only id a V1 <c>post</c> has.
+    /// </summary>
+    static int HostId(in KeyStroke stroke) => stroke.Position >= 0 ? stroke.Position : stroke.Character;
+
+    /// <summary>Whether the host is holding the Shift key at <paramref name="make"/> (a pending stroke).</summary>
+    bool HeldByHost(int make)
+    {
+        foreach (var key in _pending)
+        {
+            if (key.Make == make)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The position rule: the host key's own position, Shift passing through untouched.</summary>
@@ -389,5 +478,5 @@ public sealed class KeyResolver
         return false;
     }
 
-    readonly record struct PendingKey(int Host, int Make, bool ShiftSent, bool ShiftCut);
+    readonly record struct PendingKey(int Host, int Make, bool ShiftSent, int Cut);
 }

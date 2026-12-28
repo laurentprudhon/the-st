@@ -103,6 +103,7 @@ internal static class InputPostChecks
         ThePointer(host, projections, session);
         ThePorts(host, commands, session);
         TheLossOfFocus(host, session);
+        TheHostKeyIdentity(host, projections, session, image, layout, resolver, tables);
         TheModeInTheProjections(host, session);
         TheKeyboardTablesColumns(session, layout, resolver);
 
@@ -500,7 +501,180 @@ internal static class InputPostChecks
     }
 
     // =========================================================================================
-    // 6. The mode in the projections — the reader the pointer's scale and the page both use.
+    // 5b. the host key's own identity — a modifier change mid-stroke and the Shift the host holds (#685)
+    // =========================================================================================
+    static void TheHostKeyIdentity(
+        MachineHost host, ProjectionSource projections, SeamSession session, string image, KeyboardLayout layout,
+        KeyResolver resolver, KeyboardLayouts tables)
+    {
+        Console.WriteLine("5b. the host key's own identity — a modifier change mid-stroke and the Shift the host holds (#685)");
+
+        MachineModel? machine = host.Machine;
+        if (machine is null)
+        {
+            Check(false, "the machine is powered on for the key-identity leg", "no machine");
+            return;
+        }
+
+        Dictionary<string, uint> symbols = BootCommand.ReadSymbols(Path.ChangeExtension(image, ".sym"));
+        if (!symbols.TryGetValue("_ikbdiorec", out uint ring))
+        {
+            Check(false, "the image's symbols carry TOS's ring", ".sym without _ikbdiorec");
+            return;
+        }
+
+        // A1 — key-down 'a' (held 0), then key-up 'A' (held 1) at the same host key position: the break
+        // must land on the ACIA at the make's position, the cell must open, and no repeat may follow.
+        int size = -1, tail = 0;
+        var read = new List<(int Offset, byte Shift, byte Scan, int Character)>();
+        ReadRing(machine, ring, read, ref size, ref tail);
+        int receivedBefore = Received(session, 81);
+
+        SeamText downAck = PostWire(session,
+            "{\"kind\":\"key-down\",\"character\":\"a\",\"block\":0,\"position\":30,\"held\":0,\"at\":0}");
+        host.Tick();
+        int closed = machine.Controllers.PressedCells;
+        SeamText upAck = PostWire(session,
+            "{\"kind\":\"key-up\",\"character\":\"A\",\"block\":0,\"position\":30,\"held\":1,\"at\":0}");
+        host.Tick();
+        int closedAfter = machine.Controllers.PressedCells;
+
+        for (int frame = 0; frame < DrainFrames; frame++)
+        {
+            host.Tick();
+            ReadRing(machine, ring, read, ref size, ref tail);
+        }
+
+        List<int> wire = NewBytes(session, 81, receivedBefore, out _);
+        int makeAt = wire.IndexOf(0x1E);
+        int breakAt = wire.IndexOf(0x9E);
+        int repeats = 0;
+        foreach (var record in read)
+        {
+            if (record.Character == 'a' && record.Scan == 0x1E)
+            {
+                repeats++;
+            }
+        }
+
+        Check(closed == 1 && downAck.Acted == 1 && upAck.Acted == 1,
+            "a key-down 'a' closes one cell and the seam acts on both strokes",
+            $"closed {closed}, ack acted {downAck.Acted}/{upAck.Acted}");
+        Check(breakAt > makeAt && makeAt >= 0 && closedAfter == 0,
+            "key-up 'A' after key-down 'a' breaks the make of the same position — the break is on the ACIA, the cell is open",
+            $"wire {string.Join(' ', wire.Select(v => v.ToString("X2", CultureInfo.InvariantCulture)))}, {closedAfter} cell(s) closed");
+        Check(repeats == 1,
+            "the machine does not repeat the character after the release — one 'a' in TOS's ring over the drain",
+            $"{repeats} record(s) for 'a' over {DrainFrames} frames (a stuck make repeats at the key-click cadence)");
+
+        // A2 — UK table, '7' unshifted: Shift down (2A), '7' (AA 08), release (88 2A), Shift up (AA) —
+        // the resolver's bytes, which the seam offers one scan pass apart so the guest reads them in
+        // that order. The machine's Shift ends up and the next 'a' is 'a'.
+        ReadRing(machine, ring, read, ref size, ref tail);
+        int ukStart = read.Count;
+        int ukBefore = Received(session, 82);
+        PostWire(session, "{\"kind\":\"key-down\",\"block\":0,\"position\":42,\"held\":1,\"at\":0}");
+        host.Tick();
+        ReadRing(machine, ring, read, ref size, ref tail);
+        List<int> stepShiftDown = NewBytes(session, 82, ukBefore, out int ukCount);
+
+        PostWire(session, "{\"kind\":\"key-down\",\"character\":\"7\",\"block\":0,\"position\":8,\"held\":1,\"at\":0}");
+        host.Tick();
+        ReadRing(machine, ring, read, ref size, ref tail);
+        List<int> stepSevenDown = NewBytes(session, 82, ukCount, out ukCount);
+
+        PostWire(session, "{\"kind\":\"key-up\",\"character\":\"7\",\"block\":0,\"position\":8,\"held\":1,\"at\":0}");
+        host.Tick();
+        ReadRing(machine, ring, read, ref size, ref tail);
+        List<int> stepSevenUp = NewBytes(session, 82, ukCount, out ukCount);
+
+        PostWire(session, "{\"kind\":\"key-up\",\"block\":0,\"position\":42,\"held\":0,\"at\":0}");
+        host.Tick();
+        ReadRing(machine, ring, read, ref size, ref tail);
+        List<int> stepShiftUp = NewBytes(session, 82, ukCount, out ukCount);
+
+        int heldAfter = machine.Controllers.PressedCells;
+        PostWire(session, "{\"kind\":\"key-down\",\"character\":\"a\",\"block\":0,\"position\":30,\"held\":0,\"at\":0}");
+        host.Tick();
+        PostWire(session, "{\"kind\":\"key-up\",\"character\":\"a\",\"block\":0,\"position\":30,\"held\":0,\"at\":0}");
+        host.Tick();
+        for (int frame = 0; frame < 30; frame++)
+        {
+            host.Tick();
+            ReadRing(machine, ring, read, ref size, ref tail);
+        }
+
+        var typed = read.Skip(ukStart).ToList();
+        bool lastA = typed.Count >= 1 && typed[^1].Character == 0x61 && typed[^1].Scan == 0x1E;
+        bool sevenSeen = typed.Any(r => r.Character == 0x37 && r.Scan == 0x08);
+
+        Check(Hex(stepShiftDown) == "2A" && Hex(stepSevenDown) == "AA 08" && Hex(stepSevenUp) == "88 2A"
+              && Hex(stepShiftUp) == "AA" && heldAfter == 0,
+            "Shift down (2A), 7 (AA 08), release (88 2A), Shift up (AA): the host's Shift key ends up",
+            $"shift↓ {Hex(stepShiftDown)}, 7↓ {Hex(stepSevenDown)}, 7↑ {Hex(stepSevenUp)}, shift↑ {Hex(stepShiftUp)}, {heldAfter} cell(s) closed");
+        Check(sevenSeen && lastA,
+            "the shifted host digit arrives as '7' and the next 'a' is 'a' — the machine's Shift was the host's own key, not left latched",
+            $"ring: {string.Join(", ", typed.TakeLast(4).Select(r => $"{r.Scan:x2}→{r.Character:x2}"))}");
+
+        // A2 — the French table, where '7' is a shifted entry: under held Shift the digit's make must
+        // travel behind the host's own Shift make ($2A) that the seam now posts; no wrapper byte.
+        int frBefore = Received(session, 83);
+        KeyResolver french = new(tables, tables.LayoutOf("etos256fr.img").Id);
+        projections.Keyboard = french;
+        PostWire(session, "{\"kind\":\"key-down\",\"block\":0,\"position\":42,\"held\":1,\"at\":0}");
+        host.Tick();
+        List<int> frShiftDown = NewBytes(session, 83, frBefore, out int frCount);
+        PostWire(session, "{\"kind\":\"key-down\",\"character\":\"7\",\"block\":0,\"position\":8,\"held\":1,\"at\":0}");
+        host.Tick();
+        List<int> frSevenDown = NewBytes(session, 83, frCount, out frCount);
+        PostWire(session, "{\"kind\":\"key-up\",\"character\":\"7\",\"block\":0,\"position\":8,\"held\":1,\"at\":0}");
+        host.Tick();
+        List<int> frSevenUp = NewBytes(session, 83, frCount, out frCount);
+        PostWire(session, "{\"kind\":\"key-up\",\"block\":0,\"position\":42,\"held\":0,\"at\":0}");
+        host.Tick();
+        List<int> frShiftUp = NewBytes(session, 83, frCount, out _);
+        projections.Keyboard = resolver;
+
+        Check(Hex(frShiftDown) == "2A" && Hex(frSevenDown) == "08" && Hex(frSevenUp) == "88" && Hex(frShiftUp) == "AA",
+            "on the French table '7' is a shifted entry: the Shift make ($2A) is the host's key and the digit's make travels alone under held: 1",
+            $"Shift↓ {Hex(frShiftDown)}, 7↓ {Hex(frSevenDown)}, 7↑ {Hex(frSevenUp)}, Shift↑ {Hex(frShiftUp)}");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>The keyboard ACIA's bytes still in the debug ledger, after the count <paramref name="before"/>.</summary>
+    static int Received(SeamSession session, int id)
+    {
+        string answer = Projection(session, id, "debug-input");
+        using JsonDocument document = JsonDocument.Parse(answer);
+        return document.RootElement.TryGetProperty("bytesReceived", out JsonElement count) ? count.GetInt32() : 0;
+    }
+
+    /// <summary>Every byte the keyboard ACIA received since <paramref name="before"/>, in order.</summary>
+    static List<int> NewBytes(SeamSession session, int id, int before, out int received)
+    {
+        string answer = Projection(session, id, "debug-input");
+        using JsonDocument document = JsonDocument.Parse(answer);
+        JsonElement root = document.RootElement;
+        received = root.GetProperty("bytesReceived").GetInt32();
+        var all = new List<int>();
+        if (root.TryGetProperty("bytes", out JsonElement array) && array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement entry in array.EnumerateArray())
+            {
+                all.Add(entry.GetProperty("value").GetInt32());
+            }
+        }
+
+        int take = Math.Clamp(received - before, 0, all.Count);
+        return all.Skip(all.Count - take).ToList();
+    }
+
+    static string Hex(List<int> bytes) =>
+        string.Join(" ", bytes.Select(v => v.ToString("X2", CultureInfo.InvariantCulture)));
+
+    // =========================================================================================
+    // 6. the mode in the projections — the reader the pointer's scale and the page both use.
     // =========================================================================================
     static void TheModeInTheProjections(MachineHost host, SeamSession session)
     {
@@ -676,6 +850,17 @@ internal static class InputPostChecks
     /// <summary>A `post` carrying one event.</summary>
     static SeamText Posts(SeamEvent posted) =>
         new(SeamType.Post, Id: 99, Events: [posted]);
+
+    /// <summary>
+    /// A `post` decoded from its wire JSON — so a row can carry the optional `position` field (#685)
+    /// without naming a member the base tree's <see cref="SeamEvent"/> lacks (the red proof stashes the
+    /// model and runs the same check over it).
+    /// </summary>
+    static SeamText PostWire(SeamSession session, string events)
+    {
+        SeamText request = SeamCodec.Decode("{\"type\":\"post\",\"id\":92,\"events\":[" + events + "]}");
+        return Send(session, request);
+    }
 
     /// <summary>Posts one keystroke; answers how many events the seam acted on (0 or 1).</summary>
     static int PostKeys(SeamSession session, string kind, string character, int block, int held)
