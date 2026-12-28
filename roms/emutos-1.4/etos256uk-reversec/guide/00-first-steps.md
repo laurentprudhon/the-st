@@ -110,6 +110,10 @@ A few more pieces of the notation you will meet before chapter 6 explains them:
   0x0070`, `MEMVALID_MAGIC = 0x752019F3`. When the code says `*(u8*)HW_MFP_VR = 0x48b;` it is
   writing the MFP's vector register; when it says `*(u32*)0x0420 = MEMVALID_MAGIC;` it is
   stamping the memory-validity word the boot checks.
+- A **typed literal** carries its width as a lowercase suffix: `5b`, `0x80b` are 8 bits, `5w`,
+  `$1234w` 16, `5l` 32. Hex digits are written uppercase; a trailing lowercase `b` is the width
+  suffix — `0x6b` is 0x06, width 1 — and a plain hex byte ending in `b` is written `0x6B`, as a
+  decimal, or as a view.
 
 ## The words you will meet
 
