@@ -452,14 +452,14 @@ internal static class MachineVocabularyChecks
             .Distinct(StringComparer.Ordinal)
             .Count();
         bool lineavarSpelling = lineavarEnum == 1 && lineavarEnumerators == 112 && lineavarsUsed == 104 &&
-                                statementsText.Contains("d4 = *(u16*)abs_l(V_REZ_HZ);", StringComparison.Ordinal) &&
+                                statementsText.Contains("reg_d4 = *(u16*)abs_l(V_REZ_HZ);", StringComparison.Ordinal) &&
                                 statementsText.Contains("a1 = *(u32*)abs_l(INTIN);", StringComparison.Ordinal) &&
                                 statementsText.Contains("a0 = *(u32*)abs_l(SEEDABORT);", StringComparison.Ordinal) &&
                                 statementsText.Contains("move_l(*(u32*)abs_l(V_BAS_AD), *(u32*)abs_l(V_CUR_AD));", StringComparison.Ordinal) &&
                                 statementsText.Contains("d2 = *(u16*)abs_l(0x20C6);", StringComparison.Ordinal) &&
                                 statementsText.Contains("a0 = *(u32*)abs_l(0x20CA);", StringComparison.Ordinal) &&
                                 statementsText.Contains("d0 = *(u16*)abs_l(0x1E6C);", StringComparison.Ordinal) &&
-                                statementsText.Contains("*(u16*)abs_l(0x1D6E) = d0;", StringComparison.Ordinal);
+                                statementsText.Contains("*(u16*)abs_l(0x1D6E) = reg_d0;", StringComparison.Ordinal);
         Check(lineavarSpelling,
             "the shipped EmuTOS project declares enum LineAVar (112 names from bios/lineavars.S; the 4 used ambiguous addresses stay raw) and spells the Line-A addresses by name in its statements (V_REZ_HZ, INTIN, SEEDABORT, V_CUR_AD)",
             $"enum {lineavarEnum}, enumerators {lineavarEnumerators}, names used {lineavarsUsed} of {EmutosSourceNames.LineAVars.Length}");

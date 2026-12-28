@@ -75,6 +75,9 @@ internal static class ReverseCChecks
         Console.WriteLine();
         SysvarNamesSection();
 
+        Console.WriteLine();
+        RegisterAliasSection();
+
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
     }
@@ -1004,7 +1007,7 @@ internal static class ReverseCChecks
             "xbios_scrdmp();",
             "gemdos_cconws(pea(0x00010200));",
             "gemdos_fwrite_addaw(0x3E, 0x0100, pea(0x00012000));",
-            "gemdos_fread_addal(d0w, 0x0100, pea(0x00012000));",
+            "gemdos_fread_addal(reg_d0, 0x0100, pea(0x00012000));",
             "gemdos_fclose_addqw(0x3E);",
             "xbios_vsync_noadj();",
             "psg_select(0x0E);",
@@ -1043,6 +1046,9 @@ internal static class ReverseCChecks
         Check(missingLines.Count == 0,
             "all thirty-five sugar variants are emitted as statements: eight OS calls (with pea/clr pushes and the five stack adjusts) and twenty-seven chip idioms (eleven idioms across four address encodings, five long-form examples exercised)",
             string.Join(" | ", missingLines));
+        Check(sugarProject.Statements.Contains("  u16 reg_d0 @ d0;\n  gemdos_fread_addal(reg_d0, 0x0100, pea(0x00012000));", StringComparison.Ordinal),
+            "a sugar statement's register argument is spelled by the function's register-alias local (gemdos_fread_addal(reg_d0, …) with u16 reg_d0 @ d0)",
+            sugarProject.Statements.Split('\n').FirstOrDefault(line => line.Contains("gemdos_fread_addal", StringComparison.Ordinal)) ?? string.Empty);
         int freadLines = sugarProject.Statements.Split('\n').Count(line => line.Contains("gemdos_fread(", StringComparison.Ordinal));
         Check(freadLines == 1 &&
               sugarProject.Statements.Contains("*(u16*)(--sp) = 0x003Fw;", StringComparison.Ordinal) &&
@@ -3109,6 +3115,80 @@ internal static class ReverseCChecks
         Check(lineavarLookups && lineavarRewrites && vrezWords.SequenceEqual(vrezExpected),
             "the Line-A block (#636): the generated table carries bios/lineavars.S's 112 single-label addresses (V_REZ_HZ 0x20BA, SEEDABORT 0x213C) and refuses the ambiguous ones (0x20C6, 0x20CA); the rewrite spells abs_l(0x20BA) as abs_l(V_REZ_HZ), names the Line-A half of the both-table statement (V_BAS_AD untouched, abs_l(0x20A4) -> abs_l(V_CUR_AD)), leaves 0x20C6 raw, and d4 = *(u16*)abs_l(V_REZ_HZ) lowers to the original words 3839 0000 20BA of move.w $000020BA,d4",
             $"table {EmutosSourceNames.LineAVars.Length}, lookups {lineavarLookups}, rewrites {lineavarRewrites}, words {string.Join(" ", vrezWords.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
+    }
+
+    // =========================================================================================
+    // 14. register-alias locals (#595): one-width data registers gain a @ dN local
+    // =========================================================================================
+
+    static void RegisterAliasSection()
+    {
+        Console.WriteLine("14. register-alias locals — a single-width data register gets a named @ dN local, mixed stays raw");
+
+        (DecompiledProject Project, RoundTripReport Report, string Code) Fixture(ushort[] words)
+        {
+            byte[] prg = PrgFromWords(words);
+            DecompiledProject project = Decompiler.Decompile(prg, Base);
+            string code = string.Join("\n", project.Statements.Split('\n').Select(line => line.Split("  // 0x")[0]));
+            return (project, RoundTrip.Verify(project), code);
+        }
+
+        (DecompiledProject word, RoundTripReport wordReport, string wordCode) = Fixture([0x3200, 0xD041, 0x4E75]);
+        Check(wordReport.Equal &&
+              word.Statements.Contains("  u16 reg_d0 @ d0;\n  u16 reg_d1 @ d1;\n  reg_d1 = reg_d0;", StringComparison.Ordinal) &&
+              word.Statements.Contains("  reg_d0 += reg_d1;", StringComparison.Ordinal) &&
+              !wordCode.Contains("d0w", StringComparison.Ordinal) && !wordCode.Contains("d1w", StringComparison.Ordinal),
+            "a word-only register pair gets u16 reg_d0 @ d0; u16 reg_d1 @ d1; before the first statement and its statements spell the names (move.w d0,d1 -> reg_d1 = reg_d0; add.w d1,d0 -> reg_d0 += reg_d1)",
+            word.Statements.Split('\n').FirstOrDefault(line => line.Contains("reg_d1 =", StringComparison.Ordinal)) ?? string.Empty);
+
+        (DecompiledProject mixed, RoundTripReport mixedReport, string mixedCode) = Fixture([0x3200, 0x7001, 0x3400, 0x4E75]);
+        Check(mixedReport.Equal &&
+              mixed.Statements.Contains("  u16 reg_d1 @ d1;\n  reg_d1 = d0w;", StringComparison.Ordinal) &&
+              mixed.Statements.Contains("  d0 = 1;  //", StringComparison.Ordinal) &&
+              mixed.Statements.Contains("  u16 reg_d2 @ d2;\n  reg_d2 = d0w;", StringComparison.Ordinal) &&
+              !mixed.Statements.Contains("@ d0;", StringComparison.Ordinal) &&
+              mixedCode.Contains("d0w", StringComparison.Ordinal),
+            "a register used at two widths gains no declaration and stays raw (d0 word + moveq long: reg_d1 = d0w; d0 = 1; and no @ d0;), while its word-only neighbours are named",
+            mixed.Statements.Split('\n').FirstOrDefault(line => line.Contains("d0w", StringComparison.Ordinal)) ?? string.Empty);
+
+        (DecompiledProject moveq, RoundTripReport moveqReport, _) = Fixture([0x7405, 0x4E75]);
+        Check(moveqReport.Equal &&
+              moveq.Statements.Contains("  u32 reg_d2 @ d2;\n  reg_d2 = 5;", StringComparison.Ordinal),
+            "a moveq-only register is long (the listing's size is the authority): u32 reg_d2 @ d2; and reg_d2 = 5;",
+            moveq.Statements.Split('\n').FirstOrDefault(line => line.Contains("reg_d2 =", StringComparison.Ordinal)) ?? string.Empty);
+
+        (DecompiledProject index, RoundTripReport indexReport, _) = Fixture([0x43F1, 0x0000, 0x4E75]);
+        Check(indexReport.Equal &&
+              index.Statements.Contains("  u16 reg_d0 @ d0;\n  lea(a1 + reg_d0, a1);", StringComparison.Ordinal),
+            "an index mention is renamed through the alias name when its lowering is the same words (lea 0(a1,d0.w),a1 -> lea(a1 + reg_d0, a1) with u16 reg_d0 @ d0)",
+            index.Statements.Split('\n').FirstOrDefault(line => line.Contains("lea(", StringComparison.Ordinal)) ?? string.Empty);
+
+        (DecompiledProject save, RoundTripReport saveReport, _) = Fixture([0x2F02, 0x241F, 0x4E75]);
+        Check(saveReport.Equal &&
+              save.Statements.Contains("  u32 reg_d2 @ d2;\n  push(reg_d2);  //", StringComparison.Ordinal) &&
+              save.Statements.Contains("  pop(reg_d2);  //", StringComparison.Ordinal),
+            "a save/restore mention counts as a long use: a push/pop-only register is declared u32 and spelled by the name (push(reg_d2); pop(reg_d2);)",
+            save.Statements.Split('\n').FirstOrDefault(line => line.Contains("push(", StringComparison.Ordinal)) ?? string.Empty);
+
+        (DecompiledProject bit, RoundTripReport bitReport, string bitCode) = Fixture([0x0101, 0x4E75]);
+        Check(bitReport.Equal &&
+              bit.Statements.Contains("  u32 reg_d1 @ d1;\n  btst(d0l, reg_d1);", StringComparison.Ordinal) &&
+              !bit.Statements.Contains("@ d0;", StringComparison.Ordinal) &&
+              bitCode.Contains("d0l", StringComparison.Ordinal),
+            "a mention whose named lowering is refused leaves the whole register raw: the dynamic bit register of btst cannot be a variable (btst needs a constant here), so btst(d0l, reg_d1); keeps d0l while d1 is named",
+            bit.Statements.Split('\n').FirstOrDefault(line => line.Contains("btst(", StringComparison.Ordinal)) ?? string.Empty);
+
+        const string shippedPath = "roms/emutos-1.4/etos256uk-reversec/project.json";
+        string shippedStatements = File.Exists(shippedPath)
+            ? JsonDocument.Parse(File.ReadAllText(shippedPath)).RootElement.GetProperty("statements").GetString() ?? string.Empty
+            : string.Empty;
+        bool worked = shippedStatements.Contains(
+                          "u16 meminit_cont() @ 0x00E00226 {\n  u32 reg_d1 @ d1;\n  a0 += reg_d1;", StringComparison.Ordinal) &&
+                      shippedStatements.Contains("  d0 = 0;  // 0x00E00228  moveq #$00,d0", StringComparison.Ordinal) &&
+                      !shippedStatements.Contains("u16 meminit_cont() @ 0x00E00226 {\n  u32 reg_d0", StringComparison.Ordinal);
+        Check(worked,
+            "the EmuTOS worked example: meminit_cont's long-only d1 is named (u32 reg_d1 @ d1; a0 += reg_d1;) while its moveq+word d0 stays raw (d0 = 0;)",
+            shippedStatements.Length == 0 ? "shipped project missing" : "meminit_cont @ 0x00E00226");
     }
 
     static string RunCli(string arguments, out int exitCode)
