@@ -5,17 +5,36 @@
 > it). Ticket **#597** is open, filed 2026-12-26 from the #554 migration; its
 > last comment says #555 landed (`2908a432`) and **the witness no longer reproduces on any shipped
 > project** — the suffix spelling is the owner's (§5.5.1, §5.5.14 ruling 3) and the one thing this
-> sitting needs first is his word. **#595**'s brief is `the-st-595-register-alias-locals.md` (this
-> sitting); #612 (`24036935`), #616 (`a6e0751f`) and #620 (`2c329aba`) are landed.
+> sitting needed first was his word: **he ruled R1 on 2026-12-28 (below)**. **#595**'s brief is
+> `the-st-595-register-alias-locals.md` (this sitting); #612 (`24036935`), #616 (`a6e0751f`) and
+> #620 (`2c329aba`) are landed.
+
+## The ruling (owner, 2026-12-28)
+
+**R1 — the spelling stands.** The owner's words: *"i choose R1 for #597 because i want to maximise
+readability of decompilation, not new code writing."* In the post-contraction notation a hex
+literal whose last character is a lowercase `b` is a **typed byte literal** (`0x6b` = value 0x06,
+width 1); a plain hex byte ending in `b` is written uppercase (`0x6B`), as decimal, or as a view.
+R2 and R3 are closed. The sitting implements R1: the §5.5.1 sentence and the guide's notation
+chapter line ("hex digits are written uppercase; a trailing lowercase `b` is the width suffix —
+`0x6b` is 0x06"), the `check-reversec` rows pinning `0x6b` (`move.b #$06`) beside `0x6B` (plain,
+untyped) and `0x1b`, and the ticket's witness row (§3: an old-notation data initialiser holding
+`0x6b` and `0x4b` compiles to the typed bytes, with `0x6B`/`0x4B` asserted beside it). No artifact
+moves, `the-st-software` untouched, `src/TheST.Machine` untouched.
+
+**Still open — not ruled by R1:** whether the **contraction** (§5.5.13 — old spellings refused,
+`--notation old` retired) is scheduled. The owner was not asked for that decision; the sitting
+leaves it open (ask him, or file it as its own ticket — §5 trap 8) rather than folding it into R1.
 
 ## Next ticket
 
-**#597 — the ruling first, then the row.** A hex literal ending in a lowercase `b` is read as a
-typed byte literal (`0x6b` → value 6, width 1). The design (§5.5.1) spells typed literals
-`0x80b`/`$1234w` with a lowercase suffix on purpose; the old notation spelled data bytes in
-lowercase hex (pre-#555 `rickprg` held `0x6b`/`0x4b`). The owner's ruling fixes what a hex literal
-ending in `b` means in the post-contraction notation; the sitting implements it with the witness
-row the ticket asks for.
+**#597 — ruled R1; the sitting lands the sentence, the guide line and the rows.** A hex literal
+ending in a lowercase `b` is read as a typed byte literal (`0x6b` → value 6, width 1) — the owner
+chose to keep that spelling (readability of the decompilation over new code-writing forms). The
+design (§5.5.1) spells typed literals `0x80b`/`$1234w` with a lowercase suffix on purpose; the
+old notation spelled data bytes in lowercase hex (pre-#555 `rickprg` held `0x6b`/`0x4b`). The
+ruling fixes what a hex literal ending in `b` means in the post-contraction notation; the sitting
+implements it with the witness row the ticket asks for.
 
 Small alternative: the book chain in `the-st-software` (**#566**, follows the landed chapters) or
 **#475** (this repo's `book/`: 5 stale bus sentences, docs-only, no gate). The owner picks; §0's
