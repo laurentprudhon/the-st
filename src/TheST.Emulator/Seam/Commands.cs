@@ -240,12 +240,14 @@ public sealed partial class CommandSet
     /// (#310, #331 — the owner's ruling: <i>"we should be able to insert and eject a disk from drive
     /// anytime, whatever is the current machine or drive status"</i>): the medium goes into the socket and
     /// a running machine reads it at once, while a machine that is off learns it at the next
-    /// <c>power on</c> — which is how a title boots from a disk it never saw.</para>
+    /// <c>power on</c> — which is how a title boots from a disk it never saw. A drive holding another disk
+    /// is replaced directly; a drive mid-read or mid-write accepts the insert or the eject (the controller
+    /// fails the command it was running, as the real machine would).</para>
     ///
-    /// <para>A disk the other drive is holding is **moved**, never refused: the host flushes and empties
-    /// the leaving socket inside its own gate, then opens the file for this drive after that flush
-    /// (<see cref="MachineHost.Insert(int, string?, Func{string, LoadedImage})"/>) — one file, one store
-    /// is the move's invariant. A drive that holds another disk is replaced directly, the same way.</para>
+    /// <para><b>A disk the other drive holds is not insertable here</b> (#331, the owner's revert: the
+    /// eject is an explicit action, selected from the drive that holds it — the host never moves a disk
+    /// between sockets). One file, one store: two drives over the same file would each flush their own
+    /// copy of it, and the last one to leave would win.</para>
     ///
     /// <para>The answer is the drive's own <c>drive-views</c> object, so the page needs no second question:
     /// a mount bumps the media version and puts the carriage at track 0 in the same sample the page reads.</para>
@@ -285,19 +287,30 @@ public sealed partial class CommandSet
                 $"disk-insert: '{entry.Handle}' is a TOS 1.62 image, not a disk — choose it in the operating-system selector");
         }
 
+        // One file, one store (#331): a disk sitting in the other drive is ejected from there first —
+        // an explicit action by the user, never an implicit move between sockets.
+        for (int other = 0; other < 2; other++)
+        {
+            if (other != drive && string.Equals(_host.StorePathOf(other), entry.Path, StringComparison.Ordinal))
+            {
+                return CommandResult.Refused(
+                    $"disk-insert: '{entry.Handle}' is in drive {other} — eject it there first");
+            }
+        }
+
+        LoadedImage image;
         try
         {
-            // #331: the host moves a disk the other drive holds (flushing and emptying that socket
-            // under its gate, then opening the file at the path the flush left it — a write-back can
-            // rename it) and replaces the drive's own disk the same way.
-            if (!_host.Insert(drive, entry.Path, path => Spool.Open(path)))
-            {
-                return CommandResult.Refused($"disk-insert: {drive} is not a drive");
-            }
+            image = Spool.Open(entry);
         }
         catch (ImageLoadException failure)
         {
             return CommandResult.Refused($"disk-insert: '{entry.Handle}' does not load: {failure.Message}");
+        }
+
+        if (!_host.Insert(drive, image))
+        {
+            return CommandResult.Refused($"disk-insert: {drive} is not a drive");
         }
 
         return CommandResult.Done(_projections.DriveViewsJson());
@@ -306,7 +319,8 @@ public sealed partial class CommandSet
     /// <summary>
     /// Ejects a drive (`design/host-layer.md` §9): the store is synced and flushed before the media is
     /// dropped — a title's last sector is in the spool and nowhere else. The answer is the drive's own
-    /// <c>drive-views</c> object. Any machine state, any drive (#310, #331).
+    /// <c>drive-views</c> object. Any machine state, any drive state (#310, #331) — the user's own
+    /// explicit action, while the machine runs or is off and whatever the disk is doing.
     /// </summary>
     CommandResult DiskEject(string? argument)
     {

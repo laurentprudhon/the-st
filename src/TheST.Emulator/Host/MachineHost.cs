@@ -235,88 +235,45 @@ public sealed class MachineHost : IDisposable
     // =========================================================================================
 
     /// <summary>
-    /// Mounts a loaded image in a drive — **with the machine on or off** (#310). The one who leaves is
-    /// flushed first (<see cref="IMediaStore"/>'s <c>Sync</c> and <c>Flush</c>), the sidecar's write-protect
-    /// tab is read onto the medium (trap 9 of #234: missing means writable), and the mount is stamped with
-    /// <see cref="MachineTime"/> — a record's instant is the machine's, never the host's.
-    /// <para><b>A disk is a mechanical action</b>: the medium is held in the socket and a running machine
-    /// reads it at once; a machine that is off learns it at the next <see cref="PowerOn"/> (a disk inserted
-    /// before power-on is precisely how a title boots from it). Answers false only for a drive that is not
-    /// 0 or 1. A disk the other drive holds is **moved** (#331) — see the other overload.</para>
+    /// Mounts a loaded image in a drive — **with the machine on or off** (#310, #331: <i>"insert and
+    /// eject a disk from drive anytime, whatever is the current machine or drive status"</i>). The
+    /// medium goes into the socket and a running machine reads it at once, while a machine that is
+    /// off learns it at the next <see cref="PowerOn"/> (a disk inserted before power-on is precisely
+    /// how a title boots from it); an occupied drive is replaced directly, whatever the disk is doing.
+    /// **One file, one store** is kept by the seam's refusal to insert a disk the other drive holds
+    /// (<c>disk-insert</c>: eject it from that drive first — an explicit action), never by a move
+    /// (#331). The one who leaves is flushed first (<see cref="IMediaStore"/>'s <c>Sync</c> and
+    /// <c>Flush</c>), the sidecar's write-protect tab is read onto the medium (trap 9 of #234: missing
+    /// means writable), and the mount is stamped with <see cref="MachineTime"/> — a record's instant is
+    /// the machine's, never the host's. Answers false only for a drive that is not 0 or 1.
     /// </summary>
     public bool Insert(int drive, LoadedImage image)
     {
         lock (_gate)
         {
-            return InsertUnderGate(drive, image.Store.SourcePath, _ => image);
+            if (drive is < 0 or > 1)
+            {
+                return false;
+            }
+
+            FlushStore(drive);
+            if (image.Store.WriteProtected)
+            {
+                image.Media.SetWriteProtected(true);
+            }
+
+            // The socket first, the machine second: an off machine has nowhere to put a medium, and the
+            // socket is what the next power-on applies.
+            _mounted[drive] = image;
+            _stores[drive] = image.Store;
+
+            if (_machine is not null)
+            {
+                _machine.Disk.Drive(drive).Insert(image.Media, MachineTime);
+            }
+
+            return true;
         }
-    }
-
-    /// <summary>
-    /// <para>Inserts the file at <paramref name="sourcePath"/> into <paramref name="drive"/> — **with the
-    /// machine on or off, and whatever the drives are doing** (#310, #331: <i>"we should be able to insert
-    /// and eject a disk from drive anytime, whatever is the current machine or drive status"</i>).</para>
-    ///
-    /// <para><b>One file, one store is kept by the move, not by a refusal.</b> When the other drive holds
-    /// the same file, that socket is flushed and emptied inside this one hold of the gate, and the file is
-    /// opened by <paramref name="load"/> **after** the flush: a title's last sector lands in the file there
-    /// (<see cref="FlushStore"/>), and a content-addressed file the write-back renamed (#253) is opened at
-    /// the path its own store now answers. The load is inside the gate too — two seam commands racing
-    /// (insert here, eject there) can otherwise leave no store or two.</para>
-    /// </summary>
-    public bool Insert(int drive, string? sourcePath, Func<string, LoadedImage> load)
-    {
-        lock (_gate)
-        {
-            return InsertUnderGate(drive, sourcePath, load);
-        }
-    }
-
-    bool InsertUnderGate(int drive, string? sourcePath, Func<string, LoadedImage> load)
-    {
-        if (drive is < 0 or > 1)
-        {
-            return false;
-        }
-
-        // #331: the disk sitting in the other drive is moved here — flushed and emptied before this
-        // drive mounts, so no instant has two stores over one path and the leaving socket's writes land.
-        int other = 1 - drive;
-        if (sourcePath is not null
-            && _stores.TryGetValue(other, out IMediaStore? held)
-            && string.Equals(held.SourcePath, sourcePath, StringComparison.Ordinal))
-        {
-            Eject(other);
-            sourcePath = held.SourcePath;      // a write-back may have renamed the file (#253)
-        }
-
-        // The drive being replaced flushes its own store too — and if that flush renamed the very file
-        // this insert names (the same disk re-inserted in its own drive), the loader follows the file.
-        string? replacedPath = StorePathOf(drive);
-        FlushStore(drive);
-        if (sourcePath is not null && string.Equals(replacedPath, sourcePath, StringComparison.Ordinal)
-            && StorePathOf(drive) is { } moved)
-        {
-            sourcePath = moved;
-        }
-
-        LoadedImage image = load(sourcePath ?? string.Empty);
-        if (image.Store.WriteProtected)
-        {
-            image.Media.SetWriteProtected(true);
-        }
-
-        // The socket first, the machine second: an off machine has nowhere to put a medium, and the
-        // socket is what the next power-on applies.
-        _mounted[drive] = image;
-        _stores[drive] = image.Store;
-
-        if (_machine is not null)
-        {
-            _machine.Disk.Drive(drive).Insert(image.Media, MachineTime);
-        }
-
-        return true;
     }
 
     /// <summary>Ejects a drive with the machine on or off: the store is synced and flushed before the media is dropped (§5.3).</summary>

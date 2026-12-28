@@ -444,9 +444,9 @@ filesystem, so this is the only insert path both platforms can share — which i
   starts a new id), a completed id cannot be restarted, and the last chunk renames `upload-<id>.part` to
   `<hash>.<ext>` — so an interrupted console never leaves the store half-listing an image.
 - **The file follows the media at the drive's boundaries.** The Machine never names a store, so nothing tells the
-  store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, a
-  move, and the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the
-  spool and nowhere else, with the original uploaded bytes patched in place — no second file.
+  store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, and
+  the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the spool and
+  nowhere else, with the original uploaded bytes patched in place — no second file.
 - **And the file's name follows its bytes** (#253). Content addressing is one file per content, so a flush that
   changed the bytes leaves the file under a name that is no longer the hash of what it holds — and an `.msa` is
   re-encoded whole, so *any* write to one moves its bytes. The flush therefore renames its own file to the hash of
@@ -465,15 +465,16 @@ filesystem, so this is the only insert path both platforms can share — which i
   directory of the same files.
 
 - **A disk goes in and out any time, whatever the machine or drive status** (#331 — the owner's ruling:
-  *"we should be able to insert and eject a disk from drive anytime, whatever is the current machine or drive
-  status"*). Insert and eject are mechanical actions: **any machine state** (off, paused, running) and **any
-  drive state** (empty, holding another disk, holding this one). A disk another drive holds is **moved**, never
-  refused: the host flushes and empties the leaving socket inside one hold of its gate and opens the file for
-  the receiving drive *after* that flush (so the title's last sector lands, and a content-addressed file the
-  flush renamed is opened at the path its store now answers) — one file, one store is the move's invariant.
-  The page disables no option for `insertedIn` (its label says which drive holds the disk) and never arms
-  capture or asks the Pointer Lock while the machine is not running; `insertedIn` flips with the move and drops
-  on the eject.
+  *"we should be able to insert and eject a disk from drive anytime, whatever the current machine or drive
+  status"*). Insert and eject are mechanical actions: **any machine state** (off, paused, running), **any
+  drive state** (an empty drive takes a disk, an occupied one is replaced directly) and **any disk activity**
+  (a drive mid-read or mid-write accepts the insert or eject — the controller fails the command it was
+  running, as the real machine would). **One file, one store is kept by an explicit eject, not by a move**: a
+  disk the other drive holds is not selectable in this drive's selector (the option is disabled and labelled
+  `— in A` / `— in B`) and `disk-insert` refuses it (`is in drive <n> — eject it there first`); the page's
+  **eject button**, live only while the drive holds a disk, is the one way out of a socket (the list's
+  `— empty —` row is a placeholder and sends nothing). The page never arms capture or asks the Pointer Lock
+  while the machine is not running; `insertedIn` drops to null on the eject.
 
 The two verbs take one string each: `disk-insert` = `"<drive>:<handle>"`, `disk-eject` = `"<drive>"`, and both
 answer the drive's own `drive-views` object so the page needs no second question. A shell with no filesystem hands
@@ -487,7 +488,7 @@ the seam no store and the verbs refuse by name.
 | **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases | `check-frame-rect` |
 | **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants | `check-geometry` |
 | **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values | `check-seam` |
-| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, one string search over every answer for the spool's path — and, since #253, the entry after the write-back: the picked name kept, the file renamed to the hash of what it now holds, the same for a re-encoded `.msa`, and a mount-and-eject leaving the file byte-identical; since #331, the any-time verbs: a move in off, paused and running, the replaced and the empty drive, `insertedIn` following insert → move → eject, and the leaving store flushed before the new medium opens | `check-spool` |
+| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, one string search over every answer for the spool's path — and, since #253, the entry after the write-back: the picked name kept, the file renamed to the hash of what it now holds, the same for a re-encoded `.msa`, and a mount-and-eject leaving the file byte-identical; since #331, the any-time verbs: insert and eject in off, paused and running, the occupied and the empty drive, the other drive's refusal, `insertedIn` null after the eject, and an eject with the controller mid-read and mid-write | `check-spool` |
 | **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) | — |
 
 The run loop's own row is the ticket's, not the contract's: `check-host-loop` asserts §4's four sentences
