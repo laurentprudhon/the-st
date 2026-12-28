@@ -923,10 +923,13 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
         if (address < logicalBank) return (int)(address & (RamBankBytes - 1));
         if (address < total) return RamBankBytes + (int)((address - logicalBank) & (RamBankBytes - 1));
 
-        // Below 4 MB the strobes still come out, so a logical address past the configured banks aliases
-        // onto the population by the bits the DRAMs have — which is what lets EmuTOS's early stack sit
-        // at $602E0206 while the machine still reports a 1 MB configuration.
-        return (int)(address & (2 * RamBankBytes - 1));
+        // The window below the I/O page is 4 MB and the fitted DRAMs are the two 512 KB banks: a
+        // logical address past the banks' total reaches no cell — the strobes the MMU drives belong
+        // to banks that are not there, so nothing answers and the cycle faults. It must not alias
+        // onto the population: TOS 1.62's memory test walks the window in 128 KB steps, writing a
+        // pattern and reading it back until it stops coming back, and an alias made the test pass
+        // every step and size a 1 MB machine as 4 MB (#687).
+        return -1;
     }
 
     /// <summary>One physical byte's DRAM cell: RAS0/RAS1 pick the bank, then the word's 18 remaining bits
