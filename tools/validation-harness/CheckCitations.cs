@@ -46,6 +46,8 @@ internal static class CitationChecks
             Console.WriteLine();
             TheExcerpt(fixture);
             Console.WriteLine();
+            TheCodeBlocks(fixture);
+            Console.WriteLine();
             TheEnvelope(fixture);
         }
         finally
@@ -98,6 +100,10 @@ internal static class CitationChecks
         public required string DirtyGuide { get; init; }
 
         public required string EdgeGuide { get; init; }
+
+        public required string ExcerptGuide { get; init; }
+
+        public required string BrokenExcerptGuide { get; init; }
 
         public required string StatementsText { get; init; }
 
@@ -182,6 +188,55 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
 `f_twin` 0x00010010 is ambiguous; the mention `f_twin` still exists.
 """;
 
+    const string ExcerptGuideText = """"
+# excerpt guide
+
+The block below is the function's own statements in the book form.
+
+```c
+u16 f_fixture(u16 arg_08 @ a6 + 8) uses(small_table, rec_fixture) @ 0x00010000 {
+  enter_frame(a6, -2);
+  u8 local_02 @ a6 - 2;
+  local_02 = d0b;
+  d0 = 0x1234w;
+  sr = rec_fixture.kind > 3;
+  if (sr.ne) goto.s L_00010014;
+  move_l(*(u32*)a0, *(u32*)(a1++));
+L_00010014:
+  rts();
+}
+```
+
+A slice of the same block:
+
+```c
+  if (sr.ne) goto.s L_00010014;
+  move_l(*(u32*)a0, *(u32*)(a1++));
+L_00010014:
+```
+"""";
+
+    const string BrokenExcerptGuideText = """"
+# broken excerpt
+
+A head whose block was trimmed:
+
+```c
+u16 f_fixture(u16 arg_08 @ a6 + 8) uses(small_table, rec_fixture) @ 0x00010000 {
+  enter_frame(a6, -2);
+  rts();
+}
+```
+
+A fragment that still carries a listing comment:
+
+```c
+  if (sr.ne) goto.s L_00010014;
+  move_l(*(u32*)a0, *(u32*)(a1++));  // 0x00010010  move.l (a0),(a1)+
+L_00010014:
+```
+"""";
+
     const string StoreText = """
 {
   "schema": "the-st/analysis/1",
@@ -263,6 +318,14 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
         Directory.CreateDirectory(edge);
         File.WriteAllText(Path.Combine(edge, "edge.md"), EdgeGuideText, utf8);
 
+        string excerptGuide = Path.Combine(root, "excerpt-guide");
+        Directory.CreateDirectory(excerptGuide);
+        File.WriteAllText(Path.Combine(excerptGuide, "excerpt.md"), ExcerptGuideText, utf8);
+
+        string brokenExcerptGuide = Path.Combine(root, "broken-excerpt-guide");
+        Directory.CreateDirectory(brokenExcerptGuide);
+        File.WriteAllText(Path.Combine(brokenExcerptGuide, "broken.md"), BrokenExcerptGuideText, utf8);
+
         return new Fixture
         {
             ProjectDirectory = project,
@@ -271,6 +334,8 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
             CleanGuide = clean,
             DirtyGuide = dirty,
             EdgeGuide = edge,
+            ExcerptGuide = excerptGuide,
+            BrokenExcerptGuide = brokenExcerptGuide,
             StatementsText = StatementsText
         };
     }
@@ -462,6 +527,114 @@ The constant 0xABCD is a 16-bit value, not an address; 0x0ABCD has five digits a
               && ambiguous.Contains("0x00010080", StringComparison.Ordinal),
             "excerpt refuses an ambiguous name with its addresses",
             ambiguous);
+    }
+
+    // =========================================================================================
+    // 4b. the code blocks — the book form, a slice, and the guide's fences graded against the statements
+    // =========================================================================================
+
+    static void TheCodeBlocks(Fixture fixture)
+    {
+        Console.WriteLine("4b. the code blocks — excerpt --book drops only the listing, --lines quotes a fragment, the guide's fences are graded");
+
+        string book = RunCli(["excerpt", fixture.ProjectDirectory, "f_fixture", "--book"], out int bookExit);
+        using (JsonDocument document = JsonDocument.Parse(book))
+        {
+            JsonElement root = document.RootElement;
+            string expected = "```c\n"
+                              + "u16 f_fixture(u16 arg_08 @ a6 + 8) uses(small_table, rec_fixture) @ 0x00010000 {\n"
+                              + "  enter_frame(a6, -2);\n"
+                              + "  u8 local_02 @ a6 - 2;\n"
+                              + "  local_02 = d0b;\n"
+                              + "  d0 = 0x1234w;\n"
+                              + "  sr = rec_fixture.kind > 3;\n"
+                              + "  if (sr.ne) goto.s L_00010014;\n"
+                              + "  move_l(*(u32*)a0, *(u32*)(a1++));\n"
+                              + "L_00010014:\n"
+                              + "  rts();\n"
+                              + "}\n"
+                              + "```";
+            string fenced = root.GetProperty("fenced").GetString() ?? string.Empty;
+            bool listingGone = !fenced.Contains("// 0x", StringComparison.Ordinal);
+            bool kept = fenced.Contains("u8 local_02 @ a6 - 2;", StringComparison.Ordinal)
+                        && fenced.Contains("@ 0x00010000 {", StringComparison.Ordinal);
+            Check(bookExit == 0
+                  && root.GetProperty("book").GetBoolean()
+                  && root.GetProperty("lines").GetInt32() == 11
+                  && fenced == expected
+                  && listingGone
+                  && kept,
+                "excerpt --book f_fixture: the eleven lines with only the trailing listing dropped — head, declaration, label and statements byte-identical",
+                $"exit {bookExit}, {root.GetProperty("lines").GetInt32()} lines: {fenced.Replace("\n", " / ", StringComparison.Ordinal)}");
+        }
+
+        string slice = RunCli(["excerpt", fixture.ProjectDirectory, "f_fixture", "--book", "--lines", "4..6"], out int sliceExit);
+        using (JsonDocument document = JsonDocument.Parse(slice))
+        {
+            JsonElement root = document.RootElement;
+            string expected = "```c\n  local_02 = d0b;\n  d0 = 0x1234w;\n  sr = rec_fixture.kind > 3;\n```";
+            Check(sliceExit == 0
+                  && root.GetProperty("lines").GetInt32() == 3
+                  && root.GetProperty("range").GetString() == "4..6"
+                  && root.GetProperty("fenced").GetString() == expected,
+                "excerpt --lines 4..6: exactly the three lines of the block, fenced",
+                $"exit {sliceExit}");
+        }
+
+        string outside = RunCli(["excerpt", fixture.ProjectDirectory, "f_fixture", "--lines", "5..12"], out int outsideExit);
+        Check(outsideExit == 1
+              && outside.Contains("\"ok\":false", StringComparison.Ordinal)
+              && outside.Contains("outside the block's 11 lines", StringComparison.Ordinal),
+            "excerpt refuses a range outside the block by name",
+            outside);
+
+        string reversed = RunCli(["excerpt", fixture.ProjectDirectory, "f_fixture", "--lines", "6..4"], out int reversedExit);
+        Check(reversedExit == 1
+              && reversed.Contains("first <= last", StringComparison.Ordinal),
+            "excerpt refuses a reversed range by name",
+            reversed);
+
+        string unknownOption = RunCli(["excerpt", fixture.ProjectDirectory, "f_fixture", "--bookx"], out int optionExit);
+        Check(optionExit == 1
+              && unknownOption.Contains("unknown option '--bookx'", StringComparison.Ordinal),
+            "excerpt refuses an unknown option by name",
+            unknownOption);
+
+        string payload = RunCli(CheckArgs(fixture, fixture.ExcerptGuide), out int exitCode);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement root = document.RootElement;
+            Check(exitCode == 0
+                  && root.GetProperty("codeBlocks").GetInt32() == 2
+                  && root.GetProperty("codeFragments").GetInt32() == 1
+                  && root.GetProperty("unresolved").GetInt32() == 0
+                  && root.GetProperty("clean").GetBoolean(),
+                "excerpt guide: the whole-function fence and the slice both match the statements in the book form — 2 code blocks, 1 fragment, 0 unresolved",
+                $"exit {exitCode}: {payload}");
+        }
+
+        string brokenPayload = RunCli(CheckArgs(fixture, fixture.BrokenExcerptGuide), out int brokenExit);
+        using (JsonDocument document = JsonDocument.Parse(brokenPayload))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement gaps = root.GetProperty("gaps");
+            var reasons = new List<string>();
+            foreach (JsonElement gap in gaps.EnumerateArray())
+            {
+                reasons.Add(gap.GetProperty("kind").GetString() + "|" + gap.GetProperty("reason").GetString());
+            }
+
+            Check(brokenExit == 1
+                  && gaps.GetArrayLength() == 2
+                  && root.GetProperty("codeBlocks").GetInt32() == 2
+                  && root.GetProperty("codeFragments").GetInt32() == 1
+                  && reasons.Any(reason => reason.StartsWith("excerpt|", StringComparison.Ordinal)
+                                           && reason.Contains("has 4 lines against the function's 11", StringComparison.Ordinal))
+                  && reasons.Any(reason => reason.StartsWith("excerpt|", StringComparison.Ordinal)
+                                           && reason.Contains("not a line-for-line slice", StringComparison.Ordinal)),
+                "broken excerpt guide: a trimmed block and a fragment carrying a listing are two unresolved rows and exit 1",
+                string.Join("; ", reasons));
+        }
     }
 
     // =========================================================================================

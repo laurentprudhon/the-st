@@ -22,7 +22,7 @@ public sealed record CitationProject(
     uint ImageStart,
     int ImageLength);
 
-/// <summary>The citation check's verdict: the four counts and the unresolved rows.</summary>
+/// <summary>The citation check's verdict: the four counts, the fenced code blocks and the unresolved rows.</summary>
 public sealed record CitationReport(
     int GuideFiles,
     int AddressTokens,
@@ -32,7 +32,9 @@ public sealed record CitationReport(
     ImmutableArray<CitationProject> Projects,
     int StoreNames,
     int Ledgers,
-    int MeasuredPcs)
+    int MeasuredPcs,
+    int CodeBlocks,
+    int CodeFragments)
 {
     public int Unresolved => Gaps.Length;
 
@@ -78,6 +80,51 @@ public static class GuideCitations
     static readonly Regex GuideAddressPattern = new(@"0x([0-9A-Fa-f]{5,})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
     static readonly Regex GuidePairPattern = new(@"`([A-Za-z_][A-Za-z0-9_]*)`\s*0x([0-9A-Fa-f]{5,})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
     static readonly Regex GuideMentionPattern = new(@"`([a-z][a-z0-9_]*)`", RegexOptions.CultureInvariant);
+
+    /// <summary>The trailing instruction listing the emitter writes on a statement line: <c>  // 0xADDR  listing[ ; annotation]</c>.</summary>
+    static readonly Regex ListingTailPattern = new(@"  // 0x[0-9A-Fa-f]{8}  .*$", RegexOptions.CultureInvariant);
+
+    /// <summary>The book form of one statement line: the same line with its trailing listing comment dropped.</summary>
+    public static string BookLine(string line) => ListingTailPattern.Replace(line, string.Empty);
+
+    /// <summary>One function's block as the statements text spells it: its head line through its closing brace.</summary>
+    internal sealed record FunctionBlock(string Name, uint Address, string[] Lines);
+
+    /// <summary>Every function block of a project, in statements order, parsed once.</summary>
+    internal static List<FunctionBlock> FunctionBlocks(ProjectDocument document)
+    {
+        string[] lines = document.Statements.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        var blocks = new List<FunctionBlock>();
+        for (int index = 0; index < lines.Length; index++)
+        {
+            Match head = BlockHeadPattern.Match(lines[index]);
+            if (!head.Success)
+            {
+                continue;
+            }
+
+            int end = -1;
+            for (int scan = index + 1; scan < lines.Length; scan++)
+            {
+                if (BlockClosePattern.IsMatch(lines[scan]))
+                {
+                    end = scan;
+                    break;
+                }
+            }
+
+            if (end < 0)
+            {
+                throw new InvalidOperationException($"the function '{head.Groups[1].Value}' at {lines[index].Trim()} has no closing brace at column 0");
+            }
+
+            uint.TryParse(head.Groups[2].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint address);
+            blocks.Add(new FunctionBlock(head.Groups[1].Value, address, lines[index..(end + 1)]));
+            index = end;
+        }
+
+        return blocks;
+    }
 
     sealed class Vocabulary
     {
@@ -145,10 +192,12 @@ public static class GuideCitations
 
         var vocabulary = new Vocabulary();
         var projectRows = ImmutableArray.CreateBuilder<CitationProject>();
+        var blocksByProject = new List<List<FunctionBlock>>();
 
         foreach (string projectPath in projects)
         {
             ProjectDocument document = ProjectDocument.Open(projectPath);
+            blocksByProject.Add(FunctionBlocks(document));
             Manifest manifest = document.Manifest;
             int imageLength = manifest.IsRom ? manifest.OriginalText.Length : manifest.ExecutableLength;
 
@@ -271,6 +320,8 @@ public static class GuideCitations
         int addressTokens = 0;
         int pairs = 0;
         int mentions = 0;
+        int codeBlocks = 0;
+        int codeFragments = 0;
         var gaps = ImmutableArray.CreateBuilder<CitationGap>();
 
         foreach (string file in files)
@@ -331,6 +382,8 @@ public static class GuideCitations
                     gaps.Add(new CitationGap(name, "symbol", $"`{symbol}`", $"symbol `{symbol}` is not in any vocabulary"));
                 }
             }
+
+            ScanCodeBlocks(name, text, blocksByProject, gaps, ref codeBlocks, ref codeFragments);
         }
 
         return new CitationReport(
@@ -342,15 +395,151 @@ public static class GuideCitations
             projectRows.ToImmutable(),
             storeNames,
             ledgers,
-            vocabulary.Measured.Count);
+            vocabulary.Measured.Count,
+            codeBlocks,
+            codeFragments);
+    }
+
+    /// <summary>
+    /// Grade every fenced <c>```c</c> block of one chapter against the statements text: a block that
+    /// opens with a function head must be that function's block in the book form (<c>excerpt --book</c>,
+    /// the trailing instruction listing dropped); any other block must be a line-for-line slice of some
+    /// function's book form. A block that is neither is an <c>excerpt</c> gap.
+    /// </summary>
+    static void ScanCodeBlocks(
+        string name,
+        string text,
+        List<List<FunctionBlock>> blocksByProject,
+        ImmutableArray<CitationGap>.Builder gaps,
+        ref int codeBlocks,
+        ref int codeFragments)
+    {
+        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            if (!string.Equals(lines[index].TrimEnd(), "```c", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int close = -1;
+            for (int scan = index + 1; scan < lines.Length; scan++)
+            {
+                if (lines[scan].StartsWith("```", StringComparison.Ordinal))
+                {
+                    close = scan;
+                    break;
+                }
+            }
+
+            if (close < 0)
+            {
+                break;
+            }
+
+            string[] block = lines[(index + 1)..close];
+            codeBlocks++;
+            Match head = block.Length > 0 ? BlockHeadPattern.Match(block[0]) : Match.Empty;
+            if (head.Success)
+            {
+                string function = head.Groups[1].Value;
+                uint.TryParse(head.Groups[2].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint address);
+                string token = $"{function} @ 0x{address.ToString("X8", CultureInfo.InvariantCulture)}";
+                FunctionBlock? found = null;
+                foreach (List<FunctionBlock> list in blocksByProject)
+                {
+                    found = list.Find(candidate => candidate.Name == function && candidate.Address == address);
+                    if (found is not null)
+                    {
+                        break;
+                    }
+                }
+
+                if (found is null)
+                {
+                    gaps.Add(new CitationGap(name, "excerpt", token, $"no project function carries the head '{token}'"));
+                }
+                else
+                {
+                    string[] book = found.Lines.Select(BookLine).ToArray();
+                    int varying = FirstDifference(book, block);
+                    if (varying == -2)
+                    {
+                        gaps.Add(new CitationGap(name, "excerpt", token,
+                            $"the excerpt of '{token}' has {block.Length} lines against the function's {book.Length}"));
+                    }
+                    else if (varying >= 0)
+                    {
+                        gaps.Add(new CitationGap(name, "excerpt", token,
+                            $"the excerpt of '{token}' differs from the statements at its line {varying + 1}: '{block[varying].Trim()}'"));
+                    }
+                }
+            }
+            else
+            {
+                codeFragments++;
+                bool slice = false;
+                foreach (List<FunctionBlock> list in blocksByProject)
+                {
+                    foreach (FunctionBlock candidate in list)
+                    {
+                        string[] book = candidate.Lines.Select(BookLine).ToArray();
+                        for (int start = 0; !slice && start + block.Length <= book.Length; start++)
+                        {
+                            slice = FirstDifference(book[start..(start + block.Length)], block) == -1;
+                        }
+
+                        if (slice)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (slice)
+                    {
+                        break;
+                    }
+                }
+
+                if (!slice)
+                {
+                    gaps.Add(new CitationGap(name, "excerpt", block.Length > 0 ? block[0].Trim() : "(an empty fence)",
+                        "the excerpt is not a line-for-line slice of any function's statements"));
+                }
+            }
+
+            index = close;
+        }
+    }
+
+    /// <summary>-1 equal, -2 lengths differ, else the index of the first differing line.</summary>
+    static int FirstDifference(string[] left, string[] right)
+    {
+        if (left.Length != right.Length)
+        {
+            return -2;
+        }
+
+        for (int index = 0; index < left.Length; index++)
+        {
+            if (!string.Equals(left[index], right[index], StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
     /// Copy one function's block out of the project's <c>Statements</c> text verbatim — from its
     /// <c>name(...) @ 0xADDR {</c> line to its closing brace at column 0 — fenced as a markdown guide
     /// embeds it. Never re-renders from the model; an unknown or ambiguous name is refused by name.
+    /// The book form (<paramref name="book"/>) drops only each statement line's trailing instruction
+    /// listing (<c>  // 0xADDR  listing[ ; annotation]</c>); <paramref name="first"/>..<paramref name="last"/>
+    /// print lines of that block (1-based, inclusive) and are what a fragment fence quotes.
     /// </summary>
-    public static CitationExcerpt Excerpt(string projectPath, string function)
+    public static CitationExcerpt Excerpt(string projectPath, string function, bool book = false, int first = 0, int last = 0)
     {
         if (string.IsNullOrEmpty(function))
         {
@@ -358,36 +547,7 @@ public static class GuideCitations
         }
 
         ProjectDocument document = ProjectDocument.Open(projectPath);
-        string[] lines = document.Statements.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-
-        var blocks = new List<(uint Address, int Start, int End)>();
-        for (int index = 0; index < lines.Length; index++)
-        {
-            Match head = BlockHeadPattern.Match(lines[index]);
-            if (!head.Success || !string.Equals(head.Groups[1].Value, function, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            int end = -1;
-            for (int scan = index + 1; scan < lines.Length; scan++)
-            {
-                if (BlockClosePattern.IsMatch(lines[scan]))
-                {
-                    end = scan;
-                    break;
-                }
-            }
-
-            if (end < 0)
-            {
-                throw new InvalidOperationException($"the function '{function}' at {lines[index].Trim()} has no closing brace at column 0");
-            }
-
-            uint.TryParse(head.Groups[2].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint address);
-            blocks.Add((address, index, end));
-            index = end;
-        }
+        List<FunctionBlock> blocks = FunctionBlocks(document).FindAll(block => block.Name == function);
 
         if (blocks.Count == 0)
         {
@@ -400,10 +560,27 @@ public static class GuideCitations
             throw new ArgumentException($"excerpt: the name '{function}' is ambiguous — {blocks.Count} functions carry it ({addresses})");
         }
 
-        (uint blockAddress, int start, int endLine) = blocks[0];
-        string block = string.Join("\n", lines[start..(endLine + 1)]);
+        FunctionBlock chosen = blocks[0];
+        string[] lines = chosen.Lines;
+        if (book)
+        {
+            lines = lines.Select(BookLine).ToArray();
+        }
+
+        if (first != 0 || last != 0)
+        {
+            if (first < 1 || last < first || last > lines.Length)
+            {
+                throw new ArgumentException(
+                    $"excerpt: the range {first}..{last} is outside the block's {lines.Length} lines (1-based, first <= last)");
+            }
+
+            lines = lines[(first - 1)..last];
+        }
+
+        string block = string.Join("\n", lines);
         string fenced = "```c\n" + block + "\n```";
-        return new CitationExcerpt(function, blockAddress, endLine - start + 1, fenced);
+        return new CitationExcerpt(function, chosen.Address, lines.Length, fenced);
     }
 
     static int DeclarationElementSize(ReverseCType type, Dictionary<string, int> structSizes) => type.Kind switch
