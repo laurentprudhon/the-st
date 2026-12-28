@@ -1,11 +1,11 @@
 # #682 — closing state: the design docs state the answer on the CPU clock's 4-tick grid
 
-> **Executed and closed 2026-12-28** on branch `682-old-answer-rule-in-design` off `origin/main`
-> `8a95fcc6` (PR #688's merge of the #331/#283/#65 briefs), host wslc; commit `c43b9688` (five
-> files, 45 insertions, 9 deletions). Every count below was re-taken on `c43b9688`. This file was
-> the brief and is now the closing state; the record is
-> `the-st-682-after-old-answer-rule-in-design.md`, and the record and this file land in the PR's
-> docs commit above `c43b9688`. **#682 is done.**
+> **Executed and closed 2026-12-28** on `origin/main` **`12b45bf8`** (the merge of PR #689), branch
+> `682-old-answer-rule-in-design` off `8a95fcc6` (PR #688's merge of the #331/#283/#65 briefs), host
+> wslc; commits `c43b9688` (the eight rows) and `f058c989` (the record). Every count below was
+> re-taken on `c43b9688`. This file was the brief and is now the closing state; the record is
+> `the-st-682-after-old-answer-rule-in-design.md`, and the record and this file landed in PR #689
+> above `c43b9688`. **#682 is done.**
 
 **In one paragraph.** The eight rows the ticket named are corrected: the four design sentences in
 place (`design/subsystems-spec.md` §4 item 6; `design/cpu-core.md` §1 step 2, the wait-state

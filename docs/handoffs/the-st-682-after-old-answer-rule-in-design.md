@@ -4,7 +4,9 @@
 `8a95fcc6` (PR #688's merge of the #331/#283/#65 briefs), base reading: `verify-book.sh` green
 (48/48) and the old rule at 17 hits over the five files (not the brief's 13 — a `grep -c` per file,
 4 / 3 / 1 / 6 / 3). One docs commit before this record: `c43b9688` (five files, 45 insertions,
-9 deletions). No code: `git ls-tree -r c43b9688 -- src/TheST.Machine | sha256sum` =
+9 deletions). Landed as **`12b45bf8`** (Merge #689); the merged tree's `src/TheST.Machine`
+ls-tree sha256 is `1cfd9ee2f836…` on both sides, and its files are the graded tree's plus this
+record's docs commit alone. No code: `git ls-tree -r c43b9688 -- src/TheST.Machine | sha256sum` =
 `1cfd9ee2f836…`, same on `origin/main`; `git diff --stat origin/main..c43b9688 -- src tools tests`
 empty; no dotnet build or gate run.
 
