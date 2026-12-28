@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace TheST.Emulator.Analysis.Guide;
 
-/// <summary>One rendered level's summary: its three files' names, the PNG's size and hash, the counts.</summary>
+/// <summary>One rendered level's summary: its files' names, the PNG's size and hash, the counts.</summary>
 public sealed record LevelMapReport(
     int Level,
     string Png,
@@ -16,7 +16,10 @@ public sealed record LevelMapReport(
     int Screens,
     int Markers,
     int Connectors,
-    string Sha256);
+    string Sha256,
+    int Files,
+    int Objects,
+    int MaskTiles);
 
 /// <summary>The <c>guide maps</c> report: one row per rendered level and the files written.</summary>
 public sealed class GuideMapsReport
@@ -31,9 +34,22 @@ public sealed class GuideMapsReport
     /// <summary>The levels rendered (the epilogue record with <c>screens: null</c> is skipped).</summary>
     public int Levels => Reports.Count;
 
-    /// <summary>Files written: a PNG, an SVG and a layout JSON per rendered level.</summary>
-    public int Files => Reports.Count * 3;
+    /// <summary>Files written: a PNG, an SVG and a layout JSON per level, and the two overlay SVGs when the scene carries them.</summary>
+    public int Files => Reports.Sum(report => report.Files);
 }
+
+/// <summary>
+/// One object family of the walkthrough's census (#567): the census names it groups, its legend
+/// label, its symbol shape and its colour. The one table the object overlay reads — a census name
+/// no family lists is a generic `object N` and joins the last family (<c>objects</c>).
+/// </summary>
+public sealed record ObjectFamily(string Id, string Label, string Shape, (byte R, byte G, byte B) Colour, string[] CensusNames);
+
+/// <summary>
+/// One mask type the collision overlay draws (#567), with its own checkbox: the bit mask of the
+/// per-tile collision byte (<c>collision.bits</c> in the level-scenes JSON), its label, its colour.
+/// </summary>
+public sealed record MaskLayer(string Id, string Label, byte Bit, (byte R, byte G, byte B) Colour, double Opacity);
 
 /// <summary>
 /// <c>guide maps &lt;levels.json&gt; --images &lt;dir&gt; --out &lt;dir&gt;</c> (#564, the stitched level
@@ -67,6 +83,66 @@ public static class LevelMaps
 
     /// <summary>A marker glyph's side in pixels: 7 × 7, anchored inward from the screen's edge.</summary>
     public const int MarkerSize = 7;
+
+    /// <summary>
+    /// The object families the object overlay draws, in legend order (#567): keyed by the census
+    /// names the walkthrough (chapter 3) and the scene JSON's <c>spawns[].name</c> carry; the
+    /// last family takes every census name no other lists (the generic object, types 24–73).
+    /// Documented in <c>Analysis/Guide/README.md</c>.
+    /// </summary>
+    public static readonly ObjectFamily[] ObjectFamilies =
+    [
+        new("guards", "guards", "circle", (0xFF, 0xE0, 0x40), ["guard"]),
+        new("pickups", "pickups", "square", (0x4C, 0xD9, 0x64), ["bullet refill", "dynamite refill"]),
+        new("items", "500-point items", "diamond", (0xFF, 0x90, 0x40), ["500-point item"]),
+        new("tokens", "bonus tokens", "triangle", (0x60, 0xC8, 0xFF), ["bonus token", "bonus collect"]),
+        new("objects", "objects", "cross", (0xD0, 0xA0, 0xFF), []),
+    ];
+
+    /// <summary>
+    /// The collision-mask types the mask overlay draws, one checkbox each (#567): the bits of
+    /// <c>collision.bits</c> in the level-scenes JSON (`0xD0` is the blocked test — any of bits 4,
+    /// 6, 7 set). Documented in <c>Analysis/Guide/README.md</c>.
+    /// </summary>
+    public static readonly MaskLayer[] MaskLayers =
+    [
+        new("deadly", "deadly", 0x04, (0xFF, 0x40, 0x40), 0.75),
+        new("land", "land", 0x02, (0x4C, 0xD9, 0x64), 0.60),
+        new("climbable", "climbable", 0x20, (0x40, 0xC4, 0xFF), 0.70),
+        new("support", "support", 0x80, (0xFF, 0xD5, 0x4F), 0.70),
+        new("blocked", "blocked", 0xD0, (0xB0, 0xA0, 0xE0), 0.35),
+    ];
+
+    /// <summary>The family a census name belongs to: the table's exact match, else the generic-object family.</summary>
+    public static ObjectFamily FamilyOf(string censusName) =>
+        ObjectFamilies.FirstOrDefault(family => family.CensusNames.Contains(censusName, StringComparer.Ordinal)) ?? ObjectFamilies[^1];
+
+    /// <summary>One spawn record's fields the object overlay reads (#567): the census name, the type, the screen-local pixel.</summary>
+    sealed class SpawnRecord
+    {
+        public required int Screen;
+        public required string Name;
+        public required int Type;
+        public required int XPx;
+        public required int YPx;
+    }
+
+    /// <summary>The tile grid and mask tables the collision overlay reads: the scene's macro rows, macro tile table and two mask tables.</summary>
+    sealed class OverlayScene
+    {
+        public required List<SpawnRecord> Spawns;
+        public required Dictionary<int, ScreenTiles> Screens;
+        public required byte[] MacroTiles;
+        public required byte[] MasksA;
+        public required byte[] MasksB;
+    }
+
+    sealed class ScreenTiles
+    {
+        public required int Selector;
+        public required int Rows;
+        public required int[][] MacroRows;
+    }
 
     sealed class ScreenRecord
     {
@@ -277,12 +353,13 @@ public static class LevelMaps
             }
 
             // every level is placed and composed before any file is written: a refusal leaves no half-written set
+            OverlayScene? overlays = ReadOverlays(root, levelsFile);
             var reports = new List<LevelMapReport>();
             var outputs = new List<(string Name, byte[] Bytes)>();
             foreach (LevelRecord level in levels)
             {
                 (LevelMapReport report, List<(string Name, byte[] Bytes)> files) =
-                    RenderLevel(level, levelsSha256, layoutSchema, screens, exits, imagesDirectory);
+                    RenderLevel(level, levelsSha256, layoutSchema, screens, exits, imagesDirectory, overlays);
                 reports.Add(report);
                 outputs.AddRange(files);
             }
@@ -302,7 +379,8 @@ public static class LevelMaps
         string layoutSchema,
         Dictionary<int, ScreenRecord> screens,
         List<ExitRecord> exits,
-        string imagesDirectory)
+        string imagesDirectory,
+        OverlayScene? overlays)
     {
         string levelName = $"level {level.Level.ToString(CultureInfo.InvariantCulture)}";
         if (level.Screens <= 0)
@@ -560,6 +638,16 @@ public static class LevelMaps
             (jsonName, new UTF8Encoding(false).GetBytes(layout))
         };
 
+        int objects = 0;
+        int maskTiles = 0;
+        if (overlays is not null)
+        {
+            (string objectsSvg, objects) = ObjectsOverlay(width, height, placed, first, last, overlays);
+            (string masksSvg, maskTiles) = MasksOverlay(width, height, placed, first, last, overlays);
+            files.Add(($"level_{level.Level.ToString(CultureInfo.InvariantCulture)}.objects.svg", new UTF8Encoding(false).GetBytes(objectsSvg.Replace("\r\n", "\n"))));
+            files.Add(($"level_{level.Level.ToString(CultureInfo.InvariantCulture)}.masks.svg", new UTF8Encoding(false).GetBytes(masksSvg.Replace("\r\n", "\n"))));
+        }
+
         var report = new LevelMapReport(
             level.Level,
             pngName,
@@ -569,8 +657,396 @@ public static class LevelMaps
             last - first + 1,
             markers.Count,
             placedConnectors.Count,
-            Sha256(png));
+            Sha256(png),
+            files.Count,
+            objects,
+            maskTiles);
         return (report, files);
+    }
+
+    /// <summary>
+    /// The overlays' inputs (#567) out of the level-scenes JSON: <c>spawns</c> (screen, census name,
+    /// type, screen-local pixel), <c>collision.tables</c> (the two 256-byte mask tables, selected by
+    /// a screen's tileset selector: 0 → table A, anything else → table B), <c>macro_tiles</c> (the
+    /// 256 × 16 macro tile table) and each screen's <c>macro_rows</c> and <c>tileset_selector</c>.
+    /// Null when the scene carries none of them; a scene carrying some and not the rest is refused.
+    /// </summary>
+    static OverlayScene? ReadOverlays(JsonElement root, string levelsFile)
+    {
+        bool hasSpawns = root.TryGetProperty("spawns", out JsonElement spawnsElement);
+        bool hasCollision = root.TryGetProperty("collision", out JsonElement collisionElement);
+        bool hasMacro = root.TryGetProperty("macro_tiles", out JsonElement macroElement);
+        if (!hasSpawns && !hasCollision && !hasMacro)
+        {
+            return null;
+        }
+
+        if (!(hasSpawns && hasCollision && hasMacro))
+        {
+            throw new InvalidDataException(
+                $"levels JSON '{Path.GetFileName(levelsFile)}' carries some of spawns, collision and macro_tiles and not all three — the overlays need them together");
+        }
+
+        if (spawnsElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("levels JSON: 'spawns' is not an array");
+        }
+
+        var spawns = new List<SpawnRecord>();
+        foreach (JsonElement element in spawnsElement.EnumerateArray())
+        {
+            const string where = "levels JSON spawn";
+            spawns.Add(new SpawnRecord
+            {
+                Screen = IntProp(element, "screen", where),
+                Name = StringProp(element, "name", where),
+                Type = IntProp(element, "type", where),
+                XPx = IntProp(element, "x_px", where),
+                YPx = IntProp(element, "y_px", where)
+            });
+        }
+
+        var masksA = Array.Empty<byte>();
+        var masksB = Array.Empty<byte>();
+        if (collisionElement.ValueKind != JsonValueKind.Object ||
+            !collisionElement.TryGetProperty("tables", out JsonElement tables) ||
+            tables.ValueKind != JsonValueKind.Array ||
+            tables.GetArrayLength() != 2)
+        {
+            throw new InvalidDataException("levels JSON: 'collision.tables' is not the two-entry array of mask tables");
+        }
+
+        bool sawA = false;
+        bool sawB = false;
+        foreach (JsonElement table in tables.EnumerateArray())
+        {
+            int selector = IntProp(table, "selector", "levels JSON collision table");
+            byte[] bytes = HexBytes(table, "masks", 256, "levels JSON collision table");
+            if (selector == 0)
+            {
+                masksA = bytes;
+                sawA = true;
+            }
+            else
+            {
+                masksB = bytes;
+                sawB = true;
+            }
+        }
+
+        if (!sawA || !sawB)
+        {
+            throw new InvalidDataException("levels JSON: collision.tables needs one selector-0 table and one non-zero table");
+        }
+
+        if (macroElement.ValueKind != JsonValueKind.Object ||
+            IntProp(macroElement, "entries", "levels JSON macro_tiles") != 256 ||
+            IntProp(macroElement, "tile_bytes", "levels JSON macro_tiles") != 16)
+        {
+            throw new InvalidDataException("levels JSON: 'macro_tiles' is not the 256 × 16 table (entries 256, tile_bytes 16)");
+        }
+
+        byte[] macroTiles = HexBytes(macroElement, "hex", 256 * 16, "levels JSON macro_tiles");
+
+        var screenTiles = new Dictionary<int, ScreenTiles>();
+        foreach (JsonElement element in root.GetProperty("screens").EnumerateArray())
+        {
+            string where = "levels JSON screen";
+            int index = IntProp(element, "index", where);
+            where = $"levels JSON screen {index.ToString(CultureInfo.InvariantCulture)}";
+            int rows = IntProp(element, "rows", where);
+            int selector = IntProp(element, "tileset_selector", where);
+            if (!element.TryGetProperty("macro_rows", out JsonElement macroRows) || macroRows.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException($"{where} has no 'macro_rows' array — the mask overlay needs the screen's tile grid");
+            }
+
+            if (macroRows.GetArrayLength() != rows)
+            {
+                throw new InvalidDataException($"{where} has {macroRows.GetArrayLength().ToString(CultureInfo.InvariantCulture)} macro rows, its rows say {rows.ToString(CultureInfo.InvariantCulture)}");
+            }
+
+            var grid = new int[rows][];
+            int rowIndex = 0;
+            foreach (JsonElement row in macroRows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() != 8)
+                {
+                    throw new InvalidDataException($"{where}'s macro row {rowIndex.ToString(CultureInfo.InvariantCulture)} is not eight macro-tile indices");
+                }
+
+                var values = new int[8];
+                int column = 0;
+                foreach (JsonElement value in row.EnumerateArray())
+                {
+                    if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int macro) || macro < 0 || macro >= 256)
+                    {
+                        throw new InvalidDataException($"{where}'s macro row {rowIndex.ToString(CultureInfo.InvariantCulture)} carries a value that is not a macro-tile index (0..255)");
+                    }
+
+                    values[column++] = macro;
+                }
+
+                grid[rowIndex++] = values;
+            }
+
+            screenTiles[index] = new ScreenTiles { Selector = selector, Rows = rows, MacroRows = grid };
+        }
+
+        return new OverlayScene
+        {
+            Spawns = spawns,
+            Screens = screenTiles,
+            MacroTiles = macroTiles,
+            MasksA = masksA,
+            MasksB = masksB
+        };
+    }
+
+    static byte[] HexBytes(JsonElement element, string name, int expectedBytes, string where)
+    {
+        string hex = StringProp(element, name, where);
+        if (hex.Length != expectedBytes * 2)
+        {
+            throw new InvalidDataException($"{where}: '{name}' is {hex.Length.ToString(CultureInfo.InvariantCulture)} hex characters, {expectedBytes.ToString(CultureInfo.InvariantCulture)} bytes expected");
+        }
+
+        try
+        {
+            return Convert.FromHexString(hex);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidDataException($"{where}: '{name}' is not hexadecimal", exception);
+        }
+    }
+
+    static void SvgHeader(StringBuilder svg, int width, int height)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        svg.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        svg.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width.ToString(ci)}\" height=\"{height.ToString(ci)}\" viewBox=\"0 0 {width.ToString(ci)} {height.ToString(ci)}\">\n");
+    }
+
+    /// <summary>
+    /// The object overlay SVG (#567): one <c>&lt;g id="objects"&gt;</c> holding a
+    /// <c>&lt;g id="family-…" data-count="N"&gt;</c> per family of <see cref="ObjectFamilies"/> that
+    /// has spawns in the level — one 8 × 8 symbol per spawn at <c>screen.x + x_px</c>,
+    /// <c>screen.y + y_px</c> — and a legend of swatches and family names with their counts in the
+    /// map's bottom-left corner. Transparent background: the figure stacks it over the map.
+    /// </summary>
+    static (string Svg, int Count) ObjectsOverlay(
+        int width,
+        int height,
+        Dictionary<int, (int X, int Y)> placed,
+        int first,
+        int last,
+        OverlayScene overlays)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var spawns = overlays.Spawns.Where(spawn => spawn.Screen >= first && spawn.Screen <= last).ToList();
+        var svg = new StringBuilder();
+        SvgHeader(svg, width, height);
+        svg.Append("<g id=\"objects\">\n");
+
+        var present = new List<(ObjectFamily Family, List<SpawnRecord> Spawns)>();
+        foreach (ObjectFamily family in ObjectFamilies)
+        {
+            var members = spawns.Where(spawn => FamilyOf(spawn.Name).Id == family.Id).ToList();
+            if (members.Count == 0)
+            {
+                continue;
+            }
+
+            present.Add((family, members));
+            string fill = ColourHex(family.Colour);
+            svg.Append("<g id=\"family-").Append(family.Id)
+                .Append("\" data-label=\"").Append(Escape(family.Label))
+                .Append("\" data-count=\"").Append(members.Count.ToString(ci)).Append("\">\n");
+            foreach (SpawnRecord spawn in members)
+            {
+                (int screenX, int screenY) = placed[spawn.Screen];
+                int x = screenX + spawn.XPx;
+                int y = screenY + spawn.YPx;
+                svg.Append("  ");
+                switch (family.Shape)
+                {
+                    case "circle":
+                        svg.Append($"<circle cx=\"{(x + 4).ToString(ci)}\" cy=\"{(y + 4).ToString(ci)}\" r=\"3.5\" fill=\"{fill}\" stroke=\"#000000\" stroke-width=\"1\"/>");
+                        break;
+                    case "square":
+                        svg.Append($"<rect x=\"{(x + 1).ToString(ci)}\" y=\"{(y + 1).ToString(ci)}\" width=\"6\" height=\"6\" fill=\"{fill}\" stroke=\"#000000\" stroke-width=\"1\"/>");
+                        break;
+                    case "diamond":
+                        svg.Append($"<path d=\"M{(x + 4).ToString(ci)} {y.ToString(ci)} L{(x + 8).ToString(ci)} {(y + 4).ToString(ci)} L{(x + 4).ToString(ci)} {(y + 8).ToString(ci)} L{x.ToString(ci)} {(y + 4).ToString(ci)} Z\" fill=\"{fill}\" stroke=\"#000000\" stroke-width=\"1\"/>");
+                        break;
+                    case "triangle":
+                        svg.Append($"<path d=\"M{(x + 4).ToString(ci)} {(y + 1).ToString(ci)} L{(x + 8).ToString(ci)} {(y + 7).ToString(ci)} L{x.ToString(ci)} {(y + 7).ToString(ci)} Z\" fill=\"{fill}\" stroke=\"#000000\" stroke-width=\"1\"/>");
+                        break;
+                    default:
+                        svg.Append($"<path d=\"M{(x + 1).ToString(ci)} {(y + 4).ToString(ci)} H{(x + 7).ToString(ci)} M{(x + 4).ToString(ci)} {(y + 1).ToString(ci)} V{(y + 7).ToString(ci)}\" fill=\"none\" stroke=\"{fill}\" stroke-width=\"2\"/>");
+                        break;
+                }
+
+                svg.Append('\n');
+            }
+
+            svg.Append("</g>\n");
+        }
+
+        svg.Append("</g>\n");
+
+        if (present.Count > 0)
+        {
+            const int rowHeight = 22;
+            const int swatch = 14;
+            int legendHeight = present.Count * rowHeight + 12;
+            int longest = present.Max(entry => entry.Family.Label.Length + 3 + entry.Spawns.Count.ToString(ci).Length);
+            int legendWidth = 16 + swatch + 8 + (longest * 9) + 14;
+            int legendX = 12;
+            int legendY = Math.Max(12, height - legendHeight - 12);
+            svg.Append("<g id=\"legend\" font-family=\"monospace\" font-size=\"15\">\n");
+            svg.Append($"  <rect x=\"{legendX.ToString(ci)}\" y=\"{legendY.ToString(ci)}\" width=\"{legendWidth.ToString(ci)}\" height=\"{legendHeight.ToString(ci)}\" rx=\"4\" fill=\"#000000\" fill-opacity=\"0.68\"/>\n");
+            int row = 0;
+            foreach ((ObjectFamily family, List<SpawnRecord> members) in present)
+            {
+                int y = legendY + 12 + (row * rowHeight);
+                svg.Append($"  <rect x=\"{(legendX + 10).ToString(ci)}\" y=\"{y.ToString(ci)}\" width=\"{swatch.ToString(ci)}\" height=\"{swatch.ToString(ci)}\" fill=\"{ColourHex(family.Colour)}\" stroke=\"#000000\" stroke-width=\"1\"/>\n");
+                svg.Append($"  <text x=\"{(legendX + 10 + swatch + 8).ToString(ci)}\" y=\"{(y + 12).ToString(ci)}\" fill=\"#FFFFFF\">{Escape(family.Label)} · {members.Count.ToString(ci)}</text>\n");
+                row++;
+            }
+
+            svg.Append("</g>\n");
+        }
+
+        svg.Append("</svg>\n");
+        return (svg.ToString(), spawns.Count);
+    }
+
+    /// <summary>
+    /// The collision-mask overlay SVG (#567): one <c>&lt;g id="mask-…" data-bit="0x…"
+    /// data-label="…" data-count="tiles" data-rects="rects"&gt;</c> per <see cref="MaskLayers"/>
+    /// entry, hidden by default (<c>style="display:none"</c> — the figure's checkbox shows it), holding
+    /// the merged <c>&lt;rect&gt;</c>s of the tiles whose mask byte has the type's bits — the
+    /// per-tile mask, never the box merge. A screen's tile numbers: each macro row eight macro-tile
+    /// indices, each expanding through <c>macro_tiles</c> to 4 × 4 tile numbers; the mask byte is
+    /// the screen's tileset selector's table entry (0 → A, else B), one byte per tile number. <c>data-count</c>
+    /// counts the tiles set, <c>data-rects</c> the rects they merged into.
+    /// </summary>
+    static (string Svg, int Total) MasksOverlay(
+        int width,
+        int height,
+        Dictionary<int, (int X, int Y)> placed,
+        int first,
+        int last,
+        OverlayScene overlays)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var svg = new StringBuilder();
+        SvgHeader(svg, width, height);
+        int total = 0;
+        foreach (MaskLayer layer in MaskLayers)
+        {
+            var rects = new List<(int X, int Y, int Width, int Height)>();
+            int tiles = 0;
+            for (int index = first; index <= last; index++)
+            {
+                if (!overlays.Screens.TryGetValue(index, out ScreenTiles? screenTiles))
+                {
+                    throw new InvalidDataException(
+                        $"screen {index.ToString(CultureInfo.InvariantCulture)} has no macro_rows — the mask overlay needs every screen's tile grid");
+                }
+
+                byte[] table = screenTiles.Selector == 0 ? overlays.MasksA : overlays.MasksB;
+                (int screenX, int screenY) = placed[index];
+                var runsPerRow = new List<List<(int From, int To)>>();
+                for (int macroRow = 0; macroRow < screenTiles.Rows; macroRow++)
+                {
+                    for (int sub = 0; sub < 4; sub++)
+                    {
+                        var runs = new List<(int From, int To)>();
+                        int column = 0;
+                        while (column < 32)
+                        {
+                            if (!TileSet(screenTiles, overlays, macroRow, sub, column, table, layer.Bit))
+                            {
+                                column++;
+                                continue;
+                            }
+
+                            int from = column;
+                            while (column < 32 && TileSet(screenTiles, overlays, macroRow, sub, column, table, layer.Bit))
+                            {
+                                column++;
+                            }
+
+                            runs.Add((from, column));
+                            tiles += column - from;
+                        }
+
+                        runsPerRow.Add(runs);
+                    }
+                }
+
+                // merge each run vertically while it repeats on the next tile row
+                var open = new Dictionary<(int From, int To), int>();
+                for (int tileRow = 0; tileRow <= runsPerRow.Count; tileRow++)
+                {
+                    var current = tileRow < runsPerRow.Count ? new HashSet<(int From, int To)>(runsPerRow[tileRow]) : [];
+                    foreach ((int From, int To) key in open.Keys.ToList())
+                    {
+                        if (!current.Contains(key))
+                        {
+                            int startRow = open[key];
+                            rects.Add((screenX + (key.From * 8), screenY + (startRow * 8), (key.To - key.From) * 8, (tileRow - startRow) * 8));
+                            open.Remove(key);
+                        }
+                    }
+
+                    foreach ((int From, int To) key in current)
+                    {
+                        if (!open.ContainsKey(key))
+                        {
+                            open[key] = tileRow;
+                        }
+                    }
+                }
+            }
+
+            total += tiles;
+            svg.Append("<g id=\"mask-").Append(layer.Id)
+                .Append("\" data-bit=\"0x").Append(layer.Bit.ToString("X2", ci))
+                .Append("\" data-label=\"").Append(Escape(layer.Label))
+                .Append("\" data-count=\"").Append(tiles.ToString(ci))
+                .Append("\" data-rects=\"").Append(rects.Count.ToString(ci))
+                .Append("\" fill=\"").Append(ColourHex(layer.Colour))
+                .Append("\" fill-opacity=\"").Append(layer.Opacity.ToString("0.00", ci))
+                .Append("\" style=\"display:none\">\n");
+            foreach ((int x, int y, int rectWidth, int rectHeight) in rects)
+            {
+                svg.Append($"  <rect x=\"{x.ToString(ci)}\" y=\"{y.ToString(ci)}\" width=\"{rectWidth.ToString(ci)}\" height=\"{rectHeight.ToString(ci)}\"/>\n");
+            }
+
+            svg.Append("</g>\n");
+        }
+
+        svg.Append("</svg>\n");
+        return (svg.ToString(), total);
+    }
+
+    /// <summary>One tile's mask byte has the bit: the tile number comes from the macro tile's 4 × 4 block.</summary>
+    static bool TileSet(
+        ScreenTiles screenTiles,
+        OverlayScene overlays,
+        int macroRow,
+        int sub,
+        int column,
+        byte[] table,
+        byte bit)
+    {
+        int macro = screenTiles.MacroRows[macroRow][column / 4];
+        int tile = overlays.MacroTiles[(macro * 16) + (sub * 4) + (column % 4)];
+        return (table[tile] & bit) != 0;
     }
 
     static string LayoutJson(

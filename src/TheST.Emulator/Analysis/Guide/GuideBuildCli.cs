@@ -79,6 +79,9 @@ public static partial class Cli
                 .Prop("screens", level.Screens)
                 .Prop("markers", level.Markers)
                 .Prop("connectors", level.Connectors)
+                .Prop("objects", level.Objects)
+                .Prop("maskTiles", level.MaskTiles)
+                .Prop("written", level.Files)
                 .Prop("sha256", level.Sha256);
             json.EndObject();
         }

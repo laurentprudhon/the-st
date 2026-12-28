@@ -106,6 +106,20 @@ public static class GuideBuilder
             return resolved;
         }
 
+        string? Raw(string relative)
+        {
+            string name = relative.Trim();
+            if (name.StartsWith("./", StringComparison.Ordinal))
+            {
+                name = name[2..];
+            }
+
+            string full = Path.GetFullPath(Path.Combine(directory, name));
+            return full.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal) && File.Exists(full)
+                ? File.ReadAllText(full)
+                : null;
+        }
+
         string? Anchor(string target)
         {
             string name = target.Trim();
@@ -122,6 +136,7 @@ public static class GuideBuilder
             : null;
 
         var sections = new List<(GuideChapter Chapter, GuideChapterRender Render)>();
+        int[] layerCounter = [0];
         int files = 0;
         int lines = 0;
         int images = 0;
@@ -146,7 +161,7 @@ public static class GuideBuilder
                 lines += markdown.Count(c => c == '\n');
             }
 
-            var renderer = new GuideMarkdown(chapter.File, chapter.Id, Asset, Anchor, Palette);
+            var renderer = new GuideMarkdown(chapter.File, chapter.Id, Asset, Anchor, Palette, Raw, layerCounter);
             GuideChapterRender render = renderer.Render(markdown, chapter.ShowTitle);
             sections.Add((chapter, render));
             issues.AddRange(render.Issues);

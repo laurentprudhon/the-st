@@ -73,6 +73,8 @@ internal static class GuideChecks
             TheRefusals(fixture);
             Console.WriteLine();
             TheMaps(root);
+            Console.WriteLine();
+            TheMapLayers(root);
         }
         finally
         {
@@ -1044,6 +1046,268 @@ A directive in the middle:
               && badOptionExit == 1 && badOptionPayload.Contains("unknown option '--tangle'", StringComparison.Ordinal),
             "a missing key (exits), a missing images directory, a missing output directory, a missing --out and an unknown option are each refused by name, exit 1",
             string.Join(" | ", noExitsPayload, noImagesPayload, noOutPayload, noOptionPayload, badOptionPayload));
+    }
+
+    // =========================================================================================
+    // 11–13. the map overlays — guide maps' objects and masks layers, the layered ::map figure (#567)
+    // =========================================================================================
+
+    static string Hex(byte[] bytes) => Convert.ToHexString(bytes).ToLowerInvariant();
+
+    // a one-level scene with the overlay inputs: two screens (tileset A selector 0, tileset B
+    // selector 1), macro tile 1 = four rows of four tile numbers (1,2,3,4,5), macro tile 2 with
+    // two tile-7s; mask A: 0x00 none, 1 0x04 deadly, 2 0x02 land, 3 0x80 support (and blocked),
+    // 4 0x40 blocked, 5 0x20 climbable; mask B: 7 0x04 deadly
+    static string OverlaySceneJson()
+    {
+        byte[] maskA = new byte[256];
+        maskA[1] = 0x04;
+        maskA[2] = 0x02;
+        maskA[3] = 0x80;
+        maskA[4] = 0x40;
+        maskA[5] = 0x20;
+        byte[] maskB = new byte[256];
+        maskB[7] = 0x04;
+        byte[] macro = new byte[256 * 16];
+        byte[] entry1 = [1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5];
+        byte[] entry2 = [7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Array.Copy(entry1, 0, macro, 16, 16);
+        Array.Copy(entry2, 0, macro, 32, 16);
+        return $$"""
+        {
+          "schema": "the-st/fixture/levels/1",
+          "screens": [
+            { "index": 0, "rows": 1, "height_px": 32, "tileset": "A", "tileset_selector": 0, "macro_rows": [[1, 1, 1, 1, 1, 1, 1, 1]] },
+            { "index": 1, "rows": 1, "height_px": 32, "tileset": "B", "tileset_selector": 1, "macro_rows": [[2, 2, 2, 2, 2, 2, 2, 2]] }
+          ],
+          "exits": [
+            { "screen": 0, "side": "right", "x": 2, "y_px": 16, "next": 1, "entry_x": 1 },
+            { "screen": 1, "side": "left", "x": 1, "y_px": 8, "next": 0, "entry_x": 2 }
+          ],
+          "level_defs": [
+            { "level": 0, "first_screen": 0, "screens": 2 },
+            { "level": 1, "first_screen": 0, "screens": null }
+          ],
+          "spawns": [
+            { "screen": 0, "name": "guard", "type": 4, "x_px": 16, "y_px": 8 },
+            { "screen": 0, "name": "500-point item", "type": 18, "x_px": 40, "y_px": 0 },
+            { "screen": 0, "name": "object 25", "type": 25, "x_px": 64, "y_px": 16 },
+            { "screen": 0, "name": "object 42", "type": 42, "x_px": 80, "y_px": 16 },
+            { "screen": 1, "name": "bullet refill", "type": 17, "x_px": 8, "y_px": 24 },
+            { "screen": 1, "name": "bonus token", "type": 22, "x_px": 24, "y_px": 24 },
+            { "screen": 1, "name": "bonus collect", "type": 23, "x_px": 32, "y_px": 24 }
+          ],
+          "collision": {
+            "tables": [
+              { "tileset": "A", "selector": 0, "masks": "{{Hex(maskA)}}" },
+              { "tileset": "B", "selector": 1, "masks": "{{Hex(maskB)}}" }
+            ]
+          },
+          "macro_tiles": { "address": "0x14BDA", "entries": 256, "tile_bytes": 16, "bytes": 4096, "hex": "{{Hex(macro)}}" }
+        }
+        """;
+    }
+
+    const string ObjectsOverlayText = """
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48">
+<g id="objects">
+<g id="family-guards" data-label="guards" data-count="1">
+  <circle cx="12" cy="12" r="3.5" fill="#FFE040" stroke="#000000" stroke-width="1"/>
+</g>
+</g>
+<g id="legend" font-family="monospace" font-size="15">
+  <text x="8" y="40" fill="#FFFFFF">guards · 1</text>
+</g>
+</svg>
+""";
+
+    const string MasksOverlayText = """
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48">
+<g id="mask-deadly" data-bit="0x04" data-label="deadly" data-count="6" data-rects="2" fill="#FF4040" fill-opacity="0.75" style="display:none">
+  <rect x="0" y="0" width="16" height="16"/>
+  <rect x="256" y="8" width="16" height="8"/>
+</g>
+<g id="mask-land" data-bit="0x02" data-label="land" data-count="4" data-rects="1" fill="#4CD964" fill-opacity="0.60" style="display:none">
+  <rect x="16" y="0" width="16" height="16"/>
+</g>
+</svg>
+""";
+
+    static string LayeredGameText(string? objects, string? masks) => $$"""
+# 1 — The game
+
+::map{level=1 src=img/map_one.svg width=64 height=48 objects={{objects ?? "img/map_one.objects.svg"}} caption="A map with its objects"}
+
+::map{level=2 src=img/map_one.svg width=64 height=48 masks={{masks ?? "img/map_one.masks.svg"}} caption="A map with its masks"}
+
+::map{level=3 src=img/map_one.svg width=64 height=48 objects=img/map_one.objects.svg masks=img/map_one.masks.svg caption="Both layers"}
+""";
+
+    const string LayeredManifestText = """
+{
+  "title": "A layered book",
+  "output": "layered.html",
+  "rendered": "2026-01-01",
+  "brand": { "mark": "LB", "name": "A layered book", "tag": "for the overlays' rows" },
+  "kicker": "a fixture",
+  "titleHtml": "A layered <span>book</span>",
+  "lede": "One map, two layers.",
+  "badges": [
+    { "count": "{files}", "text": "files" },
+    { "count": "{chapters}", "text": "chapters" }
+  ],
+  "metaHtml": "A <em>(static)</em> fixture.",
+  "sidebar": [ "{files} files · {lines} lines" ],
+  "footerHtml": "<b>A layered book</b>.",
+  "palettes": {}
+}
+""";
+
+    static void WriteLayeredGuide(string directory, UTF8Encoding utf8, string gameText)
+    {
+        Directory.CreateDirectory(Path.Combine(directory, "img"));
+        File.WriteAllText(Path.Combine(directory, "guide.json"), LayeredManifestText, utf8);
+        File.WriteAllText(Path.Combine(directory, "01-game.md"), gameText, utf8);
+        File.WriteAllText(Path.Combine(directory, "img", "map_one.svg"), SvgText, utf8);
+        File.WriteAllText(Path.Combine(directory, "img", "map_one.objects.svg"), ObjectsOverlayText, utf8);
+        File.WriteAllText(Path.Combine(directory, "img", "map_one.masks.svg"), MasksOverlayText, utf8);
+    }
+
+    static void TheMapLayers(string root)
+    {
+        var utf8 = new UTF8Encoding(false);
+        Console.WriteLine("11. guide maps — the objects and masks overlays: the two SVG layers, their counts and positions");
+
+        string directory = Path.Combine(root, "layers");
+        string images = Path.Combine(directory, "img");
+        string output = Path.Combine(directory, "out");
+        Directory.CreateDirectory(output);
+        WriteMapsImages(images, MapsScreenColours.Length);
+        string scene = Path.Combine(directory, "levels.json");
+        File.WriteAllText(scene, OverlaySceneJson(), utf8);
+        string payload = RunCli(["guide", "maps", scene, "--images", images, "--out", output], out int exitCode);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement envelope = document.RootElement;
+            JsonElement report = envelope.GetProperty("reports")[0];
+            Check(exitCode == 0
+                  && envelope.GetProperty("levels").GetInt32() == 1
+                  && envelope.GetProperty("files").GetInt32() == 5
+                  && report.GetProperty("objects").GetInt32() == 7
+                  && report.GetProperty("maskTiles").GetInt32() == 160
+                  && report.GetProperty("written").GetInt32() == 5
+                  && File.Exists(Path.Combine(output, "level_0.objects.svg"))
+                  && File.Exists(Path.Combine(output, "level_0.masks.svg")),
+                "overlay scene: 1 level, 5 files written (the PNG, the SVG, the layout, the objects layer and the masks layer), objects 7, maskTiles 160",
+                $"exit {exitCode}: {payload}");
+        }
+
+        string objects = File.ReadAllText(Path.Combine(output, "level_0.objects.svg"));
+        Check(objects.Contains("<g id=\"family-guards\" data-label=\"guards\" data-count=\"1\">", StringComparison.Ordinal)
+              && objects.Contains("<circle cx=\"20\" cy=\"12\" r=\"3.5\" fill=\"#FFE040\"", StringComparison.Ordinal)
+              && objects.Contains("<g id=\"family-pickups\" data-label=\"pickups\" data-count=\"1\">", StringComparison.Ordinal)
+              && objects.Contains("<rect x=\"265\" y=\"33\" width=\"6\" height=\"6\" fill=\"#4CD964\"", StringComparison.Ordinal)
+              && objects.Contains("<g id=\"family-items\" data-label=\"500-point items\" data-count=\"1\">", StringComparison.Ordinal)
+              && objects.Contains("<g id=\"family-tokens\" data-label=\"bonus tokens\" data-count=\"2\">", StringComparison.Ordinal)
+              && objects.Contains("<g id=\"family-objects\" data-label=\"objects\" data-count=\"2\">", StringComparison.Ordinal)
+              && objects.Contains("guards · 1</text>", StringComparison.Ordinal)
+              && objects.Contains("bonus tokens · 2</text>", StringComparison.Ordinal)
+              && !objects.Contains("<image", StringComparison.Ordinal)
+              && !objects.Contains(directory, StringComparison.Ordinal),
+                "objects layer: one <g> per family with its census count (guards 1, pickups 1, 500-point items 1, bonus tokens 2, objects 2 — the two `object N` names join the generic family); one symbol per spawn at screen.x + x_px, screen.y + y_px — the guard circle at (20, 12) on screen 0, the pickup square at (265, 33) on screen 1 (placed at 256, 8); the legend names and counts; transparent, no host path",
+                $"bytes {objects.Length.ToString(CultureInfo.InvariantCulture)}");
+
+        string masks = File.ReadAllText(Path.Combine(output, "level_0.masks.svg"));
+        Check(masks.Contains("<g id=\"mask-deadly\" data-bit=\"0x04\" data-label=\"deadly\" data-count=\"48\" data-rects=\"16\" fill=\"#FF4040\" fill-opacity=\"0.75\" style=\"display:none\">", StringComparison.Ordinal)
+              && masks.Contains("<g id=\"mask-land\" data-bit=\"0x02\" data-label=\"land\" data-count=\"32\" data-rects=\"8\"", StringComparison.Ordinal)
+              && masks.Contains("<g id=\"mask-climbable\" data-bit=\"0x20\" data-label=\"climbable\" data-count=\"32\" data-rects=\"1\"", StringComparison.Ordinal)
+              && masks.Contains("<g id=\"mask-support\" data-bit=\"0x80\" data-label=\"support\" data-count=\"16\" data-rects=\"8\"", StringComparison.Ordinal)
+              && masks.Contains("<g id=\"mask-blocked\" data-bit=\"0xD0\" data-label=\"blocked\" data-count=\"32\" data-rects=\"1\"", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"0\" y=\"0\" width=\"16\" height=\"16\"/>", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"256\" y=\"8\" width=\"16\" height=\"8\"/>", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"16\" y=\"0\" width=\"16\" height=\"16\"/>", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"0\" y=\"24\" width=\"256\" height=\"8\"/>", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"0\" y=\"16\" width=\"16\" height=\"8\"/>", StringComparison.Ordinal)
+              && masks.Contains("<rect x=\"0\" y=\"16\" width=\"256\" height=\"8\"/>", StringComparison.Ordinal)
+              && !masks.Contains("<image", StringComparison.Ordinal),
+                "masks layer: five hidden <g>s with their bit, label, tile count and rect count — deadly 48 tiles / 16 rects (32 on tileset A + 16 on tileset B's tile 7), land 32 / 8, climbable 32 / 1, support 16 / 8, blocked 32 / 1 (bits 4, 6, 7: the 0x80 and 0x40 tiles, one merged run across the row); the merged rects at the screens' pixels (0,0) 16 × 16, (256,8) 16 × 8 over the screen placed at (256, 8), (16,0) 16 × 16, (0,24) 256 × 8, (0,16) 16 × 8 and the blocked row (0,16) 256 × 8",
+                $"bytes {masks.Length.ToString(CultureInfo.InvariantCulture)}");
+
+        string partial = Path.Combine(directory, "partial.json");
+        string spawnsOnly = Path.Combine(directory, "spawns-only.json");
+        File.WriteAllText(spawnsOnly, OverlaySceneJson().Replace("\"collision\":", "\"collision_absent\":", StringComparison.Ordinal), utf8);
+        string partialPayload = RunCli(["guide", "maps", spawnsOnly, "--images", images, "--out", output], out int partialExit);
+        Check(partialExit == 1
+              && partialPayload.Contains("carries some of spawns, collision and macro_tiles and not all three", StringComparison.Ordinal),
+            "a scene carrying spawns but not the collision tables is refused by name",
+            partialPayload);
+
+        Console.WriteLine();
+        Console.WriteLine("12. the layered ::map figure — the stack, the inline layer, the checkboxes, the check");
+
+        string guide = Path.Combine(root, "layered-guide");
+        WriteLayeredGuide(guide, utf8, LayeredGameText(null, null));
+        string buildPayload = RunCli(["guide", "build", guide], out int buildExit);
+        string page = File.ReadAllText(Path.Combine(guide, "layered.html"));
+        using (JsonDocument document = JsonDocument.Parse(buildPayload))
+        {
+            JsonElement rootElement = document.RootElement;
+            Check(buildExit == 0
+                  && rootElement.GetProperty("directives").GetInt32() == 3
+                  && rootElement.GetProperty("clean").GetBoolean(),
+                "build: three map directives, clean, exit 0",
+                buildPayload);
+        }
+
+        Check(page.Contains("<span class=\"guide-map-stack\"><img data-asset=\"img/map_one.svg\" src=\"data:image/svg+xml;base64,", StringComparison.Ordinal)
+              && page.Contains("<svg class=\"guide-map-layer\" xmlns=\"http://www.w3.org/2000/svg\"", StringComparison.Ordinal)
+              && page.Contains("<g id=\"family-guards-1\" data-label=\"guards\" data-count=\"1\">", StringComparison.Ordinal)
+              && page.Contains("<g id=\"mask-deadly-2\" data-bit=\"0x04\" data-label=\"deadly\" data-count=\"6\" data-rects=\"2\"", StringComparison.Ordinal)
+              && page.Contains("<style>", StringComparison.Ordinal)
+              && page.Contains(".guide-map-stack{position:relative", StringComparison.Ordinal)
+              && page.Contains("data-map-layer=\"mask-deadly-2\"", StringComparison.Ordinal)
+              && page.Contains("<span>deadly</span> <code>0x04</code></label>", StringComparison.Ordinal)
+              && page.Contains("data-map-layer=\"mask-land-2\"", StringComparison.Ordinal)
+              && !page.Contains("data-map-layer=\"mask-deadly-1\"", StringComparison.Ordinal)
+              && page.Contains("box.checked ? '' : 'none'", StringComparison.Ordinal),
+            "the layered figure: the map's <img> and the overlay inlined as <svg class=\"guide-map-layer\"> inside the one stack; the layer's ids suffixed per placement (family-guards-1, mask-deadly-2) so the page keeps one id each; the masks figure carries one checkbox per group with its bit (data-map-layer=\"mask-deadly-2\", deadly 0x04); the objects figure has no checkbox; the script toggles the group's display",
+            $"page {(new FileInfo(Path.Combine(guide, "layered.html")).Length).ToString(CultureInfo.InvariantCulture)} bytes");
+
+        string checkPayload = RunCli(["guide", "check", guide], out int checkExit);
+        using (JsonDocument document = JsonDocument.Parse(checkPayload))
+        {
+            JsonElement rootElement = document.RootElement;
+            Check(checkExit == 0
+                  && rootElement.GetProperty("clean").GetBoolean()
+                  && rootElement.GetProperty("svgs").GetInt32() == 4,
+                "guide check on the layered guide: clean, 4 inline svgs counted (two objects layers, two masks layers)",
+                checkPayload);
+        }
+
+        string brokenGuide = Path.Combine(root, "layered-broken");
+        WriteLayeredGuide(brokenGuide, utf8, LayeredGameText(null, null));
+        File.WriteAllText(
+            Path.Combine(brokenGuide, "img", "map_one.objects.svg"),
+            ObjectsOverlayText.Replace("<g id=\"family-guards\"", "<image href=\"https://example.com/x.png\"/>\n<g id=\"family-guards\"", StringComparison.Ordinal),
+            utf8);
+        string brokenBuild = RunCli(["guide", "build", brokenGuide], out int brokenBuildExit);
+        string brokenCheck = RunCli(["guide", "check", brokenGuide], out int brokenCheckExit);
+        Check(brokenBuildExit == 0
+              && brokenCheckExit == 1
+              && brokenCheck.Contains("\"rule\":\"svg-external\"", StringComparison.Ordinal),
+            "an inline overlay carrying an <image> element fails guide check's svg-external rule",
+            brokenCheck);
+
+        string missingGuide = Path.Combine(root, "layered-missing");
+        WriteLayeredGuide(missingGuide, utf8, LayeredGameText("img/absent.svg", null));
+        string missingBuild = RunCli(["guide", "build", missingGuide], out int missingBuildExit);
+        Check(missingBuildExit == 1
+              && missingBuild.Contains("\"rule\":\"missing-asset\"", StringComparison.Ordinal)
+              && missingBuild.Contains("a map overlay names a file the guide does not carry", StringComparison.Ordinal),
+            "an overlay naming a file the guide lacks is a missing-asset issue and the build exits 1",
+            missingBuild);
     }
 
     static void Refuse(

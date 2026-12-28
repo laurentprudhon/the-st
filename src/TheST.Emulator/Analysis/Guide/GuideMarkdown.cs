@@ -69,6 +69,9 @@ public sealed class GuideMarkdown
     static readonly Regex BareCodeTagPattern = new(@"<code>", RegexOptions.CultureInvariant);
     static readonly Regex SwGridPattern = new(@"<div class=""sw-grid""([^>]*)></div>", RegexOptions.CultureInvariant);
 
+    /// <summary>A map overlay's layer group: <c>&lt;g id="mask-deadly-3" data-bit="0x04" data-label="deadly" …&gt;</c>.</summary>
+    static readonly Regex LayerGroupPattern = new(@"<g id=""(mask-[a-z]+-\d+)"" data-bit=""(0x[0-9A-F]{2})"" data-label=""([^""]*)""", RegexOptions.CultureInvariant);
+
     static readonly HashSet<string> BlockTags = new(StringComparer.OrdinalIgnoreCase)
     {
         "address", "article", "aside", "blockquote", "canvas", "details", "div", "dl", "fieldset",
@@ -82,6 +85,7 @@ public sealed class GuideMarkdown
     readonly Func<string, string?> _asset;
     readonly Func<string, string?> _anchor;
     readonly Func<string, string?> _palette;
+    readonly Func<string, string?> _rawAsset;
 
     readonly List<GuideIssue> _issues = [];
     readonly List<GuideHeading> _sections = [];
@@ -90,6 +94,7 @@ public sealed class GuideMarkdown
 
     int _s2;
     int _s3;
+    int[] _layerCounter;
     int _images;
     int _audioPlayers;
     int _downloads;
@@ -103,18 +108,24 @@ public sealed class GuideMarkdown
     /// <param name="asset">a guide-relative path to its data URI, null when the file is missing</param>
     /// <param name="anchor">a sibling markdown file name to its <c>#anchor</c>, null when not a chapter</param>
     /// <param name="palette">a <c>sw-grid</c> id to its sixteen colour words, null when unknown</param>
+    /// <param name="rawAsset">a guide-relative path to its file text (the map overlays' SVG sources), null when missing</param>
+    /// <param name="layerCounter">one build's shared overlay-layer counter (the layers' ids stay unique across the chapters)</param>
     public GuideMarkdown(
         string file,
         string chapterId,
         Func<string, string?> asset,
         Func<string, string?> anchor,
-        Func<string, string?> palette)
+        Func<string, string?> palette,
+        Func<string, string?>? rawAsset = null,
+        int[]? layerCounter = null)
     {
         _file = file;
         _chapterId = chapterId;
         _asset = asset;
         _anchor = anchor;
         _palette = palette;
+        _rawAsset = rawAsset ?? (_ => null);
+        _layerCounter = layerCounter ?? new int[1];
     }
 
     public GuideChapterRender Render(string markdown, bool showTitle)
@@ -623,17 +634,25 @@ public sealed class GuideMarkdown
             // the interactive level map (#566): a one-screen-wide figure whose button opens the same
             // picture at 1:1 in a scrollable pane — the template's script toggles the figure's "open"
             // class, the CSS sizes the pane, and the picture stays one <img> (its bytes are not
-            // written twice for the thumbnail and the pane)
+            // written twice for the thumbnail and the pane). The optional overlays (#567) are
+            // inlined as a <svg class="guide-map-layer"> stacked over the <img>: the objects layer
+            // (spawn symbols and legend) and/or the masks layer (per-tile collision masks, one
+            // hidden <g id="mask-…"> per type, each with a checkbox inside the figure).
             string src = pairs.FirstOrDefault(pair => pair.Key == "src").Value ?? string.Empty;
             string level = pairs.FirstOrDefault(pair => pair.Key == "level").Value ?? string.Empty;
             string width = pairs.FirstOrDefault(pair => pair.Key == "width").Value ?? string.Empty;
             string height = pairs.FirstOrDefault(pair => pair.Key == "height").Value ?? string.Empty;
             string caption = pairs.FirstOrDefault(pair => pair.Key == "caption").Value ?? string.Empty;
+            string objects = pairs.FirstOrDefault(pair => pair.Key == "objects").Value ?? string.Empty;
+            string masks = pairs.FirstOrDefault(pair => pair.Key == "masks").Value ?? string.Empty;
             string? resolved = ResolveAsset(src);
             if (resolved is null)
             {
                 _issues.Add(new GuideIssue("missing-asset", _file, src, "a map directive names a file the guide does not carry"));
             }
+
+            string? objectsLayer = objects.Length > 0 ? LayerSvg(objects) : null;
+            string? masksLayer = masks.Length > 0 ? LayerSvg(masks) : null;
 
             string dimensions = width.Length > 0 && height.Length > 0
                 ? width + " × " + height + " pixels"
@@ -649,17 +668,57 @@ public sealed class GuideMarkdown
 
             _body.Append(">\n<button type=\"button\" class=\"guide-map-open\" aria-label=\"Open the map at 1:1")
                 .Append(dimensions.Length > 0 ? " — " + EscapeQuotes(dimensions) : string.Empty)
-                .Append("\"><img src=\"").Append(resolved ?? src).Append("\" alt=\"").Append(EscapeQuotes(alt)).Append('"');
+                .Append("\">");
+            if (objectsLayer is not null || masksLayer is not null)
+            {
+                _body.Append("<span class=\"guide-map-stack\">");
+            }
+
+            _body.Append("<img src=\"").Append(resolved ?? src).Append("\" alt=\"").Append(EscapeQuotes(alt)).Append('"');
             if (width.Length > 0 && height.Length > 0)
             {
                 _body.Append(" width=\"").Append(EscapeQuotes(width)).Append("\" height=\"")
                     .Append(EscapeQuotes(height)).Append('"');
             }
 
-            _body.Append("></button>\n<button type=\"button\" class=\"guide-map-close\" aria-label=\"Close the map\">Close the map</button>\n")
+            _body.Append('>');
+            if (objectsLayer is not null)
+            {
+                _body.Append(objectsLayer);
+            }
+
+            if (masksLayer is not null)
+            {
+                _body.Append(masksLayer);
+            }
+
+            if (objectsLayer is not null || masksLayer is not null)
+            {
+                _body.Append("</span>");
+            }
+
+            _body.Append("</button>\n<button type=\"button\" class=\"guide-map-close\" aria-label=\"Close the map\">Close the map</button>\n")
                 .Append("<span class=\"guide-map-hint\">click the map to open it at 1:1")
                 .Append(dimensions.Length > 0 ? " — " + dimensions : string.Empty)
                 .Append("</span>\n");
+            if (masksLayer is not null)
+            {
+                // one checkbox per mask type, inside the figure and outside the 1:1 pane: the
+                // groups are the overlay's own (their id, bit and label are what guide maps wrote)
+                _body.Append("<div class=\"guide-map-controls\">\n");
+                foreach (Match group in LayerGroupPattern.Matches(masksLayer))
+                {
+                    string id = group.Groups[1].Value;
+                    string bit = group.Groups[2].Value;
+                    string label = group.Groups[3].Value;
+                    _body.Append("  <label class=\"guide-map-check\"><input type=\"checkbox\" data-map-layer=\"")
+                        .Append(id).Append("\"> <span>").Append(EscapeHtml(label)).Append("</span> <code>")
+                        .Append(bit).Append("</code></label>\n");
+                }
+
+                _body.Append("</div>\n");
+            }
+
             if (caption.Length > 0)
             {
                 _body.Append("<figcaption>").Append(EscapeHtml(caption)).Append("</figcaption>\n");
@@ -942,6 +1001,43 @@ public sealed class GuideMarkdown
 
         result = AttributePattern.Replace(result, match => InlineAttribute(match.Groups[1].Value, match.Groups[2].Value));
         return string.Equals(result, "<code>", StringComparison.OrdinalIgnoreCase) ? "<code class=\"code\">" : result;
+    }
+
+    /// <summary>
+    /// One map overlay's SVG source inlined as the figure's layer: the file's own <c>&lt;svg…&gt;</c>
+    /// element (the XML prolog dropped) with the class <c>guide-map-layer</c> added to its root so
+    /// the stylesheet stacks it over the map's <c>&lt;img&gt;</c>. A file the guide lacks, or one
+    /// that is not an SVG, is a <c>missing-asset</c> issue and no layer.
+    /// </summary>
+    string? LayerSvg(string path)
+    {
+        string trimmed = path.Trim();
+        if (trimmed.StartsWith("./", StringComparison.Ordinal))
+        {
+            trimmed = trimmed[2..];
+        }
+
+        string? text = _rawAsset(trimmed);
+        if (text is null)
+        {
+            _issues.Add(new GuideIssue("missing-asset", _file, path, "a map overlay names a file the guide does not carry"));
+            return null;
+        }
+
+        int at = text.IndexOf("<svg", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            _issues.Add(new GuideIssue("missing-asset", _file, path, "a map overlay is not an SVG document"));
+            return null;
+        }
+
+        string body = text[at..].TrimEnd();
+        // one page: a layer's ids are made unique per placement (the same overlay can be placed
+        // twice — chapter 3 and chapter 9's object layer — and the checkbox names its own group)
+        _layerCounter[0]++;
+        string suffix = "-" + _layerCounter[0].ToString(CultureInfo.InvariantCulture);
+        body = Regex.Replace(body, "id=\"([A-Za-z0-9_-]+)\"", match => "id=\"" + match.Groups[1].Value + suffix + "\"");
+        return body.Replace("<svg ", "<svg class=\"guide-map-layer\" ", StringComparison.Ordinal);
     }
 
     string? ResolveAsset(string path)

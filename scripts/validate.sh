@@ -615,7 +615,9 @@ fi
 # clean guide and two dirty ones. The four counts and exit 0 over the clean guide; a `name` at a
 # wrong address, an address inside the skipped whole-image blob and an unknown symbol over the
 # dirty one (three unresolved rows, exit 1); both sides of the five-hex-digit rule and the pair /
-# mention split; excerpt's verbatim fenced block and its two named refusals; --out, determinism
+# mention split; excerpt's verbatim fenced block and its two named refusals; the book form (#576:
+# --book drops only the trailing listing, --lines slices, an out-of-range range and an unknown
+# option refused, and a chapter's fenced C blocks graded against the statements); --out, determinism
 # and no host path.
 step "citations — a guide's citations checked from the tree and the excerpt helper (#517)"
 if harness Debug check-citations | tee "$stampdir/check-citations.log"; then
@@ -635,7 +637,11 @@ fi
 # text; and `guide maps` (#564) over a two-level fixture scene and five 256 × 32 RGB screen images:
 # the counts (2 levels, 6 files, the epilogue skipped), the layout JSON (rects from the stitch
 # rule, markers, the self and back connectors), the PNG pixels, the SVG (embedded PNG, labels,
-# connectors), determinism, and the named refusals. The check on the real guide lives in
+# connectors), determinism, and the named refusals; and the map overlays (#567): a one-level overlay
+# scene (5 files, the objects layer's family counts and symbol positions, the legend; the masks
+# layer's five hidden groups with their bits, tile counts and rects) and the layered ::map figure
+# (the stack, the inlined layer with ids suffixed per placement, one checkbox per mask group, the
+# script's toggle, 4 inline svgs) with its two refusals. The check on the real guide lives in
 # scripts/guide-check.sh: that guide is the-st-software's.
 step "guide — the self-contained book builder and its checker (#565)"
 if harness Debug check-guide | tee "$stampdir/check-guide.log"; then
