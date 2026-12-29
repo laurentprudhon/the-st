@@ -248,3 +248,34 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
 - **The harness's step check reds its 120 s budget row on a busy host** (load 9.6 read 134 s;
   17 other rows passed; the same tree passed 18 ok in 70.6 s at load 7.4). Re-run alone before
   reading it as a regression.
+
+## The residue after #690: the `.S` local labels and the bodies read one by one (third sitting)
+
+- **A `sub_` head in an object compiled from an `.S` source sits on a local label the `.sym` never
+  carries.** Match it by the label's **source order between the surrounding global symbols** (the
+  `.sym`'s `T` rows with their `.src` `file:line`) **and the instruction shape** at the head — never
+  by address order. The label is the name; the project spells it like the `.sym` globals (leading
+  underscore; a label already written `_detect_cpu` keeps its one underscore). `ASM_LABELS` in
+  `scripts/derive-emutos-source.py` lists them and appends them to `FunctionRenames` with no
+  `Parameters` rows — a local label has no C prototype and its `arg_XX` slots stay positional.
+- **Where the head really sits.** A `movec`/`pmove` word the 68000 decoder refuses cuts the run, and a
+  `move.l #handler,vector` install makes its target a function entry: the startup heads sit at
+  `vbr_ok`, `cache_done` (the words right after the `movec`s, which are 4 bytes), at the installed
+  handlers `not_falcon`, `not_68030`, `resetvec` (which also carries `mmu_done` at its address) and
+  at handlers like `fail_natfeat` and the `movep_*` routines. Dump the bytes at the boundary when a
+  label looks a word off.
+- **A `T`-typed object-name marker can sit on rodata.** `initinfo.o` at 0xE08C98 is the two-byte
+  string `" "`, `natfeats.o` at 0xE0A580 the `"NF_NAME\0…"` table, `icons.o` at 0xE3AC28 a word
+  ahead of `_icon_rs_iconblk`: the seed loop reads every `T` row, so each becomes a two-byte fake
+  function head (`move.l d0,d0`, `trap #6; subq.w #7,a6`, `ori.b #$E3,d0`). They are not nameable;
+  the fix is a seed filter and it moves the census.
+- **Twins resolve on the body, not on the signature.** Two heads with the same slots and candidate
+  list are usually two functions: `ide_device_type`/`get_disk_size`,
+  `get_ciconblkptr`/`rs_sglobe`, `w_getxptr`/`w_adjust`, `gem_if0`/`gem_if`. Read the struct stride
+  (`D.w_win` 132, `OBJECT` 24, `W_ACTIVE` 24, `IFINFO`/`UNIT` 18), the constant compared
+  (`cmd == 0x20` READ SECTOR is `ide_read`) or the call (`rc_copy(pt, w_getxptr())` is `w_setsize`,
+  not `w_getsize`).
+- **Constant-propagation clones have no parameter slot**: `gsx_setmb(far_bcha, far_mcha, &drwaddr)`
+  and `set_default_desktop(&sh)` are emitted parameter-less — match them on the constants written.
+- A head's `uses()` list follows its renames (`_ata_request_sense() uses(_ide_device_type, _ide_read)`):
+  grep the harness for the old `sub_` names when renaming.

@@ -6,9 +6,10 @@
 > `monitor mono`, the owner's disk `718297d3b38e787b` from the store copy).
 >
 > **Verdict: A1 answered (the writer is EmuTOS's VDI `vro_cpyfm` → `bit_blt` on the blitter); A2 fixed — one
-> condition in `Blitter.cs` (`FXSR`'s extra source read took the line's Y increment, not X); A3 open — the
-> app-level gate row needs #698 and the owner's disk is not in the tree.** The fix moves no EmuTOS fold pair
-> (colour and mono identical); `check-blitter` 106 → 108 rows (two new, red on the parent, green here).
+> condition in `Blitter.cs` (`FXSR`'s extra source read took the line's Y increment, not X); A3 landed — the
+> witness row `check-wordplus` and its `validate.sh` row, through #698's scripted pointer (record
+> `the-st-698-after-desktop-script.md`; §6 below).** The fix moves no EmuTOS fold pair (colour and mono
+> identical); `check-blitter` 106 → 108 rows (two new, red on the parent, green here); the ticket closes.
 
 ## 1. the cause (A2)
 
@@ -107,31 +108,26 @@ those in Release; the folds are the digits quoted.)
   `fd0764abd95c9e07bc59ef0f4955a4434c655f564d65eae14f4f40a9187bc3ed2` → fixed =
   `833453cbe3a29bb00c9754f809ca20ef2f819ea05ae4202e76610dd334b774f0` (one line of `Blitter.cs` plus a four-line comment).
 
-## 6. what remains: A3 — what is missing
+## 6. A3 — landed (through #698's scripted pointer)
 
-The witness exists as a seam/driver scenario (§3) and the unit rows pin the chip behaviour (§2). A **gate row**
-in `scripts/validate.sh` — "after typing on a fresh document the screen memory right of the cursor reads
-`$00`" — cannot be written yet. What is missing:
+`tools/validation-harness/CheckWordplus.cs` and its `scripts/validate.sh` row, landed with #698
+(`the-st-698-after-desktop-script.md`): `check-wordplus --floppy PATH` launches 1st Word Plus by the scripted
+pointer (`--click 470:33:44:d`, `700:225:237:d`, `1650:252:362`, `1950:271:229`), types `abc` at frame 2250 and
+Return at 2300 (`--scancode 0x1C:2300:2301`), and grades the 32 000 bytes at `_v_bas_ad`:
 
-1. **The harness door (#698, open).** `boot --click X Y` is **one** press pair at **one** position:
-   `BootCommand.cs:1019–1056` pins the pointer at the origin, moves to X,Y at `clickFrame + 2`
-   (`clickFrame = desktopPaintedFrames + TypeAfterDesktop`), presses at +6, releases at +40, presses again
-   at +46 and releases at +52 — a select + double-click (#262), so the double-click itself is there. What is
-   missing is a **sequence**: launching 1st Word Plus needs several clicks at different positions, each at its
-   own frame and each after the guest has drawn the next state (Disk A → the window → `WORDPLUS.PRG` → ~12 s
-   to the item selector → OK → the create-file alert → OK → the editor), and `--type` / `--type-frame` only
-   posts characters at one frame boundary. A scripted list (position + frame or a screen-state wait) is the
-   door; the driver (`/opt/data/cache/scratch-686b/driver`) is its reference implementation (clicks driven by
-   the screen's non-zero count at fixed frames).
-2. **The disk is not in the tree.** The witness needs the owner's 1st Word Plus disk 1
-   (`718297d3b38e787b.stx`, copyright; the store is not tracked). A gate row has to skip cleanly when the
-   store lacks it (the TOS 1.62 row's convention), or the owner runs it against his store.
-3. **The row itself and its failure on the parent.** The row's assertion is clear (§3): after `--type abc` at
-   the editor, `_v_bas_ad` rows 56–71 right of the text and rows 72–343 all `$00`; it fails on `f38da28e` (the
-   dotted line and page) and passes here. It must be written once (1) lands; the driver's stage machine is the
-   reference for the click/frame script.
-4. **The TOS 1.62 variant** is now unblocked (#687 landed) and would need the same door plus the owner's TOS image
-   (`--tos` skips in the gate).
+| assertion | on the tree | on the pre-#710 model |
+|---|---|---|
+| the three typed cells hold ink (rows 56–71, x 24–47) | ok (119 px) | ok |
+| right of the cursor on the text line reads `$00` (rows 56–71, x 56–620) | ok (0 px) | **FAIL — 1688 ink px** (band, without Return) |
+| Return moved the cursor to line 2: its cell (24,72)–(31,87) holds ink, the rest of that line reads `$00` | ok (cursor 128 px, line 0) | ok |
+| the page below line 2 reads `$00` (rows 88–343, x 24–620) | ok (0 px) | **FAIL — the garbage page** |
+
+`check-wordplus PASS` — 8 assertions (Release, 44 s); the gate's wordplus row prints `8 assertions`. On the
+pre-#710 `Blitter.cs` (`lastOfLine = extra || …`) the same command reads FAIL — 1 failing (the parent red
+control: revert the one line, build Release, run, restore). The row is a documented skip without the disk
+(`WORDPLUS_DISK=/path/to/718297d3b38e787b.stx scripts/validate.sh`) — the image is the owner's (ADR 0010 §4).
+The door's own numbers (the double-click window, the frame measurements) are in the #698 record's §2 and §4;
+the TOS 1.62 variant is unblocked by #687 (#706) and would need the owner's TOS image — no ticket.
 
 ## 7. traps that were real
 

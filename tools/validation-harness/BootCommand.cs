@@ -31,6 +31,14 @@ internal static class BootCommand
     /// </summary>
     const int TypeAfterDesktop = 20;
 
+    /// <summary>
+    /// #698: one scripted pointer click — at the absolute frame <see cref="Frame"/> (with
+    /// <c>-1</c> meaning the desktop's paint + <see cref="TypeAfterDesktop"/>, the two-argument
+    /// <c>--click X Y</c>'s own anchor), at the pointer counts X, Y — a single press pair (+6, +10),
+    /// or the double press (+6, +10, +16, +20: select + open) <see cref="Double"/> asks for.
+    /// </summary>
+    readonly record struct Click(int Frame, int X, int Y, bool Double);
+
     /// <summary>EmuTOS's own sysvars, from the image's .sym (etos256uk.sym): LONGs at these addresses.</summary>
     const uint Frclock = 0x466;
     const uint Vbclock = 0x462;
@@ -61,6 +69,11 @@ internal static class BootCommand
         int insertAtFrame = 0;
         string? insertPath = null;
         long insertedAt = 0;
+        string? pexecText = null;            // #719: FRAME:PROGRAM, the GEMDOS path after the first colon
+        int pexecFrame = 0;
+        string? pexecProgram = null;
+        PexecGuest.Installed? pexecInstalled = null;
+        string pexecRefusal = string.Empty;
         bool keepFrames = false;
         bool trace = false;
         bool ringAtEnd = false;
@@ -73,7 +86,7 @@ internal static class BootCommand
         string? vdiLog = null;
         var peeks = new List<string>();
         var watchedNames = new List<string>();
-        int clickX = -1, clickY = -1;
+        var clicks = new List<Click>();      // #698: the scripted pointer, in argument order
         string? tosPath = null;
         string tosPolicy = TosImage.DefaultPolicy;
         string tosAnchors = TosImage.DefaultAnchors;
@@ -158,14 +171,51 @@ internal static class BootCommand
                     // pointer at the origin (a large negative move clamps), walks it to X,Y and
                     // holds the left button down for a few frames: a menu drop, an icon press, a
                     // window drag — whatever the guest does with a press, and whatever it draws.
-                    if (++index + 1 >= args.Length
-                        || !int.TryParse(args[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickX)
-                        || !int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickY))
+                    //
+                    // #698: repeated, this is the script. `--click FRAME:X:Y[:d]` is a click at the
+                    // run's own frame FRAME (`--peek-at`'s frame, counted from power-on): one press
+                    // pair — down at FRAME+6, up at FRAME+10 — unless `:d` asks for the second press
+                    // (down +16, up +20 — inside the AES's ~22-frame double-click window) that opens
+                    // an icon. The two-argument `--click X Y` keeps its own meaning: the double press
+                    // at the desktop's paint + 20 (TypeAfterDesktop). A launch from the desktop is a
+                    // list of these (Disk A, then the program's icon, then the dialog's OK...), each
+                    // at the frame the guest has drawn the state the next one clicks.
+                    if (++index >= args.Length)
                     {
-                        return Program.Unknown(args[Math.Max(index - 1, 0)]);
+                        return Program.Unknown(args[index - 1]);
                     }
 
-                    index++;
+                    {
+                        string text = args[index];
+                        if (text.Contains(':', StringComparison.Ordinal))
+                        {
+                            string[] parts = text.Split(':');
+                            if (parts.Length is < 3 or > 4
+                                || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int clickAt)
+                                || clickAt <= 0
+                                || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int clickX)
+                                || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int clickY)
+                                || (parts.Length == 4 && parts[3] != "d"))
+                            {
+                                Console.Error.WriteLine($"boot FAILED — --click takes 'X Y' or 'FRAME:X:Y[:d]', not '{text}'");
+                                return 1;
+                            }
+
+                            clicks.Add(new Click(clickAt, clickX, clickY, parts.Length == 4));
+                        }
+                        else
+                        {
+                            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int clickX)
+                                || ++index >= args.Length
+                                || !int.TryParse(args[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out int clickY))
+                            {
+                                return Program.Unknown(args[Math.Max(index - 1, 0)]);
+                            }
+
+                            clicks.Add(new Click(-1, clickX, clickY, true));   // -1: desktop paint + TypeAfterDesktop
+                        }
+                    }
+
                     break;
 
                 case "--trace":
@@ -239,6 +289,20 @@ internal static class BootCommand
                         }
                     }
 
+                    break;
+
+                case "--pexec":
+                    // #719: start a GEMDOS program from the host without the desktop's icons —
+                    // `<frame>:<PROGRAM>`, the frame decimal and the rest of the argument (after the
+                    // first colon) the GEMDOS path the stub hands Pexec (`A:\NAME.PRG`). The stub
+                    // goes into a free `_vblqueue` slot; TOS's VBL handler jsr's it in supervisor
+                    // mode (bios/vectors.S:436-447), so no CPU state is touched.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    pexecText = args[index];
                     break;
 
                 case "--monitor":
@@ -581,6 +645,20 @@ internal static class BootCommand
             return 1;
         }
 
+        if (pexecText is not null)
+        {
+            int colon = pexecText.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0 || colon == pexecText.Length - 1
+                || !int.TryParse(pexecText[..colon], NumberStyles.Integer, CultureInfo.InvariantCulture, out pexecFrame)
+                || pexecFrame <= 0)
+            {
+                Console.Error.WriteLine($"boot FAILED — --pexec takes 'FRAME:PROGRAM', not '{pexecText}'");
+                return 1;
+            }
+
+            pexecProgram = pexecText[(colon + 1)..];
+        }
+
         var ring = new Queue<string>();
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
         using var traceWriter = tracePath is null ? null : new StreamWriter(tracePath);
@@ -788,7 +866,6 @@ internal static class BootCommand
         // symbol reconstructed from memory: the structure is `bios/iorec.h`'s (buf, size, head, tail).
         int typeFrame = -1;
         int typeReleaseFrame = -1;
-        int clickFrame = -1;
         int ringSize = -1;
         int ringTail = -1;
         long typePostedAt = 0;
@@ -810,6 +887,15 @@ internal static class BootCommand
                     machine.Disk.Drive(0).Insert(media.Media, machine.Engine.MachineTime);
                     insertedAt = machine.Engine.MachineTime;
                     Console.WriteLine($"  insert-at: drive A mounted {(insertPath ?? floppy)} at frame {frame}, machine time {machine.Engine.MachineTime}");
+                }
+                if (pexecFrame == frame && pexecProgram is not null)
+                {
+                    // #719: the stub into a free _vblqueue slot — the host write lands at the frame
+                    // boundary, before the frame runs, and the guest calls it on the next VBL.
+                    pexecInstalled = PexecGuest.Install(machine, pexecProgram, string.Empty, out pexecRefusal);
+                    Console.WriteLine(pexecInstalled is { } pexec
+                        ? $"  pexec: '{pexecProgram}' through vblqueue slot {pexec.Slot} (stub ${pexec.StubAddress:x6}, {pexec.Bytes} bytes) at frame {frame}"
+                        : $"  pexec: refused — {pexecRefusal}");
                 }
                 long instructionsBefore = machine.Cpu.Emulator.Instructions;
                 machine.Engine.Run(frame * frameTicks);
@@ -1012,45 +1098,53 @@ internal static class BootCommand
                     ReadRing(machine, ringAddress, received, ref ringSize, ref ringTail, frame);
                 }
 
-                // ---- #178 phase 4: a pointer press at the desktop, and what the guest draws ------
+                // ---- #178 phase 4, #698: the scripted pointer, and what the guest draws ------------
                 // The pointer is the machine's only way in: an absolute position is not a coordinate
-                // the machine has, so the script pins it at the origin first (a -500 move is clamped
+                // the machine has, so each click pins it at the origin first (a -500 move is clamped
                 // there by the guest's own cursor logic) and then walks the counts it needs.
-                if (clickX >= 0 && desktopPaintedFrames > 0 && clickFrame < 0)
+                foreach (Click click in clicks)
                 {
-                    clickFrame = desktopPaintedFrames + TypeAfterDesktop;
-                }
+                    int anchor = click.Frame > 0 ? click.Frame
+                        : desktopPaintedFrames > 0 ? desktopPaintedFrames + TypeAfterDesktop
+                        : -1;
+                    if (anchor <= 0)
+                    {
+                        continue;       // a scripted click before the desktop's paint waits for nothing
+                    }
 
-                if (clickX >= 0 && clickFrame > 0)
-                {
                     long now = machine.Engine.MachineTime;
 
-                    if (frame == clickFrame)
+                    if (frame == anchor)
                     {
                         machine.Controllers.Move(-500, -500, false, false, now);
                     }
-                    else if (frame == clickFrame + 2)
+                    else if (frame == anchor + 2)
                     {
-                        machine.Controllers.Move(clickX, clickY, false, false, now);
+                        machine.Controllers.Move(click.X, click.Y, false, false, now);
                     }
-                    else if (frame == clickFrame + 6)
+                    else if (frame == anchor + 6)
                     {
                         machine.Controllers.Move(0, 0, true, false, now);
                     }
-                    else if (frame == clickFrame + 40)
+                    else if (frame == anchor + 10)
                     {
                         machine.Controllers.Move(0, 0, false, false, now);
                     }
 
                     // #262: the second press. A single press selects the icon (the AES redraws it in
-                    // the selected state); the drive is *opened* by a double click, and opening an
-                    // empty `A:` is what raises the `I/O error number 35` dialog the owner's picture
-                    // shows. The gap is inside the AES's own double-click window (a few frames).
-                    else if (frame == clickFrame + 46)
+                    // the selected state); the drive is *opened* by a double click. #698 measured the
+                    // window: the AES's `gl_dclick` is 450 ms over the VDI's tick (aes/gemevlib.c:305)
+                    // = ~22 frames, counted from the *press*, and the b_click counter (aes/geminput.c)
+                    // only sees a press that arrives while the window is open. The first pair here
+                    // (press +6, release +40) was 34 frames long and its second press came at +46 —
+                    // 40 frames after the first, past the window: a legacy `--click` selected the disk
+                    // icon and never opened it. The presses are now +6 and +16 (10 frames = 200 ms),
+                    // the releases +10 and +20.
+                    else if (click.Double && frame == anchor + 16)
                     {
                         machine.Controllers.Move(0, 0, true, false, now);
                     }
-                    else if (frame == clickFrame + 52)
+                    else if (click.Double && frame == anchor + 20)
                     {
                         machine.Controllers.Move(0, 0, false, false, now);
                     }
@@ -1088,7 +1182,34 @@ internal static class BootCommand
                     int settleFrom = desktopPaintedFrames > 0 ? desktopPaintedFrames
                         : paintSymbol is null ? desktopFrames
                         : -1;
-                    if (!keepFrames && settleFrom > 0 && frame - settleFrom >= 150)
+
+                    // #698: a script (or a late `--type-frame`) keeps the window open until its own
+                    // last action has settled: the 150 frames count from the last click's release or
+                    // the last key's release, whichever is later — not from the desktop's paint,
+                    // which a launch script is still long past.
+                    int settleTo = settleFrom;
+                    foreach (Click click in clicks)
+                    {
+                        int anchor = click.Frame > 0 ? click.Frame
+                            : desktopPaintedFrames > 0 ? desktopPaintedFrames + TypeAfterDesktop
+                            : -1;
+                        if (anchor > 0)
+                        {
+                            settleTo = Math.Max(settleTo, anchor + (click.Double ? 20 : 10));
+                        }
+                    }
+
+                    if (typing is not null && typeFrame > 0 && typed.Length > 0)
+                    {
+                        settleTo = Math.Max(settleTo, typeFrame + typed.Length + 1);
+                    }
+
+                    foreach (RawInjection injection in raw)
+                    {
+                        settleTo = Math.Max(settleTo, Math.Max(injection.DownFrame, injection.UpFrame));
+                    }
+
+                    if (!keepFrames && settleFrom > 0 && frame - settleTo >= 150)
                     {
                         break;   // 150 frames of the desktop's own event loop: its settle time
                     }
@@ -1589,6 +1710,10 @@ internal static class BootCommand
 
         // #65: the play workload's own rows — the raw schedule's postings and one mean per window.
         state.Add($"schedule_posts={schedulePosts.ToString(CultureInfo.InvariantCulture)}");
+        state.Add($"clicks={clicks.Count.ToString(CultureInfo.InvariantCulture)}");
+        state.Add($"click_frames={string.Join(",", clicks.Select(c => c.Frame.ToString(CultureInfo.InvariantCulture)))}");
+        state.Add($"pointer_events={machine.Controllers.PointerEvents.ToString(CultureInfo.InvariantCulture)}");
+        state.Add("pexec=" + PexecGuest.Describe(pexecFrame, pexecProgram ?? "(no program)", pexecInstalled, machine, pexecRefusal));
         foreach (WindowTotal window in windows)
         {
             state.Add($"window_{window.Name}_frames={window.From.ToString(CultureInfo.InvariantCulture)}-{window.To.ToString(CultureInfo.InvariantCulture)}");
@@ -1760,6 +1885,13 @@ internal static class BootCommand
         report.Add($"  pointer                 {Program.Number(machine.Controllers.PointerEvents)} event(s) posted, "
                    + $"{Program.Number(machine.Controllers.MouseRecords)} mouse record(s) reported, "
                    + $"buttons left={(machine.Controllers.LeftButton ? "down" : "up")} right={(machine.Controllers.RightButton ? "down" : "up")}");
+        if (clicks.Count > 0)
+        {
+            report.Add($"  click script            {clicks.Count} click(s): "
+                       + string.Join(" ", clicks.Select(c => c.Frame > 0
+                           ? $"{c.Frame}:{c.X}:{c.Y}{(c.Double ? ":d" : string.Empty)}"
+                           : $"{c.X}:{c.Y}:d@desktop+{TypeAfterDesktop}")));
+        }
         report.Add($"  screen                  {(screenOut is null ? "not captured (add --screen-out PATH)" : $"32 000 bytes at ${screenBase:X6}" + (screenBaseAgrees ? " = VideoBase" : $" ≠ VideoBase ${machine.SystemControlUnit.VideoBase:X6}") + $", 16 palette words, sha256 {screenSha}")}");
         report.Add(string.Empty);
         report.Add("  emulated waits before the desktop, from the probe timeline: a run of frames whose program");

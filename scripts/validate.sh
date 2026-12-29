@@ -1576,6 +1576,42 @@ else
     ok "skipped: the play workload needs a user-supplied disk image (never in the tree) — set PLAY_DISK to run it"
 fi
 
+# ---- the 1st Word Plus line — the #686 witness through the scripted pointer (#698, #686 A3) --------
+# The same rule as PLAY_DISK: the disk is the owner's (1st Word Plus 2.02 disk 1, the store's
+# 718297d3b38e787b.stx) and never in the tree (ADR 0010 §4), so this row is a **documented skip**
+# unless he names it: `WORDPLUS_DISK=/path/to/718297d3b38e787b.stx scripts/validate.sh`. It grades
+# #686's witness through #698's door: the desktop launches 1st Word Plus by the scripted `--click`
+# list (Disk A, the WORDPLUS.PRG icon, the item selector's OK, the create-file alert's OK), `abc`
+# is typed in the editor and Return scrolled the line, and the screen memory at `_v_bas_ad` is read
+# back — the three typed cells hold ink, the cells right of the cursor on the line read $00, and
+# the page below reads $00. On the parent tree (f38da28e, before #710) the same run reads the band
+# and the garbage page.
+step "the 1st Word Plus line — the #686 witness through the scripted pointer (#698, #686 A3)"
+if [ -n "${WORDPLUS_DISK:-}" ] && [ -f "${WORDPLUS_DISK}" ]; then
+    if harness Release check-wordplus --floppy "$WORDPLUS_DISK" >"$stampdir/check-wordplus.log" 2>&1; then
+        ok "wordplus: $(grep -c '^  ok  ' "$stampdir/check-wordplus.log") assertions — the editor's screen memory is clean after typing into it; see $stampdir/check-wordplus.log"
+    else
+        bad "wordplus — see $stampdir/check-wordplus.log"
+        tail -n 20 "$stampdir/check-wordplus.log" 2>/dev/null
+    fi
+else
+    ok "skipped: the 1st Word Plus witness needs the owner's disk (never in the tree) — set WORDPLUS_DISK to run it"
+fi
+
+# ---- the Pexec door (#719) ------------------------------------------------------------------
+# `boot --pexec FRAME:PROGRAM` starts a GEMDOS program from the host with no desktop click: the
+# stub goes into a free _vblqueue slot and TOS's VBL handler jsr's it in supervisor mode. The
+# fixture is literal (a 720 KB FAT12 volume with a root PEXEC.PRG built in the check — no owner
+# image, no committed disk), so this row is a hard gate row: the marker at $F000 reads 5A5A C0DE
+# with the flag, 0000 0000 without it, and the stub's own clr.l leaves the slot at 0.
+step "the Pexec door — boot --pexec starts a GEMDOS PRG through the VBL queue (#719)"
+if harness Release check-pexec >"$stampdir/check-pexec.log" 2>&1; then
+    ok "pexec: $(grep -c '^  ok  ' "$stampdir/check-pexec.log") assertions — the program runs, the slot clears; see $stampdir/check-pexec.log"
+else
+    bad "pexec — see $stampdir/check-pexec.log"
+    tail -n 20 "$stampdir/check-pexec.log" 2>/dev/null
+fi
+
 # ---- the TOS 1.62 rows (#294) ---------------------------------------------------------------
 # The owner's own image is not in the tree and never can be (ADR 0010 §4), so this row is a
 # **documented skip** unless he names the directory: `TOS162_DIR=~/tos scripts/validate.sh`. The

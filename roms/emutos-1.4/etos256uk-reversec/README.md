@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `2aa832f583c3f4da2bd0ca31de3025485cfaccb73e2e32c20fd40704c75be259` | 4 039 864 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `8e988d60f6133277f46cbc6cac2d3320e0a7606eb8fd40e1c4373a63ab05d729`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 846 739 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `4cd98835733a4cbd84ac9c3b5f9793dd9516787dc82868f4c7da8ea2b330a899` | 4 039 336 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `7865a3eb04c8e1f270c88ad4fee63f8fd4fabdeb0c7677c401b3aabc3bba52fa`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 847 079 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -27,8 +27,9 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   function entry names the function, a `D` row names the data piece at its address; RAM sysvars
   seed and name nothing in the image. 1 019 of the 1 199 image rows resolved to a recovered
   function entry or data piece; names that are not C identifiers (object-name markers such as
-  `startup.o`) are skipped, and the start-up stub's installed handlers (`0xE00074`, `0xE00088`) are
-  recovered from its `move.l #handler,vector` instructions although no symbol names them.
+  `startup.o`) are skipped, and the start-up stub's installed handlers at `0xE00074` and `0xE00088`
+  are recovered from its `move.l #handler,vector` instructions (the `.S` sources' local labels
+  `vbr_ok` and `not_falcon` name them, `_vbr_ok`/`_not_falcon`; the symbol table carries no row).
 - The machine's vocabulary: the declarations open with the generated machine block — the
   registers (`d0l`…, `sp`, `sr`), then 14 enums (272 enumerators) generated from the S7 catalogue
   (`src/TheST.Emulator/Analysis/Annotations/HardwareRegisters.cs`, `VectorTable.cs`): every
@@ -111,12 +112,12 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   dynamic bit register of `btst`/`bset`, 3 pairs) stays raw.
 - Frameless functions (#604), source names (#614), the third pass (#618), the fourth pass
   (#622), the fifth pass (#623), the notation pass (#624) and the residue pass (#690): 94 function heads
-  carry 155 `out`/`inout` parameters at their entry-relative stack slots, 18 carry a read-only
-  `in` parameter (20 `in` parameters, 22 `<param>_b<k>` byte views), and 1 908 read-only
-  slot locals are declared at first use; 2 064 stack-slot declarations in all. The emitter tracks
+  carry 156 `out`/`inout` parameters at their entry-relative stack slots, 19 carry a read-only
+  `in` parameter (21 `in` parameters, 23 `<param>_b<k>` byte views), and 1 909 body slot locals
+  are declared at first use; 2 065 stack-slot declarations in all. The emitter tracks
   the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an
-  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 624 of the 1 909
-  slot locals (and 106 of the 155 head parameters named at their own width) carry a name — the
+  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 676 of the 1 909
+  slot locals (and 114 of the 156 head parameters named at their own width) carry a name — the
   parameter name of EmuTOS's own C
   signature (`_mfpint(inout u16 num @ sp + 4)`, its handler local `u32 vector @ sp + 6;`,
   `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and `pcrys_blk` at `a6 + 8`/`+ 10`) or a
@@ -125,8 +126,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   passed in a 2-byte promoted slot, `b_b1 @ sp + 5`) — and the 32 locals whose source parameter is
   called `x`, `n` or `c` take that name now that the flag letters are ordinary identifiers
   (#624). The
-  generator reads 1 039 C function signatures from the tracked tree (890 symbol-named functions
-  plus 149 static matches; 1 815 parameter rows). #618 fixed the signature reader (brace on the
+  generator reads 1 074 C function signatures from the tracked tree (890 symbol-named functions
+  plus 184 static matches; 1 877 parameter rows). #618 fixed the signature reader (brace on the
   next line, typedef'd types, variadic parameters, implicit `int`), names a source parameter
   whose width is one of two widths sharing a slot (`_disk_rw`'s `rw` and `count`), and leaves a
   sub-word view inside a named parameter raw. #622 read
@@ -147,17 +148,36 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   source at the evidence depth): `_fdc_start_dma_write`, `_ata_request_sense`, `_create_chain`,
   `_find_mpb`, `_build_vwk_chain`, `_hwblit_raster`, `_setup_width_height`, `_make_header`,
   `_path_changed`, `_select_drive`, `_gsx_xline`, `_gr_setup`, `_menu_fixup`, `_fl_free`,
-  `_build_selected_path`, `_get_key`. 285 body slots keep the positional `arg_XX` name: the #623
-  residue less the 32 flag-named and 21 byte-view slots #624 named and the 45 heads #690 named
-  (154 in 120 unnamed `sub_` functions, 69 in assembly functions, 48 in continuation bodies — a
-  run that starts after a gap is named after the function that branches into it, `<owner>_cont`,
-  a second continuation of one function being `<owner>_cont_2` — and 14 beyond the parameters or
-  in named functions). 149 unnamed static C functions carry their
-  source names (`_flopcmd`, `_vkprintf`, `_just_draw`, `_menu_select`, `_win_blt`, `_execute`,
-  `_flopio`, `_iorec`, …). The 143 continuation heads take their owner's name (proven by the
-  branch site in the project; `scripts/check-emutos-continuations.py`); 2 `run_` heads remain,
-  shared tails reached from more than one function (`run_00E0BEFE`, `run_00E1B476`): with
-  `_aestrap` that leaves 122 generated names (120 `sub_` + 2 `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
+  `_build_selected_path`, `_get_key`. A third sitting named 61 more, read body by body against
+  the source: 26 assembly `.S` local labels matched by their source order between the global
+  symbols and the instruction shape (`_vbr_ok`, `_not_falcon`, `_cache_done`, `_not_68030`,
+  `_resetvec`, `_call_bzero_a0_a1`, `_bus_detected`, `_sync_data_cache`, `_detect_cpu`,
+  `_detect_fpu`, `_buggy_jit_save_registers_before_bus_error`, `_any_vec`, `_emulate_movep`,
+  `_movep_write_byte`, `_movep_read_byte`, `_movep_check_prot`, `_fail_natfeat`, `_fix_trap`,
+  `_scrn_clip`, `_p1_update`, `_bit_blt`, `_get_fringe`, `_s_xy2addr`, `_d_xy2addr`, `_norm_blt`,
+  `_call_err`) and 35 static C functions (the seven `gemwmlib` helpers `w_setup`, `w_getxptr`,
+  `w_setsize`, `w_setcolor`, `get_pwin`, `w_obadd`, `w_adjust`; the `ide` driver's
+  `ide_device_type`, `wait_for_not_BSY`, `ide_put_data`, `get_disk_size`, `wait_for_not_BSY_not_DRQ`,
+  `set_cylinder`, `ide_select_device`, `ide_read`; `initinfo`'s `set_margin`, `pair_start`,
+  `pair_end`, `set_line`; `gemrslib`'s `get_ciconblkptr` and `rs_sglobe`; `bdosmain`'s `xgetver`
+  and `freetree`; `gembind`'s `gem_if0` and `gem_if`; `dmasound`'s `write_microwire`; `deskapp`'s
+  `app_revit`; `deskins`' `install_window_icon`; `gemshlib`'s `set_default_desktop`; `vdi_gdp`'s
+  `Isin`; `vdi_text`'s `act_siz`; `vdi_textblit`'s `scaleup`; `gemgsxif`'s `gsx_setmb`; `fsdir`'s
+  `namlen` and `contains_wildcard_characters`). The four
+  twin pairs resolved to distinct functions by their bodies (`_ide_device_type`/`_get_disk_size`,
+  `_get_ciconblkptr`/`_rs_sglobe`, `_w_getxptr`/`_w_adjust`, `_gem_if0`/`_gem_if`), and
+  `0xE040D0`'s `byteswap` lead stays rejected. 233 body slots keep the positional `arg_XX` name:
+  the #623 residue less the 32 flag-named and 23 byte-view slots #624 named, the 45 heads #690
+  named and the 61 of the third sitting (unnamed `sub_` functions, assembly functions without a
+  C signature, continuation bodies — a run that starts after a gap is named after the function
+  that branches into it, `<owner>_cont`, a second continuation of one function being
+  `<owner>_cont_2` — and accesses beyond the parameters or in named functions). 184 unnamed
+  static C functions and assembly labels carry their source names (`_flopcmd`, `_vkprintf`,
+  `_just_draw`, `_menu_select`, `_win_blt`, `_execute`, `_flopio`, `_iorec`, …). The 143
+  continuation heads take their owner's name (proven by the branch site in the project;
+  `scripts/check-emutos-continuations.py`); 2 `run_` heads remain, shared tails reached from more
+  than one function (`run_00E0BEFE`, `run_00E1B476`): with `_aestrap` that leaves 67 generated
+  names (59 `sub_` + 2 `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
   `bios/bios.c`, `bios/serport.c`, `bios/sound.c`, `bios/memory2.c`, `bios/floppy.c` and
   `cli/cmdmain.c`. 551 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
   statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`), down

@@ -154,6 +154,7 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   gap: 8px;
 }
 .insert-row select { width: auto; flex: 1 1 auto; min-width: 0; }
+.insert-row button.eject { flex: 0 0 auto; padding: 2px 8px; font-size: 11px; }
 
 /* The lit colours are the case's, and each is one of `:root`'s three lines. */
 .lamp.on[data-lamp="power"] { background: var(--lamp-power); border-color: var(--lamp-power); box-shadow: 0 0 6px var(--lamp-power); }

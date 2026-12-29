@@ -236,10 +236,18 @@ public sealed partial class CommandSet
     /// argument is one string, <c>"&lt;drive&gt;:&lt;entry&gt;"</c>, and the entry is named by its content
     /// hash's handle — never a path, because a page never names a host path (ADR 0016).</para>
     ///
-    /// <para><b>A disk is inserted with the machine on or off</b> (#310, the owner's ruling: <i>"this is a
-    /// mecanical action"</i>): the medium goes into the socket and a running machine reads it at once,
-    /// while a machine that is off learns it at the next <c>power on</c> — which is how a title boots from
-    /// a disk it never saw.</para>
+    /// <para><b>A disk is inserted with the machine on or off, and whatever the drives are doing</b>
+    /// (#310, #331 — the owner's ruling: <i>"we should be able to insert and eject a disk from drive
+    /// anytime, whatever is the current machine or drive status"</i>): the medium goes into the socket and
+    /// a running machine reads it at once, while a machine that is off learns it at the next
+    /// <c>power on</c> — which is how a title boots from a disk it never saw. A drive holding another disk
+    /// is replaced directly; a drive mid-read or mid-write accepts the insert or the eject (the controller
+    /// fails the command it was running, as the real machine would).</para>
+    ///
+    /// <para><b>A disk the other drive holds is not insertable here</b> (#331, the owner's revert: the
+    /// eject is an explicit action, selected from the drive that holds it — the host never moves a disk
+    /// between sockets). One file, one store: two drives over the same file would each flush their own
+    /// copy of it, and the last one to leave would win.</para>
     ///
     /// <para>The answer is the drive's own <c>drive-views</c> object, so the page needs no second question:
     /// a mount bumps the media version and puts the carriage at track 0 in the same sample the page reads.</para>
@@ -279,8 +287,8 @@ public sealed partial class CommandSet
                 $"disk-insert: '{entry.Handle}' is a TOS 1.62 image, not a disk — choose it in the operating-system selector");
         }
 
-        // One file, one store: two drives over the same file would each flush their own copy of it, and
-        // the last one to leave would win. The other drive's eject is one verb away.
+        // One file, one store (#331): a disk sitting in the other drive is ejected from there first —
+        // an explicit action by the user, never an implicit move between sockets.
         for (int other = 0; other < 2; other++)
         {
             if (other != drive && string.Equals(_host.StorePathOf(other), entry.Path, StringComparison.Ordinal))
@@ -311,7 +319,8 @@ public sealed partial class CommandSet
     /// <summary>
     /// Ejects a drive (`design/host-layer.md` §9): the store is synced and flushed before the media is
     /// dropped — a title's last sector is in the spool and nowhere else. The answer is the drive's own
-    /// <c>drive-views</c> object.
+    /// <c>drive-views</c> object. Any machine state, any drive state (#310, #331) — the user's own
+    /// explicit action, while the machine runs or is off and whatever the disk is doing.
     /// </summary>
     CommandResult DiskEject(string? argument)
     {
