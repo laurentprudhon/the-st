@@ -58,7 +58,7 @@ CLI = ROOT / "tools" / "analysis-cli" / "bin" / "Debug" / "net11.0" / "analysis-
 BASE = 0x00E00000
 IMAGE_END = BASE + 262144
 STRUCT_SIZES = {"u8": 1, "u16": 2, "u32": 4, "s8": 1, "s16": 2, "s32": 4,
-                "FontHead": 90, "KeyTbl": 30, "Command": 20, "NatFeatCookie": 12}
+                "FontHead": 90, "KeyTbl": 30, "Command": 20, "NatFeatCookie": 12, "GemMupb": 12}
 AUTO = re.compile(r"d_[0-9A-F]{8}")
 
 PINNED = {
@@ -67,11 +67,11 @@ PINNED = {
             "reasons": {"not a 68000 instruction": 252,
                         "decodes but is not reached from the entry or a seed": 149,
                         "not an aligned instruction": 38}},
-    "census": {"instructions": 54519, "statements": 54169, "functions": 1282,
-               "codeBytes": 177914, "dataBytes": 84230, "unknownBytes": 82966},
-    "pieces": {"pieces": 485, "extent": 84230, "named": 53, "namedBytes": 10763,
-               "views": 432, "viewBytes": 73467, "overlaps": 0},
-    "classes": {"other": [297, 69450], "printable": [82, 3908], "zero": [53, 109],
+    "census": {"instructions": 53248, "statements": 52898, "functions": 1277,
+               "codeBytes": 172838, "dataBytes": 89306, "unknownBytes": 88035},
+    "pieces": {"pieces": 485, "extent": 89306, "named": 55, "namedBytes": 15839,
+               "views": 430, "viewBytes": 73467, "overlaps": 0},
+    "classes": {"other": [295, 69446], "printable": [82, 3912], "zero": [53, 109],
                 "pointer table": [0, 0]},
     "labels": {"defined": 5298, "names": 5310, "atSymbol": 0},
     "objects": {"markers": 255, "T": 157, "B": 95, "D": 3, "inImage": 160, "distinctObjects": 159,
@@ -79,6 +79,7 @@ PINNED = {
     "runs": {"runs": 587, "chars": 11224, "unmatched": 196, "sourceFiles": 406},
     "named": {"fontGlyphTables": 3, "fontGlyphBytes": 7296, "fontTails": 3,
               "chardevTables": 4, "vdiTables": 3, "headerWords": 2, "natfeatCookies": 1,
+              "gemMupbRecords": 1, "dataOnlySites": 4,
               "cmdintHelpArrays": 22, "cmdtableRows": 22, "cmdintBytes": 768},
 }
 
@@ -174,6 +175,8 @@ def main() -> int:
     expect("named data (vdi_blit)", named_checks["vdiTables"], PINNED["named"]["vdiTables"])
     expect("named data (header words)", named_checks["headerWords"], PINNED["named"]["headerWords"])
     expect("named data (natfeat)", named_checks["natfeatCookies"], PINNED["named"]["natfeatCookies"])
+    expect("named data (gem_mupb)", named_checks["gemMupbRecords"], PINNED["named"]["gemMupbRecords"])
+    expect("named data (data-only T rows)", named_checks["dataOnlySites"], PINNED["named"]["dataOnlySites"])
     expect("named data (cmdint)", (named_checks["cmdintHelpArrays"], named_checks["cmdtableRows"],
                                    named_checks["cmdintBytes"]),
            (PINNED["named"]["cmdintHelpArrays"], PINNED["named"]["cmdtableRows"],
@@ -184,6 +187,7 @@ def main() -> int:
           f"({named_checks['fontGlyphBytes']} bytes) + {named_checks['fontTails']} two-byte tails; "
           f"chardev {named_checks['chardevTables']} tables; vdi_blit {named_checks['vdiTables']}; "
           f"header words {named_checks['headerWords']}; natfeat cookies {named_checks['natfeatCookies']}; "
+          f"gem_mupb {named_checks['gemMupbRecords']}; data-only T rows {named_checks['dataOnlySites']}; "
           f"cmdint {named_checks['cmdintHelpArrays']} help arrays + cmdtable "
           f"{named_checks['cmdtableRows']} rows ({named_checks['cmdintBytes']} bytes)")
 
@@ -346,6 +350,7 @@ def verify_named_data(image: bytes, symbols) -> dict:
     symbol_at = {name: address for address, _, name in symbols}
     result = {"verified": True, "fontGlyphTables": 0, "fontGlyphBytes": 0, "fontTails": 0,
               "chardevTables": 0, "vdiTables": 0, "headerWords": 0, "natfeatCookies": 0,
+              "gemMupbRecords": 0, "dataOnlySites": 0,
               "cmdintHelpArrays": 0, "cmdtableRows": 0, "cmdintBytes": 0}
 
     def fail(message: str):
@@ -440,6 +445,42 @@ def verify_named_data(image: bytes, symbols) -> dict:
     else:
         fail("the NatFeat cookie (struct NatFeatCookie _natfeat_cookie @ 0x00E0A552: magic 0x20021021, "
              "nfID 0x7300 rts, nfCall 0x7301 rts; bios/natfeat.h NatFeatCookie) does not match")
+
+    # the GEM_MUPB record (bios/endrom.c:26, include/biosdefs.h:36-43) and the four T rows on data
+    # that are not source objects: none of the five seeds a function (#714).
+    endrom = (SOURCE / "bios" / "endrom.c").read_text()
+    biosdefs = (SOURCE / "include" / "biosdefs.h").read_text()
+    mupb_decl = piece_struct_matches(0x00E3EC2C, "GemMupb", "_ui_mupb")
+    if word(0x00E3EC2C) == 0x87654321 and word(0x00E3EC30) == symbol_at.get("__end_os_stram") and \
+            word(0x00E3EC34) == symbol_at.get("_ui_start") and \
+            "const GEM_MUPB ui_mupb" in endrom and "GEM_MUPB_MAGIC 0x87654321" in biosdefs and \
+            "gm_magic" in biosdefs and mupb_decl:
+        result["gemMupbRecords"] = 1
+    else:
+        fail("the GEM_MUPB record (struct GemMupb _ui_mupb @ 0x00E3EC2C: magic 0x87654321, "
+             "gm_end __end_os_stram, gm_init _ui_start; bios/endrom.c GEM_MUPB ui_mupb) does not match")
+    statements_text = json.loads(PROJECT.read_text())["statements"]
+    initinfo = (SOURCE / "bios" / "initinfo.c").read_text()
+    natfeats = (SOURCE / "bios" / "natfeats.c").read_text()
+    linker = (SOURCE / "emutos.ld").read_text()
+    data_only = [
+        ("the string literal \" \" of bios/initinfo.c", 0x00E08C98,
+         image[0x8C98:0x8C9A] == b" \x00" and 'cprintf(" ")' in initinfo),
+        ("the NatFeat name table of bios/natfeats.c", 0x00E0A580,
+         image[0xA580:0xA5B8] == b"NF_NAME\x00NF_STDERR\x00XHDI\x00NF_SHUTDOWN\x00BOOTSTRAP\x00NF_CONFIG\x00\x00" and
+         'NFID("NF_NAME")' in natfeats and 'NFID("NF_CONFIG")' in natfeats),
+        ("the empty icon text word before _icon_rs_iconblk", 0x00E3AC28,
+         image[0x3AC28:0x3AC2A] == b"\x00\x00" and word(0x00E3AC32) == 0x00E3AC28),
+        ("the zero tail after __etext", 0x00E3EC38,
+         image[0x3EC38:] == bytes(len(image) - 0x3EC38) and "__etext = .;" in linker),
+    ]
+    for label, address, fact in data_only:
+        if fact and not re.search(rf"@ 0x{address:08X} \{{", statements_text):
+            result["dataOnlySites"] += 1
+        else:
+            fail(f"{label} at 0x{address:08X} seeds a function or differs from the source")
+    if re.search(r"@ 0x00E3EC2C \{", statements_text):
+        fail("the GEM_MUPB record at 0x00E3EC2C still seeds a function")
 
     # EmuCON2's command table and help arrays (cli/cmdint.c)
     cmdint = (SOURCE / "cli" / "cmdint.c").read_text()

@@ -45,6 +45,20 @@ is the one instrument that counts the result and pins it (exit 1 on drift).
   name; a `pea(<name>)` of the record still names the declaration. Pin it in the census script by
   asserting the declaration line `struct <T> <name> @ 0x<addr>;`, re-reading the header's struct
   (`bios/*.h`) and the image's magic/pointer words.
+- **A `T` row on data with no source name is `DataOnlyAddresses`, not an `Objects` entry** (#714):
+  a string literal, a name table, a resource word or the image's zero tail has no name to give the
+  declaration, so its address stops seeding code through `DataOnlyAddresses` (`IsDataSymbol` covers
+  both lists) and its bytes stay `d_` views — except where a `D` row sits at the same address, whose
+  name the partition then gives the view (`u8 __data[5064]` for the tail after `__etext`, whose
+  `D __data`/`D __edata` rows a T-`__etext` row shares). The witness pairs the two sides: the image
+  bytes equal the source fact (`cprintf(" ")` in `bios/initinfo.c`, the `NFID("…")` literals of
+  `bios/natfeats.c`, `__etext = .;` in `emutos.ld`) **and** no function head sits at the address in
+  `statements`. The five of #714: measurements moved instructions 54 519 → 53 248, statements
+  54 169 → 52 898, functions 1 282 → 1 277, code 177 914 → 172 838, data 84 230 → 89 306, unknown
+  82 966 → 88 035, pieces 485 (53/10 763 → 55/15 839 named, 432 → 430 views), `sub_` heads 59 → 56.
+  A name-based or terminator-trial filter is not the fix: 7 of the 16 object markers whose run does
+  not reach a terminator are real code (`processor.o` `_detect_cpu`, `ide.o` `sub_00E069D0`, …), and
+  the NatFeat seed's first word is a real `trap #6`.
 
 ## Re-verify each name from the source tree (a view compiles green whatever its name)
 

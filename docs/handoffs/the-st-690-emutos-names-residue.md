@@ -1,36 +1,38 @@
 # #690 — the EmuTOS names residue after the third sitting: the handoff for the remainder
 
-> **Brief for the next sitting.** Written 2026-12-28 after the third sitting (61 heads named:
-> 26 `.S` local labels, 35 static C functions) on branch **`690-emutos-names-residue`** (`ca3126bb`
-> harness, `5b1d6d44` code, `fa392c60` docs), base `78b401ed`; merged as `5d4d1eb1` (#715). The worktree
-> `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not create one**; `git fetch origin &&
-> git merge --ff-only origin/main` first (a sibling may have landed). Ticket **#690**, open,
-> assigned. The landed slices and the measurements are in
-> `docs/handoffs/the-st-690-after-residue-third-sitting.md` (this sitting) and
-> `docs/handoffs/the-st-690-after-emutos-names-residue.md` (the first two).
+> **Brief for the next sitting.** Re-taken 2026-12-28 after #714 (the data-seed fix): on `main` at
+> the #714 landing (code `bb2d3ebc`, harness `3b8b7761`). The third sitting (61 heads named: 26 `.S`
+> local labels, 35 static C functions) ran on branch `690-emutos-names-residue` and merged as
+> `5d4d1eb1` (#715). The worktree `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not
+> create one**; `git fetch origin && git merge --ff-only origin/main` first (a sibling may have
+> landed; #714's merge is not in that worktree yet). Ticket **#690**, open, assigned. The landed
+> slices and the measurements are in `docs/handoffs/the-st-690-after-residue-third-sitting.md`
+> (the third sitting), `docs/handoffs/the-st-690-after-emutos-names-residue.md` (the first two) and
+> `docs/handoffs/the-st-714-after-rodata-seed.md` (#714).
 
 ## 1. the ticket and the small alternative
 
 The pass reads #623's residue of the shipped EmuTOS reversible C. Three sittings named **106** of
-the 165 `sub_` heads (45 + 61). The shipped tree now carries **59 `sub_` heads + 2 shared `run_`
-tails**, **233 body `arg_XX` slots** (1 676 named of 1 909), 156 `out`/`inout` parameters in 94
-heads, 551 raw `(sp + 0x…)` accesses and 432 `d_` views (73 467 B).
+the 165 `sub_` heads (45 + 61), and #714 stopped three `T` rows on data seeding code. The shipped
+tree now carries **56 `sub_` heads + 2 shared `run_` tails**, **233 body `arg_XX` slots** (1 676
+named of 1 909), 156 `out`/`inout` parameters in 94 heads, 551 raw `(sp + 0x…)` accesses and 430
+`d_` views (73 467 B).
 
 What is left, in the order it costs:
 
-1. **The 59 remaining `sub_` heads** (Step 1): 56 C-object heads — the big clusters are
+1. **The 56 remaining `sub_` heads** (Step 1): all C-object heads — the big clusters are
    `desk/deskdir.c` 6, `bios/ide.c` 5, `desk/desksupp.c` 5, `bdos/fsdir.c` 2, `bios/serport.c` 3,
    and pairs/singles in `vdi_fill`, `vdi_mouse`, `gemgsxif`, `console`, `disk` (incl. the standing
    false `byteswap` lead at 0xE040D0), `ikbd`, `deskins`, `fsio`, `kpgmld`, `osmem`, `clock`,
    `screen`, `vdi_col`, `vdi_esc`, `vdi_gdp`, `vdi_input`, `vdi_raster`, `vdi_text`,
    `vdi_textblit`, `gemfslib`, `geminit`, `gemobed`, `gemshlib`, `deskact`, `deskapp`, `deskmain`,
-   `doprintf`, `string`, `cmdedit`, `cmdmain`, `cmdparse`, `cmdutil` — and **3 that are not
-   functions**: `0xE08C98`, `0xE0A580`, `0xE3AC28` are `T`-typed object-name markers seeded on
-   rodata, filed as **#714** (not this ticket; do not name them).
-2. **The 233 `arg_XX` slots** (Step 2): 97 in the 59 unnamed heads, 62 in `.S` functions (a local
+   `doprintf`, `string`, `cmdedit`, `cmdmain`, `cmdparse`, `cmdutil`. The three `T` markers on
+   rodata (`0xE08C98`, `0xE0A580`, `0xE3AC28`) stopped seeding code in #714 (and so did the
+   GEM_MUPB record at `0x00E3EC2C` and the zero tail at `0x00E3EC38`); they are no longer heads.
+2. **The 233 `arg_XX` slots** (Step 2): 97 in the 56 unnamed heads, 62 in `.S` functions (a local
    label has no C prototype — only a source label + stack layout could name them, leave them),
    51 in continuation bodies, 23 beyond the parameters or in named functions.
-3. **The `d_` views and the raw sp accesses** — 432 `d_` views (73 467 B), 551 raw `(sp + 0x…)`
+3. **The `d_` views and the raw sp accesses** — 430 `d_` views (73 467 B), 551 raw `(sp + 0x…)`
    accesses, untouched so far.
 
 The small alternative: take **one slice** — the `d_` views' printable (82) and zero (53) classes,
@@ -48,7 +50,7 @@ dotnet build TheST.sln -c Debug 2>&1 | tail -3
 dotnet build TheST.sln -c Release 2>&1 | tail -3
 dotnet build tools/validation-harness/validation-harness.csproj -c Debug --no-incremental 2>&1 | tail -2
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-$H check-machine-vocabulary 2>&1 | tail -1   # PASS — 23 ok (row `sub 59, run 2`)
+$H check-machine-vocabulary 2>&1 | tail -1   # PASS — 24 ok (row `sub 56, run 2`)
 $H check-citations 2>&1 | tail -1             # PASS — 22 ok
 $H check-emutos-reversible 2>&1 | tail -1     # PASS — 18 ok (artifact pins)
 $H check-emutos-step 2>&1 | tail -1           # PASS — 18 ok (71 s of 120 s on a loaded host — re-run alone)
@@ -63,31 +65,31 @@ cp roms/emutos-1.4/etos256uk-reversec/project.json /opt/data/cache/scratch-690/b
 ```
 
 Tooling-only ticket: the machine does not move (`src/TheST.Machine` diff empty, no
-`scripts/validate.sh` end to end). The last line copies the **current** project (59 `sub_` heads)
+`scripts/validate.sh` end to end). The last line copies the **current** project (56 `sub_` heads)
 the matcher reads; never run a matcher against the worktree's project after a regeneration has
 landed (trap 1).
 
 ## 3. what the tree hands you
 
-Artifact at `ca3126bb`: `project.json` **4 039 336 B** sha256
-`4cd98835733a4cbd84ac9c3b5f9793dd9516787dc82868f4c7da8ea2b330a899`; `project.json.gz` **847 079 B**
-sha256 `7865a3eb04c8e1f270c88ad4fee63f8fd4fabdeb0c7677c401b3aabc3bba52fa`; `compile --verify`
-`equal: true`. Census: 54 519 instructions (tier 1 25 794 / tier 2 28 240 / tier 3 485), 54 169
-statements, 1 282 functions, 177 914 code / 84 230 data / 82 966 unknown bytes, 1 019 of 1 199
+Artifact after #714 (`bb2d3ebc`): `project.json` **3 981 231 B** sha256
+`d707456daed8ff05a7f7965cee983839eb16fc504fbbd9e68fce83a9d42377ac`; `project.json.gz` **843 107 B**
+sha256 `7fb86553e64c3cc1170160a52e426a32cbd725cb0539cb5de6c4aeab5de6dedc`; `compile --verify`
+`equal: true`. Census: 53 248 instructions (tier 1 24 525 / tier 2 28 238 / tier 3 485), 52 898
+statements, 1 277 functions, 172 838 code / 89 306 data / 88 035 unknown bytes, 1 019 of 1 199
 symbols resolved.
 
-| what | on `ca3126bb` | where |
+| what | after #714 | where |
 |---|---|---|
-| `sub_` heads | **59 `sub_` + 2 `run_`** (106 named by #690 across three sittings) | shipped `project.json`; `check-machine-vocabulary` row `sub 59, run 2` |
-| body stack slots | **1 909 = 1 676 named + 233 `arg_XX`**: 97 in the 59 unnamed heads, 62 in `.S` functions, 51 in continuation bodies, 23 beyond/other | `project.json`; README |
+| `sub_` heads | **56 `sub_` + 2 `run_`** (106 named by #690 across three sittings) | shipped `project.json`; `check-machine-vocabulary` row `sub 56, run 2` |
+| body stack slots | **1 909 = 1 676 named + 233 `arg_XX`**: 97 in the 56 unnamed heads, 62 in `.S` functions, 51 in continuation bodies, 23 beyond/other | `project.json`; README |
 | head parameters | 94 heads carry **156 `out`/`inout`** parameters; 19 heads carry 21 read-only `in` parameters (23 `<param>_b<k>` byte views) | same |
 | raw sp accesses | **551** raw `(sp + 0x…)` accesses (unchanged) | same |
-| placed data | 485 pieces = **53 named (10 763 B) + 432 `d_` views (73 467 B)**; views: other 297 / 69 450 B, printable 82 / 3 908 B, zero 53 / 109 B, pointer table 0 (unchanged) | `scripts/census-emutos-unknown.py` |
+| placed data | 485 pieces = **55 named (15 839 B) + 430 `d_` views (73 467 B)**; views: other 295 / 69 446 B, printable 82 / 3 912 B, zero 53 / 109 B, pointer table 0 | `scripts/census-emutos-unknown.py` |
 | the generator | `EmutosSourceNames.cs`: **1 074 functions, 1 877 parameter rows**, 19 cookie tags, 82 sysvars, 112 lineavars; `STATIC_C_FUNCTIONS` **184** rows, `ASM_LABELS` **26** rows (`.S` local labels, no parameter rows), `FunctionRenames` **211**; idempotent | `scripts/derive-emutos-source.py` |
 | the continuation checker | 143 `<owner>_cont` / `<owner>_cont_2` heads, 2 shared `run_` tails (`run_00E0BEFE`, `run_00E1B476`) | `scripts/check-emutos-continuations.py` |
 
 Green now: `check-reversec` 185 ok, `check-emutos-reversible` 18, `check-emutos-step` 18,
-`check-machine-vocabulary` **23**, `check-lowering-table` 17, `check-citations` 22 (0 unresolved),
+`check-machine-vocabulary` **24**, `check-lowering-table` 17, `check-citations` 22 (0 unresolved),
 `check-st-calls` 48, `check-emutos-continuations.py` PASS, `scripts/census-emutos-unknown.py`
 PASS, `scripts/check-layers.sh` PASS, four Rick Dangerous `./verify` `equal: true`
 (`/opt/data/the-st-software/revivals/rick-dangerous/project/<body|unpacked|rickdat|rickprg>`,
@@ -108,7 +110,7 @@ after #690"):
 
 ## 4. the work, in order, with its witness
 
-### Step 1 — the remaining 59 heads (read-only evidence first)
+### Step 1 — the remaining 56 heads (read-only evidence first)
 
 Read the branch project snapshot and the source tree. The first and second sittings' matchers are
 in `/opt/data/cache/scratch-690/` (`match690.py`, `parse_src.py`, `parse_proj.py`, `deep2.py`,
@@ -116,14 +118,14 @@ in `/opt/data/cache/scratch-690/` (`match690.py`, `parse_src.py`, `parse_proj.py
 `references/emutos-source-names.md` ("The deeper matcher (#690)" and "The residue after #690").
 The head classes left, re-measured on `ca3126bb`:
 
-- **56 C-object heads**: most have no source candidate under the strict matcher — inline helpers
+- **The 56 C-object heads**: most have no source candidate under the strict matcher — inline helpers
   whose caller was named, hand-written assembler inside a `.c` object, functions whose signature
   is built from macros the matcher does not expand, or twin candidates by signature. Read the
   body against the object's **unclaimed** static functions (`deskdir.c`'s 6 and `desksupp.c`'s 5
   are the largest clusters; `ide.c` has 5: `0xE069D0`, `0xE06C26`, `0xE06CA6`, `0xE06DDE`,
   `0xE07232`). `0xE040D0`'s `byteswap` lead stays rejected.
-- **3 object-marker seeds on rodata** (`0xE08C98`, `0xE0A580`, `0xE3AC28`) — **not this ticket**:
-  filed as #714. Leave them `sub_`, do not name them.
+- The three `T` markers on rodata were #714, closed: they no longer seed code (`EmutosRomData`
+  `DataOnlyAddresses`), do not reintroduce them.
 - **No `arg_XX` naming from `.S` labels**: a local label has no C prototype (`_fix_trap` keeps its
   `arg_XX` slots).
 
@@ -163,7 +165,7 @@ comment, `design/analysis-toolchain.md` §5.5, `roms/emutos-1.4/etos256uk-revers
 `.hermes/skills/the-st-analysis-toolchain/references/emutos-source-names.md` (+ the profile copy).
 
 Witnesses: the generator's own line (`functions`, `parameter rows`), the `sub_` head count over
-the shipped `project.json` (59 → lower, stated), `arg_XX` (233 → lower), `d_` views (432 → lower)
+the shipped `project.json` (56 → lower, stated), `arg_XX` (233 → lower), `d_` views (430 → lower)
 via `scripts/census-emutos-unknown.py`, `REBUILD-IDENTICAL` over two
 `scripts/build-emutos-reversec.sh` runs, `compile --verify` `equal: true`, and every document
 count above in one commit.
@@ -180,7 +182,7 @@ empty, no `scripts/validate.sh` end to end (say so in the record).
 | `check-reversec` | 185 ok (plus any new fixtures) |
 | `check-emutos-reversible` | 18 ok, pins moved together if the artifact moves |
 | `check-emutos-step` | 18 ok (a red budget row on a busy host is the host — re-run) |
-| `check-machine-vocabulary` | 23 ok (plus this pass's rows) |
+| `check-machine-vocabulary` | 24 ok (plus this pass's rows) |
 | `check-lowering-table` | 17 ok |
 | `check-citations` | 22 ok (0 unresolved) |
 | `check-st-calls` | 48 ok |
@@ -196,7 +198,7 @@ empty, no `scripts/validate.sh` end to end (say so in the record).
 1. **Regenerating the artifact mid-session changes the project the matcher reads.** Copy the base
    `project.json` to `/opt/data/cache/scratch-690/` before matching (or read it from `git show`).
 2. **Count heads, not `sub_`-prefixed names.** Continuation heads `<owner>_cont` share the prefix.
-   The `check-machine-vocabulary` row (`sub 59, run 2`) is the authority.
+   The `check-machine-vocabulary` row (`sub 56, run 2`) is the authority.
 3. **The owner's ruling is settled for object-scoped candidates**: unique inside the object's `.c`
    source at the evidence depth is enough; twins inside one object still disqualify each other, and
    a candidate with no required names matches any head with the same slots — read the body
@@ -247,9 +249,11 @@ empty, no `scripts/validate.sh` end to end (say so in the record).
     `set_default_desktop(&sh)`) is emitted parameter-less — match it on the constants it writes.
 18. **A red `check-emutos-step` budget row on a busy host is the host** (71 s at load ~5 with four
     sibling gates, 134 s at load 9.6; budget 120 s). Re-run alone before reading it as a regression.
-19. **A `T`-typed object-name marker can sit on rodata** (0xE08C98, 0xE0A580, 0xE3AC28): a two-byte
-    fake function head, not a nameable function — see #714. Do not filter object markers by name:
-    most of them seed real code (`_detect_cpu` at `processor.o`).
+19. **A `T` row on data seeds no function — since #714 it is an `EmutosRomData` entry, not a
+    name.** A new one goes to `DataOnlyAddresses` (a string literal, a name table, a resource word,
+    the zero tail — its bytes stay a view) or to `Objects` (a named source record, e.g. the GEM_MUPB
+    struct); do not filter by name or by a terminator trial: 7 of the 16 markers whose run does not
+    reach a terminator seed real code (`_detect_cpu` at `processor.o`).
 20. **A renamed head rewrites `uses()` in its callers** (`_ata_request_sense() uses(_ide_device_type,
     _ide_read)`) — grep `tools/` for the old `sub_` names when renaming.
 21. **Never blanket-replace a count across documents or hashes**: a `241` → `233` replace corrupts
@@ -257,7 +261,7 @@ empty, no `scripts/validate.sh` end to end (say so in the record).
 
 ## 7. reading list
 
-- Issue **#690** and **#714** (the three rodata seeds); **`docs/handoffs/the-st-690-after-residue-third-sitting.md`**
+- Issue **#690** (and #714, closed: the data seeds); **`docs/handoffs/the-st-690-after-residue-third-sitting.md`**
   (this sitting: the 61 names, the twins table, the witnesses), **`the-st-690-after-emutos-names-residue.md`**
   (the 45 names, the ruling) and **`the-st-623-after-emutos-sub-names.md`** (the residue's classification).
 - `docs/handoffs/the-st-624-byte-views-and-flag-names.md` (§3 residue accounting),

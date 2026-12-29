@@ -4,31 +4,31 @@
 <text x="24" y="34" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="22" font-weight="700" fill="#1e1b16" text-anchor="start">What the 256 KB image is made of</text>
 <text x="24" y="54" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="12.5" font-weight="400" fill="#6b655a" text-anchor="start">EmuTOS 1.4 reversible C — roms/emutos-1.4/etos256uk-reversec · chapter 11</text>
 <rect x="24" y="64" width="912" height="1.5" rx="6" fill="#d8d0c0" stroke="none" stroke-width="1.4"/>
-<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">262 144 bytes = 177 914 code bytes + 84 230 data bytes</text>
+<text x="30" y="96" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">262 144 bytes = 172 838 code bytes + 89 306 data bytes</text>
 <rect x="30" y="130" width="900" height="50" rx="6" fill="#e8e4da" stroke="#8a8172" stroke-width="1.4"/>
 <rect x="30" y="130" width="610" height="50" rx="6" fill="#eef4f8" stroke="#1f5f8b" stroke-width="1.4"/>
 <rect x="640" y="130" width="290" height="50" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
-<text x="335.0" y="160" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1f5f8b" text-anchor="middle">code: 177 914 B (67.9%)</text>
-<text x="785.0" y="160" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#b3541e" text-anchor="middle">data: 84 230 B (32.1%)</text>
-<text x="30" y="225" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Inside the data part: 84 230 bytes = 485 placed declarations, no overlap and no gap</text>
+<text x="335.0" y="160" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1f5f8b" text-anchor="middle">code: 172 838 B (65.9%)</text>
+<text x="785.0" y="160" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#b3541e" text-anchor="middle">data: 89 306 B (34.1%)</text>
+<text x="30" y="225" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e1b16" text-anchor="start">Inside the data part: 89 306 bytes = 485 placed declarations, no overlap and no gap</text>
 <rect x="30" y="240" width="900" height="50" rx="6" fill="#e8e4da" stroke="#8a8172" stroke-width="1.4"/>
 <rect x="30" y="240" width="115" height="50" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
 <rect x="145" y="240" width="785" height="50" rx="6" fill="#fbeeee" stroke="#a33c33" stroke-width="1.4"/>
-<text x="87.5" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#2f6f4e" text-anchor="middle">named: 10 763 B</text>
-<text x="537.5" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#a33c33" text-anchor="middle">d_ views: 73 467 B (87.2% of data)</text>
+<text x="87.5" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#2f6f4e" text-anchor="middle">named: 15 839 B</text>
+<text x="537.5" y="270" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13" font-weight="700" fill="#a33c33" text-anchor="middle">d_ views: 73 467 B (82.3% of data)</text>
 <rect x="30" y="330" width="440" height="130" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
-<text x="40" y="350" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">53 named pieces, 10 763 bytes</text>
+<text x="40" y="350" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#2f6f4e" text-anchor="start">55 named pieces, 15 839 bytes</text>
 <text x="40" y="366" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">the ROM's own symbols (_fnt_st_6x6, _off_6x6_table, _version),</text>
 <text x="40" y="380.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">EmuTOS's source where the image confirms it (bios_vecs, xbios_vecs,</text>
 <text x="40" y="395.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">_keytbl_uk, the three font glyph tables, the character-handler</text>
 <text x="40" y="409.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">dispatch tables, the VDI blit tables, the OS header words, the</text>
-<text x="40" y="424.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">NatFeat cookie record, EmuCON2's cmdtable and its 22 help arrays.</text>
+<text x="40" y="424.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">NatFeat cookie record, the GEM_MUPB record, EmuCON2's cmdtable and its 22 help arrays.</text>
 <rect x="500" y="330" width="430" height="130" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>
-<text x="510" y="350" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">432 d_ views, 73 467 bytes</text>
-<text x="510" y="366" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">297 pieces / 69 450 B: unreached code, index data, .rsc resources;</text>
-<text x="510" y="380.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">82 / 3 908 B: printable string literals; 53 / 109 B: zero fill;</text>
+<text x="510" y="350" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#857c6c" text-anchor="start">430 d_ views, 73 467 bytes</text>
+<text x="510" y="366" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">295 pieces / 69 446 B: unreached code, index data, .rsc resources;</text>
+<text x="510" y="380.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">82 / 3 912 B: printable string literals; 53 / 109 B: zero fill;</text>
 <text x="510" y="395.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">no pointer table is left. The CFG's 82 934 unknown bytes are the</text>
 <text x="510" y="409.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">bytes no code path reaches — each one still sits in a declaration,</text>
 <text x="510" y="424.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">so compile --verify reproduces the whole image.</text>
-<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">54 519 instructions → 54 169 statements in 1 282 functions; 21 enums / 505 enumerators; 1 676 source-named stack slots.</text>
+<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">53 248 instructions → 52 898 statements in 1 277 functions; 21 enums / 505 enumerators; 1 676 source-named stack slots.</text>
 </svg>
