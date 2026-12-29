@@ -9,7 +9,8 @@ instructions **54 519 → 53 248**; statements **54 169 → 52 898**; code **177
 `src/TheST.Machine` untouched, no `scripts/validate.sh` end to end.
 
 Base `fa9bf6a7` (origin/main when the sitting opened); branch `714-rodata-marker-seed`; code
-**`bb2d3ebc`**, harness **`3b8b7761`**, docs the next commit. The #690 brief
+**`bb2d3ebc`**, harness **`3b8b7761`**, docs **`159aaeef`**; `origin/main` moved during the sitting
+(#705, `fd98266f`/`4f21d07a`, machine) and was merged in **`34a1af67`**. The #690 brief
 `docs/handoffs/the-st-690-emutos-names-residue.md` is re-taken in the same docs commit (56 heads).
 
 ## Commits
@@ -104,3 +105,16 @@ regenerated: the artifact hashes came back `d707456d…`/`7fb86553…` and the c
 
 #714 closed. #690 stays open for the 56 remaining C-object heads (the brief re-taken), the 233
 `arg_XX` slots, 430 `d_` views and 551 raw sp accesses.
+
+## The inbound landing and the merged tree
+
+`origin/main` moved during the sitting: #705's SCU grant-chain cursor fix (`fd98266f`, machine) and
+its docs (`4f21d07a`) landed above the base `fa9bf6a7`. Merged into the branch as **`34a1af67`**
+(`Merge origin/main (4f21d07a) into 714-rodata-marker-seed: #705 lands above the base`;
+textual-clean — `SystemControlUnit.cs`, `CheckDisk.cs` and the #705/#707 briefs against this
+branch's `EmutosRomData`, artifact, census script, two checks and EmuTOS docs). The merged tree was
+rebuilt (Debug/Release solution and harness) and re-graded: `check-reversec` 185,
+`check-emutos-reversible` 18, `check-emutos-step` 18, `check-machine-vocabulary` 24,
+`check-lowering-table` 17, `check-citations` 22, `check-st-calls` 48,
+`check-emutos-continuations.py` PASS, `census-emutos-unknown.py` PASS, `check-layers.sh` PASS;
+`git diff --stat origin/main -- src/TheST.Machine` empty. The EmuTOS analysis does not read the SCU.
