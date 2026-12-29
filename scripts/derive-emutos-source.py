@@ -758,22 +758,75 @@ ASM_LABELS = [
     (0x00E1EC32, 'aes/gemdosif.S', 102, 'call_err', 'move.l d0,-(sp); move.w #0x0101,-(sp); move.w #5,-(sp); trap #13; addq.l #8,sp; rts (the BIOS Setexc sugar)'),
 ]
 
+# #690 residue pass, fifth sitting: a continuation <owner>_cont is entered by a branch from the
+# owner at a known stack delta D, so a slot the continuation sees at offset N is the owner's
+# entry offset N + D. Rows here are only where (a) the emitter's own linear stack-delta
+# simulation equals the branch path's delta at every access of the slot, and (b) N + D is an
+# owner source parameter of the same width (and the body uses it as that parameter). The
+# continuation keeps its <owner>_cont name (no FunctionRenames row); only the slot is named.
+# Slots left positional on purpose: _convert_drive_and_side_cont sp+4 is the outgoing argument of
+# the tail jump to set_psg_porta (0xE05820); the _gettime_cont/_fs_input_cont locals are the
+# owner's own frame (negative owner offsets); the variadics' slots are the va_list area.
+CONTINUATION_PARAMETERS = [
+    (0x00E065CA, 76, 2, 'track',   'bios/floppy.c flopfmt(WORD track) owner 0x00E063FE offset 16; branch delta -60'),
+    (0x00E065CA, 78, 2, 'side',    'bios/floppy.c flopfmt(WORD side) owner 0x00E063FE offset 18; branch delta -60'),
+    (0x00E06D58, 10, 2, 'buflen',  'bios/ide.c ata_request_sense(WORD buflen) owner 0x00E06CA6 offset 6; branch delta -4; min(buflen,18)'),
+    (0x00E06D58, 12, 4, 'buffer',  'bios/ide.c ata_request_sense(UBYTE *buffer) owner 0x00E06CA6 offset 8; branch delta -4; memcpy source'),
+    (0x00E07B8E, 82, 2, 'count',   'bios/ide.c ide_rw(UWORD count) owner 0x00E07938 offset 10; branch delta -72; count -=, loop on it'),
+    (0x00E215DE, 260, 4, 'pisel',   'aes/gemfslib.c fs_input(char *pisel) owner 0x00E20ECA offset 8; branch delta -252; pushed to strcpy'),
+    (0x00E215DE, 264, 4, 'pbutton', 'aes/gemfslib.c fs_input(WORD *pbutton) owner 0x00E20ECA offset 12; branch delta -252; *pbutton = d0'),
+    (0x00E25732, 38, 4, 'pth',     'aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0'),
+]
+
+# #690 residue pass, fifth sitting: T rows whose compiler line info points at an inlined header
+# line (the function is defined in its object's own .c source, and the first instruction came
+# from the inline body). The signature reader reads the named definition instead of the header;
+# the .sym name and every rename stay the symbol table's own.
+LOCATION_FIXES = [
+    (0x00E13F62, '_set_all_files', 'util/miscutil.c', 'set_all_files'),  # .src said include/string.h:40 (inlined strcpy body)
+    (0x00E242F0, '_set_ctrl', 'aes/geminput.c', 'set_ctrl'),            # .src said include/rectfunc.h:25 (inlined rc_copy body)
+    (0x00E24308, '_get_ctrl', 'aes/geminput.c', 'get_ctrl'),            # .src said include/rectfunc.h:25 (inlined rc_copy body)
+]
+
+
+def definition_line(path, fname):
+    """Line number of fname's definition in the raw C file (a matching line without a ';')."""
+    try:
+        for no, line in enumerate(open(path, errors='replace'), 1):
+            if re.search(r'(?<![\w.>])' + re.escape(fname) + r'\s*\(', line) and ';' not in line:
+                return no
+    except OSError:
+        return 0
+    return 0
+
 
 def build():
     locations = load_locations()
+    location_fixes = {(addr, name): (file_, fname) for addr, name, file_, fname in LOCATION_FIXES}
 
     # --- parameters of every C function the symbol table names in the image ---
     functions = []
     for (addr, name), (file_, line_no, text) in sorted(locations.items()):
         if not (IMAGE_START <= addr < IMAGE_END) or not file_.endswith(('.c', '.h')):
             continue
+        fix = location_fixes.get((addr, name))
+        if fix is not None:
+            file_, fname = fix
+        else:
+            fname = name.lstrip('_')
         path = os.path.join(SRCROOT, file_)
         if not os.path.exists(path):
+            if fix is not None:
+                raise SystemExit('location fix %s: %s not found' % (name, file_))
             continue
-        params_text, decl = find_signature(path, name.lstrip('_'))
-        if params_text is None and name.startswith('_'):
+        if fix is not None:
+            line_no = definition_line(path, fname)
+        params_text, decl = find_signature(path, fname)
+        if params_text is None and fix is None and name.startswith('_'):
             params_text, decl = find_signature(path, name)
         if params_text is None:
+            if fix is not None:
+                raise SystemExit('location fix %s: %s not found in %s' % (name, fname, file_))
             continue
         parsed = parse_parameters(params_text)
         if parsed is None:
@@ -854,6 +907,11 @@ def build():
         w('        // 0x%08X %s  %s  %s' % (addr, name, where, decl))
         for off, size, pname in rows:
             w('        new(0x%08X, %d, %d, "%s"),' % (addr, off, size, pname))
+    w('        // Continuation slots that are the owner\'s C source parameters (CONTINUATION_PARAMETERS):')
+    w('        // the continuation is entered at a branch with a fixed stack delta, so its slot at')
+    w('        // offset N is the owner\'s entry offset N + delta; the emitter\'s own offset is used.')
+    for addr, off, size, pname, note in CONTINUATION_PARAMETERS:
+        w('        new(0x%08X, %d, %d, "%s"),  // %s' % (addr, off, size, pname, note))
     w('    ];')
     w('')
     w('    /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>')
@@ -1127,7 +1185,7 @@ def build():
     with open(OUTFILE, 'w') as handle:
         handle.write(text)
     print('wrote %s: %d functions, %d parameter rows, %d cookie tags, %d sysvars, %d lineavars (%d sym symbols checked)'
-          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies),
+          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions) + len(CONTINUATION_PARAMETERS), len(cookies),
              len(sysvars), len(lineavars), lineavars_checked))
 
 
