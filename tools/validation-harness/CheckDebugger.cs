@@ -22,7 +22,9 @@
 //   6. the next-instruction projection on a literal ROM: on the #519 counter guest a frame
 //      boundary sits on its `bra.s *` — CpuView.NextInstruction is the instruction at the CPU's
 //      own address (AT: $E03016, IRD $60FE), not the word after the opcode that PC (the adder,
-//      $E0301A) names (#588).
+//      $E0301A) names (#588);
+//   7. the formatter's extension words: `move.b #imm,abs.W` reads its own immediate and its own
+//      target, and two displacement operands each read their own word (#699).
 //
 // Debug and Release: the check reads no digest; it boots the machine through the public API.
 // ============================================================================================
@@ -162,6 +164,7 @@ internal static class DebuggerChecks
             TheViews(debugger, machine, diskState, fdcState, basePageSnapshot);
             TheDesktop(machine, desktopReached, desktopInstant, desktopFrame);
             TheNextInstruction();
+            TheFormatterExtensionWords();
         }
         finally
         {
@@ -542,6 +545,53 @@ internal static class DebuggerChecks
               && next.Text == "bra.s $E03016",
             "CpuView.NextInstruction is that instruction — its address ($E03016), its word ($60FE), its text — and not the word after the opcode that PC names",
             $"{next} (at PC: {atPc})");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 7. The formatter's extension words (#699) — the reader's read cursor is shared by both
+    //    operands, so `move.b #$02,$8A3A` (11FC 0002 8A3A) reads three words and prints its
+    //    own target, not the immediate again.
+    // =========================================================================================
+
+    static void TheFormatterExtensionWords()
+    {
+        Console.WriteLine("7. the formatter's extension words — `move.b #imm,abs.W` reads its own immediate and target");
+
+        byte[] program =
+        [
+            0x11, 0xFC, 0x00, 0x02, 0x8A, 0x3A,             // move.b #$02,$8A3A   (11FC 0002 8A3A)
+            0x11, 0xFC, 0xFF, 0x80, 0x8A, 0x3C,             // move.b #$80,$8A3C   (11FC FF80 8A3C)
+            0x11, 0xC0, 0x8A, 0x3D,                         // move.b d0,$8A3D     (11C0 8A3D)
+            0x33, 0xE8, 0x00, 0x02, 0x00, 0x01, 0xE3, 0xFC  // move.w 2(a0),$01E3FC (33E8 0002 0001 E3FC)
+        ];
+        var machine = new MachineModel(TheST.Machine.Monitor.Colour);
+        machine.PokeBytes(0x0010_00, program);
+
+        DecodedInstruction first = InstructionText.Format(machine.View, 0x0010_00);
+        Check(first.Words.SequenceEqual(new ushort[] { 0x11FC, 0x0002, 0x8A3A })
+              && first.Text == "move.b #$02,$FFFF8A3A",
+            "11FC 0002 8A3A is three words and `move.b #$02,$FFFF8A3A` — the abs.W target is its own word, sign-extended to 32 bits",
+            $"{first}");
+
+        DecodedInstruction signExtended = InstructionText.Format(machine.View, 0x0010_06);
+        Check(signExtended.Words.SequenceEqual(new ushort[] { 0x11FC, 0xFF80, 0x8A3C })
+              && signExtended.Text == "move.b #$80,$FFFF8A3C",
+            "11FC FF80 8A3C is `move.b #$80,$FFFF8A3C` — the negative immediate does not echo as the target",
+            $"{signExtended}");
+
+        DecodedInstruction twoWord = InstructionText.Format(machine.View, 0x0010_0C);
+        Check(twoWord.Words.SequenceEqual(new ushort[] { 0x11C0, 0x8A3D })
+              && twoWord.Text == "move.b d0,$FFFF8A3D",
+            "11C0 8A3D stays `move.b d0,$FFFF8A3D` — the two-word form is unchanged",
+            $"{twoWord}");
+
+        DecodedInstruction displacements = InstructionText.Format(machine.View, 0x0010_10);
+        Check(displacements.Words.SequenceEqual(new ushort[] { 0x33E8, 0x0002, 0x0001, 0xE3FC })
+              && displacements.Text == "move.w 2(a0),$01E3FC",
+            "33E8 0002 0001 E3FC is four words and `move.w 2(a0),$01E3FC` — each operand's extension words advance the one cursor",
+            $"{displacements}");
 
         Console.WriteLine();
     }
