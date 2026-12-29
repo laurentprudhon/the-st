@@ -2,13 +2,15 @@
 
 > **Record, 2026-12-28** (host wslc, 12th Gen Intel i7-12700H × 20). Brief executed as it stands on
 > `origin/main` `8059c8ad`; branch `705-bg-cursor-assert` cut off `8059c8ad`, code commit **`5559ddcc`**.
-> `origin/main` moved twice above it and both were merged with `--no-ff`: `12a2908a` (#685's landing,
-> PR #712, and #686's A3 fix `c8ec30c0` in `Blitter.cs`) as `0d70ea86`, then `78b401ed` (#690's ruling,
-> PR #713 — harness rows, `src/TheST.Emulator`, no `src/TheST.Machine` change) as **`7fde6f46`**, the
-> graded tree; PR **#716**. `src/TheST.Machine` on `7fde6f46` = `bf7e83ec…` (base `8059c8ad` =
-> `fd0764ab…`; the difference is this ticket's `ArmBurst` and #686's `Blitter.cs` row alone). This
-> record, the closing brief, the #707 successor brief and the skill correction land as the docs commit
-> above `7fde6f46`.
+> **Merged as `fd98266f` (`Merge #716`, first parent `fa9bf6a7`) on the owner's word 2026-12-28.**
+> `origin/main` moved four times above the base and each was merged with `--no-ff`: `12a2908a` (#685's
+> landing, PR #712, and #686's A3 fix `c8ec30c0` in `Blitter.cs`) as `0d70ea86`; `78b401ed` (#690's
+> ruling, PR #713) as `7fde6f46` (the gate's tree); `fa9bf6a7` (#283's Blitter NFSR landing — the
+> machine row — plus #719's `boot --pexec`, #698's desktop script, #701's host disk row and #690's
+> residue) as **`0f8b1a47`**, the graded tree of the landing. `src/TheST.Machine` on `7fde6f46` =
+> `bf7e83ec…`, on `0f8b1a47` = `41e8c90b…` (base `8059c8ad` = `fd0764ab…`: this ticket's `ArmBurst`,
+> #686's and #283's landed Blitter rows). This record, the closing brief, the #707 successor brief and
+> the skill correction are the docs commit `3f7c49ed`, which rode PR #716 above `7fde6f46`.
 >
 > **Verdict: A1 reproduced at frame 900 (cursor seq 175592655, oldest held 229451967, 3204 overwritten);
 > A2 fixed in `ArmBurst` — the two cursors re-anchor to their log's newest record when the FIFO is
@@ -124,6 +126,16 @@ in RAM. `check-disk` 64 → 68, 0 FAIL. Red proof — parent library, harness an
   had not trimmed; (3) `ArmBurst` is called before `RDY` is driven on every path
   (`Disk.cs:531/588/653/696`), which is what makes the clamp safe at the arm point.
 
-## 7. What is left
+## 7. The landing
 
-- The merge of PR #716 — one condition: the G8 row (the host's, both series above).
+- Merged as **`fd98266f`** (`Merge #716`, first parent `fa9bf6a7`, second `0f8b1a47`) on the owner's
+  word of 2026-12-28 ("ignore the G8 row … merge"); the trailing docs commit names the landing.
+- Merged-tree proof on `0f8b1a47` (the machine there is ours + #283's + #686's Blitter rows): Debug
+  folds equal `EXPECT_*` — colour `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops; mono
+  `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops; `cpu-tests --corpus mame` 317 500 / 317 500,
+  0 failed, exact-clock 100.0 %; Release `boot --frames 1400` 11.81 ms mean, 10.87 on the desktop,
+  68 251.5 pops at loadavg 2.27; readings on the merged harness: `check-arbitration` 29,
+  `check-blitter` 114 (#283's +6), `check-disk` 68, `check-scu-trace` 9, `check-window` 13,
+  `check-boot-image` 27, `check-host-loop` 27, `check-resolver` 92, `check-pexec` 11 — 0 FAIL each.
+  No new bless owed.
+- Residue: #707 (brief `the-st-707-page-key-positions.md`, filed beside this record).

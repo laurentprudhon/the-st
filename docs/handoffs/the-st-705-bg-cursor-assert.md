@@ -1,13 +1,16 @@
 # #705 — closing state: the SCU's grant-chain cursors re-anchor when a burst opens
 
-> **Executed, PR #716 open 2026-12-28** on `origin/main` **`7fde6f46`** (the merge of #713, #690's
-> ruling, above `0d70ea86`, the merge of #685's landing, which sits above `8059c8ad`, the brief's base).
-> Branch `705-bg-cursor-assert`, code commit **`5559ddcc`**, host wslc. Every count below was re-taken on
-> `7fde6f46`; `src/TheST.Machine` = `bf7e83ec…` (base `fd0764ab…`; the difference is this ticket's
-> `ArmBurst` and #686's `Blitter.cs` row). This file was the brief and is now the closing state; the
-> record is `the-st-705-after-bg-cursor-assert.md`, and the record, this file, the successor brief
-> `the-st-707-page-key-positions.md` and the skill correction land as the docs commit above `7fde6f46`.
-> **#705 is done; the merge waits on one condition — the G8 row (the host's).**
+> **Executed and closed 2026-12-28 — merged as `fd98266f` (`Merge #716`, first parent `fa9bf6a7`)** on
+> the owner's word ("ignore the G8 row … merge"). `origin/main` **`7fde6f46`** (the merge of #713, #690's
+> ruling, above `0d70ea86`, the merge of #685's landing, which sits above `8059c8ad`, the brief's base)
+> was the gate's tree; the landing's graded tree is **`0f8b1a47`** (the merge of `fa9bf6a7` — #283's
+> Blitter NFSR landing plus #719, #698, #701 and #690's residue — into the branch). Branch
+> `705-bg-cursor-assert`, code commit **`5559ddcc`**, host wslc. Every count below was re-taken on
+> `7fde6f46`; `src/TheST.Machine` = `bf7e83ec…` there and `41e8c90b…` on `0f8b1a47` (base `fd0764ab…`:
+> this ticket's `ArmBurst`, #686's and #283's landed Blitter rows). This file was the brief and is now
+> the closing state; the record is `the-st-705-after-bg-cursor-assert.md`, and the record, this file,
+> the successor brief `the-st-707-page-key-positions.md` and the skill correction are the docs commit
+> `3f7c49ed` that rode PR #716 above `7fde6f46`. **#705 is done.**
 
 **In one paragraph.** `SystemControlUnit.ArmBurst` now re-anchors the burst's two grant-chain cursors —
 `_rdySeq` and `_grantSeq` — to their log's newest record when the FIFO is published. Between bursts
@@ -44,6 +47,12 @@ else: a cursor that falls behind *while* a burst is in flight is the overrun rul
   frame of 20.03`, budget 11.50, 11.76 on the desktop, 68 251.5 pops); the box held by sibling gates,
   and the alternating A/B pairs read the parent itself over the budget (11.78 / 11.82 / 12.62 ms mean)
   at identical pops — the record §6 carries the six rows.
+- **The landing's merged tree** (`0f8b1a47`, our machine + #283's and #686's Blitter rows): Debug folds
+  equal `EXPECT_*` (colour `82335cea…` / `8c4f675e…` desktop 1121, 68 251.5 pops; mono `12c25539…` /
+  `7ab87ff8…` desktop 1191, 73 460.0 pops); `cpu-tests --corpus mame` 317 500 / 317 500, 0 failed;
+  Release `boot --frames 1400` 11.81 ms mean, 10.87 on the desktop, 68 251.5 pops at loadavg 2.27;
+  readings `check-blitter` 114 (#283's +6), `check-disk` 68, `check-pexec` 11, the rest unchanged,
+  0 FAIL — the record §7.
 - **The skill trap that misled the earlier sitting is corrected**: `the-st-machine-debugging` no longer
   says to treat this abort as the instrumentation's (profile copy and `.hermes/skills/` mirror).
 
