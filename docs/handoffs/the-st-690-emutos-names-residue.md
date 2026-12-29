@@ -1,9 +1,9 @@
 # #690 — the EmuTOS names residue after the third sitting: the handoff for the remainder
 
 > **Brief for the next sitting.** Re-taken 2026-12-28 after #714 (the data-seed fix): on `main` at
-> the #714 landing (code `bb2d3ebc`, harness `3b8b7761`). The third sitting (61 heads named: 26 `.S`
-> local labels, 35 static C functions) ran on branch `690-emutos-names-residue` and merged as
-> `5d4d1eb1` (#715). The worktree `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not
+> the #714 landing (`cfdb75f7`, PR #722; code `bb2d3ebc`, harness `3b8b7761`). The third sitting (61
+> heads named: 26 `.S` local labels, 35 static C functions) ran on branch `690-emutos-names-residue`
+> and merged as `5d4d1eb1` (#715). The worktree `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not
 > create one**; `git fetch origin && git merge --ff-only origin/main` first (a sibling may have
 > landed; #714's merge is not in that worktree yet). Ticket **#690**, open, assigned. The landed
 > slices and the measurements are in `docs/handoffs/the-st-690-after-residue-third-sitting.md`

@@ -10,7 +10,8 @@ instructions **54 519 → 53 248**; statements **54 169 → 52 898**; code **177
 
 Base `fa9bf6a7` (origin/main when the sitting opened); branch `714-rodata-marker-seed`; code
 **`bb2d3ebc`**, harness **`3b8b7761`**, docs **`159aaeef`**; `origin/main` moved during the sitting
-(#705, `fd98266f`/`4f21d07a`, machine) and was merged in **`34a1af67`**. The #690 brief
+(#705, `fd98266f`/`4f21d07a`, machine) and was merged in **`34a1af67`**; landed as **`cfdb75f7`**
+(PR #722). The #690 brief
 `docs/handoffs/the-st-690-emutos-names-residue.md` is re-taken in the same docs commit (56 heads).
 
 ## Commits
