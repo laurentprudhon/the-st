@@ -115,8 +115,9 @@ bootable sector checksum `$1234`). Commands:
 `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <image> --frames 1500 --no-digest`
 and the same with `--rom /opt/data/cache/tos162-owner/tos162uk.rom`.
 
-Re-taken on the merged trees `fc26612b` and `9e4975d7`: the same readings — EmuTOS 1.4 `pc e13ca2`, 5 899 090
-instructions; TOS 1.62 `pc 021186`, 20 245 667; P1 under EmuTOS 1.4 `pc 021180`, 19 049 691.
+Re-taken on the merged trees `fc26612b`, `9e4975d7` and the landed tree `f1cd824a`: the same readings — EmuTOS 1.4
+`pc e13ca2`, 5 899 090 instructions; TOS 1.62 `pc 021186`, 20 245 667; P1 under EmuTOS 1.4 `pc 021180`, 19 049
+691.
 
 ### 3A.1 The guest's own code
 

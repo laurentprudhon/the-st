@@ -1,13 +1,15 @@
 # #702, #703 — closing state: the placed `.stx` field's size code, and EmuTOS's cached floppy track
 
-> **Closing state, 2026-12-29** (host wslc). Both tickets are on PR #721 (branch `702-703-disk-loads`): #702
-> `7a41f413`, #703 `42b32f70`, inbound `origin/main` merged as `fc26612b` then `9e4975d7`; record
-> `docs/handoffs/the-st-702-after-disk-loads.md`. Readings re-taken on `9e4975d7` (sources `51458b22…`,
-> `src/TheST.Machine` `4da357bb…` = inbound #712/#686/#705's; this branch's own commits kept `fd0764ab…`). One
-> file for both tickets as the owner asked. Gate on `9e4975d7`: stamp `runs/20261229T213320Z`, **3201 ok, 1 FAIL
-> — G8 only** (`12.30 ms` against the `11.50 ms` budget, pops 68251.5); alternating child/parent Release boots
-> read 12.05/12.59 vs 12.54/11.99 ms (loadavg 1.27–1.35, delta +0.05 ms) — the owner ruled 2026-12-29: **accept
-> G8 as is**, merge the fixes, store the Batman patch for EmuTOS in the-st-software `patches/` (`798b275`).
+> **Closing state, 2026-12-29** (host wslc). Both tickets are merged on `main` in `f1cd824a` (PR #721; first
+> parent `bde1fd1f`, second parent `06bf4cc9`): #702 `7a41f413`, #703 `42b32f70`, inbound `origin/main` merged as
+> `fc26612b` then `9e4975d7`; record `docs/handoffs/the-st-702-after-disk-loads.md`. Readings re-taken on
+> `9e4975d7` and the landed tree `f1cd824a` (sources `220d6524…`, `src/TheST.Machine` `41e8c90b…` = pre-merge
+> `bde1fd1f`'s; this branch's own commits kept `fd0764ab…`). One file for both tickets as the owner asked. Gate on
+> `9e4975d7`: stamp `runs/20261229T213320Z`, **3201 ok, 1 FAIL — G8 only** (`12.30 ms` against the `11.50 ms`
+> budget, pops 68251.5); alternating child/parent Release boots read 12.05/12.59 vs 12.54/11.99 ms (loadavg
+> 1.27–1.35, delta +0.05 ms) — the owner ruled 2026-12-29: **accept G8 as is**, merge the fixes, store the Batman
+> patch for EmuTOS in the-st-software `patches/` (`798b275`). Post-merge proof pair on `f1cd824a` vs `bde1fd1f`:
+> `82335cea` / `8c4f675e`, desktop 1121, byte-identical.
 
 ## Next ticket
 
@@ -29,8 +31,9 @@ but the three modifiers — arrows, F-keys, Help, Undo and Caps Lock have positi
 - `design/disk-loader.md` §5.4 gained the sentence on the placed field's ID size code.
 - Witness — Lemmings `4d0592758edff164.stx`, EmuTOS 1.4 UK, `probe --frames 1500`: before `pc 0711e0`,
   20 492 974 instructions, picture all black; after `pc 003908`, 20 107 060 instructions, Psygnosis logo frame
-  1000, title frame 1500 (re-taken on `9e4975d7`: same). `boot --frames 1400` Debug pair `82335cea` /
-  `8c4f675e`, desktop 1121, byte-identical to inbound `02e246ba`; `cpu-tests --corpus mame` 317,500 / 317,500.
+  1000, title frame 1500 (re-taken on `9e4975d7` and landed `f1cd824a`: same). `boot --frames 1400` Debug pair
+  `82335cea` / `8c4f675e`, desktop 1121, byte-identical to inbound `02e246ba` and post-merge `bde1fd1f`;
+  `cpu-tests --corpus mame` 317,500 / 317,500.
 
 ### #703 — `42b32f70` (docs only)
 
@@ -39,8 +42,8 @@ but the three modifiers — arrows, F-keys, Help, Undo and Caps Lock have positi
   (`ls-tree` sources `e38975ae…` at the time; `51458b22…` after the inbound merge).
 - Cross-OS status (P3): the image runs under TOS 1.62; EmuTOS 1.4 panics at frame 513 (`F409` at `$00021000`,
   vector 11) because its `finfo[0].cur_track` cache (0) disagrees with the WD1772 Track register/head (1) left by
-  the guest's raw loader. Readings re-taken on `9e4975d7`: EmuTOS 1.4 `pc e13ca2` / 5 899 090, TOS 1.62
-  `pc 021186` / 20 245 667.
+  the guest's raw loader. Readings re-taken on `9e4975d7` and landed `f1cd824a`: EmuTOS 1.4 `pc e13ca2` /
+  5 899 090, TOS 1.62 `pc 021186` / 20 245 667.
 - P1 media patch stored in the-st-software under the owner's ruling of 2026-12-29: `patches/batman-a-emutos-1.4/`
   (`patch.json`, offline `apply.py`, `README.md`) at main `798b275`, plus the `patches/` README and root README
   rows; text and structured data only, no image bytes in git. Boot-sector plaintext delta at `$17C`/`$18A–$1A9`
@@ -52,8 +55,6 @@ but the three modifiers — arrows, F-keys, Help, Undo and Caps Lock have positi
 
 ## 2. Residue that is not this ticket's
 
-- **The merge of PR #721** — the owner ruled it on 2026-12-29; the merge sha and the merged-main boot pair land in
-  the post-merge docs follow-up.
-- **C6's P1** — the patch record + offline script now live in the-st-software `patches/batman-a-emutos-1.4/`
-  (`798b275`); inserting the derived image into the host store stays the owner's own step.
+- **C6's P1** — the patch record + offline script live in the-st-software `patches/batman-a-emutos-1.4/`
+  (`798b275`); the derived image (sha256 `253d7245…`) is a store entry the owner inserts as his own step.
 - Nothing else belongs to #702 or #703.

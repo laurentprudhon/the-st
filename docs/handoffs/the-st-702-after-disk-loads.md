@@ -1,18 +1,25 @@
 # #702, #703 — after-record: the placed `.stx` field's size code, and EmuTOS's cached floppy track
 
-Both tickets landed on branch `702-703-disk-loads` through PR #721: #702 is the code fix (`7a41f413`), #703 is
-the incompatibility dossier (`42b32f70`). `origin/main` moved twice while the branch waited, so the branch merged
-inbound `origin/main` (`02e246ba`, the #698/#701/#719 range) as `9e4975d7` before the gate, and
-`scripts/validate.sh` ran on that merged tree: stamp `runs/20261229T213320Z`, **3201 `ok`, 1 `FAIL`** — only the
-G8 row (`FAIL G8: 12.30 ms a frame of 20.03 (budget 11.50, 11.06 on the desktop) — n 1399, 12th Gen Intel(R)
-Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a bus cycle)`). The owner ruled 2026-12-29: **accept G8 as
-is** (the alternating child/parent host proof is below: both trees read 12–13 ms against the 11.50 ms budget with
-identical `pops_per_frame` 68251.5 and a +0.05 ms delta). The first gate on `fc26612b` (stamp
-`runs/20261228T200509Z`, 3183 ok / 1 FAIL G8 25.57 ms, read with four sibling `validate.sh` gates live at load
-average 8.15) is superseded by the `9e4975d7` run. Sources at `9e4975d7`: `51458b22…`; `src/TheST.Machine`
-`4da357bb…` = the inbound #712/#686/#705 tree (this branch's own commits touched no machine source; at
-`7a41f413` the machine hash was `fd0764ab…`, the base's). The merge sha and the final merged-main pair sit in the
-post-merge docs follow-up.
+Both tickets landed on `main` in `f1cd824a` (PR #721: first parent `bde1fd1f`, the pre-merge tip; second parent
+06bf4cc9, the branch tip): #702 is the code fix (`7a41f413`), #703 is the incompatibility dossier (`42b32f70`).
+`origin/main` moved twice while the branch waited, so the branch merged inbound `origin/main` (`02e246ba`, the
+#698/#701/#719 range) as `9e4975d7` before the gate, and `scripts/validate.sh` ran on that merged tree: stamp
+`runs/20261229T213320Z`, **3201 `ok`, 1 `FAIL`** — only the G8 row (`FAIL G8: 12.30 ms a frame of 20.03 (budget
+11.50, 11.06 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame (2.36 a
+bus cycle)`). The owner ruled 2026-12-29: **accept G8 as is** (the alternating child/parent host proof is below:
+both trees read 12–13 ms against the 11.50 ms budget with identical `pops_per_frame` 68251.5 and a +0.05 ms
+delta). The first gate on `fc26612b` (stamp `runs/20261228T200509Z`, 3183 ok / 1 FAIL G8 25.57 ms, read with
+four sibling `validate.sh` gates live at load average 8.15) is superseded by the `9e4975d7` run. Sources at
+`9e4975d7`: `51458b22…`; `src/TheST.Machine` `4da357bb…` = the inbound #712/#686/#705 tree (this branch's own
+commits touched no machine source; at `7a41f413` the machine hash was `fd0764ab…`, the base's).
+
+**Post-merge proof on `f1cd824a`**: the merge's first parent is `bde1fd1f` (carrying #705 and #714, which landed
+after the gate) and the merged tree's machine hash is `41e8c90b…` = `bde1fd1f`'s; full sources `220d6524…`.
+`git diff --stat 06bf4cc9 f1cd824a -- <the branch's seven paths>` is empty. Debug `boot --frames 1400` on
+`f1cd824a` and on `bde1fd1f` alone are both `82335cea` / `8c4f675e`, desktop 1121, `pops_per_frame` 68251.5 —
+`run.digest`/`run.stream` byte-identical; probes on `f1cd824a` read the same numbers (`003908`/20 107 060,
+`e13ca2`/5 899 090, `021186`/20 245 667, P1 `021180`/19 049 691); `check-stx` 76 / `check-loader` 120 /
+`check-disk` 68 (`check-disk` grows with #705's rows on the landed tree).
 
 ## What landed
 
@@ -111,5 +118,6 @@ original store image was not rewritten.
   corpus `317,500 / 317,500` on both.
 - Source hashes: base/branch code `7a41f413` `src/TheST.Machine` `fd0764ab…`, full sources `1b676a72…`; merged
   tree `9e4975d7` machine `4da357bb…`, full sources `51458b22…`; #703 and the docs commits keep `51458b22…`.
-- PR #721 carries this branch; the owner ruled the merge on 2026-12-29 and the patch is stored in the-st-software
-  `798b275`; the merge sha and the merged-main boot pair follow in the post-merge docs follow-up.
+- PR #721 merged into `main` as `f1cd824a` on the owner's 2026-12-29 rulings (accept G8 as is; merge the fixes;
+  store the Batman patch for EmuTOS in the-st-software `798b275`); merged-main proof pair vs `bde1fd1f`:
+  `82335cea` / `8c4f675e`, desktop 1121, byte-identical; sources `220d6524…`, machine `41e8c90b…`.
