@@ -1018,11 +1018,35 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// later sample — the same argument as #162's guard on the BUS CONTROL unit — and it keeps this
     /// chip's 24 700 wakes a frame at the cost they had before the chain existed (`G8`).
     /// </para>
+    /// <para>
+    /// **The two cursors are re-anchored here, when the burst opens (#705).** Between bursts neither
+    /// wire is subscribed (`RDY` and `BG` are watched only while a FIFO is published, as below), so
+    /// nothing reads them: a cursor left where the previous burst ended is a number the log's ring
+    /// may have trimmed a long while ago — the BG ring holds 256 records and other masters (the
+    /// blitter) move the net while the gap runs. The next burst's first `IndexAfter` then asks for a
+    /// record the window no longer holds: in Debug rule 3 of #43 fires (measured on a TOS 1.62
+    /// desktop app launch: the mount's last burst left `_grantSeq` 175 592 655, the ring trimmed
+    /// 3 204 records in the gap, the launch's first burst tripped it), and in Release the same call
+    /// answers 0 and the drain serves the 256 records that are held as if they were live edges.
+    /// Advancing both cursors to their log's newest record here discards only the idle gap — the
+    /// edges before this instant that no burst was open to act on. A cursor that falls behind
+    /// *while* a burst is in flight is the real overrun and the assertion still catches it.
+    /// </para>
     /// </summary>
     public void ArmBurst(byte[] fifo, int bytes = BurstWords * 2)
     {
         _burstFifo = fifo;
         _burstWords = Math.Clamp((bytes + 1) / 2, 1, BurstWords);
+
+        if (_readyLog.Count > 0)
+        {
+            _rdySeq = _readyLog[^1].Seq;
+        }
+
+        if (_grantLog.Count > 0)
+        {
+            _grantSeq = _grantLog[^1].Seq;
+        }
     }
 
     /// <summary>The transfer is over: the controller withdraws the FIFO and the two wakes with it.</summary>
