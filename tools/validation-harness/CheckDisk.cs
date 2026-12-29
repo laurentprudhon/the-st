@@ -49,6 +49,7 @@ internal static class DiskChecks
         WriteDirection();
         NoDisk();
         DoubleStrobe();
+        BurstAfterIdleGap();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "disk PASS" : $"disk FAIL — {_failures} assertion(s)");
@@ -962,6 +963,46 @@ internal static class DiskChecks
             bytes.CopyTo(Machine.Ram.MachineBytes[(int)address..]);
         }
 
+        /// <summary>
+        /// One one-word fill blit with HOG (#705's idle-gap row): the blitter pulls <c>BR</c>, the
+        /// stopped CPU grants through the real arbitration (<c>BG</c> rises), the blitter
+        /// acknowledges and runs, releases, and the CPU drops <c>BG</c> — two <c>BG</c> records a
+        /// blit. The register sequence is the manual's, as `check-blitter`'s own fixture writes it.
+        /// </summary>
+        public long Blit(long at)
+        {
+            long t = Math.Max(at, Machine.Engine.MachineTime);
+            BlitWrite(0x20, 2, ref t);                 // source X
+            BlitWrite(0x22, 2, ref t);                 // source Y
+            BlitWrite(0x2E, 2, ref t);                 // dest X
+            BlitWrite(0x30, 2, ref t);                 // dest Y
+            BlitWrite(0x24, 0x0004, ref t);            // source $00040000
+            BlitWrite(0x26, 0x0000, ref t);
+            BlitWrite(0x32, 0x0005, ref t);            // destination $00050000
+            BlitWrite(0x34, 0x0000, ref t);
+            BlitWrite(0x28, 0xFFFF, ref t);            // end masks
+            BlitWrite(0x2A, 0xFFFF, ref t);
+            BlitWrite(0x2C, 0xFFFF, ref t);
+            BlitWrite(0x36, 1, ref t);                 // x count
+            BlitWrite(0x38, 1, ref t);                 // y count
+            BlitWrite(0x3A, 0x0000, ref t);            // hop 0, lop 0 — a fill
+            BlitWrite(0x3C, 0xC000, ref t);            // BUSY | HOG: the start
+            return t;
+        }
+
+        void BlitWrite(int offset, ushort value, ref long t)
+        {
+            t += 100;
+            if (t > Machine.Engine.MachineTime)
+            {
+                Machine.Engine.Run(t);
+            }
+
+            long instant = Math.Max(t, Machine.Engine.MachineTime);
+            Machine.Blitter.Register(offset, value, true, 1, instant);
+            Machine.Engine.Run(instant);
+        }
+
         public Bench MoveW(ushort value, uint address)
         {
             _code.Add(0x33FC);                 // move.w #imm,(xxx).L
@@ -1031,6 +1072,107 @@ internal static class DiskChecks
             image[at + 2] = (byte)(value >> 8);
             image[at + 3] = (byte)value;
         }
+    }
+
+    // =========================================================================================
+    // L. #705: an idle gap between two bursts. The burst's two cursors (`_rdySeq`/`_grantSeq`) stay
+    //    where the last burst left them while no FIFO is published — nothing subscribes to `RDY` or
+    //    `BG` there — and the BG ring trims underneath while other masters take the bus. The next
+    //    burst's `ArmBurst` must re-anchor both cursors: a cursor that falls behind *while* a burst
+    //    is in flight stays the real overrun (rule 3 of #43, ValueLog.Debug.cs) and a cursor left
+    //    behind by the idle gap is not. Found on a TOS 1.62 desktop app launch (the boot's A: mount
+    //    read left the cursor, the launch's first burst tripped it after 260 frames of blitter
+    //    grants); this row is the same shape with a synthetic gap — one transfer, ~140 HOG blits so
+    //    the 256-record BG ring overwrites, then a second transfer.
+    // =========================================================================================
+    static void BurstAfterIdleGap()
+    {
+        Console.WriteLine("An idle gap — the next burst re-anchors the two grant-chain cursors (#705)");
+
+        var bench = new Bench(media: true);
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
+            .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0010, 0xFF8606)     // the sector count register
+            .MoveW(0x01, 0xFF8604)       // one sector
+            .MoveW(0x0002, 0xFF8606)     // the FDC's track register
+            .MoveW(0x00, 0xFF8604)       // track 0
+            .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
+            .MoveW(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
+            .MoveW(0x80, 0xFF8604)       // Read Sector
+            .Stop();
+        bench.Run(4 * Second);
+
+        var machine = bench.Machine;
+        var disk = machine.Disk;
+        var scu = machine.SystemControlUnit;
+        ValueLog bg = machine.Engine.Log(Wires.Bg);
+
+        Check(scu.DiskBursts == 32 && !scu.BurstInFlight && scu.BurstGrants == 32,
+            "the first transfer completes its 32 bursts and the grant chain is idle",
+            $"{scu.DiskBursts} bursts, {scu.BurstGrants} grants, in flight = {scu.BurstInFlight}, BG overwritten = {bg.Overwritten}");
+
+        // The idle gap: one-word HOG blits take the bus, each a grant edge up and down on `BG`.
+        long at = machine.Engine.MachineTime + 1_000;
+        for (int blit = 0; blit < 140; blit++)
+        {
+            at = bench.Blit(at);
+            bench.Run(at + 400);
+            at = machine.Engine.MachineTime + 1_000;
+        }
+
+        Check(!scu.BurstInFlight && bg.Overwritten > 0 && scu.DiskBursts == 32,
+            "and the idle gap trims the BG ring under the cursor the first transfer left — with no burst in flight",
+            $"BG overwritten = {bg.Overwritten}, oldest held seq = {(bg.Count > 0 ? bg[0].Seq : -1)}, bursts still {scu.DiskBursts}");
+
+        // The second transfer, its command staged on the model (`Acsi` does the same for a request a
+        // program cannot hold): the same registers the program above wrote, at the model's own clock.
+        long now = machine.Engine.MachineTime;
+        var fdc = disk.Fdc;
+        disk.Register(6, 0x0010, true, now + 100);   // mode: the sector count register
+        disk.Register(4, 0x01, true, now + 200);     // count ← 1
+        disk.Register(6, 0x0002, true, now + 300);   // the FDC's track register
+        disk.Register(4, 0x00, true, now + 400);     // track 0
+        disk.Register(6, 0x0004, true, now + 500);   // the FDC's sector register
+        disk.Register(4, 0x01, true, now + 600);     // sector 1
+        disk.Register(6, 0x0000, true, now + 700);   // the command register, read direction
+        disk.Register(4, 0x80, true, now + 800);     // Read Sector
+
+        string? failure = null;
+        try
+        {
+            bench.Run(now + (4 * Second));
+        }
+        catch (InvalidOperationException exception)
+        {
+            failure = exception.Message;
+        }
+
+        Check(failure is null && scu.DiskBursts == 64 && disk.Bursts == 64 && scu.BurstGrants == 64,
+            "the second transfer runs all 32 of its own bursts — no cursor below the window, no stale grant",
+            failure ?? $"{scu.DiskBursts} bursts with the SCU, {disk.Bursts} raised, {scu.BurstGrants} grants");
+
+        int mismatched = 0;
+        for (int index = 0; index < Disk.SectorBytes; index++)
+        {
+            uint address = (uint)(0x080000 + Disk.SectorBytes + index);
+            if (machine.PeekByte(address) != DiskLayout.Payload(1, index))
+            {
+                mismatched++;
+            }
+        }
+
+        Check(failure is null && mismatched == 0,
+            "and the second sector's 512 bytes in RAM are the sector's own",
+            failure ?? $"{mismatched} mismatched at ${0x080000 + Disk.SectorBytes:X6}; FDC interrupts {fdc.Interrupts}");
+
+        Console.WriteLine();
     }
 
     // =============================================================================================
