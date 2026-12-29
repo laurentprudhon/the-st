@@ -1598,6 +1598,20 @@ else
     ok "skipped: the 1st Word Plus witness needs the owner's disk (never in the tree) — set WORDPLUS_DISK to run it"
 fi
 
+# ---- the Pexec door (#719) ------------------------------------------------------------------
+# `boot --pexec FRAME:PROGRAM` starts a GEMDOS program from the host with no desktop click: the
+# stub goes into a free _vblqueue slot and TOS's VBL handler jsr's it in supervisor mode. The
+# fixture is literal (a 720 KB FAT12 volume with a root PEXEC.PRG built in the check — no owner
+# image, no committed disk), so this row is a hard gate row: the marker at $F000 reads 5A5A C0DE
+# with the flag, 0000 0000 without it, and the stub's own clr.l leaves the slot at 0.
+step "the Pexec door — boot --pexec starts a GEMDOS PRG through the VBL queue (#719)"
+if harness Release check-pexec >"$stampdir/check-pexec.log" 2>&1; then
+    ok "pexec: $(grep -c '^  ok  ' "$stampdir/check-pexec.log") assertions — the program runs, the slot clears; see $stampdir/check-pexec.log"
+else
+    bad "pexec — see $stampdir/check-pexec.log"
+    tail -n 20 "$stampdir/check-pexec.log" 2>/dev/null
+fi
+
 # ---- the TOS 1.62 rows (#294) ---------------------------------------------------------------
 # The owner's own image is not in the tree and never can be (ADR 0010 §4), so this row is a
 # **documented skip** unless he names the directory: `TOS162_DIR=~/tos scripts/validate.sh`. The

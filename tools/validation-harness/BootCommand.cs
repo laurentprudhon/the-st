@@ -69,6 +69,11 @@ internal static class BootCommand
         int insertAtFrame = 0;
         string? insertPath = null;
         long insertedAt = 0;
+        string? pexecText = null;            // #719: FRAME:PROGRAM, the GEMDOS path after the first colon
+        int pexecFrame = 0;
+        string? pexecProgram = null;
+        PexecGuest.Installed? pexecInstalled = null;
+        string pexecRefusal = string.Empty;
         bool keepFrames = false;
         bool trace = false;
         bool ringAtEnd = false;
@@ -284,6 +289,20 @@ internal static class BootCommand
                         }
                     }
 
+                    break;
+
+                case "--pexec":
+                    // #719: start a GEMDOS program from the host without the desktop's icons —
+                    // `<frame>:<PROGRAM>`, the frame decimal and the rest of the argument (after the
+                    // first colon) the GEMDOS path the stub hands Pexec (`A:\NAME.PRG`). The stub
+                    // goes into a free `_vblqueue` slot; TOS's VBL handler jsr's it in supervisor
+                    // mode (bios/vectors.S:436-447), so no CPU state is touched.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    pexecText = args[index];
                     break;
 
                 case "--monitor":
@@ -626,6 +645,20 @@ internal static class BootCommand
             return 1;
         }
 
+        if (pexecText is not null)
+        {
+            int colon = pexecText.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0 || colon == pexecText.Length - 1
+                || !int.TryParse(pexecText[..colon], NumberStyles.Integer, CultureInfo.InvariantCulture, out pexecFrame)
+                || pexecFrame <= 0)
+            {
+                Console.Error.WriteLine($"boot FAILED — --pexec takes 'FRAME:PROGRAM', not '{pexecText}'");
+                return 1;
+            }
+
+            pexecProgram = pexecText[(colon + 1)..];
+        }
+
         var ring = new Queue<string>();
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
         using var traceWriter = tracePath is null ? null : new StreamWriter(tracePath);
@@ -854,6 +887,15 @@ internal static class BootCommand
                     machine.Disk.Drive(0).Insert(media.Media, machine.Engine.MachineTime);
                     insertedAt = machine.Engine.MachineTime;
                     Console.WriteLine($"  insert-at: drive A mounted {(insertPath ?? floppy)} at frame {frame}, machine time {machine.Engine.MachineTime}");
+                }
+                if (pexecFrame == frame && pexecProgram is not null)
+                {
+                    // #719: the stub into a free _vblqueue slot — the host write lands at the frame
+                    // boundary, before the frame runs, and the guest calls it on the next VBL.
+                    pexecInstalled = PexecGuest.Install(machine, pexecProgram, string.Empty, out pexecRefusal);
+                    Console.WriteLine(pexecInstalled is { } pexec
+                        ? $"  pexec: '{pexecProgram}' through vblqueue slot {pexec.Slot} (stub ${pexec.StubAddress:x6}, {pexec.Bytes} bytes) at frame {frame}"
+                        : $"  pexec: refused — {pexecRefusal}");
                 }
                 long instructionsBefore = machine.Cpu.Emulator.Instructions;
                 machine.Engine.Run(frame * frameTicks);
@@ -1671,6 +1713,7 @@ internal static class BootCommand
         state.Add($"clicks={clicks.Count.ToString(CultureInfo.InvariantCulture)}");
         state.Add($"click_frames={string.Join(",", clicks.Select(c => c.Frame.ToString(CultureInfo.InvariantCulture)))}");
         state.Add($"pointer_events={machine.Controllers.PointerEvents.ToString(CultureInfo.InvariantCulture)}");
+        state.Add("pexec=" + PexecGuest.Describe(pexecFrame, pexecProgram ?? "(no program)", pexecInstalled, machine, pexecRefusal));
         foreach (WindowTotal window in windows)
         {
             state.Add($"window_{window.Name}_frames={window.From.ToString(CultureInfo.InvariantCulture)}-{window.To.ToString(CultureInfo.InvariantCulture)}");
