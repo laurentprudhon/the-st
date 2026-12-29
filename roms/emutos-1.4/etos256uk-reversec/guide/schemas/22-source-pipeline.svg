@@ -15,9 +15,9 @@
 <rect x="30" y="290" width="220" height="150" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
 <text x="40" y="310" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">the EmuTOS source tree</text>
 <text x="40" y="326" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">roms/emutos-1.4/src/</text>
-<text x="40" y="340.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">890 C signatures + 184 static or .S</text>
-<text x="40" y="355.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">matches = 1 074 functions,</text>
-<text x="40" y="369.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">1 877 parameter rows</text>
+<text x="40" y="340.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">890 C signatures + 239 static C + 26 .S</text>
+<text x="40" y="355.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">matches = 1 129 functions,</text>
+<text x="40" y="369.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">1 978 parameter rows</text>
 <text x="40" y="384.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">cookie.h, tosvars.ld,</text>
 <text x="40" y="398.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">vdi_asm.S, gemdosif.S,</text>
 <text x="40" y="413.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">ikbd.h, fonthdr.h</text>
@@ -29,8 +29,8 @@
 <text x="320" y="170.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">  -&gt; EmutosSourceNames.cs</text>
 <text x="320" y="185.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">MachineVocabulary.cs</text>
 <text x="320" y="199.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosRomData.cs</text>
-<text x="320" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosSourceNames: 1 074 functions,</text>
-<text x="320" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">1 877 rows, 7 enums, 211 renames,</text>
+<text x="320" y="214.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">EmutosSourceNames: 1 129 functions,</text>
+<text x="320" y="228.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">1 978 rows, 7 enums, 266 renames,</text>
 <text x="320" y="243.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">19 cookie tags, 82 sysvars, 112 lineavars</text>
 <path d="M 580 195 L 640 195" fill="none" stroke="#5a5348" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="640" y="120" width="290" height="150" rx="6" fill="#f1f7f0" stroke="#2f6f4e" stroke-width="1.4"/>
@@ -46,8 +46,8 @@
 <rect x="640" y="320" width="290" height="120" rx="6" fill="#f8f0e2" stroke="#b3541e" stroke-width="1.4"/>
 <text x="650" y="340" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="13.5" font-weight="700" fill="#b3541e" text-anchor="start">project.json + project.json.gz</text>
 <text x="650" y="356" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">declarations + statements + census</text>
-<text x="650" y="370.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">3 981 231 B · gzip 843 107 B</text>
-<text x="650" y="385.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">52 898 statements, 1 277 functions</text>
+<text x="650" y="370.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">3 978 487 B · gzip 842 707 B</text>
+<text x="650" y="385.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">52 868 statements, 1 276 functions</text>
 <text x="650" y="399.5" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">21 enums / 505 enumerators</text>
 <text x="650" y="414.0" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.8" font-weight="400" fill="#1e1b16" text-anchor="start">compile --verify: equal: true</text>
 <rect x="30" y="460" width="590" height="40" rx="6" fill="#f5f2ea" stroke="#857c6c" stroke-width="1.4"/>

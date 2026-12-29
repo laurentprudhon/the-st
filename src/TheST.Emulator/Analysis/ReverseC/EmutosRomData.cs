@@ -248,6 +248,7 @@ public static class EmutosRomData
         0x00E08C98, // 2 bytes: the string literal " " that initinfo.c:66/94/160 passes to cprintf
         0x00E0A580, // 56 bytes: the NatFeat name table NF_NAME\0NF_STDERR\0XHDI\0NF_SHUTDOWN\0BOOTSTRAP\0NF_CONFIG\0\0 (bios/natfeats.c:37-42)
         0x00E3AC28, // 2 bytes: the empty text word the built-in icon blocks share (icon_rs_iconblk[0].ib_ptext; the generated desk resource)
+        0x00E3E540, // 76 bytes: the cli/cmdparse.c message literals "more than one redirection\0no filename for redirection\0error in quoted field\0" (cmdparse.c:29/62/68); the cmdparse.o T marker sits on them
         0x00E3EC38, // the zero tail after __etext to the 256 KB image end (emutos.ld:127 __etext = . after .text/.rodata; __data/__edata sit here too)
     ];
 

@@ -277,5 +277,31 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   not `w_getsize`).
 - **Constant-propagation clones have no parameter slot**: `gsx_setmb(far_bcha, far_mcha, &drwaddr)`
   and `set_default_desktop(&sh)` are emitted parameter-less — match them on the constants written.
-- A head's `uses()` list follows its renames (`_ata_request_sense() uses(_ide_device_type, _ide_read)`):
-  grep the harness for the old `sub_` names when renaming.
+- A head's `uses()` list follows its renames (`_ata_identify() uses(_ide_device_type, _ide_read)`):
+  grep the harness for the old `sub_` names when renaming. A duplicate source name in two objects
+  (`bios_conws` in `vdi_esc.c` and `desksupp.c`) puts two renames with the same base name in the
+  table; the emitter suffixes the later head in address order (`_bios_conws_2`), while
+  `EmutosSourceNames.TryFunctionName` returns the raw base name for both.
+
+## The last C-object heads (fourth sitting, #690 closes the `sub_` set)
+
+- **Read the body for the switch, not the CFG's `uses()`.** A jump-table switch (`do_viewmenu`) has
+  no call edges in the summary; decode the table from the raw ROM words at the table address
+  (signed word offsets) and read each case body against the source. `analysis-cli disasm` decodes
+  a single linear instruction, not a data table.
+- **An earlier name can be wrong in the first slot.** `0xE07144` carried `ata_request_sense`
+  because both functions take `WORD dev`; its body is the `ide_device_type(dev) == DEVTYPE_ATA`
+  branch over `ide_read(0xEC, …)`, so it is `ata_identify`, and the real `ata_request_sense`
+  (bzero + `ifinfo[ifnum].dev[ifdev].sense` + `INVALID_*`) is `0xE06CA6`. Check the body before
+  trusting a reused signature.
+- **Header static-inline copies are table rows like any other.** When a translation unit kept an
+  out-of-line copy of an `include/*.h` `static __inline__` (`strcpy`, `dos_sdta` at `0xE2FC30`),
+  add the row with the header path (`'include/gemdos.h'`); `find_signature` parses it exactly as
+  it parses `string.h`.
+- **A `T` marker on string literals is recognisable from the bytes.** `cmdparse.o` at
+  `0x00E3E540` sits on `"more than one redirection\0no filename for redirection\0error in quoted
+  field\0"` (`cli/cmdparse.c`); adding the address to `DataOnlyAddresses` drops the fake head and
+  its continuation, and the merged view may start before the marker (`u8 d_00E3E53E[78]`).
+- **A signature with `in` parameters grows the byte-view count.** Adding 55 rows moved `in`
+  parameters 21 → 25 and `<param>_b<k>` views 23 → 27; re-measure every pinned count from the
+  regenerated project rather than assuming the head count only moves `arg_XX`.
