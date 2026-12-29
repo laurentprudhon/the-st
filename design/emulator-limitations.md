@@ -54,7 +54,7 @@ model does not do yet, whatever its state.
 | B11 | `FXSR` when the operation reads no source | **`ours`, ruled 2026-12-03 (#30)** | The study's §4.1 said `FXSR` forces the line-start read *"even when it is not needed"*. Both working implementations gate it on the operation reading the source — Hatari `blitter.c:732` (`fxsr && !have_fxsr && need_src`), Steem SSE `blitter.cpp:249` (`FXSR && (Op%5)!=0 && (Hop>1 \|\| Hop==1 && Smudge)`) — and the manual's own sentence for operand reads is *"a read will only be performed if it is required"*. The model gates it; the study takes a dated correction. Falsifier: a fill with `FXSR` set shows no source read (AS active only for the writes), `#103` test 5's shape |
 | B12 | What a byte **read** of a blitter register returns | **`ours`, labelled 2026-12-03 (#30)** | Both implementations drop byte accesses to the word registers (`Blitter_CheckAccess_Byte`), so a byte read leaves the data bus holding what it held. The model does the same and says so rather than inventing a byte; the die's `UDS`/`LDS`-gated decode is consistent with the drop. No source states a value |
 | B6 | Is `BINT` a pulse or a level, and where does it go? | **`documented`** | Atari: *"The interrupt line is a duplicate of this bit [BUSY]"*. Info-Coach, from the board: *"The Pin 60 \*BINT is the interrupt sent by the Blitter… based on the configuration of the MFP, it seems that this signal is still not taken into account on **I03** pin"*. Hatari's MFP names the source: *"3 : STF/STE : blitter, active low"*, `MFP_INT_GPIP3`. A homebrew blitter board wires its `BIRQ` to *"pin 25 of 68901"* and calls it *"blitter interrupt (INT3)"*. So: level, from U101's `INT` through U400 to `BINT` (U400.60) to MFP GPIP3/I3, and software must take it as an **edge** (68901 `AER` bit 3) because a level cannot interrupt twice. |
-| B7 | `xcount = 1` with `NFSR`: the "strange results" | **`measured-elsewhere`**, coverage `open` | Hatari's header still calls it the case no model covered, then notes the September 2020 fix from Cwik's Verilog; the EmuTOS-devel list has the real-hardware observation that fixed it (Christian Zietz could *not* reproduce the wrong icons in Hatari but *could* in Steem SSE 3.9.1, from a program that uses `X COUNT 1`, `Y COUNT 32`, negative increments and `ENDMASK 0xffff-ffff-0000`). Cwik's RTL has the rule: `skipNextSrc = XC2 & (bltState == ST_WDEST) & Nfsr`, `nfsrCycle = bltActive & writeCycle & Nfsr & XC1`, and the source increment picks Y instead of X when `XC1 \| (XC2 & Nfsr)`. What remains open is *coverage*: an exhaustive sweep of the four sign/FXSR/NFSR combinations at `X COUNT = 1` has not been published, and `hatari/tests/blitter/blitemu.c` is the harness to run it in. A shipped guest has since drawn one cell of it — see the note below. |
+| B7 | `xcount = 1` with `NFSR`: the "strange results" | **`measured-elsewhere`** at `SKEW 0` (`blitemu.c`), **`ours`** at `SKEW ≠ 0` — Hatari's model by the owner's ruling of 2026-12-28 | Hatari's header still calls it the case no model covered, then notes the September 2020 fix from Cwik's Verilog; the EmuTOS-devel list has the real-hardware observation that fixed it (Christian Zietz could *not* reproduce the wrong icons in Hatari but *could* in Steem SSE 3.9.1, from a program that uses `X COUNT 1`, `Y COUNT 32`, negative increments and `ENDMASK 0xffff-ffff-0000`). Cwik's RTL has the rule: `skipNextSrc = XC2 & (bltState == ST_WDEST) & Nfsr`, `nfsrCycle = bltActive & writeCycle & Nfsr & XC1`, and the source increment picks Y instead of X when `XC1 \| (XC2 & Nfsr)`. The hardware capture (Zietz's `blitemu.c` + `test_out.txt`) settles the four sign × `FXSR` × `NFSR` combinations at `X COUNT 1`, `SKEW 0`: forward + `NFSR` writes the latch's own word (the destination stays `$FFFF`), reversed + `NFSR` writes the source words. At `SKEW ≠ 0` no hardware observation exists (the deep search of 2026-12-28 returned only models and prose — see the note below), so by the owner's ruling (*"we follow the Hatari model until proven wrong when the silicon implementation research + deep internet search return no answer on implementation design"*) the model follows Hatari's `Blitter_ProcessWord` at every word with `x_count == 1` — the only word of a one-word line (the source read happens) and the last word of a longer line (its source read is suppressed): the shifter shifts and fills from the last bus word before the LOP and again after the write (`hatari/src/blitter.c:762-766`, `:782-786`). That is a ruling, not a measurement: coverage at `SKEW 0` is the capture, coverage at `SKEW ≠ 0` is closed in this model by the ruling, and a board capture with `SKEW ≠ 0` re-opens it. A shipped guest has since drawn one cell of it — see the note below. |
 | B8 | What a bus error does to a blit in flight | **`open`** | Cwik's RTL terminates the cycle (`busEnd = !rBerr \| !rDtack \| !busOe`), and nothing else says anything: no vendor sentence, no forum measurement, and the EmuTOS-devel threads show emulators disagreeing about whether the blitter generates bus errors at all. Recorded, not chased: provoking it needs a cartridge or a hardware fault. |
 | B9 | The design's `XCS`/`XIDS` pads against the board's symbol — the symbol has neither | **`open`**, and it is now a documented-vs-design conflict rather than a missing measurement | The board's symbol names 60 pins and there is **no `CS` and no `DS`** among them, while the design's pad ring has `XCS` and `XIDS`. So either those pads are tied off on this board (the decode runs from `FC0–2` + address, which is why `FC` is on the symbol at all) or the symbol omits them. A read of pad sheet 11 at 600 dpi shows whether each is an `IPAD`, an `OPAD` or a `TS` driver — and a continuity beep on a board would settle it outright. |
 | B10 | Which of the three revisions is the shipped mask | **`unmeasurable`** | `TA-4021` (Oct 1986), `ST-4051` (Mar 1988), `ST-4082` (Sep 1988); the Mega ST (1987) and the STE (1989) bracket them. A decap, which no STE custom has. It matters only for B1's `TMOUT` location, since the block structure is identical. |
@@ -86,14 +86,38 @@ model does not do yet, whatever its state.
 > distinguishable from a zero fill and from a repeat of the last read). **What this does not do** is
 > Hatari's *second* effect — the repeat of the shift after the write in its `x_count == 1` block — which
 > no guest here can see (the screen is identical with and without it, measured) and the manual does not
-> name; and note that Hatari's own gate is the register's `x_count == 1`, so on this guest's three-word
-> lines Hatari fires nothing at all. The enumeration above is therefore still the whole of B7's
+> name; and note that Hatari's own gate is the register's `x_count == 1`, which the last word of this
+> three-word line carries — **corrected 2026-12-28 (#283): this note first read that Hatari fired nothing at
+> all on a longer line, and that was a misreading of its gate; its corner's shift-and-fill before the LOP
+> (`hatari/src/blitter.c:762-766`) produces the same window and the same six words here, and only the
+> post-write shift (`:782-786`) is extra.** The enumeration above is therefore still the whole of B7's
 > `coverage`: one cell of it is now graded, the rest are not, and `#103` — named here for the sweep until
 > this note — is closed and carried four measurements that are not this one. **`#283` carries the
 > residue**: the three questions a board or a display artifact still has to answer (`SKEW ≠ 0` at all,
 > Hatari's post-write second shift, and `X COUNT > 1` with `NFSR`, which no published model covers),
 > with the protocol a demo or a game would be read through and the harness that would settle Q1 outright
 > (`blitemu.c` plus a skew loop, on a board).
+
+> **Ruled — 2026-12-28 (#283), and the corner is Hatari's at `x_count == 1`.** Q1 and Q2 are answered by
+> Hatari's model under the owner's ruling of 2026-12-28 (*"we follow the Hatari model until proven wrong when
+> the silicon implementation research + deep internet search return no answer on implementation design"*):
+> `SKEW ≠ 0` has no hardware capture in the record. The deep search re-run this session — Atari-Forum, the
+> EmuTOS-devel thread, Hatari, Steem SSE, MAME's `ataristb.cpp`, Cwik's `stBlitter`, the Paranoid's FAQ and
+> the Atari Wiki's memory map — returned only models and prose; the Wiki's "quirk" rows say they are verified
+> against Hatari's source, not a board. The model now follows Hatari's `Blitter_ProcessWord` at every word
+> with `x_count == 1`: the only word of a one-word line performs its source read (Hatari's internal `nfsr`
+> flag is set from `x_count == 2`, which a one-word line never has), the last word of a longer line has its
+> read suppressed, and at both the shifter shifts and fills from the last bus word — the destination read
+> when there is one, the source read otherwise — before the LOP and again after the write
+> (`hatari/src/blitter.c:762-766`, `:782-786`), with no bus read. At `SKEW 0` that reproduces Zietz's
+> capture: forward + `NFSR` writes the latch's own word over itself and reversed + `NFSR` writes the source
+> words; `check-blitter` grades both, plus the `SKEW 4` fill and the second shift (six rows; main's
+> two `FXSR` pointer rows from #686 ride along) — 106 → 114 on the merge. On #262's three-word line the corner produces the same six words
+> (`$4000 $3444 $1337 $2000 $1222 $0111` unchanged): Hatari agrees with the guest on the pre-LOP shift, and
+> **Q3 stays split** because no published capture covers `X COUNT > 1` with `NFSR` — the guest's shape is
+> kept and the corner is Hatari's, not because Hatari fires nothing there (the 2026-12-12 note's aside,
+> corrected above). **`#283` is closed**; the board capture at `SKEW ≠ 0` is what would overturn this, and
+> `blitemu.c` plus a skew loop is still its harness.
 
 ### What B1 means for the model, in one sentence
 

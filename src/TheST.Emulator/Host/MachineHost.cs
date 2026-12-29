@@ -235,14 +235,17 @@ public sealed class MachineHost : IDisposable
     // =========================================================================================
 
     /// <summary>
-    /// Mounts a spooled image in a drive — **with the machine on or off** (#310). The one who leaves is
-    /// flushed first (<see cref="IMediaStore"/>'s <c>Sync</c> and <c>Flush</c>), the sidecar's write-protect
-    /// tab is read onto the medium (trap 9 of #234: missing means writable), and the mount is stamped with
-    /// <see cref="MachineTime"/> — a record's instant is the machine's, never the host's.
-    /// <para><b>A disk is a mechanical action</b>: the medium is held in the socket and a running machine
-    /// reads it at once; a machine that is off learns it at the next <see cref="PowerOn"/> (a disk inserted
-    /// before power-on is precisely how a title boots from it). Answers false only for a drive that is not
-    /// 0 or 1.</para>
+    /// Mounts a loaded image in a drive — **with the machine on or off** (#310, #331: <i>"insert and
+    /// eject a disk from drive anytime, whatever is the current machine or drive status"</i>). The
+    /// medium goes into the socket and a running machine reads it at once, while a machine that is
+    /// off learns it at the next <see cref="PowerOn"/> (a disk inserted before power-on is precisely
+    /// how a title boots from it); an occupied drive is replaced directly, whatever the disk is doing.
+    /// **One file, one store** is kept by the seam's refusal to insert a disk the other drive holds
+    /// (<c>disk-insert</c>: eject it from that drive first — an explicit action), never by a move
+    /// (#331). The one who leaves is flushed first (<see cref="IMediaStore"/>'s <c>Sync</c> and
+    /// <c>Flush</c>), the sidecar's write-protect tab is read onto the medium (trap 9 of #234: missing
+    /// means writable), and the mount is stamped with <see cref="MachineTime"/> — a record's instant is
+    /// the machine's, never the host's. Answers false only for a drive that is not 0 or 1.
     /// </summary>
     public bool Insert(int drive, LoadedImage image)
     {

@@ -1075,6 +1075,7 @@ function showDrives(drives) {
 
 const CHUNK = 48 * 1024;         // the seam's chunk: 48 KiB of bytes, 64 KiB of base64
 let storeSignature = '';
+const heldHandles = ['', ''];
 
 function showStore(store) {
   const entries = store.entries ?? [];
@@ -1086,7 +1087,11 @@ function showStore(store) {
 
   for (const select of document.querySelectorAll('select.insert')) {
     const index = Number(select.dataset.drive);
-    const options = [new Option('— empty —', '')];
+    // **— empty — is a placeholder, not a verb** (#331): the eject is its own explicit button, never
+    // a choice in the list — selecting the empty row must not silently eject the disk.
+    const empty = new Option('— empty —', '');
+    empty.disabled = true;
+    const options = [empty];
     let held = null;
 
     for (const entry of entries) {
@@ -1097,11 +1102,13 @@ function showStore(store) {
         continue;
       }
 
+      // #331: one file, one store — a disk sitting in the other drive is ejected from that drive
+      // first (an explicit action), so its option is disabled here; the label says where it sits.
       const elsewhere = entry.insertedIn !== null && entry.insertedIn !== index;
       const option = new Option(
         elsewhere ? `${entry.name} — in ${entry.insertedIn === 0 ? 'A' : 'B'}` : entry.name,
         entry.handle);
-      option.disabled = elsewhere;   // one file, one store: two drives on it would fight over the flush
+      option.disabled = elsewhere;
       options.push(option);
       if (entry.insertedIn === index) {
         held = entry;
@@ -1110,9 +1117,16 @@ function showStore(store) {
 
     select.replaceChildren(...options);
     select.value = held ? held.handle : '';
+    heldHandles[index] = held ? held.handle : '';
     select.title = entries.length === 0
       ? 'the store is empty — add a disk beside it'
       : `${entries.length} disk${entries.length === 1 ? '' : 's'} in the store`;
+
+    // The eject button is the one explicit way out of the socket: live only while the drive holds a disk.
+    const eject = document.querySelector(`button.eject[data-drive="${index}"]`);
+    if (eject) {
+      eject.disabled = !held;
+    }
   }
 }
 
@@ -1186,16 +1200,24 @@ picker.addEventListener('change', () => {
   picker.value = '';               // the same file picked twice is still an upload
 });
 
-// A drive's selector is a verb: a handle mounts that entry, the empty row ejects. The answer is the
-// drive-views object, and the next `store` ask carries the new `insertedIn` — the page decides nothing.
+// A drive's selector inserts: a handle mounts that entry in this drive. **The eject is its own
+// explicit button** (#331) — the list's empty row is a placeholder and sends nothing; a disk the
+// other drive holds is disabled in this list and is ejected from its own drive first. The answer is
+// the drive-views object, and the next `store` ask carries the new `insertedIn` — the page decides nothing.
 for (const select of document.querySelectorAll('select.insert')) {
   select.addEventListener('change', () => {
-    const index = select.dataset.drive;
+    const index = Number(select.dataset.drive);
     if (select.value === '') {
-      command('disk-eject', index);
-    } else {
-      command('disk-insert', `${index}:${select.value}`);
+      select.value = heldHandles[index] || '';
+      return;
     }
+    command('disk-insert', `${index}:${select.value}`);
+  });
+}
+
+for (const eject of document.querySelectorAll('button.eject')) {
+  eject.addEventListener('click', () => {
+    command('disk-eject', eject.dataset.drive);
   });
 }
 
@@ -1740,8 +1762,11 @@ canvas.addEventListener('pointerenter', arm);
 canvas.addEventListener('pointermove', arm);
 
 // A click is the gesture the browser accepts a lock request from, and the one the announcement names.
+// **Only while the machine runs** (#331): the `showStatus` release hands the pointer back when the
+// machine stops, and a `pointerdown` that re-armed and re-locked it while off or paused left the cursor
+// hidden over the picture and the drive selects unreachable until Escape.
 canvas.addEventListener('pointerdown', () => {
-  if (!mousePlugged()) {
+  if (!mousePlugged() || machineState !== 'running') {
     return;
   }
   setCapture(true);

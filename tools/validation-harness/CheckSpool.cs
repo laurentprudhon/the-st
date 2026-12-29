@@ -69,6 +69,7 @@ internal static class SpoolChecks
         Bounds();
         TheTosImageInTheStore();
         Verbs();
+        DiskAnytime();
         WriteBack();
         TheRleWriteBack();
         TheReadout();
@@ -432,8 +433,16 @@ internal static class SpoolChecks
             row.ValueKind == JsonValueKind.Object ? $"insertedIn {row.GetProperty("insertedIn")}" : "no row");
 
         SeamText bothDrives = world.Command("disk-insert", $"1:{handle}");
-        Check(bothDrives.Error is not null && bothDrives.Error.Contains("is in drive 0", StringComparison.Ordinal),
-            "the same entry cannot sit in two drives at once — one file, one store",
+        JsonElement still = Entries(world.Ask("store").Value).FirstOrDefault();
+
+        // #331: one file, one store is kept by the refusal, not by a move — the disk sits in drive 0
+        // until the user ejects it from there; drive 1 names it and refuses.
+        Check(bothDrives.Error is not null && bothDrives.Error.Contains("is in drive 0", StringComparison.Ordinal)
+              && still.ValueKind == JsonValueKind.Object
+              && still.GetProperty("insertedIn").ValueKind == JsonValueKind.Number
+              && still.GetProperty("insertedIn").GetInt32() == 0
+              && world.Host.StorePathOf(0) is not null && world.Host.StorePathOf(1) is null,
+            "the same entry cannot sit in two drives at once — drive 1 refuses it by name and drive 0 keeps it (one file, one store, #331)",
             bothDrives.Error ?? "accepted twice");
 
         // The case's drive lamp (#268): `drive-views` carries `motorOn` — the field the page lights A's
@@ -487,6 +496,178 @@ internal static class SpoolChecks
             $"{noDrive.Error} | {noEntry.Error} | {badEject.Error}");
 
         Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 3b. A disk goes in and out any time (#331): any machine state, any drive state — a disk
+    //     sitting in the other drive waits for its own eject; `insertedIn` drops on the eject.
+    // =========================================================================================
+    static void DiskAnytime()
+    {
+        Console.WriteLine("A disk goes in and out any time (#331) — off, paused, running; empty, occupied or held by the other drive; mid-read and mid-write");
+
+        byte[] image = StLiteral();
+
+        foreach (string state in new[] { "off", "paused", "running" })
+        {
+            using var world = new World(Folder($"anytime-{state}"));
+            SpoolEntry entry = world.UploadWhole(image, $"{state}.st");
+
+            if (state == "off")
+            {
+                world.Command("power", "off");
+            }
+            else if (state == "paused")
+            {
+                world.Command("pause", null);
+            }
+
+            SeamText placed = world.Command("disk-insert", $"0:{entry.Handle}");
+            SeamText other = world.Command("disk-insert", $"1:{entry.Handle}");
+            string? views = world.Ask("drive-views").Value;
+            JsonElement held = Entries(world.Ask("store").Value).FirstOrDefault();
+
+            Check(placed.Ok
+                  && other.Error is not null && other.Error.Contains("is in drive 0", StringComparison.Ordinal)
+                  && Drive(views, 0).GetProperty("present").GetBoolean()
+                  && !Drive(views, 1).GetProperty("present").GetBoolean()
+                  && held.ValueKind == JsonValueKind.Object
+                  && held.GetProperty("insertedIn").GetInt32() == 0
+                  && world.Host.StorePathOf(0) is not null && world.Host.StorePathOf(1) is null,
+                $"with the machine {state}: a disk inserts into A, and the other drive refuses the same disk by name — one file, one store (#331)",
+                other.Error ?? $"drive 0 present {Drive(views, 0).GetProperty("present")}, drive 1 present {Drive(views, 1).GetProperty("present")}, insertedIn {held.GetProperty("insertedIn")}");
+
+            SeamText ejected = world.Command("disk-eject", "0");
+            JsonElement gone = Drive(ejected.Value, 0);
+            JsonElement free = Entries(world.Ask("store").Value).FirstOrDefault();
+            SeamText arrived = world.Command("disk-insert", $"1:{entry.Handle}");
+
+            Check(ejected.Ok && !gone.GetProperty("present").GetBoolean()
+                  && free.ValueKind == JsonValueKind.Object
+                  && free.GetProperty("insertedIn").ValueKind == JsonValueKind.Null
+                  && world.Host.StorePathOf(0) is null
+                  && arrived.Ok && Drive(world.Ask("drive-views").Value, 1).GetProperty("present").GetBoolean(),
+                $"with the machine {state}: `disk-eject 0` is accepted and frees the entry — the socket empties and B takes the disk next",
+                ejected.Error ?? $"drive 0 present {gone.GetProperty("present")}, insertedIn {free.GetProperty("insertedIn")}, insert into B '{arrived.Error ?? "ok"}'");
+        }
+
+        // With the machine off, the projection's `insertedIn` follows insert -> refusal -> eject (S3).
+        using (var off = new World(Folder("anytime-off-flips")))
+        {
+            SpoolEntry entry = off.UploadWhole(StLiteral(), "off-flips.st");
+            off.Command("power", "off");
+
+            off.Command("disk-insert", $"0:{entry.Handle}");
+            int afterInsert = InsertedIn(off.Ask("store").Value, entry.Id);
+            SeamText refused = off.Command("disk-insert", $"1:{entry.Handle}");
+            int afterRefusal = InsertedIn(off.Ask("store").Value, entry.Id);
+            SeamText ejected = off.Command("disk-eject", "0");
+            int afterEject = InsertedIn(off.Ask("store").Value, entry.Id);
+
+            Check(afterInsert == 0 && refused.Error is not null && afterRefusal == 0 && ejected.Ok && afterEject == -1,
+                "with the machine off, `insertedIn` reads 0 on the insert, stays 0 through the other drive's refusal and drops to null on the eject (#331)",
+                $"insert {afterInsert}, refused '{refused.Error ?? "no"}' left {afterRefusal}, eject {afterEject}");
+        }
+
+        // Trap 6: an occupied drive takes a different disk directly (replace + flush), and an empty
+        // drive takes any handle — the select's whole list, not only an ejected disk.
+        using (var occupied = new World(Folder("anytime-replace")))
+        {
+            SpoolEntry first = occupied.UploadWhole(StLiteral(), "first.st");
+            byte[] otherImage = StLiteral();
+            otherImage[DataBytes] ^= 0x5A;              // different bytes: a second entry
+            SpoolEntry second = occupied.UploadWhole(otherImage, "second.st");
+
+            SeamText emptyTakes = occupied.Command("disk-insert", $"0:{first.Handle}");
+            SeamText replaced = occupied.Command("disk-insert", $"0:{second.Handle}");
+            JsonElement[] rows = Entries(occupied.Ask("store").Value);
+            JsonElement firstRow = rows.FirstOrDefault(row => row.GetProperty("id").GetString() == first.Id);
+            JsonElement secondRow = rows.FirstOrDefault(row => row.GetProperty("id").GetString() == second.Id);
+            JsonElement held = Drive(replaced.Value, 0);
+
+            Check(emptyTakes.Ok && replaced.Ok
+                  && held.GetProperty("present").GetBoolean()
+                  && firstRow.ValueKind == JsonValueKind.Object
+                  && firstRow.GetProperty("insertedIn").ValueKind == JsonValueKind.Null
+                  && secondRow.ValueKind == JsonValueKind.Object
+                  && secondRow.GetProperty("insertedIn").ValueKind == JsonValueKind.Number
+                  && secondRow.GetProperty("insertedIn").GetInt32() == 0
+                  && occupied.Host.StorePathOf(0) == second.Path,
+                "an occupied drive accepts a different disk directly and an empty drive takes any handle — the held disk is flushed and released, the new one mounts (#331)",
+                replaced.Error ?? $"present {held.GetProperty("present")}, first insertedIn {firstRow.GetProperty("insertedIn")}, "
+                  + $"second insertedIn {secondRow.GetProperty("insertedIn")}, store path {occupied.Host.StorePathOf(0) ?? "none"}");
+        }
+
+        // An eject with the controller mid-write (#331): the disk is in the drive, the guest's $A0
+        // Write Sector is still in its spin-up, and the seam takes the eject anyway. The socket
+        // empties, the in-flight write is refused by the controller, and the spooled file is
+        // untouched — no half-written sector, and the machine runs on.
+        using (var world = new World(Folder("anytime-mid-write")))
+        {
+            SpoolEntry entry = world.UploadWhole(StLiteral(), "mid-write.st");
+            world.Command("disk-insert", $"0:{entry.Handle}");
+
+            var machine = world.Host.Machine!;
+            byte[] pattern = WritingPattern();
+            pattern.CopyTo(machine.Ram.MachineBytes.Slice(0x080000, pattern.Length));
+            WritingGuest().Write(machine.Ram.MachineBytes);
+            world.Host.RunTicks(Second / 2);                   // mid-command: the spin-up has not ended
+
+            SeamText ejected = world.Command("disk-eject", "0");
+            world.Host.RunTicks(4 * Second);                   // the controller finishes and fails it
+            JsonElement gone = Drive(ejected.Value, 0);
+            SpoolEntry listed = new SpoolStore(world.Folder).Entries.First(candidate => candidate.Readable);
+            byte[] file = File.ReadAllBytes(listed.Path);
+            bool written = file.Length >= pattern.Length && file.AsSpan(0, pattern.Length).SequenceEqual(pattern);
+
+            Check(ejected.Ok && !gone.GetProperty("present").GetBoolean()
+                  && listed.Name == "mid-write.st" && listed.Path == entry.Path && !written,
+                "an eject while the controller is mid-write is accepted — the socket empties, the in-flight write is refused and the spooled file is untouched (#331)",
+                ejected.Error ?? $"present {gone.GetProperty("present")}, name '{listed.Name}', file {Path.GetFileName(listed.Path)} (was {Path.GetFileName(entry.Path)}), written {written}");
+        }
+
+        // And mid-read: the same eject is taken while a Read Sector command is in its spin-up; the
+        // socket empties and the machine keeps running.
+        using (var world = new World(Folder("anytime-mid-read")))
+        {
+            SpoolEntry entry = world.UploadWhole(StLiteral(), "mid-read.st");
+            world.Command("disk-insert", $"0:{entry.Handle}");
+
+            var machine = world.Host.Machine!;
+            ReadingGuest().Write(machine.Ram.MachineBytes);
+            world.Host.RunTicks(Second / 2);
+
+            SeamText ejected = world.Command("disk-eject", "0");
+            world.Host.RunTicks(4 * Second);
+            JsonElement gone = Drive(ejected.Value, 0);
+            using JsonDocument statusDocument = JsonDocument.Parse(world.Ask("status").Value!);
+            JsonElement status = statusDocument.RootElement;
+
+            Check(ejected.Ok && !gone.GetProperty("present").GetBoolean()
+                  && status.GetProperty("power").GetString() == "on",
+                "an eject while the controller is mid-read is accepted — the socket empties and the machine keeps running (#331)",
+                ejected.Error ?? $"present {gone.GetProperty("present")}, power {status.GetProperty("power").GetString()}");
+        }
+
+        Console.WriteLine();
+    }
+
+    /// <summary>One entry's `insertedIn` in a store projection: the drive, or −1 for null/absent.</summary>
+    static int InsertedIn(string? value, string id)
+    {
+        JsonElement row = Entries(value).FirstOrDefault(candidate =>
+            candidate.ValueKind == JsonValueKind.Object
+            && candidate.TryGetProperty("id", out JsonElement handle)
+            && handle.GetString() == id);
+
+        if (row.ValueKind != JsonValueKind.Object
+            || !row.TryGetProperty("insertedIn", out JsonElement inserted)
+            || inserted.ValueKind != JsonValueKind.Number)
+        {
+            return -1;
+        }
+
+        return inserted.GetInt32();
     }
 
     // =========================================================================================
@@ -700,6 +881,28 @@ internal static class SpoolChecks
             .MoveW(0x01, 0xFF8604)                            // sector 1
             .MoveW(0x0100, 0xFF8606)                          // the command register
             .MoveW(0xA0, 0xFF8604)                            // Write Sector, 6-revolution spin-up
+            .Stop();
+
+    /// <summary>
+    /// One sector read through the real controller: the motor, drive A's side 0, the DMA's pointer at
+    /// $080000, and an $80 Read Sector for track 0 / sector 1 — the mid-read eject's command.
+    /// </summary>
+    static Guest ReadingGuest() =>
+        new Guest()
+            .MoveB(0x07, 0xFF8800).MoveB(0xFF, 0xFF8802)     // PSG port A: the motor
+            .MoveB(0x0E, 0xFF8800).MoveB(0xBD, 0xFF8802)     // port B: drive A, side 0
+            .MoveB(0x00, 0xFF860D)                            // the DMA pointer $080000
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0100, 0xFF8606)                          // FDCS: the read direction
+            .MoveW(0x0110, 0xFF8606)                          // the sector count register
+            .MoveW(0x01, 0xFF8604)                            // one sector
+            .MoveW(0x0102, 0xFF8606)                          // the FDC's track register
+            .MoveW(0x00, 0xFF8604)
+            .MoveW(0x0104, 0xFF8606)                          // the FDC's sector register
+            .MoveW(0x01, 0xFF8604)                            // sector 1
+            .MoveW(0x0100, 0xFF8606)                          // the command register
+            .MoveW(0x80, 0xFF8604)                            // Read Sector, 6-revolution spin-up
             .Stop();
 
     static byte[] WritingPattern()
