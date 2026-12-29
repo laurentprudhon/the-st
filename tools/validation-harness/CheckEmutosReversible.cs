@@ -210,15 +210,15 @@ internal static class EmutosReversibleChecks
                                manifest.GetProperty("entry").GetUInt32() == 0x00E00000 &&
                                manifest.GetProperty("imageLength").GetInt32() == 262144 &&
                                manifest.GetProperty("original").GetProperty("image").GetString()!.Length == 262144 * 2 &&
-                               instructions == 54519 &&
-                               tier1 == 25794 && tier2 == 28240 && tier3 == 485 &&
+                               instructions == 53248 &&
+                               tier1 == 24525 && tier2 == 28238 && tier3 == 485 &&
                                tier1 + tier2 + tier3 == instructions &&
-                               statements == 54169 &&
-                               functions == 1282 &&
+                               statements == 52898 &&
+                               functions == 1277 &&
                                symbolResolved(census) &&
                                symbolsInImage == 1199 &&
                                codeBytes + dataBytes == 262144 &&
-                               unknownBytes == 82966;
+                               unknownBytes == 88035;
             Check(censusShape,
                 "the census prints statements, tiers, functions, data bytes, symbols resolved and unknown bytes",
                 $"instructions {instructions} (tier1 {tier1}, tier2 {tier2}, tier3 {tier3}), statements {statements}, functions {functions}, dataBytes {dataBytes}, codeBytes {codeBytes}, symbolsResolved {symbolsResolved}/{symbolsInImage}, unknownBytes {unknownBytes}");
@@ -227,9 +227,15 @@ internal static class EmutosReversibleChecks
             bool named = statementsText.Contains("void _main() uses(_main_cont) @ 0x00E00030", StringComparison.Ordinal) &&
                          statementsText.Contains("void _biostrap() uses(bios_ent, bios_vecs) @ 0x00E00BB2", StringComparison.Ordinal) &&
                          !statementsText.Contains("void _v_bas_ad", StringComparison.Ordinal) &&
-                         !root.GetProperty("declarations").GetString()!.Contains("_v_bas_ad @", StringComparison.Ordinal);
+                         !root.GetProperty("declarations").GetString()!.Contains("_v_bas_ad @", StringComparison.Ordinal) &&
+                         !statementsText.Contains("sub_00E08C98(", StringComparison.Ordinal) &&
+                         !statementsText.Contains("sub_00E0A580(", StringComparison.Ordinal) &&
+                         !statementsText.Contains("sub_00E3AC28(", StringComparison.Ordinal) &&
+                         !statementsText.Contains("@ 0x00E3EC2C {", StringComparison.Ordinal) &&
+                         !statementsText.Contains("@ 0x00E3EC38 {", StringComparison.Ordinal) &&
+                         root.GetProperty("declarations").GetString()!.Contains("struct GemMupb _ui_mupb @ 0x00E3EC2C;", StringComparison.Ordinal);
             Check(named,
-                "a symbol at a recovered function entry names the function (_main, _biostrap); RAM sysvars name nothing in the image",
+                "a symbol at a recovered function entry names the function (_main, _biostrap); RAM sysvars name nothing in the image; the five T rows on data (0x00E08C98, 0x00E0A580, 0x00E3AC28, 0x00E3EC2C, 0x00E3EC38) seed no function and _ui_mupb is a struct GemMupb view",
                 "_main at 0x00E00030, _biostrap at 0x00E00BB2, _v_bas_ad ($44E) absent");
         }
 
@@ -332,10 +338,10 @@ internal static class EmutosReversibleChecks
         bool license = filesExist && File.ReadAllBytes(licensePath).AsSpan().SequenceEqual(File.ReadAllBytes("roms/emutos-1.4/LICENSE.txt"));
         bool notice = filesExist && File.ReadAllText(readmePath).Contains("GNU GPL v2", StringComparison.Ordinal) &&
                       File.ReadAllText(readmePath).Contains("EmuTOS", StringComparison.Ordinal);
-        Check(filesExist && projectBytes == 4039336 && gzipBytes == 847079 && license && notice &&
-              projectSha == "4cd98835733a4cbd84ac9c3b5f9793dd9516787dc82868f4c7da8ea2b330a899" &&
-              gzipSha == "7865a3eb04c8e1f270c88ad4fee63f8fd4fabdeb0c7677c401b3aabc3bba52fa",
-            "the shipped artifact exists (project.json 4 039 336 B in the v2 notation, its gzip 847 079 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
+        Check(filesExist && projectBytes == 3981231 && gzipBytes == 843107 && license && notice &&
+              projectSha == "d707456daed8ff05a7f7965cee983839eb16fc504fbbd9e68fce83a9d42377ac" &&
+              gzipSha == "7fb86553e64c3cc1170160a52e426a32cbd725cb0539cb5de6c4aeab5de6dedc",
+            "the shipped artifact exists (project.json 3 981 231 B in the v2 notation, its gzip 843 107 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
             $"project.json sha256 {projectSha}, project.json.gz sha256 {gzipSha}, license {license}, notice {notice}");
 
         string verifyOut = RunCli($"compile --verify {projectPath}", out int verifyExit);
@@ -356,7 +362,7 @@ internal static class EmutosReversibleChecks
 
         EmutosProject? shipped = EmutosShipped.ShippedProject;
         Check(shipped is not null && EmutosShipped.LoadError is null && shipped.SourceSha256 == romSha &&
-              shipped.Statements.Length == 54169 && shipped.IsBijection,
+              shipped.Statements.Length == 52898 && shipped.IsBijection,
             "the Emulator assembly carries the compressed project embedded: it loads lazily and matches the ROM's sha256",
             shipped is null ? EmutosShipped.LoadError ?? "no embedded resource" : $"{shipped.Statements.Length} statements, source sha256 {shipped.SourceSha256}");
     }

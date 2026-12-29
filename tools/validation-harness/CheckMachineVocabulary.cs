@@ -167,7 +167,7 @@ internal static class MachineVocabularyChecks
         int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
         int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
-        bool residue = subHeads == 59 && runHeads == 2 && mchRefs >= 20 && outInout >= 156 &&
+        bool residue = subHeads == 56 && runHeads == 2 && mchRefs >= 20 && outInout >= 156 &&
                        statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
                        statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
@@ -177,14 +177,14 @@ internal static class MachineVocabularyChecks
                        EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
                        EmutosSourceNames.Parameters.Length >= 1877;
         Check(residue,
-            "the #618 pass: 25 static C functions carry their source names (59 sub_ + 2 run_ generated names left after #690), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 156 out/inout parameters, 1 877 parameter rows",
+            "the #618 pass: 25 static C functions carry their source names (59 sub_ + 2 run_ generated names left after #690, 56 after #714), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 156 out/inout parameters, 1 877 parameter rows",
             $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
 
         string sourceXbios = File.Exists("roms/emutos-1.4/src/bios/xbios.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/xbios.c") : string.Empty;
         string sourceStringH = File.Exists("roms/emutos-1.4/src/include/string.h") ? File.ReadAllText("roms/emutos-1.4/src/include/string.h") : string.Empty;
         string flopio = string.Empty;
         string strcpyCopy = string.Empty;
-        bool matcher = subHeads == 59 && runHeads == 2 &&
+        bool matcher = subHeads == 56 && runHeads == 2 &&
                        statementsText.Contains("u32 _flopio()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _strcpy() @ 0x00E0F4A6", StringComparison.Ordinal) &&
                        statementsText.Contains("void _conout()", StringComparison.Ordinal) &&
@@ -199,7 +199,7 @@ internal static class MachineVocabularyChecks
                        sourceStringH.Contains("static __inline__ char *strcpy", StringComparison.Ordinal) &&
                        (File.Exists("roms/emutos-1.4/src/bios/floppy.c") && File.ReadAllText("roms/emutos-1.4/src/bios/floppy.c").Contains("flopio(UBYTE *userbuf, WORD rw, WORD dev", StringComparison.Ordinal));
         Check(matcher,
-            "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 59 sub_ + 2 run_ generated names after #690; the source tree still carries flopio/iorec/strcpy",
+            "the #623 pass: 79 more sub_ heads take their source names (62 tree-unique static C functions, 3 resolved through a matched caller's callees, 14 static-inline strcpy copies), leaving 59 sub_ + 2 run_ generated names after #690 (56 after #714); the source tree still carries flopio/iorec/strcpy",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, flopio {flopio}, strcpy {strcpyCopy}");
 
         string clockSource = File.Exists("roms/emutos-1.4/src/bios/clock.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/clock.c") : string.Empty;
@@ -211,7 +211,7 @@ internal static class MachineVocabularyChecks
         string getFdcReg = string.Empty;
         string acsiDev = string.Empty;
         string bcdA = string.Empty;
-        bool residue690 = subHeads == 59 && runHeads == 2 &&
+        bool residue690 = subHeads == 56 && runHeads == 2 &&
                           statementsText.Contains("u8 _int2bcd()", StringComparison.Ordinal) &&
                           statementsText.Contains("u16 _bcd2int(in u8 a @ sp + 4)", StringComparison.Ordinal) &&
                           statementsText.Contains("void _monstersetdt() uses(_extract_time, _int2bcd)", StringComparison.Ordinal) &&
@@ -241,7 +241,7 @@ internal static class MachineVocabularyChecks
                           clockSource.Contains("static UBYTE int2bcd(UWORD a)", StringComparison.Ordinal) &&
                           floppySource.Contains("static WORD decode_error(WORD writeflag)", StringComparison.Ordinal);
         Check(residue690,
-            "the #690 pass: 29 more sub_ heads take their source names (the deeper matcher: complete bodies, macro-expanded calls and data, OS-call sugars, constants and instruction shape; the compiler's constant-propagation clones of get_fdc_reg/fdc_start_dma_read included), leaving 59 sub_ + 2 run_ generated names; 1 877 parameter rows",
+            "the #690 pass: 29 more sub_ heads take their source names (the deeper matcher: complete bodies, macro-expanded calls and data, OS-call sugars, constants and instruction shape; the compiler's constant-propagation clones of get_fdc_reg/fdc_start_dma_read included), leaving 59 sub_ + 2 run_ generated names after #690 (56 after #714); 1 877 parameter rows",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, int2bcd {int2bcd}, decode_error {decodeError}");
 
         string startupSource = File.Exists("roms/emutos-1.4/src/bios/startup.S") ? File.ReadAllText("roms/emutos-1.4/src/bios/startup.S") : string.Empty;
@@ -253,7 +253,7 @@ internal static class MachineVocabularyChecks
         string appRevit = string.Empty;
         string getCiconblkptr = string.Empty;
         string ideIfnum = string.Empty;
-        bool residue690b = subHeads == 59 && runHeads == 2 &&
+        bool residue690b = subHeads == 56 && runHeads == 2 &&
                            statementsText.Contains("void _vbr_ok() @ 0x00E00074", StringComparison.Ordinal) &&
                            statementsText.Contains("void _call_err() @ 0x00E1EC32", StringComparison.Ordinal) &&
                            statementsText.Contains("u32 _w_getxptr() uses(_w_getxptr_cont)", StringComparison.Ordinal) &&
@@ -283,8 +283,31 @@ internal static class MachineVocabularyChecks
                            gemwmlibSource.Contains("static void w_setup(AESPD *ppd, WORD w_handle, WORD kind)", StringComparison.Ordinal) &&
                            ideSource.Contains("static UWORD ide_device_type(WORD dev)", StringComparison.Ordinal);
         Check(residue690b,
-            "the #690 residue pass, third sitting: 61 more heads named — 26 assembly .S local labels matched by source order between the globals and the instruction shape (startup, memory, processor, vectors, natfeat, rwa, vdi_asm, vdi_blit, vdi_tblit, gemdosif) and 35 static C functions read body by body (the gemwmlib 7, ide 8, initinfo 4, fsdir 2, gemrslib/desktop/bdosmain/gembind twins, dmasound, deskapp, deskins, gemshlib, vdi_gdp/vdi_text/vdi_textblit, gemgsxif) — leaving 59 sub_ + 2 run_ generated names; 1 877 parameter rows",
+            "the #690 residue pass, third sitting: 61 more heads named — 26 assembly .S local labels matched by source order between the globals and the instruction shape (startup, memory, processor, vectors, natfeat, rwa, vdi_asm, vdi_blit, vdi_tblit, gemdosif) and 35 static C functions read body by body (the gemwmlib 7, ide 8, initinfo 4, fsdir 2, gemrslib/desktop/bdosmain/gembind twins, dmasound, deskapp, deskins, gemshlib, vdi_gdp/vdi_text/vdi_textblit, gemgsxif) — leaving 59 sub_ + 2 run_ generated names after #690 (56 after #714); 1 877 parameter rows",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, vbr_ok {vbrOk}, fail_natfeat {failNatfeat}, app_revit {appRevit}, get_ciconblkptr {getCiconblkptr}, ide ifnum {ideIfnum}");
+
+        // #714: the T rows that sit on data stop seeding code (the string literal, the NatFeat
+        // name table, the icon text word, the GEM_MUPB record, the image's zero tail)
+        string initinfoSource = File.Exists("roms/emutos-1.4/src/bios/initinfo.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/initinfo.c") : string.Empty;
+        string natfeatsSource = File.Exists("roms/emutos-1.4/src/bios/natfeats.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/natfeats.c") : string.Empty;
+        string endromSource = File.Exists("roms/emutos-1.4/src/bios/endrom.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/endrom.c") : string.Empty;
+        string biosdefsSource = File.Exists("roms/emutos-1.4/src/include/biosdefs.h") ? File.ReadAllText("roms/emutos-1.4/src/include/biosdefs.h") : string.Empty;
+        string[] seededHeads = ["sub_00E08C98(", "sub_00E0A580(", "sub_00E3AC28(", "@ 0x00E3EC2C {", "@ 0x00E3EC38 {"];
+        bool residue714 = subHeads == 56 && runHeads == 2 &&
+                          seededHeads.All(token => !statementsText.Contains(token, StringComparison.Ordinal)) &&
+                          statementsText.Contains("pea(pc + 0x00E08C98)", StringComparison.Ordinal) &&
+                          statementsText.Contains("pea(pc + d_00E0A580)", StringComparison.Ordinal) &&
+                          declarationsText.Contains("struct GemMupb {", StringComparison.Ordinal) &&
+                          declarationsText.Contains("struct GemMupb _ui_mupb @ 0x00E3EC2C;", StringComparison.Ordinal) &&
+                          declarationsText.Contains("u8 __data[5064] @ 0x00E3EC38;", StringComparison.Ordinal) &&
+                          declarationsText.Contains("u8 d_00E0A580[56] @ 0x00E0A580;", StringComparison.Ordinal) &&
+                          initinfoSource.Contains("cprintf(\" \")", StringComparison.Ordinal) &&
+                          natfeatsSource.Contains("NFID(\"NF_NAME\")", StringComparison.Ordinal) &&
+                          endromSource.Contains("const GEM_MUPB ui_mupb", StringComparison.Ordinal) &&
+                          biosdefsSource.Contains("GEM_MUPB_MAGIC 0x87654321", StringComparison.Ordinal);
+        Check(residue714,
+            "the #714 seed filter: the T rows on data seed no function (the string literal at 0x00E08C98, the NatFeat name table at 0x00E0A580, the empty icon text word at 0x00E3AC28, the GEM_MUPB record at 0x00E3EC2C as struct GemMupb _ui_mupb, the zero tail at 0x00E3EC38 as u8 __data[5064]); leaving 56 sub_ + 2 run_ generated names",
+            $"sub {subHeads}, run {runHeads}, gem_mupb {declarationsText.Contains("struct GemMupb _ui_mupb @ 0x00E3EC2C;", StringComparison.Ordinal)}, heads at the five addresses {seededHeads.Count(token => statementsText.Contains(token, StringComparison.Ordinal))}");
 
         bool notation = statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal) &&
                         statementsText.Contains("u8 addr_b1 @ sp + 5;", StringComparison.Ordinal) &&
@@ -575,7 +598,7 @@ internal static class MachineVocabularyChecks
         var dataSizes = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["u8"] = 1, ["s8"] = 1, ["u16"] = 2, ["s16"] = 2, ["u32"] = 4, ["s32"] = 4,
-            ["FontHead"] = 90, ["KeyTbl"] = 30, ["Command"] = 20, ["NatFeatCookie"] = 12,
+            ["FontHead"] = 90, ["KeyTbl"] = 30, ["Command"] = 20, ["NatFeatCookie"] = 12, ["GemMupb"] = 12,
         };
         int pieceCount = 0, namedPieceCount = 0, namedPieceBytes = 0, viewPieceCount = 0, viewPieceBytes = 0;
         foreach (Match pieceMatch in Regex.Matches(declarationsText,
@@ -616,11 +639,12 @@ internal static class MachineVocabularyChecks
         string sourceChardev = File.Exists("roms/emutos-1.4/src/bios/chardev.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/chardev.c") : string.Empty;
         string sourceBlit = File.Exists("roms/emutos-1.4/src/vdi/vdi_blit.S") ? File.ReadAllText("roms/emutos-1.4/src/vdi/vdi_blit.S") : string.Empty;
         string sourceFont = File.Exists("roms/emutos-1.4/src/bios/fnt_st_6x6.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/fnt_st_6x6.c") : string.Empty;
-        bool namedData = pieceCount == 485 && namedPieceCount == 53 && namedPieceBytes == 10763 &&
-                         viewPieceCount == 432 && viewPieceBytes == 73467 &&
+        bool namedData = pieceCount == 485 && namedPieceCount == 55 && namedPieceBytes == 15839 &&
+                         viewPieceCount == 430 && viewPieceBytes == 73467 &&
                          declarationsText.Contains("struct Command {", StringComparison.Ordinal) &&
                          declarationsText.Contains("struct NatFeatCookie {", StringComparison.Ordinal) &&
                          declarationsText.Contains("struct NatFeatCookie _natfeat_cookie @ 0x00E0A552;", StringComparison.Ordinal) &&
+                         declarationsText.Contains("struct GemMupb _ui_mupb @ 0x00E3EC2C;", StringComparison.Ordinal) &&
                          !declarationsText.Contains("natfeat_cookie_nfID", StringComparison.Ordinal) &&
                          !statementsText.Contains("u8 _natfeat_cookie()", StringComparison.Ordinal) &&
                          statementsText.Contains("pea(_natfeat_cookie)", StringComparison.Ordinal) &&
@@ -642,7 +666,7 @@ internal static class MachineVocabularyChecks
                          sourceBlit.Contains("solo_tab:", StringComparison.Ordinal) &&
                          sourceCmdint.Contains("LOCAL const COMMAND cmdtable[] = {", StringComparison.Ordinal);
         Check(namedData,
-            "the #622 sixth pass + #654: the source-named data pieces the symbol table does not carry replace their d_ views (3 font glyph tables, 4 chardev dispatch tables, 3 VDI blit tables, the OS header words, the NatFeat cookie record, EmuCON2's cmdtable and 22 help arrays); 53 named pieces / 10 763 bytes, 432 d_ views / 73 467 bytes",
+            "the #622 sixth pass + #654 + #714: the source-named data pieces the symbol table does not carry replace their d_ views (3 font glyph tables, 4 chardev dispatch tables, 3 VDI blit tables, the OS header words, the NatFeat cookie record, the GEM_MUPB record, EmuCON2's cmdtable and 22 help arrays); 55 named pieces / 15 839 bytes, 430 d_ views / 73 467 bytes",
             $"pieces {pieceCount}, named {namedPieceCount} / {namedPieceBytes} B, d_ views {viewPieceCount} / {viewPieceBytes} B");
 
         string guideDirectory = Path.Combine("roms", "emutos-1.4", "etos256uk-reversec", "guide");
