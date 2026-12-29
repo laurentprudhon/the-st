@@ -484,6 +484,9 @@ internal static class Program
             case "check-wordplus":
                 return WordplusChecks.Run(args[1..]);
 
+            case "check-pexec":
+                return PexecChecks.Run(args[1..]);
+
             case "cpu-tests":
                 return CpuTestsCommand.Run(args[1..]);
 
@@ -763,7 +766,7 @@ internal static class Program
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
                    [--vdi-log PATH] [--watch SYM[,SYM]] [--peek ADDR:LEN]
                    [--scancode MAKE:DOWN:UP] [--stick PORT:LEVELS:DOWN:UP] [--window NAME:FROM:TO]
-                   [--peek-at FRAME:ADDR:LEN]
+                   [--peek-at FRAME:ADDR:LEN] [--insert-at FRAME[:PATH]] [--pexec FRAME:PROGRAM]
                    [--tos PATH [--tos-policy PATH] [--tos-anchors PATH]]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
                                                  --tos boots the owner's own TOS 1.62 instead (#294):
@@ -787,6 +790,11 @@ internal static class Program
                                                  raw schedule on the frame clock, `--window` reports a
                                                  frame mean over NAME:FROM:TO (reported, never gated),
                                                  and `--peek-at` reads RAM at a frame boundary.
+                                                 #719: `--pexec FRAME:PROGRAM` starts a GEMDOS program
+                                                 from the host with no desktop click — a Pexec stub in
+                                                 a free `_vblqueue` slot (TOS's VBL handler jsr's it
+                                                 in supervisor mode, bios/vectors.S:436-447); the run
+                                                 state carries the stub and its slot.
               check-play [--floppy PATH]
                                                  #65: the play workload — the S4 start schedule on
                                                  the owner's disk image (ADR 0010 §4: never in the
@@ -800,6 +808,10 @@ internal static class Program
                                                  in the editor, and the screen memory at _v_bas_ad
                                                  is read back — the typed cells hold ink and every
                                                  cell right of the cursor and below reads $00.
+              check-pexec                        #719: boot --pexec FRAME:PROGRAM starts a GEMDOS PRG
+                                                 through the VBL queue's door (no click): a literal
+                                                 FAT12 fixture with a root PEXEC.PRG that writes a
+                                                 marker, read back at $F000 with --peek.
               diff --a DIR --b DIR
                                                  compare two runs' digest streams: the first differing
                                                  batch, the instant it drained at, and each run's tail
