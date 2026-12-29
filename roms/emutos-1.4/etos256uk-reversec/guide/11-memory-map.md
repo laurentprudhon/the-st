@@ -95,16 +95,17 @@ The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the o
 | `0x00E3B7B8` | `_cmdmain`, the command shell |
 | `0x00E3DC1A` | `cmdtable`, EmuCON2's 22-row command table (`struct Command`, 20 bytes a row) and its twenty-two `help_*` arrays from `0x00E3DE5A` |
 
-Between those named landmarks the image is 84 230 data bytes and 177 914 code bytes, and every
-data byte sits in a placed declaration: 485 pieces, no overlap and no gap — **53 named** (10 763
-bytes) and **432 `d_…` views** (73 467 bytes) **(static)**. The names come from the ROM's own
+Between those named landmarks the image is 89 306 data bytes and 172 838 code bytes, and every
+data byte sits in a placed declaration: 485 pieces, no overlap and no gap — **55 named** (15 839
+bytes) and **430 `d_…` views** (73 467 bytes) **(static)**. The names come from the ROM's own
 symbols (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), from EmuTOS's own source where the image
 confirms it (`bios_vecs`, `xbios_vecs`, `_keytbl_uk`, the three font glyph tables
 `fnt_st_6x6_dat_table`, `fnt_st_8x8_dat_table` and `fnt_st_8x16_dat_table`, the character-handler
 dispatch tables `bconstat_init`, `bconin_init`, `bcostat_init` and `bconout_init`, the VDI blit
 tables `solo_tab`, `frag_tab` and `log_op`, the OS header words `reseth` and `os_magic`, the
 NatFeat cookie record `_natfeat_cookie` (`struct NatFeatCookie`: magic `0x20021021` and the two
-stub pointers `nfID`/`nfCall`), EmuCON2's `cmdtable`
+stub pointers `nfID`/`nfCall`), the GEM_MUPB record `_ui_mupb` (`struct GemMupb`: magic
+`0x87654321`, `_end_os_stram`, `_ui_start`), EmuCON2's `cmdtable`
 and its twenty-two `help_cat` … `help_wrap` arrays), and where the bytes carry no source name the
 declaration is a `d_…` view at its address. What the CFG's own list calls unknown — 82 934 bytes
 in 439 ranges — is reachability, never an undeclared byte: the `d_…` views cover every one of
@@ -113,7 +114,7 @@ them **(static)**.
 
 ![What the 256 KB image is made of](schemas/21-rom-partition.svg)
 
-*Figure 11.1 — the image partition: 177 914 code bytes and 84 230 data bytes, declared as 53 named pieces (10 763 bytes) and 432 `d_…` views (73 467 bytes); the CFG's 82 934 unknown bytes are bytes no code path reaches, not undeclared ones.*
+*Figure 11.1 — the image partition: 172 838 code bytes and 89 306 data bytes, declared as 55 named pieces (15 839 bytes) and 430 `d_…` views (73 467 bytes); the CFG's 82 934 unknown bytes are bytes no code path reaches, not undeclared ones.*
 
 ## The machine's registers
 
@@ -148,9 +149,9 @@ alternates). `_get_keytbl` returns its address.
 
 Three places tell you where a byte is **(static)**:
 
-- `declarations` — every placed object: `u8 d_00E3EC2E[10] @ 0x00E3EC2E;` is a ten-byte view at
-  that address; `struct FontHead _fnt_st_6x6 @ 0x00E149C0;` is the 90-byte font header; the
-  enum block is the hardware.
+- `declarations` — every placed object: `u8 d_00E0A580[56] @ 0x00E0A580;` is a 56-byte view at
+  that address (the NatFeat name table); `struct FontHead _fnt_st_6x6 @ 0x00E149C0;` is the 90-byte
+  font header; the enum block is the hardware.
 - the `@ 0x…` of every function head — `_trap1` at `0x00E13C34`, and so on.
 - `analysis-cli cfg` — the CFG's coverage report, with every unknown range listed by address and
   reason.

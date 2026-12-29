@@ -24,9 +24,9 @@ settled, what is not, and where a reader can check either.
   cookie record `struct NatFeatCookie _natfeat_cookie` (`bios/natfeat.S`, `bios/natfeat.h`:
   magic `0x20021021`, `nfID`, `nfCall`; since #654 the `T` row is a typed record, not a function),
   and EmuCON2's `struct Command cmdtable[22]` with its twenty-two `help_cat` … `help_wrap` arrays
-  (`cli/cmdint.c`). The placed data is 485 pieces over 84 230 bytes: 53 named (10 763 bytes) and
-  432 `d_…` views (73 467 bytes), no overlap and no gap.
-- **The shape of the code.** 1 282 functions, 54 169 statements, 54 519 instructions; the trap
+  (`cli/cmdint.c`). The placed data is 485 pieces over 89 306 bytes: 55 named (15 839 bytes) and
+  430 `d_…` views (73 467 bytes), no overlap and no gap.
+- **The shape of the code.** 1 277 functions, 52 898 statements, 53 248 instructions; the trap
   entries, the two dispatch tables, the boot sequence and the VBL path are recovered and quoted.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
@@ -62,25 +62,27 @@ settled, what is not, and where a reader can check either.
 
 ![The residue, measured](schemas/20-residue-census.svg)
 
-*Figure 12.1 — the body stack-slot declarations and what the 233 positional slots are; the 67 generated function names beside them.*
+*Figure 12.1 — the body stack-slot declarations and what the 233 positional slots are; the 64 generated function names beside them.*
 
 ## What is not settled
 
-- **The unknown bytes.** 82 966 bytes of the image are neither decoded as code nor referenced as
+- **The unknown bytes.** 88 035 bytes of the image are neither decoded as code nor referenced as
   data — the CFG's `unknownRanges` list them one by one (the `cfg` verb's own listing: 439 ranges,
-  82 934 bytes; the 32-byte difference is the five data records EmuTOS's linker spells `T` — the
-  three font headers, the version string and the NatFeat cookie — which the decompiler does not
-  seed as code). "Unknown" is reachability, not an undeclared byte:
-  every one of the 84 230 non-code bytes sits in a placed declaration — 485 pieces, 53 named
-  (10 763 bytes) and 432 `d_…` views (73 467 bytes), no overlap and no gap. Grouped by the
+  82 934 bytes; the 5 101-byte difference is the data-spelled `T` rows the decompiler does not
+  seed as code — the three font headers, the version string, the NatFeat cookie, the GEM_MUPB
+  record and the four data-only rows #714 stopped: the string literal at `0x00E08C98`, the NatFeat
+  name table at `0x00E0A580`, the icon text word at `0x00E3AC28` and the zero tail at `0x00E3EC38`
+  — while the `cfg` verb seeds every `T` row). "Unknown" is reachability, not an undeclared byte:
+  every one of the 89 306 non-code bytes sits in a placed declaration — 485 pieces, 55 named
+  (15 839 bytes) and 430 `d_…` views (73 467 bytes), no overlap and no gap. Grouped by the
   nearest `.sym` object marker, 126 object files carry unknown bytes and the largest twelve hold
   48 027 of them (58 %): `desk_rsc.o` 13 754 bytes (the desktop's resource and message text),
   `cmdint.o` 8 258 (the CLI's strings and help), `gem_rsc.o` 4 264 (AES resource text after
   `_gem_rsc_fixit`), the two font glyph sets (`fnt_st_8x16.o` 4 180, `fnt_st_8x8.o` 2 132),
   `nova.o` 3 652 (NOVA graphics-card code for hardware the ST does not have), `deskins.o` 2 195,
   `icons.o` 2 192 (icon blocks), `gemsuper.o` 2 174 (AES dispatch tables), `deskmain.o` 1 910,
-  `deskapp.o` 1 714, `vdi_gdp.o` 1 602. By content, the `d_…` views are 297 pieces (69 450 bytes)
-  of unreached code, index data and resource blocks, 82 pieces (3 908 bytes) of printable string
+  `deskapp.o` 1 714, `vdi_gdp.o` 1 602. By content, the `d_…` views are 295 pieces (69 446 bytes)
+  of unreached code, index data and resource blocks, 82 pieces (3 912 bytes) of printable string
   literals and 53 pieces (109 bytes) of zero fill; no in-image pointer table is left, because the
   tables the source names are named (chapter 11). The string literals carry no source name: of
   the 587 printable runs of six bytes or more inside the unknown ranges (11 224 characters), 196
@@ -105,10 +107,10 @@ settled, what is not, and where a reader can check either.
   shape, and 35 static C functions read body by body (the `gemwmlib` helpers, the `ide` driver,
   `initinfo`, `fsdir`, `gemrslib`, `bdosmain`, `gembind`, `dmasound`, `deskapp`, `deskins`,
   `gemshlib`, vdi_gdp, vdi_text, vdi_textblit, gemgsxif).
-  59 remain — 56 C heads whose evidence matches no source function or more than one, and 3 that
-  are not functions at all: the `T`-typed object-name markers at `0xE08C98`, `0xE0A580` and
-  `0xE3AC28` seed rodata (a two-byte string, a name table, a word ahead of an icon block) as
-  code. The 143 continuation
+  56 remain — C heads whose evidence matches no source function or more than one. The three
+  `T`-typed object-name markers on rodata at `0xE08C98`, `0xE0A580` and `0xE3AC28` (a two-byte
+  string, a name table, a word ahead of an icon block) stopped seeding code in #714, with the
+  `GEM_MUPB` record at `0x00E3EC2C` and the zero tail at `0x00E3EC38`. The 143 continuation
   heads — runs that start after a gap (a table or an unknown span) — carry their owner's name
   since #622 (`_main_cont`, `meminit_cont`, `_settime_cont`; a second continuation of one
   function is `<owner>_cont_2`), the owner being the function whose branch reaches the run, read

@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `4cd98835733a4cbd84ac9c3b5f9793dd9516787dc82868f4c7da8ea2b330a899` | 4 039 336 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `7865a3eb04c8e1f270c88ad4fee63f8fd4fabdeb0c7677c401b3aabc3bba52fa`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 847 079 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `d707456daed8ff05a7f7965cee983839eb16fc504fbbd9e68fce83a9d42377ac` | 3 981 231 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `7fb86553e64c3cc1170160a52e426a32cbd725cb0539cb5de6c4aeab5de6dedc`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 843 107 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -92,14 +92,26 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   EmuCON2's `struct Command cmdtable[22]` (`cli/cmdint.c:140`: 21 commands and
   the end marker, 20 bytes a row) with its twenty-two `u32 help_*[N]` arrays (`cli/cmdint.c:72-131`:
   the string addresses and the NULL terminator). The piece census: 485 placed pieces, extent
-  84 230 (= 262 144 − 177 914, 0 overlap, 0 gap) = **53 named** (10 763 B) + **432 `d_` views**
-  (73 467 B). The `d_` views by content: 297 pieces / 69 450 B mixed code-like or index data,
-  82 pieces / 3 908 B printable, 53 pieces / 109 B zero fill, and no in-image pointer table is
+  89 306 (= 262 144 − 172 838, 0 overlap, 0 gap) = **55 named** (15 839 B) + **430 `d_` views**
+  (73 467 B). The `d_` views by content: 295 pieces / 69 446 B mixed code-like or index data,
+  82 pieces / 3 912 B printable, 53 pieces / 109 B zero fill, and no in-image pointer table is
   left. 5 298 `L_` branch-target labels stay generated: none sits at a `.sym` address.
   `scripts/census-emutos-unknown.py` prints the census and exits 1 when a pinned number moves.
-- Census: 54 519 instructions (tier 1 25 794, tier 2 28 240, tier 3 485: 90 OS-call sugars over
-  440 instructions and 45 machine idioms over 45) in 54 169 statements and 1 282 recovered function
-  entries; data 84 230 bytes (the complement of the 177 914 code bytes); 82 966 CFG bytes unknown
+- The data `T` rows that are not code (#714). `EmutosRomData` stops five more `T` seeds whose bytes
+  are data: the string literal `" "` (`bios/initinfo.c:66`) at `0x00E08C98`, the NatFeat name table
+  `NF_NAME`, `NF_STDERR`, `XHDI`, `NF_SHUTDOWN`, `BOOTSTRAP`, `NF_CONFIG` (`bios/natfeats.c:37-42`) at
+  `0x00E0A580`, the empty icon text word the built-in icon blocks share at `0x00E3AC28` and the
+  zero tail after `__etext` to the 256 KB image end at `0x00E3EC38` — four data-only sites that
+  stay `d_` views (the tail takes the `D` row's name, `u8 __data[5064]`) — and declares the GEM
+  memory usage parameters block `struct GemMupb _ui_mupb @ 0x00E3EC2C` (`bios/endrom.c:26`,
+  `include/biosdefs.h:36`: magic `0x87654321`, `gm_end` `_end_os_stram`, `gm_init` `_ui_start`;
+  a fifth ROM struct beside `FontHead`/`KeyTbl`/`Command`/`NatFeatCookie`). The five heads —
+  `sub_00E08C98`, `sub_00E0A580`, `sub_00E3AC28`, `_ui_mupb`, `__etext` (1 266 `ori.b #$00,d0` over
+  the zeros) — are gone; a name-based filter was rejected because the markers on real code
+  (`processor.o`, `ide.o`, …) must still seed.
+- Census: 53 248 instructions (tier 1 24 525, tier 2 28 238, tier 3 485: 90 OS-call sugars over
+  440 instructions and 45 machine idioms over 45) in 52 898 statements and 1 277 recovered function
+  entries; data 89 306 bytes (the complement of the 172 838 code bytes); 88 035 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
   `analysis-cli cfg roms/emutos-1.4/etos256uk.img --base 0x00e00000 --symbols
   roms/emutos-1.4/etos256uk.sym` (the stub's `movec` at `0xE00070` is not a 68000 instruction).
@@ -176,8 +188,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   `_just_draw`, `_menu_select`, `_win_blt`, `_execute`, `_flopio`, `_iorec`, …). The 143
   continuation heads take their owner's name (proven by the branch site in the project;
   `scripts/check-emutos-continuations.py`); 2 `run_` heads remain, shared tails reached from more
-  than one function (`run_00E0BEFE`, `run_00E1B476`): with `_aestrap` that leaves 67 generated
-  names (59 `sub_` + 2 `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
+  than one function (`run_00E0BEFE`, `run_00E1B476`): with `_aestrap` that leaves 64 generated
+  names (56 `sub_` + 2 `run_`). 20 `MCH_`/`VDO_` references spell the machine-type comparisons from `bios/machine.c`,
   `bios/bios.c`, `bios/serport.c`, `bios/sound.c`, `bios/memory2.c`, `bios/floppy.c` and
   `cli/cmdmain.c`. 551 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
   statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`), down
