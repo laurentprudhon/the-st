@@ -305,3 +305,26 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
 - **A signature with `in` parameters grows the byte-view count.** Adding 55 rows moved `in`
   parameters 21 → 25 and `<param>_b<k>` views 23 → 27; re-measure every pinned count from the
   regenerated project rather than assuming the head count only moves `arg_XX`.
+
+## Continuation slots and inline-header locations (fifth sitting, #690)
+
+- **A continuation slot needs a `Parameters` row at the continuation's address.** The emitter looks
+  the table up by the run head, so the owner's row at the owner's address never reaches
+  `<owner>_cont`. The continuation is entered by a branch from the owner at a fixed stack delta D,
+  so its slot at offset N is the owner's entry offset N + D — only where the emitter's linear delta
+  equals the branch path's delta at every access of that slot (a slot after an `rts` in the same run
+  can be off). `CONTINUATION_PARAMETERS` in the generator carries those rows (no `FunctionRenames`
+  entry: the emitter names the run `<owner>_cont`).
+- **An `out` slot written just before a tail jump is an outgoing argument, not a parameter.**
+  `_convert_drive_and_side_cont`'s `out u16 arg_04 @ sp + 4` stores the caller's `n` and branches
+  into `set_psg_porta` (`0xE05820`) — the offset collides with the owner's `dev` parameter, so the
+  branch target (not the slot offset) decides.
+- **The compiler's line info can point at an inlined header line.** `_set_all_files` (`.src`:
+  `include/string.h:40`, the inlined `strcpy` body) is `util/miscutil.c:52`; `_set_ctrl`/`_get_ctrl`
+  (`.src`: `include/rectfunc.h:25`, the inlined `rc_copy` body) are `aes/geminput.c:189/200`. A
+  `LOCATION_FIXES` row gives the definition file and function; the `.sym` name and renames stay the
+  symbol table's own.
+- **The emitter's linear stack-delta simulation is wrong after an `rts` inside a run** (6 882
+  statements, 29 positional slots in 14 functions): `_fm_keybd`'s `arg_16` (`sp + 22`) is the
+  owner's `pnew_obj` at entry offset 14. Do not add a row at the wrong offset to make one slot
+  match; fix the simulation (its own ticket).

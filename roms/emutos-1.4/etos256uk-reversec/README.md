@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `843cbd7e160a2d291fa28fff509f46087d63ab975a1fe66caeb7d4d593bede05` | 3 978 487 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `0c4b298039185b753e3b00858d89b13c27da48f5b021611fbad545adfb5beafa`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 842 707 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `f4884b6e74a238968a63863e68a50247316b103cdcdb6c85600d551e7f6b0f89` | 3 978 449 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `41a8a0b6a7c2b1cf8330c2cd425eeceb6a2e2380d7cac680158a5827984ba243`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 842 710 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -131,8 +131,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   `in` parameter (25 `in` parameters, 27 `<param>_b<k>` byte views), and 1 909 body slot locals
   are declared at first use; 2 065 stack-slot declarations in all. The emitter tracks
   the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an
-  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 772 of the 1 909
-  slot locals (and 114 of the 156 head parameters named at their own width) carry a name — the
+  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 782 of the 1 909
+  slot locals (and 116 of the 156 head parameters named at their own width) carry a name — the
   parameter name of EmuTOS's own C
   signature (`_mfpint(inout u16 num @ sp + 4)`, its handler local `u32 vector @ sp + 6;`,
   `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and `pcrys_blk` at `a6 + 8`/`+ 10`) or a
@@ -141,8 +141,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   passed in a 2-byte promoted slot, `b_b1 @ sp + 5`) — and the 32 locals whose source parameter is
   called `x`, `n` or `c` take that name now that the flag letters are ordinary identifiers
   (#624). The
-  generator reads 1 129 C function signatures from the tracked tree (890 symbol-named functions
-  plus 239 static matches; 1 978 parameter rows). #618 fixed the signature reader (brace on the
+  generator reads 1 132 C function signatures from the tracked tree (893 symbol-named functions
+  plus 239 static matches; 1 981 parameter rows) and 8 continuation slot rows. #618 fixed the signature reader (brace on the
   next line, typedef'd types, variadic parameters, implicit `int`), names a source parameter
   whose width is one of two widths sharing a slot (`_disk_rw`'s `rw` and `count`), and leaves a
   sub-word view inside a named parameter raw. #622 read
@@ -196,9 +196,14 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   system helpers (`_icd_clock_begin`, `_unlink_mdblock`, `_pgfix01`, `_usrio`, `_atari_setphys`,
   `_numconv`, `_sprintf_outc`, `_getjar`, `_get_nflops`, `_replace_line`) and the header
   static-inline copy `include/gemdos.h` `dos_sdta` at `0xE2FC30`. Every `sub_` head now carries a
-  source name; 137 body slots keep the positional `arg_XX` name: the #623 residue less the 32
+  source name; 127 body slots keep the positional `arg_XX` name: the #623 residue less the 32
   flag-named and 23 byte-view slots #624 named, the 45 heads #690 named, the 61 of the third
-  sitting and the 55 of the fourth (assembly functions without a C signature, continuation bodies —
+  sitting, the 55 of the fourth and the 10 of the fifth (seven owner parameters reached through a
+  continuation branch at a fixed stack delta — `_ata_request_sense_cont`'s `buflen`/`buffer`,
+  `_flopfmt_cont`'s `track`/`side`, `_fs_input_cont`'s `pisel`/`pbutton`, `_ob_sst_cont`'s `pth` —
+  and three inline-header rows read from the object's own `.c` definition: `_set_ctrl`/`_get_ctrl`'s
+  `pt`, `_set_all_files`'s `target`; `_ide_rw_cont`'s `count` is a named head parameter, 116 of
+  156) (assembly functions without a C signature, continuation bodies —
   a run that starts after a gap is named after the function that branches into it, `<owner>_cont`,
   a second continuation of one function being `<owner>_cont_2` — and accesses beyond the parameters
   or in named functions). 239 unnamed static C functions and 26 assembly labels carry their source
