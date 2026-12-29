@@ -115,7 +115,7 @@ bootable sector checksum `$1234`). Commands:
 `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <image> --frames 1500 --no-digest`
 and the same with `--rom /opt/data/cache/tos162-owner/tos162uk.rom`.
 
-Re-taken on the merged tree `fc26612b`: the same readings — EmuTOS 1.4 `pc e13ca2`, 5 899 090
+Re-taken on the merged trees `fc26612b` and `9e4975d7`: the same readings — EmuTOS 1.4 `pc e13ca2`, 5 899 090
 instructions; TOS 1.62 `pc 021186`, 20 245 667; P1 under EmuTOS 1.4 `pc 021180`, 19 049 691.
 
 ### 3A.1 The guest's own code
@@ -198,8 +198,10 @@ put them there; the same guest on real hardware with EmuTOS 1.4 has the same sta
 - **P2 (stage-2 patch).** Not measured: P1 is reachable and verified, so changing the stage-2 loader
   to force EmuTOS's `set_track` to seek is unnecessary.
 
-Landing P1 in the store is the owner's ruling under `#695` §7 (Q1–Q4): a hash-keyed patch record and
-an offline script per `#695` §6, a new store file with its own hash, never a machine change.
+The owner's ruling of 2026-12-29 stored the P1 patch record and offline script in the-st-software
+`patches/batman-a-emutos-1.4/` (main `798b275`): `patch.json` (both `.stx` copies, 14 runs, 70 bytes,
+result sha256 `253d7245…`), `apply.py`, and the README; the patched image is a derived copy keyed by that
+hash and the original store file is untouched. No machine change and no OS ROM change.
 
 ## 4. The differences the two OSes show, measured
 
