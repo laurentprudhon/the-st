@@ -808,6 +808,8 @@ public static class EmutosSourceNames
         new(0x00E13F0C, 8, 1, "drive"),
         // 0x00E13F26 _extract_drive_number  util/miscutil.c:35  WORD extract_drive_number(const char *path) {
         new(0x00E13F26, 4, 4, "path"),
+        // 0x00E13F62 _set_all_files  util/miscutil.c:52  void set_all_files(char *target) {
+        new(0x00E13F62, 4, 4, "target"),
         // 0x00E13F76 _pgmld  util/gemdos.c:34  WORD pgmld(WORD handle, char *pname, LONG **ldaddr) {
         new(0x00E13F76, 4, 2, "handle"),
         new(0x00E13F76, 6, 4, "pname"),
@@ -1506,6 +1508,10 @@ public static class EmutosSourceNames
         new(0x00E241F2, 4, 2, "state"),
         // 0x00E24268 _b_delay  aes/geminput.c:156  void b_delay(WORD amnt) {
         new(0x00E24268, 4, 2, "amnt"),
+        // 0x00E242F0 _set_ctrl  aes/geminput.c:189  void set_ctrl(GRECT *pt) {
+        new(0x00E242F0, 4, 4, "pt"),
+        // 0x00E24308 _get_ctrl  aes/geminput.c:200  void get_ctrl(GRECT *pt) {
+        new(0x00E24308, 4, 4, "pt"),
         // 0x00E24320 _get_mown  aes/geminput.c:211  void get_mown(AESPD **pmown) {
         new(0x00E24320, 4, 4, "pmown"),
         // 0x00E2432C _dq  aes/geminput.c:257  UWORD dq(CQUEUE *qptr) {
@@ -3135,6 +3141,17 @@ public static class EmutosSourceNames
         new(0x00E3BA14, 4, 4, "line"),
         new(0x00E3BA14, 8, 2, "num"),
         // 0x00E3E66C _getjar  cli/cmdutil.c  PRIVATE LONG getjar(void) {
+        // Continuation slots that are the owner's C source parameters (CONTINUATION_PARAMETERS):
+        // the continuation is entered at a branch with a fixed stack delta, so its slot at
+        // offset N is the owner's entry offset N + delta; the emitter's own offset is used.
+        new(0x00E065CA, 76, 2, "track"),  // bios/floppy.c flopfmt(WORD track) owner 0x00E063FE offset 16; branch delta -60
+        new(0x00E065CA, 78, 2, "side"),  // bios/floppy.c flopfmt(WORD side) owner 0x00E063FE offset 18; branch delta -60
+        new(0x00E06D58, 10, 2, "buflen"),  // bios/ide.c ata_request_sense(WORD buflen) owner 0x00E06CA6 offset 6; branch delta -4; min(buflen,18)
+        new(0x00E06D58, 12, 4, "buffer"),  // bios/ide.c ata_request_sense(UBYTE *buffer) owner 0x00E06CA6 offset 8; branch delta -4; memcpy source
+        new(0x00E07B8E, 82, 2, "count"),  // bios/ide.c ide_rw(UWORD count) owner 0x00E07938 offset 10; branch delta -72; count -=, loop on it
+        new(0x00E215DE, 260, 4, "pisel"),  // aes/gemfslib.c fs_input(char *pisel) owner 0x00E20ECA offset 8; branch delta -252; pushed to strcpy
+        new(0x00E215DE, 264, 4, "pbutton"),  // aes/gemfslib.c fs_input(WORD *pbutton) owner 0x00E20ECA offset 12; branch delta -252; *pbutton = d0
+        new(0x00E25732, 38, 4, "pth"),  // aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>

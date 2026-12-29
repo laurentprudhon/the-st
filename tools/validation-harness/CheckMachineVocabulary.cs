@@ -158,9 +158,9 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots >= 1772 && argSlots <= 137 && namedSlots + argSlots >= 1909;
+                           namedSlots == 1782 && argSlots == 127 && namedSlots + argSlots == 1909;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 772 source-named body stack slots (137 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 782 source-named body stack slots (127 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
@@ -314,6 +314,10 @@ internal static class MachineVocabularyChecks
 
         // #690 fourth sitting: the last 55 C-object heads take their source names and the
         // cmdparse.o T marker on cli/cmdparse.c's message literals stops seeding code
+        string gemobjopSource = File.Exists("roms/emutos-1.4/src/aes/gemobjop.c") ? File.ReadAllText("roms/emutos-1.4/src/aes/gemobjop.c") : string.Empty;
+        string fsInputSource = File.Exists("roms/emutos-1.4/src/aes/gemfslib.c") ? File.ReadAllText("roms/emutos-1.4/src/aes/gemfslib.c") : string.Empty;
+        string geminputSource = File.Exists("roms/emutos-1.4/src/aes/geminput.c") ? File.ReadAllText("roms/emutos-1.4/src/aes/geminput.c") : string.Empty;
+        string miscutilSource = File.Exists("roms/emutos-1.4/src/util/miscutil.c") ? File.ReadAllText("roms/emutos-1.4/src/util/miscutil.c") : string.Empty;
         string cmdparseSource = File.Exists("roms/emutos-1.4/src/cli/cmdparse.c") ? File.ReadAllText("roms/emutos-1.4/src/cli/cmdparse.c") : string.Empty;
         string gemdosHeader = File.Exists("roms/emutos-1.4/src/include/gemdos.h") ? File.ReadAllText("roms/emutos-1.4/src/include/gemdos.h") : string.Empty;
         string validPartition = string.Empty, dosSdtaName = string.Empty, conws2 = string.Empty, isFolder = string.Empty;
@@ -340,6 +344,39 @@ internal static class MachineVocabularyChecks
         Check(residue690c,
             "the #690 residue pass, fourth sitting: the last 55 C-object heads take their source names (clock, ide 5, ikbd 2, screen, serport 3, console 2, fsdir 2, fsio, kpgmld, osmem, doprintf, string, vdi_col, vdi_esc, vdi_fill 2, vdi_input, vdi_mouse 2, vdi_raster, gemfslib, gemgsxif, geminit, gemobed, gemshlib, deskmain, deskact, deskapp, deskdir 6, deskins 2, desksupp 5, cli 3; the include/gemdos.h dos_sdta copy and the constant-propagation clones find_pos/set_mouse_form included) and the cmdparse.o T marker on the cli/cmdparse.c message literals stops seeding code (a string-literal site added to DataOnlyAddresses); no sub_ head remains, 2 run_ shared tails, 1 978 parameter rows",
             $"sub {subHeads}, run {runHeads}, rows {EmutosSourceNames.Parameters.Length}, ata_identify {statementsText.Contains("u32 _ata_identify()", StringComparison.Ordinal)}, dos_sdta {dosSdtaName}, conws2 {conws2}, cmdparse seed {statementsText.Contains("sub_00E3E540(", StringComparison.Ordinal)}");
+
+        string contTrack = string.Empty, contBuflen = string.Empty, contCount = string.Empty;
+        string contPisel = string.Empty, contPth = string.Empty, ctrlPt = string.Empty, allFilesTarget = string.Empty;
+        bool residue690d = namedSlots == 1782 && argSlots == 127 &&
+                           statementsText.Contains("u16 buflen @ sp + 10;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 buffer @ sp + 12;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u16 track @ sp + 76;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u16 side @ sp + 78;", StringComparison.Ordinal) &&
+                           statementsText.Contains("inout u16 count @ sp + 82", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 pth @ sp + 38;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 pisel @ sp + 260;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 pbutton @ sp + 264;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 pt @ sp + 4;", StringComparison.Ordinal) &&
+                           statementsText.Contains("u32 target @ sp + 4;", StringComparison.Ordinal) &&
+                           EmutosSourceNames.TryParameter(0x00E065CA, 76, 2, out contTrack) && contTrack == "track" &&
+                           EmutosSourceNames.TryParameter(0x00E06D58, 10, 2, out contBuflen) && contBuflen == "buflen" &&
+                           EmutosSourceNames.TryParameter(0x00E07B8E, 82, 2, out contCount) && contCount == "count" &&
+                           EmutosSourceNames.TryParameter(0x00E215DE, 260, 4, out contPisel) && contPisel == "pisel" &&
+                           EmutosSourceNames.TryParameter(0x00E25732, 38, 4, out contPth) && contPth == "pth" &&
+                           EmutosSourceNames.TryParameter(0x00E242F0, 4, 4, out ctrlPt) && ctrlPt == "pt" &&
+                           EmutosSourceNames.TryParameter(0x00E13F62, 4, 4, out allFilesTarget) && allFilesTarget == "target" &&
+                           EmutosSourceNames.Parameters.Length == 1989 &&
+                           floppySource.Contains("LONG flopfmt(UBYTE *buf, WORD *skew, WORD dev, WORD spt,", StringComparison.Ordinal) &&
+                           ideSource.Contains("static LONG ata_request_sense(WORD dev, WORD buflen, UBYTE *buffer)", StringComparison.Ordinal) &&
+                           ideSource.Contains("LONG ide_rw(WORD rw,ULONG sector,UWORD count,UBYTE *buf,WORD dev,BOOL need_byteswap)", StringComparison.Ordinal) &&
+                           gemobjopSource.Contains("char ob_sst(OBJECT *tree, WORD obj, LONG *pspec, WORD *pstate, WORD *ptype,", StringComparison.Ordinal) &&
+                           fsInputSource.Contains("WORD fs_input(char *pipath, char *pisel, WORD *pbutton, char *pilabel)", StringComparison.Ordinal) &&
+                           geminputSource.Contains("void set_ctrl(GRECT *pt)", StringComparison.Ordinal) &&
+                           geminputSource.Contains("void get_ctrl(GRECT *pt)", StringComparison.Ordinal) &&
+                           miscutilSource.Contains("void set_all_files(char *target)", StringComparison.Ordinal);
+        Check(residue690d,
+            "the #690 residue pass, fifth sitting: 8 continuation slots take the owner's source parameter name (the continuation is entered by a branch at a fixed stack delta; _ata_request_sense_cont buflen/buffer, _flopfmt_cont track/side, _ide_rw_cont count, _fs_input_cont pisel/pbutton, _ob_sst_cont pth) and 3 T rows read their signature from the object's own .c definition where the line info pointed at an inlined header (set_ctrl/get_ctrl pt, set_all_files target): 1 782 named body stack slots (127 arg_XX left), 1 989 parameter rows (1 981 C signature rows + 8 continuation rows)",
+            $"named {namedSlots}, arg {argSlots}, rows {EmutosSourceNames.Parameters.Length}, track {contTrack}, buflen {contBuflen}, count {contCount}, pisel {contPisel}, pth {contPth}, pt {ctrlPt}, target {allFilesTarget}");
 
         bool notation = statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal) &&
                         statementsText.Contains("u8 addr_b1 @ sp + 5;", StringComparison.Ordinal) &&
