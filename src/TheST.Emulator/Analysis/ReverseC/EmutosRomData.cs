@@ -14,16 +14,17 @@ public sealed record EmutosRomDataObject(
     string Comment);
 
 /// <summary>
-/// The data objects the EmuTOS 1.4 (UK, 256 KB) ROM image carries at known addresses although its
-/// symbol table spells them <c>T</c> (the whole ROM is one text section): the three font headers
-/// (<c>include/fonthdr.h</c>, <c>bios/fnt_st_*.c</c>), the two character-offset word tables
-/// (<c>bios/fnt_off_*.c</c>) and the version string (<c>"1.4\0"</c> at $00E16754).
+/// The data <c>T</c>-spelled symbols of the EmuTOS 1.4 (UK, 256 KB) ROM image at known addresses
+/// (the whole ROM is one text section): the named data objects the source carries (the three font
+/// headers, the two character-offset word tables, the version string, the NatFeat cookie, the
+/// GEM_MUPB record, the dispatch and help tables, …), declared as typed views instead of being
+/// decoded as bogus "functions", and the data-only sites (<see cref="DataOnlyAddresses"/>) whose
+/// bytes stay <c>d_</c> views and never seed code.
 /// </summary>
 /// <remarks>
 /// The decompiler consults this table only when the image is that ROM (its base, length and the
-/// three font names and version bytes at their addresses are the signature): those symbols stop
-/// seeding code (they were decoded as bogus two-instruction "functions") and are declared as
-/// <c>struct FontHead</c> / <c>u16[258]</c> / <c>u8[4]</c> views instead.
+/// three font names and version bytes at their addresses are the signature): a <c>T</c> row at
+/// one of these addresses stops seeding code (<see cref="IsDataSymbol"/>).
 /// </remarks>
 public static class EmutosRomData
 {
@@ -83,11 +84,13 @@ public static class EmutosRomData
         (KeyTblName, 30),
         (CommandName, 20),
         (NatFeatCookieName, 12),
+        (GemMupbName, 12),
     ];
 
     public const string KeyTblName = "KeyTbl";
     public const string CommandName = "Command";
     public const string NatFeatCookieName = "NatFeatCookie";
+    public const string GemMupbName = "GemMupb";
 
     /// <summary>EmuTOS's native-feature cookie (<c>bios/natfeat.h:16</c>), 12 bytes packed.</summary>
     public const string NatFeatCookieStructText =
@@ -96,6 +99,15 @@ public static class EmutosRomData
         "  u32 magic;              // +0x00  0x20021021 (bios/natfeat.S:73-76)\n" +
         "  u32 nfID;               // +0x04  long (*nfID)(const char *): the 0x7300 rts stub\n" +
         "  u32 nfCall;             // +0x08  long (*nfCall)(long, ...): the 0x7301 rts stub\n" +
+        "};\n";
+
+    /// <summary>EmuTOS's GEM memory usage parameters block (<c>include/biosdefs.h:39</c> <c>GEM_MUPB</c>), 12 bytes packed.</summary>
+    public const string GemMupbStructText =
+        "// EmuTOS's GEM memory usage parameters block (roms/emutos-1.4/src/include/biosdefs.h:39 GEM_MUPB), 12 bytes\n" +
+        "struct GemMupb {\n" +
+        "  u32 gm_magic;           // +0x00  GEM_MUPB_MAGIC 0x87654321 (include/biosdefs.h:36)\n" +
+        "  u32 gm_end;             // +0x04  UBYTE *gm_end: end of the static ST-RAM used by the OS (_end_os_stram)\n" +
+        "  u32 gm_init;            // +0x08  PRG_ENTRY *gm_init: start address of the main UI (ui_start)\n" +
         "};\n";
 
     /// <summary>EmuCON2's command table row (<c>cli/cmdint.c:15</c> <c>COMMAND</c>), 20 bytes packed.</summary>
@@ -162,6 +174,8 @@ public static class EmutosRomData
             "the eight bconout() handlers by device number: bconout0..bconout5, charout_dummy x2 (bios/chardev.c:43)"),
         new(0x00E0A552, 12, "_natfeat_cookie", "struct NatFeatCookie", ReverseCType.StructOf(NatFeatCookieName), 0,
             "the NatFeat cookie record: magic 0x20021021, nfID and nfCall (the 0x7300 / 0x7301 rts stubs) (bios/natfeat.S:73-76 _natfeat_cookie: .dc.l 0x20021021 / nfID / nfCall; bios/natfeat.h:16 NatFeatCookie)"),
+        new(0x00E3EC2C, 12, "_ui_mupb", "struct GemMupb", ReverseCType.StructOf(GemMupbName), 0,
+            "the GEM memory usage parameters block: gm_magic 0x87654321 (GEM_MUPB_MAGIC), gm_end 0x0001007C (_end_os_stram), gm_init 0x00E1EAA8 (_ui_start) (bios/endrom.c:26 const GEM_MUPB ui_mupb; include/biosdefs.h:36 GEM_MUPB_MAGIC; the OS header's os_magic points here)"),
         new(0x00E14A1A, 1152, "fnt_st_6x6_dat_table", "u16", ReverseCType.U16, 576,
             "the 6x6 font's glyph raster: 576 words equal bios/fnt_st_6x6.c:14 static const UWORD dat_table[576]; the 2 bytes after it are the next object's first word"),
         new(0x00E14EF6, 2048, "fnt_st_8x8_dat_table", "u16", ReverseCType.U16, 1024,
@@ -224,8 +238,22 @@ public static class EmutosRomData
 
     static readonly HashSet<uint> DataSymbolAddresses = Objects.Select(item => item.Address).ToHashSet();
 
-    /// <summary>Whether a symbol-table <c>T</c> address is one of the ROM's known data objects.</summary>
-    public static bool IsDataSymbol(uint address) => DataSymbolAddresses.Contains(address);
+    /// <summary>
+    /// The <c>T</c> rows that sit on data and are not named source objects: no declaration takes
+    /// their bytes (they stay <c>d_</c> views, or the <c>D</c> row's name) but they never seed
+    /// code (#714).
+    /// </summary>
+    public static readonly ImmutableArray<uint> DataOnlyAddresses =
+    [
+        0x00E08C98, // 2 bytes: the string literal " " that initinfo.c:66/94/160 passes to cprintf
+        0x00E0A580, // 56 bytes: the NatFeat name table NF_NAME\0NF_STDERR\0XHDI\0NF_SHUTDOWN\0BOOTSTRAP\0NF_CONFIG\0\0 (bios/natfeats.c:37-42)
+        0x00E3AC28, // 2 bytes: the empty text word the built-in icon blocks share (icon_rs_iconblk[0].ib_ptext; the generated desk resource)
+        0x00E3EC38, // the zero tail after __etext to the 256 KB image end (emutos.ld:127 __etext = . after .text/.rodata; __data/__edata sit here too)
+    ];
+
+    /// <summary>Whether a symbol-table <c>T</c> address holds data, not code: a named source object or a data-only site.</summary>
+    public static bool IsDataSymbol(uint address) =>
+        DataSymbolAddresses.Contains(address) || DataOnlyAddresses.Contains(address);
 
     /// <summary>Whether the image is the EmuTOS 1.4 UK 256 KB ROM this table describes.</summary>
     public static bool Matches(byte[] image, uint loadBase)
