@@ -1,20 +1,21 @@
 # #331 — a disk goes in and out of a drive any time: executed and closed
 
 > **Closing state.** Written 2026-12-28 on host `wslc`; numbers re-taken on the branch
-> `331-disk-anytime` at **`871dbda6`** (base `origin/main` `faadfc2f`), PR
-> [**#701**](https://github.com/laurentprudhon/the-st/pull/701), **open — the one blocking row is
-> the gate's G8** (the box's reading, quoted in the record: 12.58 ms against the 11.50 budget at
-> loadavg 8.5 → 2.1 while sibling gates held the box; the machine's code is unchanged from the
-> base and an earlier A/B on this host showed the branch never slower). The after-record is
+> `331-disk-anytime` at **`871dbda6`** (base `origin/main` `faadfc2f`), docs `b7abd5ee`; PR
+> [**#701**](https://github.com/laurentprudhon/the-st/pull/701) **merged as `02e246ba`** on `main`
+> 2026-12-29 (first parent `9dbb6248`; the owner ignored the gate's G8 row — 12.58 ms against the
+> 11.50 budget at loadavg 8.5 → 2.1 while sibling gates held the box). The after-record is
 > **`docs/handoffs/the-st-331-after-disk-anytime.md`** (the before/after of the places, the seam
-> rows, the browser witness). This file is the closing state for the next reader, not a program.
+> rows, the browser witness, and §5 the landing's merged-tree proof). This file is the closing
+> state for the next reader, not a program.
 
 ## next
 
-The frontier brief on `main` is **`docs/handoffs/the-st-690-emutos-names-residue.md`** (the residue
-after #623, its remainder; branch `690-emutos-names-residue` exists). Beside it:
-`the-st-685-seam-key-shift.md` (#685) and `the-st-687-tos162-wordplus-halt.md` (#687); check
-`ls -lt docs/handoffs/*.md` and the tracker before picking — several sittings landed during this one.
+The briefs on `main` for open tickets are **`docs/handoffs/the-st-690-emutos-names-residue.md`**
+(#690, assigned, the residue's remainder), **`the-st-702-703-disk-loads.md`** (#702/#703) and
+**`the-st-705-bg-cursor-assert.md`** (#705, assigned); #699 and #714 are open without a brief.
+Check `ls -lt docs/handoffs/*.md` and the tracker before picking — many sittings landed around
+this one (#283, #685, #687, #690, #698, #719 merged).
 
 ## 1. what the tree hands you (branch `331-disk-anytime`, `871dbda6`)
 
@@ -51,9 +52,9 @@ after #623, its remainder; branch `690-emutos-names-residue` exists). Beside it:
 
 ## 2. what is left (none of it #331's)
 
-- **Merge PR #701** once the owner reads the G8 row (or on a quiet box): the branch is based on
-  `faadfc2f`; `origin/main` has moved on (inbound `#690/#695/#697/#700`, no `src/TheST.Machine`
-  change) and the merge is docs/reversec/skills only against this branch's files.
+- **Landed**: `02e246ba` on `main` 2026-12-29, proved against the inbound tip `9dbb6248` (identical
+  fold pairs, 317,500 / 317,500 corpus on both, machine `4da357bb…` = the inbound's) — see the
+  record §5. Nothing about #331 waits on a session.
 - The owner's own look at the page is **#412**'s; the browser witness here is the headless probe,
   not his sitting.
 - **A disk damaged by an interrupted partial write** is *not* modelled: the controller replaces a

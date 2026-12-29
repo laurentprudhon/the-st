@@ -1,9 +1,10 @@
 # the-st — #331 after: a disk goes in and out of a drive any time — insert and eject any time, the eject explicit
 
 **Repo**: branch `331-disk-anytime`, worktree `/opt/data/the-st-wt/331-disk-anytime`; final code commit
-`871dbda6` (the revert of the intermediate move `68ddfa0a`), base `origin/main` `faadfc2f`; PR **#701**
-(`https://github.com/laurentprudhon/the-st/pull/701`), **open, not merged** — the gate's G8 row is the
-box's reading, quoted below. `date -u` = 2026-12-28. Host `wslc` (`hostname`).
+`871dbda6` (the revert of the intermediate move `68ddfa0a`), docs `b7abd5ee`, base `origin/main`
+`faadfc2f`; PR **#701** (`https://github.com/laurentprudhon/the-st/pull/701`), **merged as `02e246ba`**
+on `main` 2026-12-29 (first parent `9dbb6248`; the owner ignored the gate's G8 row). `date -u` =
+2026-12-29. Host `wslc` (`hostname`). The merged tree's proof against the inbound tip is in §5.
 **Ticket**: #331 — *A disk cannot be selected in a drive while the machine is off (owner's report 2)*.
 The owner's ruling of 2026-12-28, verbatim: *"we should be able to insert and eject a disk from drive
 anytime, whatever is the current machine or drive status"*; then, on the first landing: *"we want to
@@ -106,6 +107,9 @@ uploaded through the page's own `#disk-file` input (`DOM.setFileInputFiles`) —
 
 ## 4. The bar, stamped
 
+The gate stamp below is on the pre-merge tree `871dbda6`; the merged tree is the inbound tip's plus
+this branch's nine files (§5).
+
 - **`scripts/validate.sh`** on the clean tree `871dbda6`, stamp `runs/20261228T204617Z` (TMPDIR
   `/opt/data/cache/scratch/331`; log `/opt/data/cache/scratch/331-gate2.log`): **3163 `ok` rows, 1 FAIL — G8 only**: `12.58 ms a frame of 20.03 (budget 11.50, 11.36 on the desktop) — n 1399, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 68251.5 pops a frame`; builds `0 Warning(s), 0 Error(s)`, every other row green including `check-spool` 74. Box
   during the run: loadavg 8.5 → 2.1 through the run (at 21:47: 2.08 / 2.55 / 3.67), with sibling sessions' gates running in the `283-blitter-nfsr-hatari` and `698-desktop-script` worktrees throughout (and `702-703-disk-loads` / `705-bg-cursor-assert` earlier). The machine's code is the base's: the same sitting's interleaved A/B on this host (three Release `boot --frames 1400` pairs against `faadfc2f`, `pops_per_frame` 68251.5 and desktop 1121 on all six) read branch 17.66 / 26.11 / 26.66 ms against parent 24.71 / 31.84 / 27.49 ms at loadavg 6–8 — the unchanged parent is over the budget on the same box, the branch never slower.
@@ -113,3 +117,26 @@ uploaded through the page's own `#disk-file` input (`DOM.setFileInputFiles`) —
 - **`src/TheST.Machine`**: unchanged — `ls-tree` `1cfd9ee2f836e819…` on the base, on `68ddfa0a`, on
   `871dbda6`.
 - The brief `docs/handoffs/the-st-331-disk-anytime.md` is rewritten as its closing state.
+
+## 5. The landing
+
+- **Merged as `02e246ba`** (Merge #701) on `main` 2026-12-29, first parent `9dbb6248` (#719's tip),
+  second `b7abd5ee`. The owner's instruction: *"ignore G8 row and merge"* — the gate's G8 was the
+  only red row (12.58 ms against the 11.50 budget at loadavg 8.5 → 2.1, sibling gates on the box).
+  PR #701 is closed and its branch `331-disk-anytime` is merged (not deleted).
+- **The merged tree is a third machine**: the inbound range since `faadfc2f` carries #283's machine
+  change (`Chips/Blitter.cs`, `Chips/SystemControlUnit.cs`), so `src/TheST.Machine` on `02e246ba` is
+  `4da357bbcca4dcf3084bb9213d9d0726ab05f174fce95bce03366ea036fde85b` — the inbound tip's, not the
+  graded tree's `1cfd9ee2f836e819…`.
+- **Proved against the inbound tip** (`9dbb6248` alone in a detached worktree, both trees built
+  Debug + Release):
+  - Debug `boot --frames 1400` on each: **byte-identical pairs** — digest
+    `82335cea320b75b51e784dd63c552ec551994c399f5ecf8fc91b1f1038d2a56f`, stream
+    `8c4f675eb487d285952e6c6b0df91a85fa98edb1b071d72d961f433396cd3395`, desktop 1121,
+    68251.5 pops a frame, batches 58633305 on both. Folds equal `EXPECT_DIGEST` / `EXPECT_STREAM` /
+    `EXPECT_DESKTOP` on the merged tree too — no bless owed after #283.
+  - `cpu-tests --corpus mame` on both: **317,500 / 317,500 passed, 0 failed** (15 s each).
+  - Release `boot --frames 1400` on the merged tree on a quiet box (loadavg 2.0): 11.50 ms a frame
+    (10.58 on the desktop), budget 11.50, 1399 frames, 68251.5 pops — the boot's own `g8` row still
+    read `red` at exactly the budget on a box that carried one other session's `validate.sh`; the
+    gate's G8 is the owner's reading, not a session's to re-roll.
