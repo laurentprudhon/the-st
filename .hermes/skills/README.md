@@ -12,6 +12,7 @@ gate, the register's rules, the push protocol for a remote another session also 
 | `the-st-analysis-toolchain/` | extending or fixing `TheST.Emulator.Analysis` and the `analysis-cli` verbs (volume, PRG, disassembly, reversible C, assets, inputs) — boundaries, envelopes, reversec rules, checks |
 | `the-st-boot-instruments/` | measuring or debugging a the-st boot run — the boot window, RAM/screen dumps, the VDI/AES doors, stalled-title diagnosis |
 | `the-st-disk-analysis/` | reverse-engineering an ST disk image offline with `analysis-cli` (`run`, `session`, `init`, `decompile`, `compile --verify`, `assets`, `keys`) — the process, the reversible-C grammar, the evidence rule for names, the pitfalls |
+| `the-st-emutos-patches/` | deriving, witnessing and storing a media compatibility patch for an EmuTOS/TOS difference — the self-decrypting boot sector's re-encryption, the record + offline script in `the-st-software` `patches/`, the rules and pitfalls |
 | `the-st-game-revival/` | reviving an ST title from the owner's disk image — the unpack (probe/RAM, a packer's format), the reversible-C project at scale, the rebuild to byte-identical files and disk image, the cited guide and its self-contained HTML edition (the #477 campaign: process, formats, tooling gaps, witnesses) |
 | `the-st-handoffs/` | writing the-st's session briefs and after-records — the brief as a program, landing the branch, the fold blessing, gate/merge traps, answering "what is left?" |
 | `the-st-host-layer/` | serving the-st's page — the shell, the seam, host traps (a row authored, a stuck host diagnosed, the page handed to the owner, audio/page witnesses) |
@@ -38,7 +39,7 @@ want to re-derive a gate.
 
 The agent profile holds a live copy under its skills directory (synced separately to `hermes-sync`), and these
 repository copies are the ones a reader of the repo gets. **Every `the-st-*` skill in the profile is mirrored here**
-(11 at the last mirroring) — a new one is copied the same session it is created. They are copies of one text, and a
+(12 at the last mirroring) — a new one is copied the same session it is created. They are copies of one text, and a
 silent divergence is a bug: when you edit one, edit the other in the same session, and treat the **profile copy as
 the one agents load** (`skill_view`) while this one is authoritative for what the project says it does.
 
@@ -53,6 +54,7 @@ for pair in \
   "the-st-68000-core:the-st-68000-core" \
   "the-st-analysis-toolchain:the-st-analysis-toolchain" \
   "the-st-disk-analysis:the-st-disk-analysis" \
+  "the-st-emutos-patches:the-st-emutos-patches" \
   "the-st-game-revival:the-st-game-revival" \
   "the-st-handoffs:the-st-handoffs" \
   "the-st-machine-debugging:the-st-machine-debugging" \
