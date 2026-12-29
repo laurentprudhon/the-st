@@ -500,13 +500,16 @@ internal static class StxReader
             int fieldBytes = DiskFormat.FieldBytes(layout, payload.Length);
             if (fieldBytes <= length)
             {
+                // The descriptor's ID size byte is the field's own (a placed 1024-byte sector says 3;
+                // the default 2 left Lemmings' sectors 512 bytes wide to the FDC, #702).
+                int sizeCode = descriptor.IdSize & 0x03;
                 if (start + fieldBytes <= length)
                 {
-                    DiskFormat.WriteField(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                    DiskFormat.WriteField(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout, sizeCode);
                 }
                 else
                 {
-                    DiskFormat.WriteFieldCircular(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                    DiskFormat.WriteFieldCircular(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout, sizeCode);
                 }
 
                 placed++;

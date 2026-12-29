@@ -34,6 +34,7 @@ identified by `roms/tos-hashes.json`; no `.sym`, anchors in `roms/tos-1.62-ancho
 | C3 | 1st Word Plus 2.02 (same) | EmuTOS 1.4 UK | the line's tail as dither/noise cells; screen memory holds them (paint = memory, 256 000/256 000); VDI blitter flag off changes nothing | not shown to be an OS difference; its TOS 1.62 comparison waits on C2 | #686 | not this register's |
 | C4 | the shell's typed characters | — | UK/NL: identical tables in both families (`e105f5a25ec0`); FR: one position differs (`$1A`) plus the Alt/dead lists (§4) | keyboard-table data | — | note, §4 |
 | C5 | any guest reading the ROM header at `$E00000` | both | version word `$0206` (EmuTOS 1.4) vs `$0162` (TOS 1.62) (§4) | ROM header | — | note, §4 |
+| C6 | Batman (2 disk) A (`ed91a6e7080774d2.stx`, 511 046 bytes, sha256 `ed91a6e7080774d2715d92e3580fff8f37126ad0f0f1f12edd57a810c2b34c5`; bootable sector checksum `$1234`) | EmuTOS 1.4 UK | black screen, then panic at frame 513: `_proc_stk` SR `2708` PC `00021000`, trace `0200A4 jmp $00021000` → `021000 F409` (LINE-F, vector 11 = `$00E00676` `bsr.s 0xE006E4` = `any_vec`) → `_dopanic`; frame 1500: `pc e13ca2`, 5 899 090 instructions. TOS 1.62 UK runs: BATMAN credits/intro screen at frame ~1 200, frame 1500 `pc 021186`, 20 245 667 instructions | EmuTOS `floprd`'s `set_track` returns early when `track == finfo[dev].cur_track` (`bios/floppy.c:1512`); `cur_track` is EmuTOS's own BSS (0 at `flop_add_drive`, `:362`) and the guest's boot-sector raw-FDC loader left the WD1772 Track register and head on track 1, so Floprd reads track 1 instead of track 0 (§3A) | #703 | P3 zero-patch (run under TOS 1.62); P1 media patch measured in scratch (§3A.3) |
 
 C1 is the worked dossier; it shows the shape the others will take.
 
@@ -103,6 +104,104 @@ watch the two cells with `debug-mem`'s `setAt`).
 
 A patched image is a new file with a new content hash (the store is content-addressed: its id is the hash
 of its bytes), so the store sees a second entry, never a rewrite of the original.
+
+## 3A. C6 — Batman (2 disk) A under EmuTOS 1.4
+
+Measured 2026-12-28 on `origin/main` `8059c8ad` (the batch brief's merge; sources identical to
+`f38da28e` — `git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum` `dbbe3b03…`). Image
+`store/ed91a6e7080774d2.stx` (`Batman (2 disk) A.STX`, 511 046 bytes, sha256
+`ed91a6e7080774d2715d92e3580fff8f37126ad0f0f1f12edd57a810c2b34c5`; 82 tracks × 1 side, 10 spt,
+bootable sector checksum `$1234`). Commands:
+`analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <image> --frames 1500 --no-digest`
+and the same with `--rom /opt/data/cache/tos162-owner/tos162uk.rom`.
+
+Re-taken on the merged trees `fc26612b` and `9e4975d7`: the same readings — EmuTOS 1.4 `pc e13ca2`, 5 899 090
+instructions; TOS 1.62 `pc 021186`, 20 245 667; P1 under EmuTOS 1.4 `pc 021180`, 19 049 691.
+
+### 3A.1 The guest's own code
+
+The boot sector (track 0 side 0 sector 1, 512 bytes) is loaded by EmuTOS into `dskbufp`
+(`_dskbuf` `$001004` in `etos256uk.sym`; `bios/floppy.c:352`) and entered at `$103E`: it self-decrypts
+bytes `$68–$199` (XOR chain from `$3A`: `P[i] = C[i] ^ P[i-46]` for `i ≥ 46`) and drives the WD1772
+through the DMA's indirect registers (`$FF8604` device window, `$FF8606` mode word; PSG port A at
+`$FF8800` selects drive/side; `$FFFA01` is a timing check). It is a raw-FDC loader:
+
+- pass 1: Data register set to 1 and Seek verify (`$14`) to track 1 at frame 347 (mode `$86` selects
+  the Data register for the target, mode `$80` the command), Read Sector multiple (`$90`) from track 1
+  sector 5 at frame 349, Force Interrupt (`$D0`) — loading `$1FD66`;
+- the decrypted layer at `$20040` issues Read Track (`$E0`) at frame 435 and re-enters the boot
+  loader body at `$1084` with patched operands (file offsets `$C6–$C9` `lea $FF68`, `$105` sector
+  `5 → 8`, tail `$182` `jmp $0001FD66`);
+- pass 2 (frames 452–461): Seek verify (`$14`) to track 1, Read Sector multiple (`$90`) from track 1
+  sector 8, Force Interrupt (`$D0`), and **leaves the FDC Track register and the head on track 1**.
+  The layer at `$1FD66` then decrypts the stage-2 loader at `$20040` (`$20040–$200A4`).
+
+The stage-2 loader at `$20040` (identical under both OSes) is:
+
+| at | words | instruction |
+|---|---|---|
+| `20040` | `4CF9 FFFF 0005 FF80` | `movem.l $0005FF80,d0–d7/a0–a7` |
+| `20048` | `46FC 2700` | `move.w #$2700,sr` |
+| `2004C` | `4FF9 0001 0000` | `lea $00010000,a7` |
+| `20052`–`20072` | pushes `8, 0, 0, 2, 0, 0, $00021000, 8` | XBIOS Floprd arguments: `count=8, side=0, track=0, sect=2, dev=0, filler=0, buf=$00021000, fn=8` |
+| `20076` | `4E4E` | `trap #14` — **XBIOS Floprd(buf=$00021000, filler=0, dev=0, sect=2, track=0, side=0, count=8)** |
+| `20078`–`200A4` | `adda.w #$14,sp`; `lea $00021000,a0`; `move.w #$03FF,d0`; keys `76FCD913` / `671039DF`; `eor.l`/`ror.l`/`rol.l` loop | XOR-decrypts 1 024 longs (4 KiB) at `$00021000` |
+| `200A4` | `4EF9 0002 1000` | `jmp $00021000` |
+
+### 3A.2 What each OS answers at the same step
+
+| the step | EmuTOS 1.4 UK | TOS 1.62 UK |
+|---|---|---|
+| XBIOS Floprd at frame 496 | `finfo[0].cur_track` is EmuTOS's own BSS, 0 since `flop_add_drive` (`bios/floppy.c:362`); the guest's direct FDC writes never change it; `set_track(0)` returns at `bios/floppy.c:1512` **without issuing a Seek** | TOS's driver issues `03/13/17` (Restore/Seek/Verify) at frames 421–424 before its `80` reads |
+| the eight Read Sector commands | `80` at frames 496–510 with Track register 1, sector 2–9, drive track 1 | `80` at frames 426–436 with track 0 |
+| the bytes at `$00021000` | track 1 sectors 2–9: its first 1 536 bytes are `$E5` (track 1 sectors 1–4 are E5-filled on this image); measured `FFFFFFFF → E5E5E5E5` at frame 503, PC `$E0A2C0` (FDC DMA write) | track 0 sector 2–9 payload `5016E0E4…` at ~frame 430 |
+| the decryptor's result | `E5E5E5E5` XOR keys → `F4090529…`; `jmp $00021000` executes `F409` = LINE-F (vector 11; RAM `$2C` = `$00E00676` `bsr.s 0x00E006E4` = `any_vec`) → `_proc_lives` = `$12345678`, `_proc_stk` SR `2708` PC `00021000` → `_dopanic` at frame 513 | `41FA0028…` by frame 460 (valid code) |
+| the screen | black from ~frame 400 (the crash); frame 1500 `pc e13ca2`, 5 899 090 instructions | BATMAN credits/intro screen at frame ~1 200; frame 1500 `pc 021186`, 20 245 667 instructions |
+
+The emulator executed EmuTOS faithfully: `cur_track` is guest RAM and `set_track`'s early return is
+EmuTOS's own logic. The FDC's Track register and the drive both read 1 because the guest's raw loader
+put them there; the same guest on real hardware with EmuTOS 1.4 has the same stale cache.
+
+### 3A.3 What a patch would have to answer
+
+- **P3 (zero patch).** Run the image under TOS 1.62 — the page's boot-image selector already offers
+  it. Measured: the credits/intro screen from frame ~1 200 (see §3A.1/§3A.2). Cross-OS status recorded
+  here; the `#695` §6 (c) shape.
+- **P1 (media patch, measured in scratch).** Make the guest's boot-sector loader leave the head and
+  the FDC Track register on track 0 before the stage-2 Floprd, so EmuTOS's zero cache agrees with the
+  hardware. The patch touches only the boot sector (two file copies: track 0 image at `$16C` and the
+  descriptor payload at `$1930` = `TrackData $C0 + DataOffset $1870`), no machine or OS ROM change:
+  - **decrypted-code site.** The loader body is reused twice; the layer at `$20040` re-enters it at
+    `$1084` with sector immediate `$105` patched `5 → 8` and its tail `$182–$189` patched to
+    `jmp $0001FD66`. The shared `clr.w $FF8240` at plaintext `$17C–$181` (`42 79 00 FF 82 40`) is
+    replaced by `bsr.s $18A` + two NOPs (`61 0C 4E 71 4E 71`); a 32-byte trampoline at plaintext
+    `$18A–$1A9` does `clr.w $FF8240; move.w #$0080,(a3)` (re-arm mode = command register);
+    `moveq #$28,d0; dbf d0,$`; reads the sector immediate at PC-relative `$105`; if it is 8 (pass 2)
+    writes `move.w #$0003,(a2)` (FDC Restore, rate 3); `rts` to `$17E` → tail `$182`. Pass 1 (value
+    5) skips the Restore, so the layer's track-1 read is undisturbed. Plaintext delta:
+    `$17C–$181` `42 79 00 FF 82 40 → 61 0C 4E 71 4E 71`;
+    `$18A–$199` `00 × 16 → 42 79 00 FF 82 40 36 BC 00 80 70 28 51 C8 FF FE`;
+    `$19A–$1A9` `00 × 16 → 10 3A FF 69 0C 00 00 08 66 04 34 BC 00 03 4E 75`.
+  - **stored-sector delta.** Plaintext `$68–$199` is the boot code's XOR chain, so the stored sector
+    is re-encrypted with the same recurrence; 35 stored bytes differ in `$17C–$1FF` (the changed
+    plaintext plus the checksum word `$1FE–$1FF`, `77 26 → C8 2B`, sum kept `$1234`). The `.stx`
+    changes 70 bytes in two runs: `$2E8–$36B` (image copy) and `$1AAC–$1B2F` (payload copy). Patched
+    copy `sha256 253d7245256b5180bb3739654446e19f60b507f7a7d32422b21c5b13744a2904`, kept in
+    scratch with its script (`/opt/data/cache/scratch-702-703/batman-p1.stx`, `patch-bat-boot.py`);
+    not written to the store.
+  - **witness.** EmuTOS 1.4 UK + P1: FDC Restore `$03` at frame 465, Floprd `$80` reads at frame 496
+    with T0 S2–S9, drive track 0; frame 1500 `pc 021180`, 19 049 691 instructions, and the frame-1 500
+    picture is byte-identical to TOS 1.62's unpatched frame-1 500 picture (225 230 non-zero bytes;
+    the frame-1 200 picture differs only in the intro animation's phase). TOS 1.62 UK + P1: credits/
+    intro still reached, frame-1 200 picture byte-identical to the unpatched TOS run; frame 1500
+    `pc 021182`, 20 371 684 instructions.
+- **P2 (stage-2 patch).** Not measured: P1 is reachable and verified, so changing the stage-2 loader
+  to force EmuTOS's `set_track` to seek is unnecessary.
+
+The owner's ruling of 2026-12-29 stored the P1 patch record and offline script in the-st-software
+`patches/batman-a-emutos-1.4/` (main `798b275`): `patch.json` (both `.stx` copies, 14 runs, 70 bytes,
+result sha256 `253d7245…`), `apply.py`, and the README; the patched image is a derived copy keyed by that
+hash and the original store file is untouched. No machine change and no OS ROM change.
 
 ## 4. The differences the two OSes show, measured
 
