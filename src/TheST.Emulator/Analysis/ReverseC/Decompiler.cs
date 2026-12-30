@@ -295,7 +295,7 @@ public static partial class Decompiler
         }
     }
 
-    static uint? AbsoluteAddress(Operand operand)
+    internal static uint? AbsoluteAddress(Operand operand)
     {
         if (operand.Kind == OperandKind.AbsoluteLong)
         {

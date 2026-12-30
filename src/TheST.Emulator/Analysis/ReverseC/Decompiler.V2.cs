@@ -1594,32 +1594,18 @@ public static partial class Decompiler
                 }
             }
 
-            // Frameless functions (#604): the stack-pointer offset from the function entry at every
-            // instruction of the run, so an argument read off sp after pushes keeps one entry-relative
-            // slot. A run instruction whose sp effect is not statically known ends the naming.
+            // Frameless functions (#604), the CFG's own deltas (#724): the stack-pointer offset from the
+            // run head at every instruction of the run, so an argument read off sp after pushes keeps
+            // one entry-relative slot. The offset is carried along the run's own edges — the branch
+            // target and the fall-through — not linearly, so a block reached by a branch after an rts
+            // starts at the delta that branch carries. A run instruction whose sp effect is not
+            // statically known ends the naming on its paths; a join of two different deltas, and a
+            // block not reached from the run head within the run, leave the offset unknown.
             int[] spDeltaBefore = new int[run.Count];
             bool[] spDeltaKnown = new bool[run.Count];
             if (frameRegister < 0)
             {
-                int runningDelta = 0;
-                bool runningKnown = true;
-                for (int position = 0; position < run.Count; position++)
-                {
-                    spDeltaBefore[position] = runningDelta;
-                    spDeltaKnown[position] = runningKnown;
-                    if (runningKnown)
-                    {
-                        int? change = Lowerer.StackDeltaChange(run[position]);
-                        if (change is null)
-                        {
-                            runningKnown = false;
-                        }
-                        else
-                        {
-                            runningDelta += change.Value;
-                        }
-                    }
-                }
+                SpDeltaFlow.Compute(run, spDeltaBefore, spDeltaKnown);
             }
 
             var slotWidths = new Dictionary<int, HashSet<int>>();
