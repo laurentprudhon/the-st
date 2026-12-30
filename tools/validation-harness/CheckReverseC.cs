@@ -3050,7 +3050,7 @@ internal static class ReverseCChecks
             ("void f_unk(u16 arg_04 @ sp + 4) @ 0x0001001C {\n  enter_frame(a6, -4);\n  leave_frame(a6);\n  d0 = arg_04;\n  rts();\n}\n", "not known at this line")
         };
         var spRefusalErrors = new List<string>();
-        var spEmpty = new Manifest(Base, Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
+        var spEmpty = new Manifest(Base, Base + 28, 0x40, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
             Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
         foreach ((string statements, string fragment) in spRefusals)
         {
@@ -3091,6 +3091,22 @@ internal static class ReverseCChecks
         Check(namedBefore >= 0 && rawAfter > namedBefore && spUnknownReport.Equal,
             "after an unlk a6 the stack offset is unknown: the same 10(sp) access is named before it (d0 = arg_06) and stays raw after it — and the ROM still round-trips equal",
             string.Join(" | ", spUnknownLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
+
+        // #724: the block after an rts is entered by a branch at its own delta, not the delta the
+        // listing walk carries through the pops and the rts into it: the emitter names the slot at
+        // the path offset (4) and the compiler lowers it back to 12(sp), so the ROM round-trips equal.
+        ushort[] spAfterRtsWords = [0x2F02, 0x2F03, 0x302F, 0x000C, 0x4A00, 0x6706, 0x261F, 0x241F, 0x4E75, 0x302F, 0x000C, 0x241F, 0x261F, 0x4E75];
+        byte[] spAfterRtsRom = WordsToBytes(spAfterRtsWords);
+        DecompiledProject spAfterRts = Decompiler.DecompileRom(spAfterRtsRom, 0x00010000, SymbolTable.Load("0x00010000 T sp_after_rts\n"));
+        RoundTripReport spAfterRtsReport = RoundTrip.Verify(spAfterRts);
+        string[] spAfterRtsLines = spAfterRts.Statements.Split('\n');
+        bool afterRtsNamed = spAfterRtsLines.Any(line => line.Contains("u16 arg_04 @ sp + 4;", StringComparison.Ordinal)) &&
+                             spAfterRtsLines.Any(line => line.Contains("d0 = arg_04;  // 0x00010012  move.w 12(sp),d0", StringComparison.Ordinal)) &&
+                             !spAfterRtsLines.Any(line => line.Contains("arg_0c", StringComparison.Ordinal)) &&
+                             spAfterRtsReport.Equal;
+        Check(afterRtsNamed,
+            "after an rts the branch's own delta decides (#724): the block reached by beq.s at -8 names the slot at 12(sp) as u16 arg_04 @ sp + 4 (the listing walk carries 0 through the two pops and the rts and would say arg_0c), and the ROM round-trips equal",
+            string.Join(" | ", spAfterRtsLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
     }
 
     // =========================================================================================

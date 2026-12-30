@@ -251,6 +251,11 @@ public static class Compiler
 
                 env.Address = pc;
                 env.Line = item.Line;
+                // pass 1 measures only: a slot's displacement does not change any instruction's
+                // length, so the stack-pointer offset is neutral here and decided by the CFG after
+                // this pass (#724).
+                env.StackDelta = 0;
+                env.StackDeltaKnown = true;
                 var measure = new LowerOutcome();
                 Lowerer.LowerInto(item, env, measure);
                 if (measure.Length == 0)
@@ -259,7 +264,6 @@ public static class Compiler
                         "the statement lowers to no instruction");
                 }
 
-                Lowerer.AdvanceStackDelta(env, measure.Words, pc);
                 pending.Add(new Pending(function.Address, function.Name, pc, item.Line, item, measure.Length));
                 pc = unchecked(pc + (uint)measure.Length);
             }
@@ -297,6 +301,76 @@ public static class Compiler
             pieceFixups.AddRange(fixups);
         }
 
+        // ---- stack deltas of the frameless functions by the emitted CFG (#724) -----------------
+        // A slot declared at the offset the emitter computed must lower back to the operand the image
+        // holds. That offset is relative to the run head along the branch the statement is reached
+        // by, not a walk down the listing (a block after an rts would carry the wrong delta). With
+        // every label bound each statement is lowered once to get its instructions (a slot
+        // displacement changes no length, so this measure is the emitter's run in order), the CFG
+        // table is computed over the function, and the final lowering below reads it.
+        int[] statementDelta = new int[pending.Count];
+        bool[] statementDeltaKnown = new bool[pending.Count];
+        Func<string, uint?> SymbolsFor(Dictionary<string, uint> localLabels) => name =>
+        {
+            if (localLabels.TryGetValue(name, out uint local))
+            {
+                return local;
+            }
+
+            if (symbols.TryGetValue(name, out uint global))
+            {
+                return global;
+            }
+
+            throw new ReverseCException("compile", Parser.StatementsFile, env.Line, $"unknown label or symbol '{name}'");
+        };
+
+        {
+            int pendingCursor = 0;
+            for (int functionIndex = 0; functionIndex < functionsOrdered.Count; functionIndex++)
+            {
+                RFunction function = functionsOrdered[functionIndex];
+                Lowerer.BindFunctionScope(function, env);
+                env.Symbols = SymbolsFor(labelsByFunction[functionIndex]);
+                var instructions = new List<Instruction>();
+                var statementInstruction = new List<int>();
+                foreach (RStmt item in Flatten(function.Body))
+                {
+                    if (item is RLabel)
+                    {
+                        continue;
+                    }
+
+                    if (item is RLocalDecl local)
+                    {
+                        env.Line = local.Line;
+                        Lowerer.DeclareLocal(local.Declaration, env);
+                        continue;
+                    }
+
+                    Pending record = pending[pendingCursor++];
+                    statementInstruction.Add(instructions.Count);
+                    env.Address = record.Address;
+                    env.Line = record.Line;
+                    env.StackDelta = 0;
+                    env.StackDeltaKnown = true;
+                    var measure = new LowerOutcome();
+                    Lowerer.LowerInto(record.Statement, env, measure);
+                    instructions.AddRange(measure.Instructions);
+                }
+
+                int[] before = new int[instructions.Count];
+                bool[] known = new bool[instructions.Count];
+                SpDeltaFlow.Compute(instructions, before, known);
+                int firstPending = pendingCursor - statementInstruction.Count;
+                for (int index = 0; index < statementInstruction.Count; index++)
+                {
+                    statementDelta[firstPending + index] = before[statementInstruction[index]];
+                    statementDeltaKnown[firstPending + index] = known[statementInstruction[index]];
+                }
+            }
+        }
+
         // ---- layout pass 2: lower with every label bound (bindings replayed per function) ---------
         int executableLength = manifest.Tsize + manifest.Dsize;
         var image = new byte[executableLength];
@@ -316,21 +390,7 @@ public static class Compiler
         {
             RFunction function = functionsOrdered[functionIndex];
             Lowerer.BindFunctionScope(function, env);
-            Dictionary<string, uint> localLabels = labelsByFunction[functionIndex];
-            env.Symbols = name =>
-            {
-                if (localLabels.TryGetValue(name, out uint local))
-                {
-                    return local;
-                }
-
-                if (symbols.TryGetValue(name, out uint global))
-                {
-                    return global;
-                }
-
-                throw new ReverseCException("compile", Parser.StatementsFile, env.Line, $"unknown label or symbol '{name}'");
-            };
+            env.Symbols = SymbolsFor(labelsByFunction[functionIndex]);
 
             foreach (RStmt item in Flatten(function.Body))
             {
@@ -346,9 +406,12 @@ public static class Compiler
                     continue;
                 }
 
-                Pending record = pending[pendingIndex++];
+                int recordIndex = pendingIndex++;
+                Pending record = pending[recordIndex];
                 env.Address = record.Address;
                 env.Line = record.Line;
+                env.StackDelta = statementDelta[recordIndex];
+                env.StackDeltaKnown = statementDeltaKnown[recordIndex];
                 var outcome = new LowerOutcome();
                 Lowerer.LowerInto(record.Statement, env, outcome);
                 if (outcome.Length != record.Length)
@@ -356,8 +419,6 @@ public static class Compiler
                     throw new ReverseCException("compile", Parser.StatementsFile, record.Line,
                         $"internal: the statement measured {record.Length} bytes and lowered to {outcome.Length}");
                 }
-
-                Lowerer.AdvanceStackDelta(env, outcome.Words, record.Address);
 
                 byte[] words = new byte[outcome.Length];
                 for (int i = 0; i < outcome.Words.Count; i++)

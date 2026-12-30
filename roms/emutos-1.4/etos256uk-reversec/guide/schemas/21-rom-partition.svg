@@ -30,5 +30,5 @@
 <text x="510" y="395.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">no pointer table is left. The CFG's 82 934 unknown bytes are the</text>
 <text x="510" y="409.5" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">bytes no code path reaches — each one still sits in a declaration,</text>
 <text x="510" y="424.0" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="10.9" font-weight="400" fill="#1e1b16" text-anchor="start">so compile --verify reproduces the whole image.</text>
-<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">53 218 instructions → 52 868 statements in 1 276 functions; 21 enums / 505 enumerators; 1 782 source-named stack slots.</text>
+<text x="30" y="485" font-family='"Segoe UI", "Helvetica Neue", Arial, sans-serif' font-size="11.5" font-weight="400" fill="#6b655a" text-anchor="start">53 218 instructions → 52 868 statements in 1 276 functions; 21 enums / 505 enumerators; 1 778 source-named stack slots.</text>
 </svg>

@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `f4884b6e74a238968a63863e68a50247316b103cdcdb6c85600d551e7f6b0f89` | 3 978 449 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `41a8a0b6a7c2b1cf8330c2cd425eeceb6a2e2380d7cac680158a5827984ba243`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 842 710 |
+| `project.json` | the project document in the v2 notation (manifest + declarations + statements + census), sha256 `e93947f5f763984257d9626dd02373edb3ab64a33d4c44d7e723f3e6572fc994` | 3 977 939 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `c3e479f4dee756f9742bd010899cc9e49f05be8190f03b0b077f7a7585e0721f`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 842 445 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 | `guide/` | the EmuTOS book, 14 chapters — first steps for a new reader, the machine's silicon, then what the EmuTOS functions do — plus `guide/schemas/` (22 SVG diagrams of the structures and code paths; `guide/README.md`) | — |
@@ -126,13 +126,17 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   register at two widths, a mention of unknown width, or a named lowering the compiler refuses (the
   dynamic bit register of `btst`/`bset`, 3 pairs) stays raw.
 - Frameless functions (#604), source names (#614), the third pass (#618), the fourth pass
-  (#622), the fifth pass (#623), the notation pass (#624) and the residue pass (#690): 94 function heads
-  carry 156 `out`/`inout` parameters at their entry-relative stack slots, 23 carry a read-only
-  `in` parameter (25 `in` parameters, 27 `<param>_b<k>` byte views), and 1 909 body slot locals
-  are declared at first use; 2 065 stack-slot declarations in all. The emitter tracks
-  the running stack-pointer offset across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`, so an
-  argument read as `14(sp)` after two pushes is rebased to its entry offset. 1 782 of the 1 909
-  slot locals (and 116 of the 156 head parameters named at their own width) carry a name — the
+  (#622), the fifth pass (#623), the notation pass (#624), the residue pass (#690) and the
+  stack-delta pass (#724): 94 function heads carry 137 `out`/`inout` parameters at their
+  entry-relative stack slots, 23 carry a read-only `in` parameter (25 `in` parameters, 27
+  `<param>_b<k>` byte views), and 1 901 body slot locals are declared at first use; 2 038
+  stack-slot declarations in all. The emitter tracks the stack-pointer offset along the run's own
+  edges — a branch target and the fall-through — across `push`/`pop`/`addq`/`lea`/`pea`/`link`/`movem`
+  (#724, `SpDeltaFlow`; the compiler lowers a declared slot by the same table), so an argument
+  read as `14(sp)` after two pushes is rebased to its entry offset and a block reached by a branch
+  after an `rts` starts at the delta that branch carries; a join of two different deltas and a
+  block entered only from another run leave the offset unknown. 1 778 of the 1 901
+  slot locals (and 123 of the 137 head parameters named at their own width) carry a name — the
   parameter name of EmuTOS's own C
   signature (`_mfpint(inout u16 num @ sp + 4)`, its handler local `u32 vector @ sp + 6;`,
   `_xmalloc`'s `u32 amount @ sp + 4;`, `_super`'s `cx` and `pcrys_blk` at `a6 + 8`/`+ 10`) or a
@@ -196,14 +200,14 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   system helpers (`_icd_clock_begin`, `_unlink_mdblock`, `_pgfix01`, `_usrio`, `_atari_setphys`,
   `_numconv`, `_sprintf_outc`, `_getjar`, `_get_nflops`, `_replace_line`) and the header
   static-inline copy `include/gemdos.h` `dos_sdta` at `0xE2FC30`. Every `sub_` head now carries a
-  source name; 127 body slots keep the positional `arg_XX` name: the #623 residue less the 32
+  source name; 123 body slots keep the positional `arg_XX` name: the #623 residue less the 32
   flag-named and 23 byte-view slots #624 named, the 45 heads #690 named, the 61 of the third
   sitting, the 55 of the fourth and the 10 of the fifth (seven owner parameters reached through a
   continuation branch at a fixed stack delta — `_ata_request_sense_cont`'s `buflen`/`buffer`,
   `_flopfmt_cont`'s `track`/`side`, `_fs_input_cont`'s `pisel`/`pbutton`, `_ob_sst_cont`'s `pth` —
   and three inline-header rows read from the object's own `.c` definition: `_set_ctrl`/`_get_ctrl`'s
-  `pt`, `_set_all_files`'s `target`; `_ide_rw_cont`'s `count` is a named head parameter, 116 of
-  156) (assembly functions without a C signature, continuation bodies —
+  `pt`, `_set_all_files`'s `target`; `_ide_rw_cont`'s `count` is a named head parameter, 123 of
+  137) (assembly functions without a C signature, continuation bodies —
   a run that starts after a gap is named after the function that branches into it, `<owner>_cont`,
   a second continuation of one function being `<owner>_cont_2` — and accesses beyond the parameters
   or in named functions). 239 unnamed static C functions and 26 assembly labels carry their source
@@ -214,9 +218,15 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   `sub_` head source-named, 2 generated names remain (the two `run_` tails). 20 `MCH_`/`VDO_`
   references spell the machine-type comparisons from `bios/machine.c`,
   `bios/bios.c`, `bios/serport.c`, `bios/sound.c`, `bios/memory2.c`, `bios/floppy.c` and
-  `cli/cmdmain.c`. 551 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
-  statically known (a computed adjustment, an `unlk`, or a trap frame word below `sp + 4`), down
-  from 1 863.
+  `cli/cmdmain.c`. 567 raw `(sp + 0x..)` accesses remain where the stack pointer's motion is not
+  statically known (a computed adjustment, an `unlk`, a trap frame word below `sp + 4`, or a block
+  entered only from another run — the #729 case), down from 1 863; #724 named `_fm_keybd`'s
+  `pnew_obj` at `sp + 14` (the block after the `rts` at `0xE2077C`) and moved the five
+  `_disk_inquire` parameters from `out arg_14..arg_22 @ sp + 20..34` to `inout unit/blocksize/`
+  `deviceflags/productname/stringlen @ sp + 4/6/10/14/18`, `_linea_blit`'s `info` and
+  `_gsx_graphic`'s `tographic` to `inout @ sp + 4`; a block reached only from another run (like
+  `_ide_rw`'s `count`/`need_byteswap` via `_ide_rw_cont`'s branch at `0xE07BF8`) stays raw until
+  the deltas cross run boundaries (#729).
 - Round trip: `analysis-cli compile --verify project.json` exits 0, `equal: true`, the rebuilt
   image's sha256 is `3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0` (the
   image's). Two decompiles are byte-identical; a statement changed in the project is reported at
