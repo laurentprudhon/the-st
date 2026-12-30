@@ -1575,38 +1575,58 @@ public static partial class Decompiler
         int totalInstructions = 0, tier1 = 0, tier2 = 0, tier3 = 0, statementCount = 0;
         int statementLine = 10;
 
-        foreach (List<Instruction> run in runs)
+        (int Register, int Displacement) FrameOfRun(List<Instruction> run)
         {
-            uint head = run[0].Address;
-            string functionName = names.Name(head)!;
-
-            // ---- frame, stack slots and parameters -------------------------------------------
-            int frameRegister = -1;
-            int frameDisplacement = 0;
             foreach (Instruction instruction in run)
             {
                 if (instruction.Family == M68000.Family.Link && instruction.Operands.Length == 1 &&
                     instruction.Operands[0].Kind == OperandKind.AddressRegister)
                 {
-                    frameRegister = instruction.Operands[0].Register;
-                    frameDisplacement = instruction.Operands[0].Displacement;
-                    break;
+                    return (instruction.Operands[0].Register, instruction.Operands[0].Displacement);
                 }
             }
 
-            // Frameless functions (#604), the CFG's own deltas (#724): the stack-pointer offset from the
-            // run head at every instruction of the run, so an argument read off sp after pushes keeps
-            // one entry-relative slot. The offset is carried along the run's own edges — the branch
-            // target and the fall-through — not linearly, so a block reached by a branch after an rts
-            // starts at the delta that branch carries. A run instruction whose sp effect is not
-            // statically known ends the naming on its paths; a join of two different deltas, and a
-            // block not reached from the run head within the run, leave the offset unknown.
-            int[] spDeltaBefore = new int[run.Count];
-            bool[] spDeltaKnown = new bool[run.Count];
-            if (frameRegister < 0)
-            {
-                SpDeltaFlow.Compute(run, spDeltaBefore, spDeltaKnown);
-            }
+            return (-1, 0);
+        }
+
+        // ---- the stack-pointer offset across the runs (#729) --------------------------------------
+        // Frameless functions (#604) carry the stack-pointer offset from their head at every
+        // instruction (#724): the run's own edges — the branch target and the fall-through — not a
+        // linear walk, so an argument read off sp after pushes keeps one entry-relative slot, and a
+        // block reached by a branch after an rts starts at the delta that branch carries. Across a
+        // run's boundary (#729) the whole-image fixpoint below carries the offset to a block whose
+        // only entries come from another run: a shared tail or a same-group branch keeps the
+        // caller's offset, a branch to a continuation's head fixes that continuation's base, and
+        // every value is stored head-relative (value minus the run's base). Where the fixpoint has
+        // no value the run's own in-run table stands. A framed run (LINK a6) carries no
+        // stack-pointer offset and is excluded on both sides.
+        var runFramed = new bool[runs.Count];
+        var runContinuation = new bool[runs.Count];
+        var runDeltaBefore = new int[runs.Count][];
+        var runDeltaKnown = new bool[runs.Count][];
+        for (int runIndex = 0; runIndex < runs.Count; runIndex++)
+        {
+            runFramed[runIndex] = FrameOfRun(runs[runIndex]).Register >= 0;
+            runContinuation[runIndex] = runOwner.ContainsKey(runIndex);
+            runDeltaBefore[runIndex] = new int[runs[runIndex].Count];
+            runDeltaKnown[runIndex] = new bool[runs[runIndex].Count];
+        }
+
+        SpDeltaFlow.ComputeAcross(runs, runFramed, runContinuation, runDeltaBefore, runDeltaKnown);
+
+        for (int runIndex = 0; runIndex < runs.Count; runIndex++)
+        {
+            List<Instruction> run = runs[runIndex];
+            uint head = run[0].Address;
+            string functionName = names.Name(head)!;
+
+            // ---- frame, stack slots and parameters -------------------------------------------
+            (int frameRegister, int frameDisplacement) = FrameOfRun(run);
+
+            // The run's head-relative stack-pointer offsets: the cross-run fixpoint's table, with
+            // the in-run result wherever it has no value (framed runs keep none: they are a6-relative).
+            int[] spDeltaBefore = runDeltaBefore[runIndex];
+            bool[] spDeltaKnown = runDeltaKnown[runIndex];
 
             var slotWidths = new Dictionary<int, HashSet<int>>();
             var slotRead = new HashSet<int>();
