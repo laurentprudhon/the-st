@@ -75,12 +75,16 @@ The evidence, strongest first, all from the base project and the tracked source:
    shows raw immediates and structure offsets, so do not require subset equality on them.
 
 Rank candidates by the minimum inline depth at which all observed names are covered (0 direct,
-1 through one inlined static/macro, ...; cap ~4), and accept only when the minimum-depth candidate
-is unique across the whole 1.4 tree. Record each accepted row in `STATIC_C_FUNCTIONS` in the
-generator (address, source file, function, evidence in a trailing comment) so the generator fails
-loudly if the source signature later disappears. Never rename on name similarity or address order
-alone. A head whose only candidate is unique in its translation unit but not across the tree stays
-`sub_` under this rule — list it for a ruling rather than accepting it by object scope.
+1 through one inlined static/macro, ...; cap ~4). The candidate pool is the object's `.c` source
+(the `.sym` marker is the translation-unit scope); accept a candidate unique in that pool at its
+evidence depth — **the owner's ruling accepts translation-unit scope** even when another
+translation unit has a same-signature function, so tree-wide uniqueness is not required. Two
+heads matching the same candidate at the same depth still disqualify each other (leave both
+`sub_`, record both names), and a candidate with no required names matches any head with the
+same slots — read the body before accepting it. Record each accepted row in `STATIC_C_FUNCTIONS`
+in the generator (address, source file, function, evidence in a trailing comment) so the
+generator fails loudly if the source signature later disappears. Never rename on name similarity
+or address order alone.
 
 **Header static-inline copies are real candidates.** `include/string.h`'s
 `static __inline__ char *strcpy` (two pointer slots `(4,4),(8,4)`, the byte-copy loop with
@@ -204,8 +208,13 @@ addresses:
   A docs-only inbound merge needs none of this: merge it with `--no-ff` and prove the source tree
   with `git ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum` on both sides.
 - Run the generator, then rebuild with `scripts/build-emutos-reversec.sh` twice and compare
-`sha256sum` of `project.json` and `project.json.gz` (`REBUILD-IDENTICAL`), and run
-`compile --verify` for `equal: true`. When counts or names move, update every pin together:
+  `sha256sum` of `project.json` and `project.json.gz` (`REBUILD-IDENTICAL`), and run
+  `compile --verify` for `equal: true`. **Then rebuild `TheST.sln` Debug and Release before
+  quoting checks:** `TheST.Emulator` embeds `project.json.gz` as an `EmbeddedResource` at build
+  time, so a binary built before the regeneration still passes `check-emutos-reversible`'s
+  embedded-census row against the old bytes while the file on disk is new; the same is true for
+  `CheckEmutosStep` reading the embedded project.
+  When counts or names move, update every pin together:
 `CheckEmutosReversible.cs`, `CheckEmutosStep.cs`, `CheckMachineVocabulary.cs`'s expected strings
 (it reads source files itself), the project README, `design/analysis-toolchain.md`, the guide
 chapters/schemas that quote the counts, and the csproj comment naming the embedded artifact.
@@ -241,13 +250,33 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   with one call and one constant is expected to appear once, parameter-less.
 - **Duplicate candidates disqualify each other:** when one source candidate matches two heads at
   the same depth, neither is accepted; leave both `sub_` and record both names.
-- **A head's evidence is only as good as the parser that extracted it.** Count heads, not
-  `sub_`-prefixed names (continuations `<sub_owner>_cont` share the prefix). The 16 object-scoped
-  candidates of #623 remain a ruling: put the question with the evidence table and treat an
-  unanswered form as no — do not land them on translation-unit scope alone.
+- **Count heads, not `sub_`-prefixed names** — continuations `<sub_owner>_cont` share the prefix.
+- **The object-scoped candidates were a ruling, now a standing rule.** Put the question with the
+  evidence table when a candidate is unique only in its object's source, and keep those heads
+  `sub_` until the owner answers — an unanswered form is not a bless. The owner accepted
+  translation-unit scope: a candidate unique inside the object's `.c` source at the evidence
+  depth is enough evidence, even where another translation unit has a same-signature function.
+  With that rule, the remaining residue is the assembly `.S` entries, the no-candidate heads,
+  the twins (one candidate matching two heads, e.g. the constant-propagation clones), and the
+  no-evidence heads — list the twin names beside each `sub_` head in the record.
 - **The harness's step check reds its 120 s budget row on a busy host** (load 9.6 read 134 s;
   17 other rows passed; the same tree passed 18 ok in 70.6 s at load 7.4). Re-run alone before
   reading it as a regression.
+- **Landing a row can hoist a body slot into the head parameter**, so the body-slot total can
+  move by a few (one less, one more) with no name lost or gained — re-take the counts from the
+  regenerated project; never carry the previous total forward by arithmetic.
+- **Scope numeric pin sweeps to the pinned rows.** A global replace of a count (e.g. `1024` or
+  `1611`) also rewrites identifiers and literal data inside the harness's source-agreement
+  strings (`fnt_st_8x8_dat_table[1024]` is a 1024-word font table, not the function count):
+  replace the full sentence or a word-bounded anchored phrase, then grep the old and new value in
+  every touched file and re-run the checks. **A short numeral also sits inside SHA-256 digests**
+  (a `241` → `233` replace silently rewrote the image sha256 while grep on the new value passed
+  everywhere): patch digests **whole** — the 64-character string or its `…`-truncated prefix,
+  never the bare digits — grep the full digest back into every touched file, and read the diff
+  of the docs sweep for changed hex runs before the checks. **A C escape in a replacement string
+  writes a raw byte**: `"NF_NAME\0…"` inside a plain Python literal lands a NUL in the markdown
+  (grep then calls the file binary and the check reads a broken doc) — use a raw string or double
+  the backslash, and scan the touched docs for NUL bytes after a pin sweep.
 
 ## The residue after #690: the `.S` local labels and the bodies read one by one (third sitting)
 
@@ -306,6 +335,12 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   parameters 21 → 25 and `<param>_b<k>` views 23 → 27; re-measure every pinned count from the
   regenerated project rather than assuming the head count only moves `arg_XX`.
 
+- **A slice of an open ticket lands with no closing keyword.** The PR body and merge message say
+  `<ticket> stays open for the remainder` (and name the ticket filed for what is left), never
+  `closes`/`fixes`/`resolves #N` — GitHub auto-closes on merge and the ticket is then silently
+  shut over a half-landed pass. After merging, read the issue back (`gh api
+  repos/<owner>/<repo>/issues/<n> --jq .state`) before posting the graded table as a comment.
+
 ## Continuation slots and inline-header locations (fifth sitting, #690)
 
 - **A continuation slot needs a `Parameters` row at the continuation's address.** The emitter looks
@@ -324,10 +359,10 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   (`.src`: `include/rectfunc.h:25`, the inlined `rc_copy` body) are `aes/geminput.c:189/200`. A
   `LOCATION_FIXES` row gives the definition file and function; the `.sym` name and renames stay the
   symbol table's own.
-- **The emitter's linear stack-delta simulation is wrong after an `rts` inside a run** (6 882
+- **The emitter's linear stack-delta simulation was wrong after an `rts` inside a run** (6 882
   statements, 29 positional slots in 14 functions): `_fm_keybd`'s `arg_16` (`sp + 22`) is the
-  owner's `pnew_obj` at entry offset 14. Do not add a row at the wrong offset to make one slot
-  match; fix the simulation (its own ticket).
+  owner's `pnew_obj` at entry offset 14. Fixed by the CFG delta table in the next section — never
+  add a row at the offset the emitter declares without the path check.
 
 ## The stack-pointer offset along the run's own CFG (#724)
 
@@ -360,3 +395,71 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
 - A fixture for the fix itself: contiguous code with two pops and an `rts`, then the block the
   `beq.s` jumps to — the emitter names the slot at the branch's delta (4) and the ROM round-trips
   equal; the linear walk would say 12.
+
+## The cross-run stack-pointer offset (#729) — the fixpoint and its traps
+
+Landed: `SpDeltaFlow.ComputeAcross` in the emitter (`BuildProjectV2`, the unframed runs' table
+before the statement loop) and the same table in `Compiler.cs` (every function's pass-2a
+instructions collected first, then one fixpoint). `Compute` stays the in-run table.
+
+- **One whole-image fixpoint over the unframed runs.** Every run head that is not a continuation
+  is seeded 0 (a function head and a shared `run_` tail are their own frame); the edges are the
+  in-run ones plus every cross-run `Bcc`/`Bra`/`Dbcc`/absolute-`Jmp` into another run's interior
+  (a shared tail) or to a **continuation's** head, carrying the source's value plus the source's
+  own change; a `bsr` and a jump to a function head (a tail call) carry nothing. A join of two
+  different *known* values is a conflict (unknown), an unknown source carries nothing across the
+  edge. Exclude framed runs (`LINK a6` carries no sp delta — the code is `a6`-relative, and
+  including them invents conflicts at the frame boundary) and their continuations on both sides.
+- **Store the head-relative offset, never the absolute value.** The table is `value − base` per
+  statement, a head run's base being 0 and a continuation's base the value at its head:
+  `CONTINUATION_PARAMETERS` rows, `TryParameter` and the compiler's `LowerEnv.StackDelta` all read
+  head-relative offsets. Writing the raw value shifts every continuation offset by its base.
+- **Fall back to the in-run table; never turn a known statement unknown.** A continuation whose
+  head has no known incoming value (a jump-table switch, an unknown source) leaves its base
+  unresolved; an unknown source carries nothing. Both leave the #724 in-run result in place — a
+  naive fixpoint that propagates unknown *loses* known statements by the hundreds (`_do_format`,
+  `_fs_input` and their continuations).
+- **A shared tail's jump carries the caller's delta in the callee's coordinates** (both heads are
+  base 0, so the value is the caller's own delta): `_gsx_pline` 0xE21B22 (δ 0) → `_gsx_xline`
+  `L_00E21960`. A `goto` to a **function head** (tail call) or a `bsr` carries nothing; only a
+  `goto` to a continuation head sets its base.
+- **The compiler groups by name**: a function named `<owner>_cont` / `<owner>_cont_N` is a
+  continuation, every other function is a head, a `LINK` in the function's instructions is framed.
+  It needs every function's pass-2a instructions before lowering — they were measured one function
+  at a time before #729.
+- **Re-implementing the delta rules in Python: `clr.l -(sp)` is −4, not −2.** A replica that used
+  `clr.w`'s −2 for every size manufactured a conflict (`_fs_input` `L_00E218AC`, −252 vs −250);
+  take the final numbers from the C# `SpDeltaFlow`/`Lowerer.StackDeltaChange`, not a replica (the
+  replica's recovery count is a target, not a pin: it said 776, the C# landed 777).
+- **Locating a function in `statementsText` needs the head's own line.** A bare `\b<name>\b`
+  matches a caller's `uses(...)` annotation first; match `^<type>? <name>(… @ 0xADDR {` (each
+  statement also carries its `// 0x…` comment) or a body read quotes another function's slots.
+- **What it recovered on the shipped artifact**: 777 statements whose delta was unknown in-run
+  become known; raw `(sp + 0x…)` accesses 567 → 557; five runs change text — `_ide_rw`'s
+  `count @ sp + 10` and `need_byteswap @ sp + 18` (`0x00E079A2`, `0x00E079EE`), `_gsx_xline`'s
+  `ptscount @ sp + 4` (restored as u16, so the long access at the same slot stays raw),
+  `_ata_identify`'s `dev @ sp + 4`, `_termuser`'s `arg_08 @ sp + 8`, and `_ide_rw_cont`'s head
+  parameters `arg_32`/`arg_3e`/`arg_42` (`inout`/`out` at `sp + 50/62/66`). Body slots 1 901 → 1 903
+  = 1 781 named + 122 `arg_XX`; 94 heads carry 140 `out`/`inout` parameters (123 named); artifact
+  3 977 968 B (sha256 `3d219e57…`), gzip 842 479 B (sha256 `6b787f51…`).
+- **Fixtures** (`CheckReverseC` section 11, both round-tripping equal): a shared tail (`tail_a`
+  pushes at −4 and branches into `tail_b`'s block after its `rts` → `u16 arg_04 @ sp + 4`) and a
+  continuation (`cont_a_cont`'s head sets base −4; an interior block reached from the owner at −8
+  is named head-relative `arg_06 @ sp + 6`, not `sp + 2`); `check-reversec` 186 → 188.
+- **Two fixture traps.** The CFG does not decode code after an `rts`, so a block meant to sit
+  inside another run must be *reached by a branch* and *contiguous in address* with that run's
+  decoded instructions — otherwise it becomes a separate `_cont_2` run of its own (and a head-only
+  continuation gets its own base). A non-canonical word (`103C AA01`) is the cheap gap that splits
+  two runs at a chosen address.
+- **`Lowerer.StackDeltaChange` treats a read of sp as unknown** (`move.l sp,d3`,
+  `move.l sp,124(a6)` — any `AddressRegister` a7 operand, source or destination) **and
+  `lea d(sp),aN` counts as a 4-byte slot access** of the slot it addresses. Widening the first
+  (only a *written* a7 operand moves sp) recovers 60 more statements (837) and ~12 names
+  (`_gr_rubwind`'s `pwend`/`phend`, `_gr_dragbox`'s `pdx`/`pdy`, `_menu_sr`'s `imenu`/`tree`/`saveit`,
+  `_dir_op`'s `pdst_path`, `_ins_shortcut`'s `my`/`mx`, `_fs_input`'s `pisel`, `_findit`'s
+  `arg_08`, `_any_vec`, `_check_read_byte`), but a newly-known `lea 50(sp),a0` then collides widths
+  at the slot it addresses (`_enter`'s `arg_06` disappears: `cmpi.w 6(sp)` width 2 beside the lea's
+  width 4). The two rules must move together — filed as its own ticket, do not land the widening
+  alone.
+- **`git checkout -- <file>` throws away uncommitted work**: commit the code commit before a
+  mutation experiment (proving a new fixture can go red reverted a whole rewrite here).

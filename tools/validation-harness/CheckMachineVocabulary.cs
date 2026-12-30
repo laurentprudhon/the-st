@@ -158,16 +158,16 @@ internal static class MachineVocabularyChecks
                            statementsText.Contains("TRAP2_AES_OPCODE", StringComparison.Ordinal) &&
                            statementsText.Contains("VDO_STE", StringComparison.Ordinal) &&
                            statementsText.Contains("MCH_STE", StringComparison.Ordinal) &&
-                           namedSlots == 1778 && argSlots == 123 && namedSlots + argSlots == 1901;
+                           namedSlots == 1781 && argSlots == 122 && namedSlots + argSlots == 1903;
         Check(sourceTypes && sourceNames,
-            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 778 source-named body stack slots (123 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
+            "the shipped EmuTOS project uses the source-derived names: bios/xbios vector tables and counts, the UK KeyTbl and its six tables, 1 781 source-named body stack slots (122 arg_XX left), _aestrap, and the cookie/magic/TRAP #2 enum names in statements",
             $"types {sourceTypes}, names {sourceNames}, named stack slots {namedSlots}, arg_ slots {argSlots}");
 
         int subHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?sub_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int runHeads = Regex.Matches(statementsText, @"^(?:void |u8 |u16 |u32 |s8 |s16 |s32 )?run_[0-9A-F]{8}\([^)]*\)[^\n]*@ 0x[0-9A-F]{8} \{", RegexOptions.Multiline).Count;
         int mchRefs = Regex.Matches(statementsText, @"\b(?:MCH|VDO)_[A-Z]+\b").Count;
         int outInout = Regex.Matches(statementsText, @"\b(?:out|inout) (?:u8|u16|u32|s8|s16|s32) \w+ @ (?:sp|a6) \+").Count;
-        bool residue = subHeads == 0 && runHeads == 2 && mchRefs >= 20 && outInout == 137 &&
+        bool residue = subHeads == 0 && runHeads == 2 && mchRefs >= 20 && outInout == 140 &&
                        statementsText.Contains("u16 _just_draw()", StringComparison.Ordinal) &&
                        statementsText.Contains("void _menu_select()", StringComparison.Ordinal) &&
                        statementsText.Contains("u32 _execute()", StringComparison.Ordinal) &&
@@ -177,7 +177,7 @@ internal static class MachineVocabularyChecks
                        EmutosSourceNames.TryParameter(0x00E259BA, 4, 4, out string treeName) && treeName == "tree" &&
                        EmutosSourceNames.Parameters.Length >= 1978;
         Check(residue,
-            "the #618 pass: 25 static C functions carry their source names (no sub_ names left after #690's fourth sitting, 2 run_ shared tails), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 137 out/inout parameters (#724), 1 978 parameter rows",
+            "the #618 pass: 25 static C functions carry their source names (no sub_ names left after #690's fourth sitting, 2 run_ shared tails), _disk_rw names unit/rw/count with the tail-call stores raw, 20 MCH_/VDO_ references, 140 out/inout parameters (#729), 1 978 parameter rows",
             $"sub {subHeads}, run {runHeads}, MCH/VDO refs {mchRefs}, out/inout {outInout}, rows {EmutosSourceNames.Parameters.Length}");
 
         string sourceXbios = File.Exists("roms/emutos-1.4/src/bios/xbios.c") ? File.ReadAllText("roms/emutos-1.4/src/bios/xbios.c") : string.Empty;
@@ -347,7 +347,7 @@ internal static class MachineVocabularyChecks
 
         string contTrack = string.Empty, contBuflen = string.Empty, contCount = string.Empty;
         string contPisel = string.Empty, contPth = string.Empty, ctrlPt = string.Empty, allFilesTarget = string.Empty;
-        bool residue690d = namedSlots == 1778 && argSlots == 123 &&
+        bool residue690d = namedSlots == 1781 && argSlots == 122 &&
                            statementsText.Contains("u16 buflen @ sp + 10;", StringComparison.Ordinal) &&
                            statementsText.Contains("u32 buffer @ sp + 12;", StringComparison.Ordinal) &&
                            statementsText.Contains("u16 track @ sp + 76;", StringComparison.Ordinal) &&
@@ -375,12 +375,12 @@ internal static class MachineVocabularyChecks
                            geminputSource.Contains("void get_ctrl(GRECT *pt)", StringComparison.Ordinal) &&
                            miscutilSource.Contains("void set_all_files(char *target)", StringComparison.Ordinal);
         Check(residue690d,
-            "the #690 residue pass, fifth sitting: 8 continuation slots take the owner's source parameter name (the continuation is entered by a branch at a fixed stack delta; _ata_request_sense_cont buflen/buffer, _flopfmt_cont track/side, _ide_rw_cont count, _fs_input_cont pisel/pbutton, _ob_sst_cont pth) and 3 T rows read their signature from the object's own .c definition where the line info pointed at an inlined header (set_ctrl/get_ctrl pt, set_all_files target): 1 778 named body stack slots (123 arg_XX left after #724), 1 989 parameter rows (1 981 C signature rows + 8 continuation rows)",
+            "the #690 residue pass, fifth sitting: 8 continuation slots take the owner's source parameter name (the continuation is entered by a branch at a fixed stack delta; _ata_request_sense_cont buflen/buffer, _flopfmt_cont track/side, _ide_rw_cont count, _fs_input_cont pisel/pbutton, _ob_sst_cont pth) and 3 T rows read their signature from the object's own .c definition where the line info pointed at an inlined header (set_ctrl/get_ctrl pt, set_all_files target): 1 781 named body stack slots (122 arg_XX left after #729), 1 989 parameter rows (1 981 C signature rows + 8 continuation rows)",
             $"named {namedSlots}, arg {argSlots}, rows {EmutosSourceNames.Parameters.Length}, track {contTrack}, buflen {contBuflen}, count {contCount}, pisel {contPisel}, pth {contPth}, pt {ctrlPt}, target {allFilesTarget}");
 
         string pnewObj = string.Empty;
-        bool residue724 = namedSlots == 1778 && argSlots == 123 && outInout == 137 &&
-                          Regex.Matches(statementsText, @"\(sp \+ 0x[0-9A-F]+\)").Count == 567 &&
+        bool residue724 = namedSlots == 1781 && argSlots == 122 && outInout == 140 &&
+                          Regex.Matches(statementsText, @"\(sp \+ 0x[0-9A-F]+\)").Count == 557 &&
                           statementsText.Contains("u32 pnew_obj @ sp + 14;", StringComparison.Ordinal) &&
                           !statementsText.Contains("arg_16 @ sp + 22", StringComparison.Ordinal) &&
                           EmutosSourceNames.TryParameter(0x00E2070E, 14, 4, out pnewObj) && pnewObj == "pnew_obj" &&
@@ -388,12 +388,29 @@ internal static class MachineVocabularyChecks
                           !statementsText.Contains("arg_14 @ sp + 20", StringComparison.Ordinal) &&
                           statementsText.Contains("u16 _linea_blit(inout u32 info @ sp + 4)", StringComparison.Ordinal) &&
                           statementsText.Contains("void _gsx_graphic(inout u16 tographic @ sp + 4)", StringComparison.Ordinal) &&
-                          statementsText.Contains("u32 _abutton(inout u32 e @ sp + 4, inout u32 p @ sp + 8) uses(", StringComparison.Ordinal) &&
-                          statementsText.Contains("d3 = *(u16*)(sp + 0x52);  // 0x00E079A2  move.w 82(sp),d3", StringComparison.Ordinal) &&
-                          statementsText.Contains("reg_d3 = *(u16*)(sp + 0x20);  // 0x00E21964  move.w 32(sp),d3", StringComparison.Ordinal);
+                          statementsText.Contains("u32 _abutton(inout u32 e @ sp + 4, inout u32 p @ sp + 8) uses(", StringComparison.Ordinal);
         Check(residue724,
-            "the #724 stack-delta pass: the emitter carries the stack-pointer offset along each run's own edges (branch target and fall-through) and the compiler lowers a declared slot by the same table: _fm_keybd's pnew_obj @ sp + 14 (was arg_16 @ sp + 22), _disk_inquire's five inout parameters at 4/6/10/14/18 (was out arg_14..arg_22 at 20..34), _linea_blit's info and _gsx_graphic's tographic as inout at sp + 4, _abutton's two parameters without the duplicate out pair; 1 901 body slots = 1 778 named + 123 arg_XX, 137 out/inout head parameters, 567 raw (sp + 0x..) accesses; blocks entered from another run stay raw (0x00E079A2, 0x00E21964)",
+            "the #724 stack-delta pass: the emitter carries the stack-pointer offset along each run's own edges (branch target and fall-through) and the compiler lowers a declared slot by the same table: _fm_keybd's pnew_obj @ sp + 14 (was arg_16 @ sp + 22), _disk_inquire's five inout parameters at 4/6/10/14/18 (was out arg_14..arg_22 at 20..34), _linea_blit's info and _gsx_graphic's tographic as inout at sp + 4, _abutton's two parameters without the duplicate out pair; counts re-taken after #729: 1 903 body slots = 1 781 named + 122 arg_XX, 140 out/inout head parameters, 557 raw (sp + 0x..) accesses; the blocks entered from another run are #729's row",
             $"named {namedSlots}, arg {argSlots}, out/inout {outInout}, raw {Regex.Matches(statementsText, @"\(sp \+ 0x[0-9A-F]+\)").Count}, pnew_obj {pnewObj}");
+
+        bool residue729 = namedSlots == 1781 && argSlots == 122 && outInout == 140 &&
+                          Regex.Matches(statementsText, @"\(sp \+ 0x[0-9A-F]+\)").Count == 557 &&
+                          statementsText.Contains("u16 count @ sp + 10;", StringComparison.Ordinal) &&
+                          statementsText.Contains("u16 need_byteswap @ sp + 18;", StringComparison.Ordinal) &&
+                          statementsText.Contains("d3 = count;  // 0x00E079A2  move.w 82(sp),d3", StringComparison.Ordinal) &&
+                          statementsText.Contains("push(need_byteswap);  // 0x00E079EE  move.w 90(sp),-(sp)", StringComparison.Ordinal) &&
+                          statementsText.Contains("u16 ptscount @ sp + 4;", StringComparison.Ordinal) &&
+                          statementsText.Contains("reg_d3 = ptscount;  // 0x00E21964  move.w 32(sp),d3", StringComparison.Ordinal) &&
+                          statementsText.Contains("u16 dev @ sp + 4;", StringComparison.Ordinal) &&
+                          statementsText.Contains("d2 = dev;  // 0x00E071B6  move.w 12(sp),d2", StringComparison.Ordinal) &&
+                          statementsText.Contains("void _ide_rw_cont(inout u16 arg_32 @ sp + 50, inout u32 arg_3e @ sp + 62, out u16 arg_42 @ sp + 66, inout u16 count @ sp + 82)", StringComparison.Ordinal) &&
+                          statementsText.Contains("arg_32 = a4;  // 0x00E07BF0  move.w a4,50(sp)", StringComparison.Ordinal) &&
+                          statementsText.Contains("arg_3e = a0;  // 0x00E07BE8  move.l a0,62(sp)", StringComparison.Ordinal) &&
+                          statementsText.Contains("arg_42 = reg_d4;  // 0x00E07BEC  move.w d4,66(sp)", StringComparison.Ordinal) &&
+                          statementsText.Contains("u32 arg_08 @ sp + 8;", StringComparison.Ordinal);
+        Check(residue729,
+            "the #729 cross-run stack-delta pass: the offset is carried across a run's boundary (a shared tail's interior block and a continuation's base), so the blocks entered from another run name their slots: _ide_rw's count @ sp + 10 and need_byteswap @ sp + 18 (was raw 82(sp)/90(sp) at 0x00E079A2 and 0x00E079EE), _gsx_xline's ptscount @ sp + 4 (was arg_04; the long access at the same slot stays raw), _ata_identify's dev @ sp + 4, _termuser's arg_08 @ sp + 8, and _ide_rw_cont's three positional head parameters arg_32/arg_3e/arg_42; 1 781 named body stack slots (122 arg_XX), 140 out/inout head parameters, 557 raw (sp + 0x..) accesses",
+            $"named {namedSlots}, arg {argSlots}, out/inout {outInout}, raw {Regex.Matches(statementsText, @"\(sp \+ 0x[0-9A-F]+\)").Count}, count {statementsText.Contains("u16 count @ sp + 10;", StringComparison.Ordinal)}, ptscount {statementsText.Contains("u16 ptscount @ sp + 4;", StringComparison.Ordinal)}");
 
         bool notation = statementsText.Contains("void _set_dma_addr(in u32 addr @ sp + 4)", StringComparison.Ordinal) &&
                         statementsText.Contains("u8 addr_b1 @ sp + 5;", StringComparison.Ordinal) &&
