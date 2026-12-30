@@ -3152,6 +3152,15 @@ public static class EmutosSourceNames
         new(0x00E215DE, 260, 4, "pisel"),  // aes/gemfslib.c fs_input(char *pisel) owner 0x00E20ECA offset 8; branch delta -252; pushed to strcpy
         new(0x00E215DE, 264, 4, "pbutton"),  // aes/gemfslib.c fs_input(WORD *pbutton) owner 0x00E20ECA offset 12; branch delta -252; *pbutton = d0
         new(0x00E25732, 38, 4, "pth"),  // aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0
+        // Assembly entries with a C prototype, and a constant-propagation clone (EXTRA_PARAMETERS):
+        // the prototype's parameter names at the offsets the .S body / the clone reads.
+        new(0x00E0CD80, 4, 4, "loopcount"),  // bios/delay.c:44 ULONG run_calibration(ULONG loopcount); bios/delayasm.S:61 move.l 4(a7),d0 //loopcount
+        new(0x00E1E234, 4, 4, "vars"),  // vdi/vdi_textblit.c:106 void normal_blit(LOCALVARS *vars, UBYTE *src, UBYTE *dst); vdi/vdi_tblit.S:245 move.l 44+4(sp),a6 // load ptr to end of vars
+        new(0x00E1E234, 8, 4, "src"),  // vdi/vdi_textblit.c:106; vdi/vdi_tblit.S:246 move.l 44+8(sp),a0
+        new(0x00E1E234, 12, 4, "dst"),  // vdi/vdi_textblit.c:106; vdi/vdi_tblit.S:247 move.l 44+12(sp),a1
+        new(0x00E1E9E4, 4, 4, "p"),  // aes/gemasm.h:17 extern void psetup(AESPD *p, PFVOID codevalue); aes/gemasm.S:58 movea.l 4(sp),a0 // AESPD *
+        new(0x00E1E9E4, 8, 4, "codevalue"),  // aes/gemasm.h:17; aes/gemasm.S:59 move.l 8(sp),d0 // New process entry point
+        new(0x00E25088, 4, 2, "pos"),  // aes/gemobed.c:158 static WORD find_pos(char *str, WORD pos) emitted as a constant-propagation clone: str is folded to its constant, pos alone is read at 12(sp) behind the two pushes (entry offset 4) and decremented per underscore
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>

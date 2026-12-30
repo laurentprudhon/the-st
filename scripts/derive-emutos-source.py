@@ -778,6 +778,22 @@ CONTINUATION_PARAMETERS = [
     (0x00E25732, 38, 4, 'pth',     'aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0'),
 ]
 
+# #690 residue pass, sixth sitting: the positional slots the Parameters table could not reach.
+# (a) an assembly (.S) entry whose C prototype (a header or a .c declaration) names its
+#     parameters, verified against the .S body's own sp offsets: the prototype's names in order,
+#     the body reading the same offsets;
+# (b) a constant-propagation clone of a static C function — its first parameter was folded to a
+#     constant, so the remaining one sits at entry offset 4 at its own width.
+EXTRA_PARAMETERS = [
+    (0x00E0CD80, 4, 4, 'loopcount', 'bios/delay.c:44 ULONG run_calibration(ULONG loopcount); bios/delayasm.S:61 move.l 4(a7),d0 //loopcount'),
+    (0x00E1E234, 4, 4, 'vars',      'vdi/vdi_textblit.c:106 void normal_blit(LOCALVARS *vars, UBYTE *src, UBYTE *dst); vdi/vdi_tblit.S:245 move.l 44+4(sp),a6 // load ptr to end of vars'),
+    (0x00E1E234, 8, 4, 'src',       'vdi/vdi_textblit.c:106; vdi/vdi_tblit.S:246 move.l 44+8(sp),a0'),
+    (0x00E1E234, 12, 4, 'dst',      'vdi/vdi_textblit.c:106; vdi/vdi_tblit.S:247 move.l 44+12(sp),a1'),
+    (0x00E1E9E4, 4, 4, 'p',         'aes/gemasm.h:17 extern void psetup(AESPD *p, PFVOID codevalue); aes/gemasm.S:58 movea.l 4(sp),a0 // AESPD *'),
+    (0x00E1E9E4, 8, 4, 'codevalue', 'aes/gemasm.h:17; aes/gemasm.S:59 move.l 8(sp),d0 // New process entry point'),
+    (0x00E25088, 4, 2, 'pos',       'aes/gemobed.c:158 static WORD find_pos(char *str, WORD pos) emitted as a constant-propagation clone: str is folded to its constant, pos alone is read at 12(sp) behind the two pushes (entry offset 4) and decremented per underscore'),
+]
+
 # #690 residue pass, fifth sitting: T rows whose compiler line info points at an inlined header
 # line (the function is defined in its object's own .c source, and the first instruction came
 # from the inline body). The signature reader reads the named definition instead of the header;
@@ -911,6 +927,10 @@ def build():
     w('        // the continuation is entered at a branch with a fixed stack delta, so its slot at')
     w('        // offset N is the owner\'s entry offset N + delta; the emitter\'s own offset is used.')
     for addr, off, size, pname, note in CONTINUATION_PARAMETERS:
+        w('        new(0x%08X, %d, %d, "%s"),  // %s' % (addr, off, size, pname, note))
+    w('        // Assembly entries with a C prototype, and a constant-propagation clone (EXTRA_PARAMETERS):')
+    w('        // the prototype\'s parameter names at the offsets the .S body / the clone reads.')
+    for addr, off, size, pname, note in EXTRA_PARAMETERS:
         w('        new(0x%08X, %d, %d, "%s"),  // %s' % (addr, off, size, pname, note))
     w('    ];')
     w('')

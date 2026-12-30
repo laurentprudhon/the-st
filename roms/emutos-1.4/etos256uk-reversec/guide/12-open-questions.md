@@ -31,7 +31,7 @@ settled, what is not, and where a reader can check either.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
   at their entry-relative positions: 94 function heads carry 140 `out`/`inout` parameters and
-  1 903 read-only slot locals are declared at first use. Since #623, 1 781 of those slots carry
+  1 903 read-only slot locals are declared at first use. Since #623, 1 788 of those slots carry
   the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
   `u32 amount @ sp + 4;`); #624 adds 27 byte views named `<param>_b<k>` (with the parameter itself
   declared in the head: `_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;`) and the
@@ -39,8 +39,9 @@ settled, what is not, and where a reader can check either.
   deeper matcher, 16 accepted on the owner's translation-unit ruling) and a third sitting adds 61
   heads (26 `.S` local labels matched by source order and instruction shape, 35 static C functions
   read body by body), and a fourth sitting adds the last 55 C-object heads (the `_dos_sdta` header
-  inline copy and the constant-propagation clones `_find_pos`/`_set_mouse_form` included) — so 1 781
-  carry a name and 122 keep the positional `arg_XX` form (the stack-delta pass, #724, moved
+  inline copy and the constant-propagation clones `_find_pos`/`_set_mouse_form` included) — so 1 788
+  carry a name and 115 keep the positional `arg_XX` form (three assembly entries with a C prototype
+  and the folded `_find_pos` clone took theirs in #690's sixth sitting; the stack-delta pass, #724, moved
   a block after an `rts` to its branch's own delta; the cross-run pass, #729, carried the offset
   across a run's boundary, naming `_ide_rw`'s `count` and `need_byteswap`, `_gsx_xline`'s
   `ptscount`, `_ata_identify`'s `dev` and three `_ide_rw_cont` head parameters). #618 raised the count from
@@ -67,7 +68,7 @@ settled, what is not, and where a reader can check either.
 
 ![The residue, measured](schemas/20-residue-census.svg)
 
-*Figure 12.1 — the body stack-slot declarations and what the 122 positional slots are; the 2 generated function names (the shared run_ tails) beside them.*
+*Figure 12.1 — the body stack-slot declarations and what the 115 positional slots are; the 2 generated function names (the shared run_ tails) beside them.*
 
 ## What is not settled
 
@@ -137,9 +138,9 @@ settled, what is not, and where a reader can check either.
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than
   guessed; a later pass can name the ones whose function's prologue it can follow.
-- **The names of the arguments.** The 122 remaining `arg_XX` slots are positions, not meanings:
-  59 belong to assembly entries (no C prototype), 45 to continuation bodies (`<owner>_cont`), and
-  18 lie beyond the parameters or are runtime helpers, header inlines and width mismatches — the
+- **The names of the arguments.** The 115 remaining `arg_XX` slots are positions, not meanings:
+  59 belong to assembly entries (no C prototype), 44 to continuation bodies (`<owner>_cont`), and
+  12 lie beyond the parameters or are runtime helpers, header inlines and width mismatches — the
   #623 residue less the slots #624, #690 and the later sittings named. Reading each body may still suggest a
   name; that is a later pass, not a machine fact. #622 read the last unread C signature
   (`LONG (*lookup_builtin(WORD argc, char **argv))(WORD, char **)`, `cli/cmdint.c:168`), which
