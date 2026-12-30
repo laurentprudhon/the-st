@@ -1,12 +1,13 @@
 # #707 — closing state: the page's no-character keys travel by their grid position
 
 > **Closing state, 2026-12-29** (host wslc). On PR #728 (branch `707-page-key-positions`): page
-> `95d69361`, harness `1eca7e6b`, inbound #690's fifth sitting merged in `3f9a9b05` (base `82a5b19c`);
-> record `docs/handoffs/the-st-707-after-page-key-positions.md`. Gate on `3f9a9b05`: stamp
-> `runs/20261230T002447Z`, **3 210 `ok` rows (4 224 with every indent), 0 FAIL**, G8 10.69 ms (budget
-> 11.50, 68 251.5 pops a frame, n 1399). Fold pairs on `3f9a9b05`: colour `82335cea…` / `8c4f675e…`,
-> desktop 1121, 68 251.5 pops; mono `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops —
-> byte-identical to the inbound `7bdc53b8`'s own boot. `src/TheST.Machine` `41e8c90b…` unchanged.
+> `95d69361`, harness `1eca7e6b`, inbound #690's fifth sitting merged in `3f9a9b05`, then #693 and
+> #699 merged in `54a82fd9` (base `82a5b19c`); record `docs/handoffs/the-st-707-after-page-key-positions.md`.
+> Gate on `54a82fd9`: stamp `runs/20261230T012024Z`, **3 210 `ok` rows (4 228 with every indent),
+> 0 FAIL**, G8 10.76 ms (budget 11.50, 9.63 on the desktop, 68 251.5 pops a frame, n 1399). Fold
+> pairs on `54a82fd9`: colour `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops; mono
+> `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops — byte-identical to the inbound
+> `b4d6b792`'s own boot. `src/TheST.Machine` `41e8c90b…` unchanged.
 
 ## Next ticket
 
@@ -16,9 +17,8 @@
 `/opt/data/the-st-wt/690-emutos-names-residue` exists; **the owner picks the slice** (the 127
 slots, the `d_` views' printable/zero classes, or the small alternative in its §1). **#724** (the
 emitter's stack-delta simulation; open, its own ticket) is #690's dependency for `_fm_keybd` and the
-29 positional slots. Two sibling sittings are in flight in their own worktrees with no brief on
-`main` yet: #699 (`debug-disasm` immediate as abs.W destination) and #693 (Spectrum 512 Kbdvbase).
-Nothing in #707 blocks any of them.
+29 positional slots. #693 (Spectrum 512 — C1 compatibility limit, no code) and #699 (`debug-disasm`
+immediate as abs.W destination) have both landed today; nothing in #707 blocks #690 or #724.
 
 ## 1. What the tree hands you
 
@@ -38,5 +38,5 @@ Nothing in #707 blocks any of them.
 
 ## 2. Residue that is not this ticket's
 
-- Nothing of #707's. #699 and #693 are sibling sittings in flight; #690's remainder (its brief) and
-  #724 (its own ticket) are the frontier.
+- Nothing of #707's. #690's remainder (its standing brief, owner picks the slice) and #724 (its own
+  ticket) are the frontier.

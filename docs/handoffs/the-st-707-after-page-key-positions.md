@@ -8,9 +8,9 @@ plus the `KEY_SLOTS` map, a five-row harness leg in `check-input-post` and one s
 `design/host-layer.md` §6; `src/TheST.Machine` untouched.
 
 Base `82a5b19c` (origin/main when the sitting opened); branch `707-page-key-positions`; code
-`95d69361` (page + design), `1eca7e6b` (harness); inbound #690 (the fifth sitting, `7bdc53b8`)
-landed during the sitting and was merged in `3f9a9b05`; PR #728. The gate was run on the merged tree
-`3f9a9b05`.
+`95d69361` (page + design), `1eca7e6b` (harness); inbound landed during the sitting — #690's fifth
+sitting (`7bdc53b8`) merged in `3f9a9b05`, then #693 and #699 (`b4d6b792`) merged in `54a82fd9`;
+PR #728. The gate was run on the merged tree `54a82fd9`.
 
 ## Commits
 
@@ -28,21 +28,24 @@ landed during the sitting and was merged in `3f9a9b05`; PR #728. The gate was ru
 3. **`3f9a9b05`** — merge of `origin/main` (`7bdc53b8`, #690 fifth sitting): tooling-only inbound
    (ReverseC, scripts, `CheckEmutosReversible`/`CheckMachineVocabulary`), no conflict with this
    branch's files.
+4. **`54a82fd9`** — merge of `origin/main` (`b4d6b792`, #693 and #699): docs, the debug-disasm
+   immediate fix (`src/TheST.Emulator/Debugger/InstructionText.cs`) and `CheckDebugger` rows — no
+   `src/TheST.Machine` change, no conflict. The graded tree.
 
 ## Witnesses, before → after
 
-| witness | before (`82a5b19c`) | after (`3f9a9b05`) |
+| witness | before (`82a5b19c`) | after (`54a82fd9`) |
 |---|---|---|
 | `check-input-post` | 44 ok, 0 FAIL | **49 ok, 0 FAIL** (+5 rows, leg 5c) |
 | `check-seam` / `check-resolver` | 23 / 92 ok, 0 FAIL | 23 / 92 ok, 0 FAIL |
 | `check-host-loop` / `check-boot-image` | 27 / 27 ok, 0 FAIL | 27 / 27 ok, 0 FAIL |
 | browser probe: ArrowUp / F1 / CapsLock on the page (port 8081) | page posted nothing | posts `position` 72 / 59 / 58; ACIA ledger receives `$48 $C8`, `$3B $BB`, `$3A $BA` |
 | browser probe: Home / Delete / PageUp / Shift | — | `$47 $C7`; `$53 $D3`; nothing (dropped); `$2A $AA` (modifier path unchanged) |
-| folds colour (`boot --frames 1400`, Debug) | `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops, 17 103 054 instructions, 40 487 532 bus cycles, 58 633 305 batches | same on `3f9a9b05`; the same run on inbound `7bdc53b8` alone is byte-identical (`82335cea320b…` / `8c4f675eb487…`, 1121, 68 251.5, 58 633 305) |
-| folds mono (`boot --frames 1400 --monitor mono`, Debug) | `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops, 17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches | same on `3f9a9b05` |
-| `scripts/validate.sh` on `3f9a9b05` | — | stamp `runs/20261230T002447Z`, **3 210 `ok` rows (4 224 with every indent), 0 FAIL**, G8 10.69 ms (budget 11.50, 9.66 on the desktop, n 1399, 68 251.5 pops) |
-| `src/TheST.Machine` `ls-tree` sha256 | `41e8c90b…` | `41e8c90b…` (unchanged on `7bdc53b8` and `3f9a9b05`) |
-| `src tools tests '*.sln'` sha256 | `220d6524…` | `29e1cc9b…` = inbound #690's `616b6de4…` + this branch's `CheckInputPost.cs` (only file in `src tools tests` differing from `7bdc53b8`) |
+| folds colour (`boot --frames 1400`, Debug) | `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops, 17 103 054 instructions, 40 487 532 bus cycles, 58 633 305 batches | same on `54a82fd9`; the same run on inbound `b4d6b792` alone is byte-identical (`82335cea320b…` / `8c4f675eb487…`, 1121, 68 251.5, 58 633 305) |
+| folds mono (`boot --frames 1400 --monitor mono`, Debug) | `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops, 17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches | same on `54a82fd9` |
+| `scripts/validate.sh` on `54a82fd9` | — | stamp `runs/20261230T012024Z`, **3 210 `ok` rows (4 228 with every indent), 0 FAIL**, G8 10.76 ms (budget 11.50, 9.63 on the desktop, n 1399, 68 251.5 pops) |
+| `src/TheST.Machine` `ls-tree` sha256 | `41e8c90b…` | `41e8c90b…` (unchanged on `7bdc53b8`, `b4d6b792` and `54a82fd9`) |
+| `src tools tests '*.sln'` sha256 | `220d6524…` | `da429de8…` = inbound `b4d6b792`'s `840c101e…` + this branch's `CheckInputPost.cs` (only file in `src tools tests` differing from `b4d6b792`) |
 
 ## The browser check (page → seam → ACIA ledger)
 
