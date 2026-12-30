@@ -325,7 +325,47 @@ public static class Compiler
             throw new ReverseCException("compile", Parser.StatementsFile, env.Line, $"unknown label or symbol '{name}'");
         };
 
+        static bool IsContinuationName(string name)
         {
+            const string marker = "_cont";
+            int at = name.LastIndexOf(marker, StringComparison.Ordinal);
+            if (at <= 0)
+            {
+                return false;
+            }
+
+            int tail = at + marker.Length;
+            if (tail == name.Length)
+            {
+                return true;
+            }
+
+            if (name[tail] != '_' || tail + 1 == name.Length)
+            {
+                return false;
+            }
+
+            for (int i = tail + 1; i < name.Length; i++)
+            {
+                if (name[i] is < '0' or > '9')
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        {
+            // Every function's statements are lowered once with all labels bound to get the
+            // instructions the delta table runs over: a slot displacement changes no instruction's
+            // length, so this measure is the emitter's run in order. The table is the whole-image
+            // fixpoint across the functions (#729) — a continuation's head is its base, every other
+            // function is its own frame, a framed one (LINK) carries no offset — and each statement
+            // reads its function's head-relative delta.
+            var functionInstructions = new List<IReadOnlyList<Instruction>>(functionsOrdered.Count);
+            var functionStatements = new List<List<int>>(functionsOrdered.Count);
+            var functionFirstPending = new List<int>(functionsOrdered.Count);
             int pendingCursor = 0;
             for (int functionIndex = 0; functionIndex < functionsOrdered.Count; functionIndex++)
             {
@@ -334,6 +374,7 @@ public static class Compiler
                 env.Symbols = SymbolsFor(labelsByFunction[functionIndex]);
                 var instructions = new List<Instruction>();
                 var statementInstruction = new List<int>();
+                functionFirstPending.Add(pendingCursor);
                 foreach (RStmt item in Flatten(function.Body))
                 {
                     if (item is RLabel)
@@ -359,14 +400,36 @@ public static class Compiler
                     instructions.AddRange(measure.Instructions);
                 }
 
-                int[] before = new int[instructions.Count];
-                bool[] known = new bool[instructions.Count];
-                SpDeltaFlow.Compute(instructions, before, known);
-                int firstPending = pendingCursor - statementInstruction.Count;
+                functionInstructions.Add(instructions);
+                functionStatements.Add(statementInstruction);
+            }
+
+            var functionFramed = new bool[functionsOrdered.Count];
+            var functionContinuation = new bool[functionsOrdered.Count];
+            var functionBefore = new int[functionsOrdered.Count][];
+            var functionKnown = new bool[functionsOrdered.Count][];
+            for (int functionIndex = 0; functionIndex < functionsOrdered.Count; functionIndex++)
+            {
+                IReadOnlyList<Instruction> instructions = functionInstructions[functionIndex];
+                functionFramed[functionIndex] = instructions.Any(instruction =>
+                    instruction.Family == M68000.Family.Link && instruction.Operands.Length == 1 &&
+                    instruction.Operands[0].Kind == OperandKind.AddressRegister);
+                functionContinuation[functionIndex] = IsContinuationName(functionsOrdered[functionIndex].Name);
+                functionBefore[functionIndex] = new int[instructions.Count];
+                functionKnown[functionIndex] = new bool[instructions.Count];
+            }
+
+            SpDeltaFlow.ComputeAcross(functionInstructions, functionFramed, functionContinuation,
+                functionBefore, functionKnown);
+
+            for (int functionIndex = 0; functionIndex < functionsOrdered.Count; functionIndex++)
+            {
+                int firstPending = functionFirstPending[functionIndex];
+                List<int> statementInstruction = functionStatements[functionIndex];
                 for (int index = 0; index < statementInstruction.Count; index++)
                 {
-                    statementDelta[firstPending + index] = before[statementInstruction[index]];
-                    statementDeltaKnown[firstPending + index] = known[statementInstruction[index]];
+                    statementDelta[firstPending + index] = functionBefore[functionIndex][statementInstruction[index]];
+                    statementDeltaKnown[firstPending + index] = functionKnown[functionIndex][statementInstruction[index]];
                 }
             }
         }

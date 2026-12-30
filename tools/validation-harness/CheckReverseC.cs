@@ -3107,6 +3107,53 @@ internal static class ReverseCChecks
         Check(afterRtsNamed,
             "after an rts the branch's own delta decides (#724): the block reached by beq.s at -8 names the slot at 12(sp) as u16 arg_04 @ sp + 4 (the listing walk carries 0 through the two pops and the rts and would say arg_0c), and the ROM round-trips equal",
             string.Join(" | ", spAfterRtsLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal)).Select(line => line.Trim())));
+
+        // #729: a block inside a run whose only entry comes from another run takes the caller's
+        // offset. A shared tail: function A pushes and branches at -4 into function B's interior
+        // label; B's own head is its own frame (base 0), so the access at 8(sp) is entry offset 4.
+        ushort[] spSharedWords =
+        [
+            0x2F02, 0x6004,                       // 0x10000  move.l d2,-(sp); bra.s $10008
+            0x4A00, 0x4E75,                       // 0x10004  tst.b d0; rts    (tail_b's own head and body)
+            0x302F, 0x0008, 0x4E75                // 0x10008  move.w 8(sp),d0; rts   (the block after the rts)
+        ];
+        byte[] spSharedRom = WordsToBytes(spSharedWords);
+        DecompiledProject spShared = Decompiler.DecompileRom(spSharedRom, 0x00010000,
+            SymbolTable.Load("0x00010000 T tail_a\n0x00010004 T tail_b\n"));
+        RoundTripReport spSharedReport = RoundTrip.Verify(spShared);
+        string[] spSharedLines = spShared.Statements.Split('\n');
+        bool sharedNamed = spSharedLines.Any(line => line.Contains("u16 arg_04 @ sp + 4;", StringComparison.Ordinal)) &&
+                           spSharedLines.Any(line => line.Contains("d0 = arg_04;  // 0x00010008  move.w 8(sp),d0", StringComparison.Ordinal)) &&
+                           spSharedReport.Equal;
+        Check(sharedNamed,
+            "a shared tail's interior block takes the caller's offset (#729): tail_a branches at -4 into tail_b's label and the access at 8(sp) there is named u16 arg_04 @ sp + 4, and the ROM round-trips equal",
+            string.Join(" | ", spSharedLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal) || line.Contains("goto", StringComparison.Ordinal)).Select(line => line.Trim())));
+
+        // #729: a continuation. cont_a pushes (-4) and branches to the head of the run past the
+        // gap (0x10012, so cont_a_cont with base -4); on the other path it pushes again (-8) and
+        // branches into that run's interior after its rts. The interior access at 10(sp) is
+        // head-relative: value -8 minus base -4 is -4, so the slot is 10 - 4 = 6, not 2.
+        ushort[] spContinuationWords =
+        [
+            0x2F02, 0x302F, 0x0008, 0x4A00, 0x6608,  // 0x10000  move.l d2,-(sp); move.w 8(sp),d0; tst.b d0; bne.s $10012
+            0x2F03, 0x600A,                           // 0x1000A  move.l d3,-(sp); bra.s $10018
+            0x103C, 0xAA01,                           // 0x1000E  not canonical code: the gap that splits the runs
+            0x302F, 0x0008, 0x4E75,                   // 0x10012  move.w 8(sp),d0; rts        (cont_a_cont's head)
+            0x302F, 0x000A, 0x4E75                    // 0x10018  move.w 10(sp),d0; rts       (the block after that rts)
+        ];
+        byte[] spContinuationRom = WordsToBytes(spContinuationWords);
+        DecompiledProject spContinuation = Decompiler.DecompileRom(spContinuationRom, 0x00010000,
+            SymbolTable.Load("0x00010000 T cont_a\n"));
+        RoundTripReport spContinuationReport = RoundTrip.Verify(spContinuation);
+        string[] spContinuationLines = spContinuation.Statements.Split('\n');
+        bool continuationNamed = spContinuationLines.Any(line => line.Contains("cont_a_cont", StringComparison.Ordinal)) &&
+                                 spContinuationLines.Any(line => line.Contains("u16 arg_08 @ sp + 8;", StringComparison.Ordinal)) &&
+                                 spContinuationLines.Any(line => line.Contains("u16 arg_06 @ sp + 6;", StringComparison.Ordinal)) &&
+                                 spContinuationLines.Any(line => line.Contains("d0 = arg_06;  // 0x00010018  move.w 10(sp),d0", StringComparison.Ordinal)) &&
+                                 spContinuationReport.Equal;
+        Check(continuationNamed,
+            "a continuation's head sets its base and an interior block reached from the owner is head-relative (#729): cont_a_cont names arg_08 (its head) and arg_06 (value -8 minus base -4 at 10(sp)), and the ROM round-trips equal",
+            string.Join(" | ", spContinuationLines.Where(line => line.Contains("sp +", StringComparison.Ordinal) || line.Contains("arg_", StringComparison.Ordinal) || line.Contains("cont_a", StringComparison.Ordinal)).Select(line => line.Trim())));
     }
 
     // =========================================================================================
