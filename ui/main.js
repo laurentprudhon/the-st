@@ -1519,18 +1519,41 @@ const CONTROL_KEYS = new Map([
   ['Escape', '\u001b'],
 ]);
 
-// The modifier keys the host names in `event.key`, and the cap the keyboard grid prints on them.
-// They carry no character: they travel as keys by position (ADR 0017 §3.3's closing paragraph, #685),
-// so the machine's Shift, Ctrl and Alt track the host's own keys.
-const MODIFIER_SLOTS = new Map([
+// The keys the host names in `event.key` that carry no character, and the cap the keyboard grid prints
+// on each: the three modifiers, the arrows, the function row, Help, Undo, Delete, Insert, Clr Home and
+// Caps Lock (#685, #707). They travel as keys by position — the machine's own key at the slot the grid
+// draws — so the browser's spelling (`ArrowUp`, `Home`, `CapsLock`) is mapped to the grid's label.
+// Caps Lock is a `modifier` on the grid but not a held modifier here: it travels as its own make/break
+// pair and the machine's IKBD owns its state.
+const KEY_SLOTS = new Map([
   ['Shift', 'Shift'],
   ['Control', 'Control'],
   ['Alt', 'Alternate'],
+  ['ArrowUp', '↑'],
+  ['ArrowDown', '↓'],
+  ['ArrowLeft', '←'],
+  ['ArrowRight', '→'],
+  ['F1', 'F1'],
+  ['F2', 'F2'],
+  ['F3', 'F3'],
+  ['F4', 'F4'],
+  ['F5', 'F5'],
+  ['F6', 'F6'],
+  ['F7', 'F7'],
+  ['F8', 'F8'],
+  ['F9', 'F9'],
+  ['F10', 'F10'],
+  ['Help', 'Help'],
+  ['Undo', 'Undo'],
+  ['Delete', 'Delete'],
+  ['Insert', 'Insert'],
+  ['Home', 'Clr Home'],
+  ['CapsLock', 'Caps Lock'],
 ]);
 
 // The character a keystroke delivers, or null for a key that carries none (an arrow, an F-key, a
-/// modifier). A modifier still goes by position below; a key with neither — and one whose key has no
-/// place in the image's table — is dropped rather than guessed.
+/// modifier). A no-character key still goes by position below when the grid names it; a key with
+/// neither — and one whose key has no place in the image's table — is dropped rather than guessed.
 function characterOf(event) {
   if (CONTROL_KEYS.has(event.key)) {
     return CONTROL_KEYS.get(event.key);
@@ -1569,15 +1592,15 @@ function tablePosition(character, block) {
 
 // The host key's own machine position, read from the table the panel already draws (#685): the host
 // key's unshifted character where the browser named it (`getLayoutMap`), else the character the event
-// carried; a modifier has no character and takes the grid's own slot — the two Shifts picked by the
-// host's location, left first and right second in reading order.
+// carried; a key with no character takes the grid's own slot by its cap's label — the two Shifts
+// picked by the host's location, left first and right second in reading order.
 function positionOf(event) {
-  if (MODIFIER_SLOTS.has(event.key)) {
+  if (KEY_SLOTS.has(event.key)) {
     if (!keyboardTable || !keyboardTable.grid || !Array.isArray(keyboardTable.grid.rows)) {
       return null;
     }
 
-    const name = MODIFIER_SLOTS.get(event.key);
+    const name = KEY_SLOTS.get(event.key);
     const positions = [];
     for (const row of keyboardTable.grid.rows) {
       for (const slot of row.slots ?? []) {
@@ -1654,10 +1677,11 @@ function keyEvent(event, down) {
   const held = modifiersOf(event);
 
   if (character === null) {
-    // A modifier is a key with a place of its own (ADR 0017 §3.3, #685): posted with no character, the
-    // machine's Shift/Ctrl/Alt then track the host's own keys. A key with neither a character nor a
-    // place in the table is dropped.
-    if (!MODIFIER_SLOTS.has(event.key) || position === null) {
+    // A no-character key is a key with a place of its own (#685, #707): posted by the grid's slot, the
+    // machine sees the key the host pressed — the modifiers, the arrows, the function row, Help, Undo,
+    // Delete, Insert, Clr Home and Caps Lock alike. A key with neither a character nor a place in the
+    // grid (one the grid does not name, or a host shortcut) is dropped rather than guessed.
+    if (!KEY_SLOTS.has(event.key) || position === null) {
       return;
     }
 

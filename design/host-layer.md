@@ -287,9 +287,12 @@ scale is not a rounding debt.
   character the image's table is indexed by, and the block (AltGr, dead keys, layout) is what the event carries.
   The event also carries the host key's own **position**, read from the keyboard table the panel already draws
   (`research/keyboard-rows.json` and the image's rows): it is the key's identity across a modifier change
-  mid-stroke, and a modifier (Shift, Ctrl, Alt) is posted as its own key-down/key-up with no character and that
-  position, so the machine's Shift tracks the host's own key (#685, ADR 0017 §3.3). The page keeps no
-  key-code table of its own.
+  mid-stroke, and a key with no character — the three modifiers, the arrows, the function row, Help, Undo,
+  Delete, Insert, Clr Home and Caps Lock — is posted as its own key-down/key-up with no character and that
+  position, so the machine's Shift tracks the host's own key and every key the grid names travels by its
+  grid slot (#685, #707, ADR 0017 §3.3). A no-character key the grid does not name is dropped, not posted
+  at no position (`ui/main.js` `KEY_SLOTS`, `check-input-post` leg 5c). The page keeps no key-code table of
+  its own.
 - **The keyboard table is a projection** of the loaded image's table, and its columns are the image's
   (#232 settled the ticket's own question): **one column per position the table names**, the position's
   unshifted character on it and — where the shifted column prints a different one — that character as the

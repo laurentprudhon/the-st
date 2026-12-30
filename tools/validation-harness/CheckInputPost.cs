@@ -17,7 +17,9 @@
 //      pad in port 0 displaces the mouse (no counts, no capture);
 //   5. losing focus — three keys down, a `blur`, and not one cell left closed;
 //   6. the keyboard table's columns — counted from the image's own table, never from a pair list:
-//      one column per position, the pairs being the positions whose two columns differ.
+//      one column per position, the pairs being the positions whose two columns differ;
+//   5c. the no-character keys (#707) — an arrow, an F-key and Caps Lock posted by their grid position
+//      with no character; the grid's own labels carry every slot the page maps.
 //
 // The instants are the machine's throughout: every seam below stamps its events with the machine's
 // drained clock, and nothing here reads a host clock or names one (`design/input-path.md` §7).
@@ -104,6 +106,7 @@ internal static class InputPostChecks
         ThePorts(host, commands, session);
         TheLossOfFocus(host, session);
         TheHostKeyIdentity(host, projections, session, image, layout, resolver, tables);
+        TheNoCharacterKeys(host, session);
         TheModeInTheProjections(host, session);
         TheKeyboardTablesColumns(session, layout, resolver);
 
@@ -638,6 +641,95 @@ internal static class InputPostChecks
         Check(Hex(frShiftDown) == "2A" && Hex(frSevenDown) == "08" && Hex(frSevenUp) == "88" && Hex(frShiftUp) == "AA",
             "on the French table '7' is a shifted entry: the Shift make ($2A) is the host's key and the digit's make travels alone under held: 1",
             $"Shift↓ {Hex(frShiftDown)}, 7↓ {Hex(frSevenDown)}, 7↑ {Hex(frSevenUp)}, Shift↑ {Hex(frShiftUp)}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 5c. the no-character keys — the grid's own slots, posted by position with no character (#707)
+    // =========================================================================================
+    static void TheNoCharacterKeys(MachineHost host, SeamSession session)
+    {
+        Console.WriteLine("5c. the no-character keys — an arrow, an F-key and Caps Lock posted by their grid position (#707)");
+
+        MachineModel? machine = host.Machine;
+        if (machine is null)
+        {
+            Check(false, "the machine is powered on for the no-character leg", "no machine");
+            return;
+        }
+
+        // The grid's own slots (research/keyboard-rows.json): ↑ $48, F1 $3B, Caps Lock $3A. The page
+        // (`ui/main.js` `KEY_SLOTS`) now posts these by position with no character; the seam's resolver
+        // passes a position stroke through `PositionTarget`, and the IKBD's make/break pair is the
+        // slot's code and its break.
+        (string Key, int Position, string Make, string Break, string Pair)[] rows =
+        [
+            ("↑", 0x48, "48", "C8", "48 C8"),
+            ("F1", 0x3B, "3B", "BB", "3B BB"),
+            ("Caps Lock", 0x3A, "3A", "BA", "3A BA"),
+        ];
+
+        int id = 84;
+        foreach ((string key, int position, string make, string brk, string pair) in rows)
+        {
+            int before = Received(session, id);
+            SeamText down = PostWire(session,
+                "{\"kind\":\"key-down\",\"position\":" + position + ",\"block\":0,\"held\":0,\"at\":0}");
+            host.Tick();
+            SeamText up = PostWire(session,
+                "{\"kind\":\"key-up\",\"position\":" + position + ",\"block\":0,\"held\":0,\"at\":0}");
+            for (int frame = 0; frame < 6; frame++)
+            {
+                host.Tick();
+            }
+
+            List<int> wire = NewBytes(session, id, before, out _);
+            id++;
+            Check(down.Acted == 1 && up.Acted == 1 && Hex(wire) == pair && machine.Controllers.PressedCells == 0,
+                $"`{key}` posted by its grid position (${position:x2}) with no character is the IKBD's make/break pair `${make}`/`${brk}`",
+                $"wire {Hex(wire)} against ${pair}, ack acted {down.Acted}/{up.Acted}, {machine.Controllers.PressedCells} cell(s) closed");
+        }
+
+        // A no-character stroke the grid does not name carries no position (trap 5): the seam refuses
+        // position −1, so the page must drop such a key rather than post it at −1.
+        SeamText refused = PostWire(session, "{\"kind\":\"key-down\",\"block\":0,\"held\":0,\"at\":0}");
+        Check(refused.Acted == 0,
+            "a stroke with no character and no position posts nothing — the seam refuses it, so the page drops a key the grid does not name",
+            $"ack acted {refused.Acted} ignored {refused.Ignored}");
+
+        // The grid the page reads (`research/keyboard-rows.json` `names`) carries every no-character cap
+        // `KEY_SLOTS` maps, at the slot its position names — the labels are the grid's, not the browser's.
+        var expected = new (string Name, int Position)[]
+        {
+            ("↑", 0x48), ("↓", 0x50), ("←", 0x4B), ("→", 0x4D),
+            ("F1", 0x3B), ("F2", 0x3C), ("F3", 0x3D), ("F4", 0x3E), ("F5", 0x3F),
+            ("F6", 0x40), ("F7", 0x41), ("F8", 0x42), ("F9", 0x43), ("F10", 0x44),
+            ("Help", 0x62), ("Undo", 0x61), ("Delete", 0x53), ("Insert", 0x52), ("Clr Home", 0x47),
+            ("Caps Lock", 0x3A), ("Control", 0x1D), ("Alternate", 0x38),
+            ("Shift", 0x2A), ("Shift", 0x36),
+        };
+        var slots = new List<(string Name, int Position)>();
+        using (JsonDocument grid = JsonDocument.Parse(File.ReadAllText(DefaultRows)))
+        {
+            foreach (JsonElement row in grid.RootElement.GetProperty("rows").EnumerateArray())
+            {
+                foreach (JsonElement slot in row.GetProperty("slots").EnumerateArray())
+                {
+                    if (slot.TryGetProperty("name", out JsonElement name) && name.ValueKind == JsonValueKind.String)
+                    {
+                        slots.Add((name.GetString()!, slot.GetProperty("position").GetInt32()));
+                    }
+                }
+            }
+        }
+
+        var missing = expected.Where(e => !slots.Contains((e.Name, e.Position))).ToList();
+        Check(missing.Count == 0,
+            "the grid names every no-character cap the page maps, at the slot its position names — arrows, F1–F10, Help, Undo, Delete, Insert, Clr Home, Caps Lock, the three modifiers and both Shifts",
+            missing.Count == 0
+                ? $"{expected.Length} name/position pair(s) found in {slots.Count} named slot(s)"
+                : $"missing: {string.Join(", ", missing.Select(m => $"{m.Name}@${m.Position:x2}"))}");
 
         Console.WriteLine();
     }
