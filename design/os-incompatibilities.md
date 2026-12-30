@@ -29,7 +29,7 @@ identified by `roms/tos-hashes.json`; no `.sym`, anchors in `roms/tos-1.62-ancho
 
 | # | the guest | fails on | the measured signature | the OS-side difference | ticket | patch |
 |---|---|---|---|---|---|---|
-| C1 | Spectrum 512 (`spectrum_512_antic_software.st`, handle `1a6a7c18938e6678`, 737 280 bytes; `SPECTRUM.PRG`) | EmuTOS 1.4 UK | `Panic: Address Error`, `misc=33F1 opcode=33E8 addr=00E03DE3 sr=0310 pc=text+$2BA`; deterministic; TOS 1.62 runs | `Kbdvbase` → `kbdvecs.vkbderr`: EmuTOS answers a two-byte `just_rts`, TOS 1.62 answers TOS code; the app's word-offset arithmetic lands odd inside EmuTOS's `_ascii_out` (§3) | #693 | candidate, §3.3 |
+| C1 | Spectrum 512 (`spectrum_512_antic_software.st`, handle `1a6a7c18938e6678`, 737 280 bytes; `SPECTRUM.PRG`) | EmuTOS 1.4 UK | `Panic: Address Error`, `misc=33F1 opcode=33E8 addr=00E03DE3 sr=0310 pc=text+$2BA`; deterministic; TOS 1.62 runs | `Kbdvbase` → `kbdvecs.vkbderr`: EmuTOS answers a two-byte `just_rts`, TOS 1.62 answers TOS code; the app's word-offset arithmetic lands odd inside EmuTOS's `_ascii_out` (§3) | #693 | P1 candidate measured in scratch (§3.3): clears the panic and the ROM scan, stops at the app's own Timer D wait (M10, `design/emulator-limitations.md`); P3 zero-patch (TOS 1.62) |
 | C2 | 1st Word Plus 2.02 disk 1 (`718297d3b38e787b`; `WORDPLUS.PRG`) | TOS 1.62 UK | halt at `$00171A`: `cpu stuck`, `halted: true`, `pc 0x00171A`, word `illegal`, `sp 0xFFFFFFEE`; 38 952 368 instructions; the same halt on a TOS 1.62 boot with the Spectrum disk in drive A (11 057 618 instructions, frame 2810) | open (#687) | #687 | not yet — cause open (§5) |
 | C3 | 1st Word Plus 2.02 (same) | EmuTOS 1.4 UK | the line's tail as dither/noise cells; screen memory holds them (paint = memory, 256 000/256 000); VDI blitter flag off changes nothing | not shown to be an OS difference; its TOS 1.62 comparison waits on C2 | #686 | not this register's |
 | C4 | the shell's typed characters | — | UK/NL: identical tables in both families (`e105f5a25ec0`); FR: one position differs (`$1A`) plus the Alt/dead lists (§4) | keyboard-table data | — | note, §4 |
@@ -81,26 +81,55 @@ EmuTOS code on EmuTOS 1.4: the app takes whatever word sits at `vkbderr+$1C` as 
 parity decides the fault. The emulator executed EmuTOS faithfully — `_kbdvecs` is EmuTOS's own symbol and
 the values read are its own bytes; the same program on a real ST running EmuTOS 1.4 reads the same.
 
-### 3.3 What a patch would have to answer
+### 3.3 The continuation, measured, and what a patch answers (2026-12-29, #693)
 
-**Open measurement first.** The app's continuation on TOS 1.62 was not traced: what it does with the two
-cells (`$01E2CA` the computed pointer, `$01E3FC` the word) and what the `$6100`/`$8606` scan finds. The
-next session measures it on a probe shell under TOS 1.62 (launch `SPECTRUM.PRG`, read the process's
-basepage, break at `text+$2C0`/`text+$2E0` with `debug-break pc:<relocated>` once the base is known, or
-watch the two cells with `debug-mem`'s `setAt`).
+Measured on a probe shell (Release `TheST.Host`, EmuTOS 1.4 UK and TOS 1.62 UK, mono 640 × 400, the
+`1a6a7c18938e6678.st` image on a store copy, `SPECTRUM.PRG` double-clicked from the A window): TOS 1.62
+UK `text=$12576`, EmuTOS 1.4 UK `text=$133F0`.
 
-**Candidate patches**, once that is known — all of them to the disk image, none to the machine or an OS:
+**The two cells.** Under TOS 1.62 the app's `text+$2B2` store lands in its own cell (`$01E2CA` at the
+probe's base) and holds `$E03E24`: the target of the `bcs.w $0100` at `$E03D22` reached from `vkbderr`
+(`$E03D08`) — TOS 1.62's scancode handler (shift state at `$0EBD`, key-tables at `$0EBE`/`$0EC2`/`$0EC6`,
+the character pushed to the keyboard buffer). `move.w 2(a0),$01E3FC` reads `$0EBD` — the displacement
+word of its first instruction `move.b $0EBD(a5),d1` — and stores it in a cell the PRG never reads back
+(one write, no read in the `analysis-cli disasm` of the 8 032 instructions). The app calls the pointer
+as `jsr (a2)` at `text+$AE20` from its keyboard-byte loop (`text+$AE08`–`$AECC`: it polls the IKBD ACIA
+itself after writing `$16` to `$FFFC00` and replays each byte through the TOS routine, `d0` = byte,
+`d1` = its own shift byte `$BEF4`). `$BEF6` is read only at `text+$AE16`.
 
-- **P1 (skip the chain).** Replace the 16 bytes `text+$2A4..$2B3` (`movea.l d0,a0; movea.l 4(a0),a0;
-  move.w 28(a0),d0; lea 28(a0,d0.w),a0; move.l a0,$01E2CA`) with a load of what the TOS 1.62 run yields
-  (or with `movea.l #<addr>,a0; move.l a0,$01E2CA`) — the patch's bytes depend on the open measurement,
-  and its file offset depends on the PRG's load/relocation layout (the image is one 737 280-byte `.st`
-  with `SPECTRUM.PRG` in its directory).
-- **P2 (parity guard).** `bclr #0,a0` or `and.w #$FFFE,d0` before the `lea` — cheap, but only safe if the
-  read value is a pointer the app later treats loosely; it may not be.
-- **P3 (steer to the other OS).** The same image under TOS 1.62 opens `SPECTRUM.PRG`'s window without the
-  panic (measured, §2 C1). If the app's full function under TOS 1.62 is not confirmed, this is the
-  zero-patch option: the page's `images` selector already offers the four start-up images.
+**The `$6100`/`$8606` scan.** TOS 1.62's `$70` vector is `$E00802`; its first `$6100` is `bsr.w $E01528`
+at `$E008D4`, and `$E01528` (a code routine reading `a5`-relative variables, TOS's floppy-VBL work) holds
+`$8606` at target+4: the scan finds `$E01528` and stores it at `$BEFA` (measured:
+`BEFA=$E01528`). The app's own timer handler (`$B8D4`, installed by
+`Xbtimer(3, 0, $46, $B8D4)` — Timer D, data `$46`) calls `jsr $BEFA` every tick. Its VBL handler
+(`$B8CA`, installed at `$70`) arms Timer D with `ori.b #$04,$FFFA1D`. In EmuTOS 1.4 the same scan walks
+`_int_vbl` ($E0075E) and then the ROM: 21 `$6100` words and no `$8606` within seven words of any target,
+so the scan never terminates.
+
+**P1, measured in scratch** (the 737 280-byte `.st`; `SPECTRUM.PRG` is one contiguous run at `$73400`,
+text at `$7341C`; three byte runs, no machine or OS change; result `sha256 caefdd35388a7993fab932fe759a639fef7721eeb434996f29b255244fb926aa`, kept in
+`/opt/data/cache/scratch-693/spec-p1.st`, not written to the store):
+
+| image offset | text offset | bytes | what it is |
+|---|---|---|---|
+| `$736C0`–`$736DB` | `$2A4`–`$2BF` | `60 1A` + 13 × `4E 71` | `bra.s $2C0` over the whole `Kbdvbase` chain and the faulting `move.w 2(a0),$C028` (the two relocated longs at `$2B4`/`$2BC` sit in the skipped bytes) |
+| `$736F8`–`$73721` | `$2DC`–`$305` | `60 04 4E 71 4E 71 20 3C 00 E0 67 58 60 16` + 11 × `4E 71` + `23 C0 00 00 AE DE` | replaces the ROM scan: `move.l #$00E06758,d0` (EmuTOS 1.4's `_flopvbl`, `.sym`) and stores it at `$BEFA` through the original relocated operand at `$302` |
+| `$7E238`–`$7E241` | `$AE1C`–`$AE25` | `3F 00 4E B9 00 E0 88 CA 54 8F` | the app's per-key call becomes `move.w d0,-(sp); jsr $00E088CA; addq.l #2,sp` — EmuTOS 1.4's `_kbd_int(scancode)` (its word argument, its own shift variable `_shifty` at `$1000`; the original `movea.l $BEF6,a2` at `$AE16` is left in place and unused) |
+
+**Witness on P1.** EmuTOS 1.4 UK + P1: no panic; the app clears the screen and stops in its own startup
+wait at `text+$5C5E` (`tst.l $BF54; bne.s *`, after `move.l #$1C02,$BF54` at `text+$5C54`) — waiting for
+the callback its MFP Timer D handler would run. The-st's MFP Timer D **arms nothing and raises no
+interrupt** (arithmetic only, the owner's Q1 ruling: `design/timers-and-events.md` §2/§5, `M10` in
+`design/emulator-limitations.md`), so that callback never comes and the editor is not reached by a media
+patch on this machine. TOS 1.62 UK, unpatched: the app shows its `SPECTRUM.PRG` window over the dither
+and sits in TOS's keyboard path (`$E01126`); its Timer D handler was not reached there either (a `pc`
+breakpoint inside `$B8D4` does not fire), the same machine limit under the other OS.
+
+**What is left.** P1 answers the two OS differences (the `vkbderr` chain and the ROM scan) and is the
+patch a store record would carry if Timer D were a wake source; with the ruling as it stands the
+zero-patch P3 (TOS 1.62) is the only route to the app's window, and a guest that needs Timer D's
+interrupt is a machine limitation, not a media one (`M10`). `P2` (parity guard) is not needed: the word
+`2(a0)` is never read, so the chain itself must go, and the chain is what P1 removes.
 
 A patched image is a new file with a new content hash (the store is content-addressed: its id is the hash
 of its bytes), so the store sees a second entry, never a rewrite of the original.
@@ -307,8 +336,9 @@ window).
 
 1. **C2** — what is at `$00171A` in TOS 1.62, what jumps there, and why the same signature appears at boot
    and on a launch (#687 owns; the register takes its answer).
-2. **C1** — the post-chain behaviour under TOS 1.62 (the basepage, what `$01E2CA`/`$01E3FC` feed, the
-   `$6100`/`$8606` scan's target), then P1's exact bytes and file offset.
+2. **C1 — done (#693, 2026-12-29)**: the post-chain behaviour, the scan's target and P1's bytes are
+   measured in §3.3; P1 reaches the app's Timer D wait and the-st's Timer D is arithmetic only (M10),
+   so P3 (TOS 1.62) is the only route and a media patch is not stored.
 3. **C3** — the writer of the 1st Word Plus line tail (#686 owns).
 4. **Every further title from the sitting** — same dossier: the guest's code, both OSes' answers at the
    same step, the parity of the fault, the patch candidate.
