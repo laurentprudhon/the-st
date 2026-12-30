@@ -2,9 +2,9 @@
 
 Which questions about this machine can nobody in this repository answer — and what would settle each?
 
-> **In one page.** The register holds **87** questions and **57** of them are not settled: **35** that nobody has
-> published and no test in this tree settles, **8** that would need a decapped die, and **14** that are tasks with a
-> route already known (7 readings, 5 tests in this tree, 2 value the record's arithmetic already gives). Each row
+> **In one page.** The register holds **88** questions and **58** of them are not settled: **34** that nobody has
+> published and no test in this tree settles, **8** that would need a decapped die, and **16** that are tasks with a
+> route already known (7 readings, 7 tests in this tree, 2 value the record's arithmetic already gives). Each row
 > here is the register's own: the question, what settles it, and what is already known — no model commentary,
 > because that is 4.7's job, and no state word in a column, because the state is the section's. The evidence, the
 > adjudication and the dated corrections stay in `design/emulator-limitations.md`, which every section's source line
@@ -24,7 +24,7 @@ cites by path, and Appendix D's §2 is the table those ids point at.
 
 ## 2. The open rows
 
-**35** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine, a
+**34** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine, a
 program the machine runs or a 600 dpi read of a drawing. `open` is the register's word for a question nobody has
 published an answer to and no test in this tree settles — a few of these rows would be closed by a 600 dpi read of a
 drawing rather than a scope, which the row's own text says.
@@ -67,12 +67,11 @@ drawing rather than a scope, which the row's own text says.
 | D11 | What the reserved mode bits (0 and 5) do, and whether bit 6 is ignored at the pin or only in the models | Three emulators ignore the three bits and no document assigns them (`research/dma-controller-implementation.md` §5.5). A write-and-read on a real chip answers it in one line; nothing in our model depends on it. |
 | D12 | Why `DRQ` is measurably shorter on the last two bytes of a sector | The field literature records the irregularity and no document explains it; it is where the FIFO's flush meets the device's last request (`research/dma-controller-implementation.md` §8). A scope on `DRQ` across a sector boundary with a known image measures the two-byte tail. |
 
-### Machine-level (M5, M8)
+### Machine-level (M5)
 
 | row | question | what settles it, and what is already known |
 |---|---|---|
 | M5 | Which slot each client actually occupies — the blitter's and disk's share of the bus, and the STE's internal share | `design/partition-audit.md` carries the estimate and flags it as an estimate; the studies give the per-access cost and not the scheduling (`research/blitter-implementation.md` §4.2, `research/dma-controller-implementation.md` §4.2). A cycle-counting program with a scope on `BGACK` and `AS` would measure the share; nothing in the model depends on the average, only on the order. |
-| M8 | What a 1 MB machine answers between `$100000` and `$3FFFFF` — the RAM window is 4 MB and 1 MB is fitted | *Added 2026-11-28 by book 2.4.* The decode compares only the address bits the fitted banks need (`research/gstmcu-silicon-implementation.md` §6 item 8), which leaves two readings: the window mirrors the fitted RAM, or the upper 3 MB is not decoded at all. Nobody published either. Hatari models the second (void: reads 0, no fault) and says so in `hatari/src/cpu/memory.c` `memory_map_Standard_RAM`; our own model does not answer it yet. Settles it: a program that writes a pattern below `$100000` and reads the same offsets at `$200000` — a mirror shows the pattern, a void shows zeros — or a scope on `RAS0`/`CAS0` during such an access. Nothing in the model depends on it until a program walks the window. |
 
 ### The drive and the medium (A4, A5, A6, A7, A8, A9, A10, A11)
 
@@ -141,7 +140,7 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 
 ## 5. The rows that are tasks, not unknowns
 
-**14** rows: 7 readings from a drawing (a 600 dpi crop and the owner's eyes), 5 tests in this tree, 2 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
+**16** rows: 7 readings from a drawing (a 600 dpi crop and the owner's eyes), 7 tests in this tree, 2 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
 
 | row | question | what settles it, and what is already known |
 |---|---|---|
@@ -154,7 +153,9 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 | M1 | Which nets are open-collector / multi-driver ([#23](https://github.com/laurentprudhon/the-st/issues/23)) | A schematic read, not a measurement — and the blitter's contribution is already known: `BR` and `BGACK` are **wired-OR** (open-drain on the 68000 side and on this chip's pads), `BG` is point-to-point, and the blitter's `BGO`→`BGACKI` is a second segment of the same chain. |
 | M2 | The real pin-event rate ([#18](https://github.com/laurentprudhon/the-st/issues/18)) | An *emulator* measurement: instrument a reference emulator. Nothing to do with a board. |
 | M7 | The readings still owed on the board | `design/board-inventory.md` §6's remaining items: U400's `MAL0`–`MAL9`, `CLK` and ground pins; the two "all pins unverified" symbols (`U502`/`U503`, `U508`); and the redraw-versus-photographic-scan check for the GSTMCU. Every one is a crop and the owner's eyes, and none blocks a model change. |
+| M8 | What a 1 MB machine answers between `$100000` and `$3FFFFF` — the RAM window is 4 MB and 1 MB is fitted | *Added 2026-11-28 by book 2.4.* The decode compares only the address bits the fitted banks need (`research/gstmcu-silicon-implementation.md` §6 item 8), which leaves two readings: the window mirrors the fitted RAM, or the upper 3 MB is not decoded at all. Nobody published either. Hatari models the second (void: reads 0, no fault) and says so in `hatari/src/cpu/memory.c` `memory_map_Standard_RAM`. **The mirror is ruled out by TOS 1.62 (#687), which walks the window**: its memory test (`$E0015C`–`$E0019C`) steps 128 KB at a time — writes a 43-word pattern, reads it back, clears it — with its own bus-error handler at vector 2, and sizes the machine by where the pattern stops coming back. The pattern is the same in every block, so a mirror passes every step: the model's old alias (`address & $FFFFF`, #34's answer for the boot's early stack at `$602E0206`) made TOS 1.62 report 4 MB on the 1 MB machine — screen at `$3F8000`, TPA below it — and 1st Word Plus's zero-fill to the screen base then wrapped over the vector table and halted at `$00171A`. With the upper window not decoded, the same boot sizes 1 MB (`$100000` top, screen `$F8000`) and the editor runs; both folds stay byte-identical, so EmuTOS's boot never reads there. The model answers a bus fault (the cycle has no answer — `Access`'s own rule, `TranslateRam` returns −1). Whether the silicon faults or floats the data bus (Hatari's void) is still unpublished: the witness rules out the mirror only. |
 | M9 | What the processor is presented with at addresses 0 and 4 after a reset — the ROM's own header, or something the decode installs there | *Added 2026-11-30 by book 6.3 §1 and 6.10.* The image is built for the answer (a two-byte branch, then `reseth: dc.l _main` at offset 4 — `bios/startup.S:114-119`), and every machine that runs the ROM must present those two longwords; but nothing in the tree says which part answers the fetch or how the decoder arranges it. Settles it: a reading of U400's sheet for what the decode drives at reset — a `read`, not a scope. **The oracle was read on 2026-12-01 and it answers by copying, not by decoding**: `hatari/src/stMemory.c:251–252` writes the ROM's first two longwords into RAM at `$00` and `$04` as its default configuration ends (*Mirror ROM boot vectors*), and Hatari's ROM bank is mapped only at `$E00000` (`hatari/src/cpu/memory.c:1783`). The ROM is built for that fetch from either side — `bra.s _main` at offset 0, `reseth: dc.l _main` at offset 4 (`bios/startup.S:114-119`) — and its first longword is not a stack: `_main`'s opening instructions set no stack at all (`bios/startup.S:189-200`), so a garbage SSP is harmless while the PC is the reset handler. What stays open is *which part* presents those bytes; **the model now presents them from the low RAM** — `Machine.LoadRom` mirrors the image's first two longwords into `$000000`/`$000004` (the oracle's own sentence above, adopted 2026-12-12 by #239), because a warm reset (`Machine.Reset`) does not re-arm the overlay and a processor re-entered at `$000000` must find the vectors there. The boot is byte-identical with the mirror in place (`boot --frames 1400`: digest `a61f107a…`, stream `17fb76c0…`, desktop 786, `pops_per_frame` 37 646.5) — the guest never reads those eight bytes while the overlay is off — and `check-host-reset` is the row that grades the warm path. |
+| M10 | Does a guest's Timer D interrupt arrive — is Timer D a wake source? | *Added 2026-12-29 by #693.* Not a hardware unknown — the MC68901 datasheet defines Timer D and both oracles run it live; the model's Timer D is **arithmetic only**: `UpdateTimerD` arms no deadline, expires never and sets no pending bit (`TimersAndEvents.cs`; `design/timers-and-events.md` §2, §5, §8). Witness: Spectrum 512's VBL handler arms Timer D (`ori.b #$04,$FFFA1D` at `$B8CA`) and its startup waits at `text+$5C5E` on the callback its Timer D handler would run (`$BF54`); under EmuTOS 1.4 + the C1 media patch the app clears the screen and stops there, and under TOS 1.62 the handler was not reached either (no `pc` hit inside `$B8D4`). Route: a guest that needs Timer D's interrupt waits on the owner revisiting the ruling — the work it names is the USART's UDR producer and putting Timer D back on the wake list (`design/timers-and-events.md` §8). |
 | P4 | The `XSINT`→`TAI` delay's exact value on *this* build | 8 stages at `CLK2`'s 2 MHz is 4 µs = 32 CPU clocks, and the STE article and Hatari's comment agree. A frequency counter on `TAI` against a DMA-sound frame end would show it; until then Timer A's pending instant is 128 master ticks late, one constant (`design/timers-and-events.md` §10.1). |
 | P8 | How many words a stopped channel plays out | A stop leaves the FIFO's words in it and the sample clock keeps running until it is empty (§4.4's "a one-shot frame that has ended" is read as the empty FIFO); the latches then hold. The alternative — the enable's fall silencing the converter at once — contradicts §4.4's held latch, so this is a reading rather than a choice. Visible to software only as the last sample's value, one to four samples after the frame's end. |
 | C1 | A complete nanocode bit map (the ~40 named fields, not the 68-bit assignment) | Two working cores decode it — FX68K identifies all control lines, rm68000 decodes 199 — but neither publishes a bit-level table. FX68K's RTL is public, so the map is a reading of that source, not a measurement: a session, not a board. |
@@ -178,4 +179,4 @@ the part's chapter prints, and a line in `design/emulator-limitations.md` saying
 2. `design/emulator-limitations.md` §10 — the closing list that decides the `open` set.
 3. `book/part-4/4.7-what-we-do-not-know.md` — the same questions, read as the model's cost.
 
-*87 rows in the register; 57 printed here; 30 settled rows stayed in the register.*
+*88 rows in the register; 58 printed here; 30 settled rows stayed in the register.*

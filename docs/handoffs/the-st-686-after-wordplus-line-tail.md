@@ -145,7 +145,8 @@ the TOS 1.62 variant is unblocked by #687 (#706) and would need the owner's TOS 
 5. **The driver's `dotnet build` needs the edit to change the file on disk**: a python edit that replaced
    `static void DumpScreen(string name)` with `` left a broken build that the `-v q` tail hid for one run —
    check `error CS` lines, not just the tail.
-6. **`debug-disasm` misprints `move.b #imm,abs.W`** (#699); quote words from `debug-mem`.
+6. **`debug-disasm` misprinted `move.b #imm,abs.W`** — fixed in #699 (`InstructionText`'s `Reader` is one
+   reference, `check-debugger` §7); the words this record quotes came from `debug-mem` and are unchanged.
 
 ## 8. reading list
 
