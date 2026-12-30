@@ -31,7 +31,7 @@ settled, what is not, and where a reader can check either.
 - **The stack arguments.** EmuTOS 1.4 is compiled without frame pointers, and the emitter tracks
   the stack pointer's offset through each function and names the argument slots it recognises
   at their entry-relative positions: 94 function heads carry 156 `out`/`inout` parameters and
-  1 909 read-only slot locals are declared at first use. Since #623, 1 782 of those slots carry
+  1 901 read-only slot locals are declared at first use. Since #623, 1 778 of those slots carry
   the parameter name from EmuTOS's own C signature (`_mfpint(inout u16 num @ sp + 4)`, `_xmalloc`'s
   `u32 amount @ sp + 4;`); #624 adds 27 byte views named `<param>_b<k>` (with the parameter itself
   declared in the head: `_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;`) and the
@@ -39,8 +39,10 @@ settled, what is not, and where a reader can check either.
   deeper matcher, 16 accepted on the owner's translation-unit ruling) and a third sitting adds 61
   heads (26 `.S` local labels matched by source order and instruction shape, 35 static C functions
   read body by body), and a fourth sitting adds the last 55 C-object heads (the `_dos_sdta` header
-  inline copy and the constant-propagation clones `_find_pos`/`_set_mouse_form` included) — so 1 782
-  carry a name and 127 keep the positional `arg_XX` form. #618 raised the count from
+  inline copy and the constant-propagation clones `_find_pos`/`_set_mouse_form` included) — so 1 778
+  carry a name and 123 keep the positional `arg_XX` form (the stack-delta pass, #724, moved
+  a block after an `rts` to its branch's own delta and left a block entered only from another
+  run raw). #618 raised the count from
   1 200 by fixing the signature reader (35 functions whose brace is on the next line, typedef'd
   types, variadic parameters, implicit `int`), handling a source parameter whose width is one of
   two widths sharing the slot, and matching 25 static C functions to their source by stack
@@ -129,7 +131,7 @@ settled, what is not, and where a reader can check either.
   at a `.sym` address (a `T` row there would have named the entry), so no label is a
   source-named loop or branch target. Naming them is a reading of the surrounding code, not a
   machine fact; none of them is claimed here.
-- **Stack slots the machine code does not settle.** 551 raw `(sp + 0x…)` accesses remain in the
+- **Stack slots the machine code does not settle.** 567 raw `(sp + 0x…)` accesses remain in the
   statements: a slot addressed after a stack pointer change the analysis cannot know statically
   (an `unlk`, a computed adjustment), or a word of the trap frame below `sp + 4` (the return
   address and the selector the processor pushed, not C arguments). They stay raw rather than

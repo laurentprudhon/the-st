@@ -328,3 +328,35 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   statements, 29 positional slots in 14 functions): `_fm_keybd`'s `arg_16` (`sp + 22`) is the
   owner's `pnew_obj` at entry offset 14. Do not add a row at the wrong offset to make one slot
   match; fix the simulation (its own ticket).
+
+## The stack-pointer offset along the run's own CFG (#724)
+
+- The #604 delta walked the listing linearly, so a block reached by a branch after an `rts` in the
+  same run carried the delta the walk saw (the pops and the `rts` behind it). `SpDeltaFlow.Compute`
+  carries the delta along the run's own edges — a branch target inside the run and the fall-through
+  — from the run head; a join of two different deltas, an instruction whose sp effect is not
+  statically known, and a block entered only from another run leave the offset unknown (its
+  accesses stay raw `(sp + 0x…)`).
+- **The compiler must carry the same table.** Pass 1 measures with a neutral delta (a slot
+  displacement changes no instruction length); with every label bound one more lowering per
+  statement gives its instructions (forward branch targets are placeholders in pass 1); the table
+  is computed over the function; the final lowering sets `LowerEnv.StackDelta` from it instead of
+  calling `AdvanceStackDelta`. Without that, `compile --verify` fails at the first named slot whose
+  linear delta is not the path delta (`_disk_inquire`'s `stringlen`, `move.w d2,34(sp)` lowered as
+  `18(sp)`).
+- **A block entered only from another run stays raw** (owner ↔ continuation, a branch from another
+  function's run): `_ide_rw`'s `count`/`need_byteswap` are entered from `_ide_rw_cont`'s
+  `bne.w $00E079A2`, `_gsx_xline`'s `L_00E21960` from three other runs — function-group deltas are
+  their own ticket. 19 positional `out`/`inout` head parameters went with the same blocks.
+- **A slot's width set comes from its accesses**: when an access goes raw, a slot can change type
+  (u16 → u32) and lose its source name (`_gsx_xline`'s `ptscount` became `arg_04`).
+- **The same bug produced *double declarations***: `_disk_inquire` had its five output slots
+  declared twice (`out arg_14..arg_22 @ sp + 20..34` beside the read locals at 4..18) and `_abutton`
+  had an extra `out arg_0c/arg_10` pair — the path delta consolidates them into `inout` head
+  parameters at the true offsets.
+- **A refusal fixture with a 0-length manifest now fails on `Place` first**: pass 1 no longer
+  decides deltas, so the delta refusal moves to the final pass; give the fixture a manifest that
+  covers its statements.
+- A fixture for the fix itself: contiguous code with two pops and an `rts`, then the block the
+  `beq.s` jumps to — the emitter names the slot at the branch's delta (4) and the ROM round-trips
+  equal; the linear walk would say 12.
