@@ -463,3 +463,30 @@ instructions collected first, then one fixpoint). `Compute` stays the in-run tab
   alone.
 - **`git checkout -- <file>` throws away uncommitted work**: commit the code commit before a
   mutation experiment (proving a new fixture can go red reverted a whole rewrite here).
+
+## The sixth residue sitting (#690): assembly entries with a C prototype, and the folded clone
+
+- **An `.S` entry whose C prototype lives elsewhere in the tree is nameable from the prototype.**
+  Three of them: `_run_calibration` (`bios/delay.c:44` `ULONG run_calibration(ULONG loopcount)`;
+  `bios/delayasm.S:61` `move.l 4(a7),d0 //loopcount`), `_psetup` (`aes/gemasm.h:17`
+  `void psetup(AESPD *p, PFVOID codevalue)`; `aes/gemasm.S:58-59` `movea.l 4(sp),a0 // AESPD *`
+  and `move.l 8(sp),d0 // New process entry point`) and `_normal_blit`
+  (`vdi/vdi_textblit.c:106` `void normal_blit(LOCALVARS *vars, UBYTE *src, UBYTE *dst)`;
+  `vdi/vdi_tblit.S:245-247` `move.l 44+4/8/12(sp)` behind the 44-byte `movem`). The proof is the
+  prototype's parameter order meeting the `.S` body's own sp offsets — take the prototype's names
+  in order and check each offset the body reads; a `.S` entry with no prototype anywhere stays
+  `arg_XX`.
+- **A constant-propagation clone keeps its surviving parameter at offset 4.** `_find_pos`
+  (`aes/gemobed.c:158` `static WORD find_pos(char *str, WORD pos)`) was emitted with `str` folded
+  to its constant (`D.g_tmpstr`), so `pos` alone sits at entry offset 4 at width 2 and is read as
+  `12(sp)` behind the two pushes; the table already has `(4, 4, "str")` and `(8, 2, "pos")` for the
+  signature, and the extra row is `(4, 2, "pos")` — `TryParameter` keys on offset **and** width, so
+  the two do not collide.
+- **Rows go in the generator's `EXTRA_PARAMETERS`** (address, offset, width, name, evidence), emitted
+  after `CONTINUATION_PARAMETERS`; the same rows cannot come from `find_signature` because there is no
+  C definition to parse.
+- **`scripts/build-emutos-reversec.sh` honours `ANALYSIS_CLI`.** An exported `ANALYSIS_CLI` from a
+  sibling worktree (left over from a `./verify` run) makes the script regenerate with *that* tree's
+  CLI: the artifact comes back byte-identical to the previous one, the shas do not move, and the
+  generator's new rows look ignored (`unset ANALYSIS_CLI` before the script; check the CLI binary's
+  mtime and compare a direct `decompile --out` of the same image).

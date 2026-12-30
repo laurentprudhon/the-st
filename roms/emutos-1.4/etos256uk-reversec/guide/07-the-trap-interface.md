@@ -136,8 +136,8 @@ argument is declared as a local at its first use (chapter 8's `_mfpint` and chap
 `_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
 slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
 `_xmalloc`, `tree` and `obj` in `_just_draw` — or a byte view of the parameter's bytes
-(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 781 of the 1 903 slot
-locals carry such a name, and the remaining 122 keep the positional `arg_XX` form **(static)**; the
+(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 788 of the 1 903 slot
+locals carry such a name, and the remaining 115 keep the positional `arg_XX` form **(static)**; the
 stack-pointer offset is carried along a run's own branch and fall-through edges, so a block reached
 by a branch after an `rts` starts at the delta that branch carries (#724) — and across a run's
 boundary, where a shared tail's interior block takes the caller's offset and a continuation's head
