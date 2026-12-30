@@ -1,7 +1,9 @@
 # #690 — the EmuTOS names residue after #724: the handoff for the remainder
 
-> **Brief for the next sitting.** Re-taken 2026-12-29 after #724 (the stack-pointer offset along a
-> run's own CFG, in the emitter and the compiler). On `main` at the merge of PR #730 (`21c4f350`;
+> **Brief for the next sitting.** Re-taken 2026-12-30 after #729 (the stack-pointer offset across
+> a run's boundary) and #690's sixth sitting (three assembly entries with a C prototype and the
+> folded clone `_find_pos`). On `main` at the merge of PR #732 (`66138867`) and the sixth sitting's
+> commit (`822996ea`); the fifth sitting's own notes were `21c4f350`;
 > the #724 commits are `a4dc5457` code and its docs commit). The worktree
 > `/opt/data/the-st-wt/690-emutos-names-residue` **exists — do not create one**;
 > `git fetch origin && git merge --ff-only origin/main` first. Ticket **#690**, open. The landed
@@ -16,25 +18,31 @@
 
 The pass reads #623's residue of the shipped EmuTOS reversible C. Five sittings named **161** of
 the 165 `sub_` heads (45 + 61 + 55), #714/#690 stopped six `T` rows on data seeding code, the
-fifth sitting named 8 continuation slots and 3 header-inline rows, and #724 landed the stack-delta
-pass (the emitter and the compiler carry the offset along a run's own CFG edges). The shipped tree
-now carries **0 `sub_` heads + 2 shared `run_` tails**, **123 body `arg_XX` slots** (1 778 named
-of 1 901), 137 `out`/`inout` parameters in 94 heads (123 named at their own width), 25 read-only
-`in` parameters in 23 heads with 27 byte views, 567 raw `(sp + 0x…)` accesses and **428 `d_` views
+fifth sitting named 8 continuation slots and 3 header-inline rows, #724 landed the stack-delta
+pass (the emitter and the compiler carry the offset along a run's own CFG edges), #729 carried it
+across a run's boundary (777 statements known, 10 raw accesses named, `_ide_rw`'s
+`count`/`need_byteswap`, `_gsx_xline`'s `ptscount`, `_ata_identify`'s `dev`, `_ide_rw_cont`'s three
+head parameters) and the sixth sitting named the three assembly entries with a C prototype
+(`_run_calibration` `loopcount`, `_psetup` `p`/`codevalue`, `_normal_blit` `vars`/`src`/`dst`) and
+the folded clone `_find_pos`'s `pos` (7 slots, `EXTRA_PARAMETERS` in the generator). The shipped tree
+now carries **0 `sub_` heads + 2 shared `run_` tails**, **115 body `arg_XX` slots** (1 788 named
+of 1 903), 140 `out`/`inout` parameters in 94 heads (123 named at their own width), 25 read-only
+`in` parameters in 23 heads with 27 byte views, 557 raw `(sp + 0x…)` accesses and **428 `d_` views
 (73 533 B)**.
 
 What is left, in the order it costs:
 
-1. **The 123 `arg_XX` slots** (Step 1): 59 in `.S`/assembly entries (42 with a `.S` location and
-   17 libgcc/libc entries without one — no C prototype, leave them), 45 in continuation bodies
+1. **The 115 `arg_XX` slots** (Step 1): 59 in `.S`/assembly entries (42 with a `.S` location and
+   17 libgcc/libc entries without one — no C prototype anywhere, leave them; the three assembly
+   entries that had one took their names in the sixth sitting), 44 in continuation bodies
    (the owners' own frame locals at negative owner offsets — not source parameters; naming them
-   is a source-local reading, not the `Parameters` table's), 19 beyond/other (5 printf wrappers'
+   is a source-local reading, not the `Parameters` table's), 12 beyond/other (5 printf wrappers'
    `va_list` area, `_wind_set`'s four varargs, `_fun_alert_merge`'s vararg, and 10 in entries
    without a `.src` location: `_run_calibration`, `_coma_start`, `_find_pos` `sp + 4`, `_psetup`,
    `_normal_blit`, `_gsx_xline`). No `arg_XX` sits in an unnamed `sub_` head.
 2. **The `d_` views** (Step 2): 428 views over 73 533 B — 81 printable (3 980 B), 52 zero (107 B),
    295 other (69 446 B), no in-image pointer table. Untouched so far.
-3. **The 567 raw `(sp + 0x…)` accesses** (Step 3): untouched; name a slot only where the stack
+3. **The 557 raw `(sp + 0x…)` accesses** (Step 3): untouched; name a slot only where the stack
    motion is statically known — 16 of them are #729's (a block entered only from another run).
 4. **#729, the deltas across a run boundary** (its own ticket, open): a function-group CFG (owner
    run + its `runOwner` continuations, per-run base subtracted) would recover `_ide_rw`'s `count`
@@ -73,14 +81,14 @@ cp roms/emutos-1.4/etos256uk-reversec/project.json /opt/data/cache/scratch-690/b
 
 Tooling-only ticket: the machine does not move (`src/TheST.Machine` diff empty, no
 `scripts/validate.sh` end to end). The last line copies the **current** project (0 `sub_` heads,
-123 `arg_XX`, 428 `d_` views) the matcher reads; never run a matcher against the worktree's project
+115 `arg_XX`, 428 `d_` views) the matcher reads; never run a matcher against the worktree's project
 after a regeneration has landed (trap 1).
 
 ## 3. what the tree hands you
 
-Artifact after #724 (`21c4f350`): `project.json` **3 977 939 B** sha256
-`e93947f5f763984257d9626dd02373edb3ab64a33d4c44d7e723f3e6572fc994`; `project.json.gz` **842 445 B**
-sha256 `c3e479f4dee756f9742bd010899cc9e49f05be8190f03b0b077f7a7585e0721f`; `compile --verify`
+Artifact after #729 and the sixth sitting (`822996ea`): `project.json` **3 977 948 B** sha256
+`cc86567fdf7e6c905bee033431039b6133b5597e6c7e16fad07a136133debe32`; `project.json.gz` **842 495 B**
+sha256 `04b071e56301e86a9689caed00f5acfb3caa199c0ec0151d20343c963c787746`; `compile --verify`
 `equal: true`. Census: 53 218 instructions (tier 1 24 515 / tier 2 28 218 / tier 3 485), 52 868
 statements, 1 276 functions, 172 772 code / 89 372 data / 88 030 unknown bytes, 1 019 of 1 199
 symbols resolved.
@@ -88,9 +96,9 @@ symbols resolved.
 | what | after #724 | where |
 |---|---|---|
 | `sub_` heads | **0 `sub_` + 2 `run_`** (every EmuTOS head source-named) | shipped `project.json`; `check-machine-vocabulary` row `sub 0, run 2` |
-| body stack slots | **1 901 = 1 778 named + 123 `arg_XX`**: 59 `.S`/assembly, 45 continuation, 19 beyond/other, 0 in `sub_` heads | `project.json`; README |
-| head parameters | 94 heads carry **137 `out`/`inout`** (123 named at their own width, 14 positional); 23 heads carry 25 read-only `in` parameters (27 `<param>_b<k>` byte views) | same |
-| raw sp accesses | **567** raw `(sp + 0x…)` accesses (551 before #724) | same |
+| body stack slots | **1 903 = 1 788 named + 115 `arg_XX`**: 59 `.S`/assembly, 44 continuation, 12 beyond/other, 0 in `sub_` heads | `project.json`; README |
+| head parameters | 94 heads carry **140 `out`/`inout`** (123 named at their own width, 17 positional); 23 heads carry 25 read-only `in` parameters (27 `<param>_b<k>` byte views) | same |
+| raw sp accesses | **557** raw `(sp + 0x…)` accesses (567 after #724) | same |
 | placed data | 483 pieces = **55 named (15 839 B) + 428 `d_` views (73 533 B)**; views: other 295 / 69 446 B, printable 81 / 3 980 B, zero 52 / 107 B, pointer table 0 | `scripts/census-emutos-unknown.py` |
 | the generator | `EmutosSourceNames.cs`: **1 132 functions, 1 989 `Parameters` rows** (1 981 C signature rows + 8 continuation rows), 19 cookie tags, 82 sysvars, 112 lineavars; `STATIC_C_FUNCTIONS` **239** rows, `ASM_LABELS` **26** rows, `CONTINUATION_PARAMETERS` **8** rows, `LOCATION_FIXES` **3** rows, `FunctionRenames` **266**; idempotent | `scripts/derive-emutos-source.py` |
 | the continuation checker | 142 `<owner>_cont` / `<owner>_cont_2` heads, 2 shared `run_` tails (`run_00E0BEFE`, `run_00E1B476`) | `scripts/check-emutos-continuations.py` |
@@ -136,26 +144,25 @@ object-scoped candidates unique in the object's `.c` source at the evidence dept
 
 ## 4. the work, in order, with its witness
 
-### Step 1 — the 123 `arg_XX` slots
+### Step 1 — the 115 `arg_XX` slots
 
 Read the branch project snapshot and the source tree. Scratch matchers from the earlier sittings
 live in `/opt/data/cache/scratch-690/` (`match690.py`, `parse_proj.py`, `body1.py`, `residue.json`,
 `deltacont.py` + `pathdelta.py` — the branch-delta / path-delta dataflow this sitting used;
 `base-project.json` is the snapshot to copy per §0).
 
-- **45 slots in continuation bodies**: the owners' frame locals at negative owner offsets
-  (`_gettime_cont` 12, `_fs_input_cont` 10, `_ide_rw_cont` 3, `_flopfmt_cont` 3,
-  `_do_format_cont_2` 3, `_output_text_cont` 2, `_errmsg_cont_3` 2, `_numconv_cont` 2 and one each
+- **44 slots in continuation bodies**: the owners' frame locals at negative owner offsets
+  (`_gettime_cont` 12, `_fs_input_cont` 10, `_flopfmt_cont` 3, `_do_format_cont_2` 3,
+  `_ide_rw_cont` 2, `_numconv_cont` 2, `_output_text_cont` 2, `_errmsg_cont_3` 2 and one each
   in `_handle_atapi_device_cont_2`, `_doprintf_cont`, `_hwblit_raster_cont`, `_gr_mouse_cont_2`,
   `_wm_set_cont_2`, `_app_start_cont`, `_app_save_cont_2`, `_inf_conf_cont_2`). These are not
   source parameters; naming one needs the C source's own local (the function's body), and a
   continuation row at its address still has to pass the path-delta check.
-- **19 slots beyond/other**: the printf wrappers' `&va_list` area (`_cprintf`, `_kprintf`,
+- **12 slots beyond/other**: the printf wrappers' `&va_list` area (`_cprintf`, `_kprintf`,
   `_kcprintf`, `_dopanic`, `_sprintf`), `_wind_set`'s four varargs (`sp + 8…14`),
-  `_fun_alert_merge`'s vararg (`sp + 8`), and 10 slots in entries with no `.src` location
-  (`_run_calibration` 1, `_coma_start` 1, `_find_pos` 1, `_psetup` 2, `_normal_blit` 3,
-  `_gsx_xline` 1 — read their bodies before believing a signature; `_gsx_xline`'s is #729's
-  block).
+  `_fun_alert_merge`'s vararg (`sp + 8`), and `_coma_start`'s 1 slot. The 10 in entries that had no
+  `.src` location are gone: `_gsx_xline`'s `ptscount` by #729, and `_run_calibration`,
+  `_psetup`, `_normal_blit`, `_find_pos` by the sixth sitting (`EXTRA_PARAMETERS`).
 - **59 slots in `.S`/assembly entries**: leave them (42 with a `.S` location, 17 libgcc/libc
   entries without one: `_memcpy` 3, `_bzero_nobuiltin` 2, `_setjmp` 1, `_scasb` 2, `_strlencpy` 2,
   `___mulsi3` 4, `___udivsi3` 3).
@@ -177,7 +184,7 @@ Witness: the lowered `arg_XX` count in `check-machine-vocabulary` row `named sta
   `DataOnlyAddresses` or `Objects`.
 - Witness: census `named / d_ views` counts and the `check-machine-vocabulary` pieces row.
 
-### Step 3 — the 567 raw `(sp + 0x…)` accesses
+### Step 3 — the 557 raw `(sp + 0x…)` accesses
 
 Only where the stack motion becomes statically known; leave the rest as the record's reason (a
 computed adjustment, an `unlk`, a trap frame word below `sp + 4`).
