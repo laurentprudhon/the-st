@@ -521,7 +521,10 @@ public static class InstructionText
         return $"<ea {mode}/{reg}>";
     }
 
-    struct Reader
+    // A class, not a struct: `Ea` takes the reader by value, and a struct copy reads every
+    // extension word from the same index — `move.b #imm,abs.W` printed the immediate as its
+    // target's word (#699). One reference keeps the read cursor shared by both operands.
+    sealed class Reader
     {
         readonly MachineView _view;
         readonly uint _base;
