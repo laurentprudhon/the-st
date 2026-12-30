@@ -7,7 +7,7 @@
 // a free slot is therefore a guest call with no filesystem, no desktop and no click:
 //
 //     42 B9 <slot>.l          clr.l slot.l        one-shot: the slot clears itself before the trap
-//     46 FC 27 00             move.w #$2700,sr    supervisor, interrupts masked — a clean context
+//     46 FC 23 00             move.w #$2300,sr    supervisor at the desktop's GEMDOS mask, IPL 3 (#734)
 //     42 A7                   clr.l -(sp)         env = NULL
 //     48 7A <disp>            pea cmd(pc)         command line (a length byte + text, or one NUL)
 //     48 7A <disp>            pea name(pc)        "A:\NAME.PRG"
@@ -47,7 +47,7 @@ internal static class PexecGuest
 
         var code = new List<byte>();
         code.AddRange([0x42, 0xB9, (byte)(slotAddress >> 24), (byte)(slotAddress >> 16), (byte)(slotAddress >> 8), (byte)slotAddress]);
-        code.AddRange([0x46, 0xFC, 0x27, 0x00]);                  // move.w #$2700,sr
+        code.AddRange([0x46, 0xFC, 0x23, 0x00]);                  // move.w #$2300,sr (#734: the desktop's GEMDOS mask, IPL 3)
         code.AddRange([0x42, 0xA7]);                              // clr.l -(sp)
         int peaCommand = code.Count;
         code.AddRange([0x48, 0x7A, 0x00, 0x00]);                  // pea cmd(pc) — patched below
