@@ -16,7 +16,8 @@
 > EmuTOS's `_kbd_int`) clears the panic and the scan, but the app stops in its own startup wait for an
 > MFP Timer D callback — and the-st's Timer D is arithmetic only by the owner's Q1 ruling
 > (`design/timers-and-events.md` §2/§5; new row **M10** in `design/emulator-limitations.md`). So no media
-> patch is stored; the zero-patch route is TOS 1.62 (P3). Docs-only landing (PR #727: `design/os-incompatibilities.md`,
+> patch is stored; the zero-patch route is TOS 1.62 (P3). Merged as `51ac9101` (PR #727; first parent `1c89dd58`, second `62381b15`; merged-tree source hash
+> `840c101e605ea64000969185f287a8f67f895831df68fface9f39c59be3897c4`). Docs-only landing (`design/os-incompatibilities.md`,
 > `design/emulator-limitations.md`, the register copy in `book/`, this record and the closing brief); no code
 > change.
 

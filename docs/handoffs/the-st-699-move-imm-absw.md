@@ -1,7 +1,8 @@
 # #699 — closing state: `move.b #imm,abs.W` prints its own target — the debugger's reader is one reference
 
-> **Executed and closed 2026-12-29 through PR #726** (the merge sha and the merged-tree source hash are in
-> the post-merge docs follow-up to this file). Branch `699-move-imm-absw`, code commit **`8116e75e`**, host
+> **Executed and closed 2026-12-29 through PR #726, merged as `1c89dd58`** (first parent `7bdc53b8`, second
+> `352174b7`; merged-tree source hash `840c101e605ea64000969185f287a8f67f895831df68fface9f39c59be3897c4`).
+> Branch `699-move-imm-absw`, code commit **`8116e75e`**, host
 > wslc; `origin/main` was `82a5b19c` at the cut. The record is
 > `the-st-699-after-move-imm-absw.md`; this file was the brief (written in the same session at the close)
 > and is now the closing state. **#699 is done.**

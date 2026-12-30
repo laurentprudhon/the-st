@@ -1,7 +1,8 @@
 # #693 — closing state: Spectrum 512 under EmuTOS 1.4 — the `Kbdvbase`→`vkbderr` chain measured; the app waits on a Timer D interrupt the model does not raise
 
-> **Executed and closed 2026-12-29 through PR #727** (the merge sha and merged-tree hash are in the
-> post-merge docs follow-up to this file). Branch `693-spectrum-kbdvbase`, host
+> **Executed and closed 2026-12-29 through PR #727, merged as `51ac9101`** (first parent `1c89dd58`, second
+> `62381b15`; merged-tree source hash `840c101e605ea64000969185f287a8f67f895831df68fface9f39c59be3897c4`).
+> Branch `693-spectrum-kbdvbase`, host
 > wslc; no code commit — the measurement lives in `design/os-incompatibilities.md` §3.3 and
 > `design/emulator-limitations.md` M10. The record is
 > `the-st-693-after-spectrum-kbdvbase.md`; this file was the brief (written in the same session at the

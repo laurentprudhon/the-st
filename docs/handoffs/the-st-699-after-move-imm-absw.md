@@ -12,7 +12,8 @@
 > machine is untouched: `scripts/cpu-shape-check.sh 82a5b19c` green (corpus 317 500 / 317 500, both folds
 > equal `EXPECT_*`, G8 within the parent, interface green) and `scripts/validate.sh` green apart from one
 > G8 row taken under a sibling gate, re-taken green on the same commit. Branch `699-move-imm-absw`, code
-> commit `8116e75e`, PR #726.**
+> commit `8116e75e`, PR #726, merged as `1c89dd58` (first parent `7bdc53b8`, second `352174b7`; merged-tree
+> source hash `840c101e605ea64000969185f287a8f67f895831df68fface9f39c59be3897c4`).**
 
 ## 1. the cause
 
