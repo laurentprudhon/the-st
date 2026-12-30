@@ -67,19 +67,19 @@ PINNED = {
             "reasons": {"not a 68000 instruction": 252,
                         "decodes but is not reached from the entry or a seed": 149,
                         "not an aligned instruction": 38}},
-    "census": {"instructions": 53248, "statements": 52898, "functions": 1277,
-               "codeBytes": 172838, "dataBytes": 89306, "unknownBytes": 88035},
-    "pieces": {"pieces": 485, "extent": 89306, "named": 55, "namedBytes": 15839,
-               "views": 430, "viewBytes": 73467, "overlaps": 0},
-    "classes": {"other": [295, 69446], "printable": [82, 3912], "zero": [53, 109],
+    "census": {"instructions": 53218, "statements": 52868, "functions": 1276,
+               "codeBytes": 172772, "dataBytes": 89372, "unknownBytes": 88030},
+    "pieces": {"pieces": 483, "extent": 89372, "named": 55, "namedBytes": 15839,
+               "views": 428, "viewBytes": 73533, "overlaps": 0},
+    "classes": {"other": [295, 69446], "printable": [81, 3980], "zero": [52, 107],
                 "pointer table": [0, 0]},
-    "labels": {"defined": 5298, "names": 5310, "atSymbol": 0},
+    "labels": {"defined": 5291, "names": 5293, "atSymbol": 0},
     "objects": {"markers": 255, "T": 157, "B": 95, "D": 3, "inImage": 160, "distinctObjects": 159,
                 "withUnknown": 126, "top12Bytes": 48027},
     "runs": {"runs": 587, "chars": 11224, "unmatched": 196, "sourceFiles": 406},
     "named": {"fontGlyphTables": 3, "fontGlyphBytes": 7296, "fontTails": 3,
               "chardevTables": 4, "vdiTables": 3, "headerWords": 2, "natfeatCookies": 1,
-              "gemMupbRecords": 1, "dataOnlySites": 4,
+              "gemMupbRecords": 1, "dataOnlySites": 5,
               "cmdintHelpArrays": 22, "cmdtableRows": 22, "cmdintBytes": 768},
 }
 
@@ -446,8 +446,8 @@ def verify_named_data(image: bytes, symbols) -> dict:
         fail("the NatFeat cookie (struct NatFeatCookie _natfeat_cookie @ 0x00E0A552: magic 0x20021021, "
              "nfID 0x7300 rts, nfCall 0x7301 rts; bios/natfeat.h NatFeatCookie) does not match")
 
-    # the GEM_MUPB record (bios/endrom.c:26, include/biosdefs.h:36-43) and the four T rows on data
-    # that are not source objects: none of the five seeds a function (#714).
+    # the GEM_MUPB record (bios/endrom.c:26, include/biosdefs.h:36-43) and the five T rows on data
+    # that are not source objects: none of the six seeds a function (#714, cmdparse.o in #690).
     endrom = (SOURCE / "bios" / "endrom.c").read_text()
     biosdefs = (SOURCE / "include" / "biosdefs.h").read_text()
     mupb_decl = piece_struct_matches(0x00E3EC2C, "GemMupb", "_ui_mupb")
@@ -471,6 +471,9 @@ def verify_named_data(image: bytes, symbols) -> dict:
          'NFID("NF_NAME")' in natfeats and 'NFID("NF_CONFIG")' in natfeats),
         ("the empty icon text word before _icon_rs_iconblk", 0x00E3AC28,
          image[0x3AC28:0x3AC2A] == b"\x00\x00" and word(0x00E3AC32) == 0x00E3AC28),
+        ("the cli/cmdparse.c message literals behind the cmdparse.o marker", 0x00E3E540,
+         image[0x3E540:0x3E58C] == b"more than one redirection\x00no filename for redirection\x00error in quoted field\x00" and
+         'messagenl(_("more than one redirection"))' in (SOURCE / "cli" / "cmdparse.c").read_text()),
         ("the zero tail after __etext", 0x00E3EC38,
          image[0x3EC38:] == bytes(len(image) - 0x3EC38) and "__etext = .;" in linker),
     ]

@@ -277,5 +277,54 @@ chapters/schemas that quote the counts, and the csproj comment naming the embedd
   not `w_getsize`).
 - **Constant-propagation clones have no parameter slot**: `gsx_setmb(far_bcha, far_mcha, &drwaddr)`
   and `set_default_desktop(&sh)` are emitted parameter-less — match them on the constants written.
-- A head's `uses()` list follows its renames (`_ata_request_sense() uses(_ide_device_type, _ide_read)`):
-  grep the harness for the old `sub_` names when renaming.
+- A head's `uses()` list follows its renames (`_ata_identify() uses(_ide_device_type, _ide_read)`):
+  grep the harness for the old `sub_` names when renaming. A duplicate source name in two objects
+  (`bios_conws` in `vdi_esc.c` and `desksupp.c`) puts two renames with the same base name in the
+  table; the emitter suffixes the later head in address order (`_bios_conws_2`), while
+  `EmutosSourceNames.TryFunctionName` returns the raw base name for both.
+
+## The last C-object heads (fourth sitting, #690 closes the `sub_` set)
+
+- **Read the body for the switch, not the CFG's `uses()`.** A jump-table switch (`do_viewmenu`) has
+  no call edges in the summary; decode the table from the raw ROM words at the table address
+  (signed word offsets) and read each case body against the source. `analysis-cli disasm` decodes
+  a single linear instruction, not a data table.
+- **An earlier name can be wrong in the first slot.** `0xE07144` carried `ata_request_sense`
+  because both functions take `WORD dev`; its body is the `ide_device_type(dev) == DEVTYPE_ATA`
+  branch over `ide_read(0xEC, …)`, so it is `ata_identify`, and the real `ata_request_sense`
+  (bzero + `ifinfo[ifnum].dev[ifdev].sense` + `INVALID_*`) is `0xE06CA6`. Check the body before
+  trusting a reused signature.
+- **Header static-inline copies are table rows like any other.** When a translation unit kept an
+  out-of-line copy of an `include/*.h` `static __inline__` (`strcpy`, `dos_sdta` at `0xE2FC30`),
+  add the row with the header path (`'include/gemdos.h'`); `find_signature` parses it exactly as
+  it parses `string.h`.
+- **A `T` marker on string literals is recognisable from the bytes.** `cmdparse.o` at
+  `0x00E3E540` sits on `"more than one redirection\0no filename for redirection\0error in quoted
+  field\0"` (`cli/cmdparse.c`); adding the address to `DataOnlyAddresses` drops the fake head and
+  its continuation, and the merged view may start before the marker (`u8 d_00E3E53E[78]`).
+- **A signature with `in` parameters grows the byte-view count.** Adding 55 rows moved `in`
+  parameters 21 → 25 and `<param>_b<k>` views 23 → 27; re-measure every pinned count from the
+  regenerated project rather than assuming the head count only moves `arg_XX`.
+
+## Continuation slots and inline-header locations (fifth sitting, #690)
+
+- **A continuation slot needs a `Parameters` row at the continuation's address.** The emitter looks
+  the table up by the run head, so the owner's row at the owner's address never reaches
+  `<owner>_cont`. The continuation is entered by a branch from the owner at a fixed stack delta D,
+  so its slot at offset N is the owner's entry offset N + D — only where the emitter's linear delta
+  equals the branch path's delta at every access of that slot (a slot after an `rts` in the same run
+  can be off). `CONTINUATION_PARAMETERS` in the generator carries those rows (no `FunctionRenames`
+  entry: the emitter names the run `<owner>_cont`).
+- **An `out` slot written just before a tail jump is an outgoing argument, not a parameter.**
+  `_convert_drive_and_side_cont`'s `out u16 arg_04 @ sp + 4` stores the caller's `n` and branches
+  into `set_psg_porta` (`0xE05820`) — the offset collides with the owner's `dev` parameter, so the
+  branch target (not the slot offset) decides.
+- **The compiler's line info can point at an inlined header line.** `_set_all_files` (`.src`:
+  `include/string.h:40`, the inlined `strcpy` body) is `util/miscutil.c:52`; `_set_ctrl`/`_get_ctrl`
+  (`.src`: `include/rectfunc.h:25`, the inlined `rc_copy` body) are `aes/geminput.c:189/200`. A
+  `LOCATION_FIXES` row gives the definition file and function; the `.sym` name and renames stay the
+  symbol table's own.
+- **The emitter's linear stack-delta simulation is wrong after an `rts` inside a run** (6 882
+  statements, 29 positional slots in 14 functions): `_fm_keybd`'s `arg_16` (`sp + 22`) is the
+  owner's `pnew_obj` at entry offset 14. Do not add a row at the wrong offset to make one slot
+  match; fix the simulation (its own ticket).

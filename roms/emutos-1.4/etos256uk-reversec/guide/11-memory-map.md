@@ -95,9 +95,9 @@ The image is a single 256 KB segment placed at `0x00E00000`. Its parts, by the o
 | `0x00E3B7B8` | `_cmdmain`, the command shell |
 | `0x00E3DC1A` | `cmdtable`, EmuCON2's 22-row command table (`struct Command`, 20 bytes a row) and its twenty-two `help_*` arrays from `0x00E3DE5A` |
 
-Between those named landmarks the image is 89 306 data bytes and 172 838 code bytes, and every
-data byte sits in a placed declaration: 485 pieces, no overlap and no gap — **55 named** (15 839
-bytes) and **430 `d_…` views** (73 467 bytes) **(static)**. The names come from the ROM's own
+Between those named landmarks the image is 89 372 data bytes and 172 772 code bytes, and every
+data byte sits in a placed declaration: 483 pieces, no overlap and no gap — **55 named** (15 839
+bytes) and **428 `d_…` views** (73 533 bytes) **(static)**. The names come from the ROM's own
 symbols (`_fnt_st_6x6`, `_off_6x6_table`, `_version`), from EmuTOS's own source where the image
 confirms it (`bios_vecs`, `xbios_vecs`, `_keytbl_uk`, the three font glyph tables
 `fnt_st_6x6_dat_table`, `fnt_st_8x8_dat_table` and `fnt_st_8x16_dat_table`, the character-handler
@@ -114,7 +114,7 @@ them **(static)**.
 
 ![What the 256 KB image is made of](schemas/21-rom-partition.svg)
 
-*Figure 11.1 — the image partition: 172 838 code bytes and 89 306 data bytes, declared as 55 named pieces (15 839 bytes) and 430 `d_…` views (73 467 bytes); the CFG's 82 934 unknown bytes are bytes no code path reaches, not undeclared ones.*
+*Figure 11.1 — the image partition: 172 772 code bytes and 89 372 data bytes, declared as 55 named pieces (15 839 bytes) and 428 `d_…` views (73 533 bytes); the CFG's 82 934 unknown bytes are bytes no code path reaches, not undeclared ones.*
 
 ## The machine's registers
 

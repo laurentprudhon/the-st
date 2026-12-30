@@ -609,7 +609,7 @@ STATIC_C_FUNCTIONS = [
     # another translation unit has a same-signature function. Each row names the head whose body
     # agrees with the source function.
     (0x00E05916, 'bios/floppy.c', 'fdc_start_dma_write'),  # slots 4:2, control 0x90 then 0x190, data=count, cookie_mch MCH_FALCON modectl loop
-    (0x00E07144, 'bios/ide.c', 'ata_request_sense'),  # slots 4:2 (source 4:2;6:2;8:4, two unused), calls bzero, memcpy
+    (0x00E07144, 'bios/ide.c', 'ata_identify'),  # slots 4:2 dev; ide_device_type(dev) == DEVTYPE_ATA (2), then ide_read(0xEC, ifnum, ifdev, 0, 1, &identify, twisted); the run's tail is atapi_identify (DEVTYPE_ATAPI == 3)
     (0x00E0F0B4, 'bdos/fsbuf.c', 'create_chain'),  # slots 4:4;8:4, calls bzero
     (0x00E13064, 'bdos/umem.c', 'find_mpb'),  # slots 4:4, data has_alt_ram, pmd/pmdalt
     (0x00E16D8C, 'vdi/vdi_control.c', 'build_vwk_chain'),  # data phys_work, vwk_ptr loop
@@ -663,6 +663,65 @@ STATIC_C_FUNCTIONS = [
     (0x00E22FCE, 'aes/gemgsxif.c', 'gsx_setmb'),  # far_bcha (0xE1ED80) into 0x91CA + gsx_0code(125 BUT_VECX), old_bcode 0x9334 = *(0x91CE); far_mcha (0xE1EDA6) + gsx_0code(126 MOT_VECX), old_mcode 0x9338 (args folded)
     (0x00E0F458, 'bdos/fsdir.c', 'namlen'),  # slots 4:4, len and i from 1 to FNAMELEN 11, skip NUL/space, i == 9 (FNAMELEN-2) adds 2
     (0x00E0F484, 'bdos/fsdir.c', 'contains_wildcard_characters'),  # slots 4:4, scans the string for '?' or '*' and returns TRUE
+    # #690 residue pass, fourth sitting: the last 55 C-object heads, each read whole body by body
+    # against the object's unclaimed source functions; the constant-propagation clones are matched
+    # on the constants they fold (find_pos, set_mouse_form, sh_draw's clear flag) and the header
+    # static-inline copy on its shape (dos_sdta).
+    (0x00E02D6A, 'bios/clock.c', 'icd_clock_begin'),  # no slots; flock = 1, DMA control 0x88 / data 0xC0 / control 0x8A, loopcount_1_usec (0x2B38) delay, returns (MFP GPIP & 0x20) == 0
+    (0x00E040D0, 'bios/disk.c', 'VALID_PARTITION'),  # slots 4:4 pi, 8:4 hdsiz; (pi->flg & 1) at +0, pi->st (+4) <= hdsiz and pi->st + pi->siz (+8) <= hdsiz; the byteswap lead was a range check, not the swap loop
+    (0x00E04148, 'bios/disk.c', 'internal_inquire'),  # slots 4:2;6:4;10:4;14:4;18:2, a6 frame; acsi/ide/scsi/sd ioctl by bus, strlcpy, memset
+    (0x00E069D0, 'bios/ide.c', 'check_interface_magic'),  # slots 4:4 interface, 8:1 ifnum low byte; MAKE_UWORD(0xCC+ifnum, 0x33+ifnum) == sector_number (+0x0D) << 8 | sector_count (+9); run cut where addi.b's ignored high byte is 0xFF
+    (0x00E06C26, 'bios/ide.c', 'check_lun_and_zeroes'),  # slots 4:4 cmd, 8:2 zerobits; cdbptr loop masked, i == 1 and (*p & 0x1F) == 0 -> INVALID_LUN (4) else INVALID_CDB (3), cdbptr[1] & 0xE0 -> INVALID_LUN
+    (0x00E06CA6, 'bios/ide.c', 'ata_request_sense'),  # slots 4:2 dev; bzero(&reqsense 0x3528, 18), addl_length (+7) = 10, ifinfo[ifnum].dev[ifdev].sense cleared, INVALID_* -> asc; cont memcpy(buffer, &reqsense, min(buflen, 18))
+    (0x00E06DDE, 'bios/ide.c', 'ide_rw_start'),  # slots 4:2 ifnum;6:2 dev;8:4 sector;12:2 count;14:2 cmd; CHS branch divu sectors/heads with set_start_count/set_cylinder/set_command_head, cmd 0x24/0x34/0x29/0x39 LBA48 branch
+    (0x00E07232, 'bios/ide.c', 'handle_atapi_device'),  # slots 4:2 dev, 6:4 cmd; ide_select_device < 0 -> -1, bytecount = min(cmd->buflen +0x0A, 0xFE00 ATAPI_MAX_BYTECOUNT), atapi_rw_start inlined (set_cylinder, set_command_head 0xA0|IDE_DEVICE(ifdev))
+    (0x00E082DE, 'bios/ikbd.c', 'handle_mouse_mode'),  # slots 4:2 newkey; shifty ($1000) MODE_ALT and kb_arrowkeys ($357C) > 0, mouse_packet ($3540) valid/cleanup, call_mousevec
+    (0x00E08436, 'bios/ikbd.c', 'convert_scancode'),  # slots 4:4 scancodeptr; special keys 0x0F/0x0E/0x01/0x61/0x72/0x1C -> current_keytbl.norm ($3548), shifty MODE_ALT -> handle_mouse_mode, dumpflg++ on help, keypad/function-key shifts
+    (0x00E0AA08, 'bios/screen.c', 'atari_setphys'),  # slots 4:4 addr; writes VIDEOBASE_ADDR_HI ($FF8201) and MID ($FF8203), has_ste_shifter ($35A8) -> LOW ($FF820D)
+    (0x00E0AE4C, 'bios/serport.c', 'put_iorecbuf'),  # slots 4:4 out, 8:1 b; buf[tail] = b, incr_tail inlined (tail+1, wrap at size), advance only if tail != head
+    (0x00E0AE7A, 'bios/serport.c', 'get_iorecbuf'),  # slots 4:4 in; set_sr(0x2700), head++ wrap at size, read buf[head], restore old sr, returns the byte
+    (0x00E0B0AE, 'bios/serport.c', 'write_scc'),  # slots 4:4 port, 8:1 reg, 10:1 data; port->ctl = reg, recovery_loops ($3600) delay, port->ctl = data, delay
+    (0x00E0E994, 'bdos/console.c', 'getch'),  # slots 4:2 h; buffer[h] typeahead add > remove path (KBBUFMASK, buflush inlined), else Bconin(h)
+    (0x00E0E9F0, 'bdos/console.c', 'constat'),  # slots 4:2 h; buffer[h] add > remove returns -1, else Bconstat(h)
+    (0x00E0F50E, 'bdos/fsdir.c', 'dopath'),  # slots 4:4 p;8:4 buf;12:4 len; recurses on p->d_parent (+0x18), packit inlined, writes PATHSEP '\\' when the name runs out
+    (0x00E0F73A, 'bdos/fsdir.c', 'match'),  # slots 4:4 s1;8:4 s2; s2[FNAMELEN 11] == FA_LFN 0x0F -> FALSE, then cont: ERASE_MARKER, '?' mask, toupper loop, FA_VOL/FA_SUBDIR tail
+    (0x00E11152, 'bdos/fsio.c', 'usrio'),  # slots 4:2;6:2;8:4;12:4;16:4; calls flush, longjmp, data errbuf/errcode/errdrv/rwerr
+    (0x00E120A8, 'bdos/kpgmld.c', 'pgfix01'),  # slots 4:4 lastcp;8:4 nrelbytes;12:4 pi; pi->pi_bbase (+0x14) / pi->pi_tbase (+4), 0xFE skip, odd/bounds EPLFMT (-0x42), adds tbase to the long
+    (0x00E123E0, 'bdos/osmem.c', 'unlink_mdblock'),  # slots 4:4 mdb; next = mdb->mdb_next, mdb->mdb_next = NULL, mdbroot ($4618) case, chain scan, returns 0/-1
+    (0x00E134DC, 'util/doprintf.c', 'numconv'),  # slots 4:4;8:4;12:2;14:2;16:2 (+ local slots); mulsi3/udivsi3 division, d_00E1354C table
+    (0x00E13D64, 'util/string.c', 'sprintf_outc'),  # slots 4:1 c (low byte of the promoted int slot); *sprintf_str++ ($7590) = c
+    (0x00E169EE, 'vdi/vdi_col.c', 'set_color'),  # slots 4:2 colnum;6:4 rgb; v_planes ($20C6), has_ste_shifter ($35A8), vdi2ste, xbios_setcolor, 0x3E8/0x48/0x8F mono scaling
+    (0x00E1745C, 'vdi/vdi_esc.c', 'bios_conws'),  # slots 4:4 string; while (*p) Bconout(2, *p++)
+    (0x00E176F8, 'vdi/vdi_fill.c', 'crunch_queue'),  # no slots; qtop/qptr/qbottom at $83F0/$83EC/$83E8, EMPTY 0xFFFF, qptr >= qtop -> qbottom
+    (0x00E17740, 'vdi/vdi_fill.c', 'pixelread'),  # slots 4:2 x, 6:2 y; get_start_addr(x,y) + v_planes ($20C6), mask 0x8000 >> (x & 0x0F), get_color
+    (0x00E18A64, 'vdi/vdi_input.c', 'gchr_key'),  # no slots; Bconstat(2), Bconin(2), TERM_CH
+    (0x00E1AE9C, 'vdi/vdi_mouse.c', 'set_mouse_form'),  # constant-propagated dst = &mouse_cdb: slot 4:4 src; mouse_flag++, xhot/yhot & 0x0F, validate_color_index bg/fg, mask_form copy
+    (0x00E1B36E, 'vdi/vdi_mouse.c', 'dis_cur'),  # no slots; HIDE_CNT == 1 -> cur_display(&mouse_cdb, mcs_ptr, GCURX, GCURY), draw_flag = 0, HIDE_CNT--; else HIDE_CNT-- clamped to 0
+    (0x00E1B83C, 'vdi/vdi_raster.c', 'bit_blt'),  # slots 4:4 blit_info; 231 statements, fast_bit_blt/hwblit_raster/arb_corner/validate_color_index, v_bas_ad/v_lin_wr/v_planes/CONTRL/PTSIN/INTIN
+    (0x00E20E5E, 'aes/gemfslib.c', 'get_drive'),  # slots 4:4 path; extract_drive_number, if < 0 Dgetdrv (trap 1 selector 0x19)
+    (0x00E234AE, 'aes/gemgsxif.c', 'bb_set'),  # a6 frame: save (a6+8), GRECT *r (a6+10); r_get, memsize (mulsi3/udivsi3), KINFO -> kprintf, gsx_fix_screen/gsx_moff/gsx_mon, vro_cpyfm, gl_src
+    (0x00E237BE, 'aes/geminit.c', 'readfile'),  # slots 4:4 filename;8:4 count;12:4 buf; strcpy local tmpstr, tmpstr[0] += Dgetdrv (trap 1 selector 0x19), dos_load_file
+    (0x00E25088, 'aes/gemobed.c', 'find_pos'),  # constant-propagation clone: str folded to D.g_tmpstr ($9340+$2F19), slot 4:2 pos; counts '_' and skips to the next '_'
+    (0x00E273AE, 'aes/gemshlib.c', 'sh_draw'),  # slot 8:2 clear (lcmd read raw at sp+0x0C); gsx_sclip(&gl_rscreen), rs_trees[DESKTOP] ($E2A764), ob_draw ROOT (clear: CLEAR_SCREEN spec, else te_ptext = lcmd); tail holds sh_toalpha
+    (0x00E2B3E2, 'desk/deskmain.c', 'do_viewmenu'),  # slot 4:2 item; jump table at 0xE2B40E (12 entries ICONITEM..BACKGRND): G.g_iview/G.g_isort + menu_icheck + win_view, G.g_ifit toggle, inf_backgrounds
+    (0x00E2D89C, 'desk/deskact.c', 'gr_extent'),  # slots 4:2 numpts;6:4 xylnpts;10:4 pt; min/max scan from 0x2710 (MAX_COORDINATE), r_set inlined
+    (0x00E2E482, 'desk/deskapp.c', 'setup_iconblks'),  # slots 4:4 ibstart;8:2 count; ib_wicon/8 * ib_hicon, dos_alloc_anyram (mulsi3), malloc_fail_alert, memcpy, gl_hschar/gl_wschar
+    (0x00E2FBE2, 'desk/deskdir.c', 'user_abort'),  # no slots; Cconis trap 1 selector 0x0B == -1, Crawcin selector 7 & 0x00FF00FF == 0x00610000 (UNDO), fun_alert(1, STABORT 0x17)
+    (0x00E2FC30, 'include/gemdos.h', 'dos_sdta'),  # static inline copy of include/gemdos.h:50 dos_sdta: trap 1 selector 0x1A (Fsetdta) with the pointer slot 4:4
+    (0x00E2FC48, 'desk/deskdir.c', 'item_exists'),  # slots 4:4 path;8:2 is_folder; dos_gdta/dos_sdta(&G.g_wdta), strlen + strcpy '\\*.*', dos_sfirst ALLFILES, *p = 0, restore dta, returns !rc
+    (0x00E2FCBA, 'desk/deskdir.c', 'd_dofdel'),  # slots 4:4 ppath; loop Fdelete (trap 1 selector 0x41), then fun_alert_merge(1, STDELFIL 0x2C, filename_start(ppath)): skip -1, retry, abort 0
+    (0x00E2FFC4, 'desk/deskdir.c', 'd_dofcopy'),  # slots 4:4;8:4;12:2;14:2;16:2; dos_setdt + output_fname inlined (add_fname/del_fname/do_namecon/inf_sget/unfmt_str), item_exists
+    (0x00E302A0, 'desk/deskdir.c', 'd_dofileren'),  # slots 4:4 oldname;8:4 newname;12:2 is_folder; Frename (trap 1 selector 0x56), item_exists, get_new_name (0xE2FF10), strcmp + dos_delete loop
+    (0x00E3383A, 'desk/deskins.c', 'ins_posdisk'),  # slots 4:2 dx;6:2 dy;8:4 pdx;12:4 pdy; G.g_desk/g_icw ($E5EE)/g_ich ($E5F0) grid scan with grid_free inlined
+    (0x00E33902, 'desk/deskins.c', 'insert_icon'),  # slots 4:4 tree;8:2 obj;10:2 nicon; ib = G.g_iblist[nicon] memcpy 0x22, ib_ptext '', ob_type G_ICON (0x1F), ob_spec = &ib ($E77C)
+    (0x00E34F4A, 'desk/desksupp.c', 'bios_conis'),  # no slots; calls Bconstat
+    (0x00E34F60, 'desk/desksupp.c', 'bios_conout'),  # slots 4:2 ch; calls Bconout
+    (0x00E34F7C, 'desk/desksupp.c', 'bios_conws'),  # slots 4:4 string; loops Bconout(2, *p++)
+    (0x00E3504C, 'desk/desksupp.c', 'user_input'),  # slots 4:2 c;6:2 flow_control; loops get_key / checks
+    (0x00E356F4, 'desk/desksupp.c', 'file_exists'),  # slots 4:4 path;8:4 name; desk_busy_on/off, dos_gdta/dos_sdta/dos_sfirst, filename_start, strcpy
+    (0x00E3B58C, 'cli/cmdmain.c', 'get_nflops'),  # no slots; returns _nflops ($4A6)
+    (0x00E3BA14, 'cli/cmdedit.c', 'replace_line'),  # slots 4:4 line;8:2 num; history_line[num] copied to line with conout (Bconout 2) per char, returns p - line
+    (0x00E3E66C, 'cli/cmdutil.c', 'getjar'),  # no slots; returns *(LONG *)0x5A0 (_p_cookies)
 ]
 
 # #690 residue pass, third sitting: the assembly (.S) local labels. A sub_ head sitting on a
@@ -699,22 +758,75 @@ ASM_LABELS = [
     (0x00E1EC32, 'aes/gemdosif.S', 102, 'call_err', 'move.l d0,-(sp); move.w #0x0101,-(sp); move.w #5,-(sp); trap #13; addq.l #8,sp; rts (the BIOS Setexc sugar)'),
 ]
 
+# #690 residue pass, fifth sitting: a continuation <owner>_cont is entered by a branch from the
+# owner at a known stack delta D, so a slot the continuation sees at offset N is the owner's
+# entry offset N + D. Rows here are only where (a) the emitter's own linear stack-delta
+# simulation equals the branch path's delta at every access of the slot, and (b) N + D is an
+# owner source parameter of the same width (and the body uses it as that parameter). The
+# continuation keeps its <owner>_cont name (no FunctionRenames row); only the slot is named.
+# Slots left positional on purpose: _convert_drive_and_side_cont sp+4 is the outgoing argument of
+# the tail jump to set_psg_porta (0xE05820); the _gettime_cont/_fs_input_cont locals are the
+# owner's own frame (negative owner offsets); the variadics' slots are the va_list area.
+CONTINUATION_PARAMETERS = [
+    (0x00E065CA, 76, 2, 'track',   'bios/floppy.c flopfmt(WORD track) owner 0x00E063FE offset 16; branch delta -60'),
+    (0x00E065CA, 78, 2, 'side',    'bios/floppy.c flopfmt(WORD side) owner 0x00E063FE offset 18; branch delta -60'),
+    (0x00E06D58, 10, 2, 'buflen',  'bios/ide.c ata_request_sense(WORD buflen) owner 0x00E06CA6 offset 6; branch delta -4; min(buflen,18)'),
+    (0x00E06D58, 12, 4, 'buffer',  'bios/ide.c ata_request_sense(UBYTE *buffer) owner 0x00E06CA6 offset 8; branch delta -4; memcpy source'),
+    (0x00E07B8E, 82, 2, 'count',   'bios/ide.c ide_rw(UWORD count) owner 0x00E07938 offset 10; branch delta -72; count -=, loop on it'),
+    (0x00E215DE, 260, 4, 'pisel',   'aes/gemfslib.c fs_input(char *pisel) owner 0x00E20ECA offset 8; branch delta -252; pushed to strcpy'),
+    (0x00E215DE, 264, 4, 'pbutton', 'aes/gemfslib.c fs_input(WORD *pbutton) owner 0x00E20ECA offset 12; branch delta -252; *pbutton = d0'),
+    (0x00E25732, 38, 4, 'pth',     'aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0'),
+]
+
+# #690 residue pass, fifth sitting: T rows whose compiler line info points at an inlined header
+# line (the function is defined in its object's own .c source, and the first instruction came
+# from the inline body). The signature reader reads the named definition instead of the header;
+# the .sym name and every rename stay the symbol table's own.
+LOCATION_FIXES = [
+    (0x00E13F62, '_set_all_files', 'util/miscutil.c', 'set_all_files'),  # .src said include/string.h:40 (inlined strcpy body)
+    (0x00E242F0, '_set_ctrl', 'aes/geminput.c', 'set_ctrl'),            # .src said include/rectfunc.h:25 (inlined rc_copy body)
+    (0x00E24308, '_get_ctrl', 'aes/geminput.c', 'get_ctrl'),            # .src said include/rectfunc.h:25 (inlined rc_copy body)
+]
+
+
+def definition_line(path, fname):
+    """Line number of fname's definition in the raw C file (a matching line without a ';')."""
+    try:
+        for no, line in enumerate(open(path, errors='replace'), 1):
+            if re.search(r'(?<![\w.>])' + re.escape(fname) + r'\s*\(', line) and ';' not in line:
+                return no
+    except OSError:
+        return 0
+    return 0
+
 
 def build():
     locations = load_locations()
+    location_fixes = {(addr, name): (file_, fname) for addr, name, file_, fname in LOCATION_FIXES}
 
     # --- parameters of every C function the symbol table names in the image ---
     functions = []
     for (addr, name), (file_, line_no, text) in sorted(locations.items()):
         if not (IMAGE_START <= addr < IMAGE_END) or not file_.endswith(('.c', '.h')):
             continue
+        fix = location_fixes.get((addr, name))
+        if fix is not None:
+            file_, fname = fix
+        else:
+            fname = name.lstrip('_')
         path = os.path.join(SRCROOT, file_)
         if not os.path.exists(path):
+            if fix is not None:
+                raise SystemExit('location fix %s: %s not found' % (name, file_))
             continue
-        params_text, decl = find_signature(path, name.lstrip('_'))
-        if params_text is None and name.startswith('_'):
+        if fix is not None:
+            line_no = definition_line(path, fname)
+        params_text, decl = find_signature(path, fname)
+        if params_text is None and fix is None and name.startswith('_'):
             params_text, decl = find_signature(path, name)
         if params_text is None:
+            if fix is not None:
+                raise SystemExit('location fix %s: %s not found in %s' % (name, fname, file_))
             continue
         parsed = parse_parameters(params_text)
         if parsed is None:
@@ -795,6 +907,11 @@ def build():
         w('        // 0x%08X %s  %s  %s' % (addr, name, where, decl))
         for off, size, pname in rows:
             w('        new(0x%08X, %d, %d, "%s"),' % (addr, off, size, pname))
+    w('        // Continuation slots that are the owner\'s C source parameters (CONTINUATION_PARAMETERS):')
+    w('        // the continuation is entered at a branch with a fixed stack delta, so its slot at')
+    w('        // offset N is the owner\'s entry offset N + delta; the emitter\'s own offset is used.')
+    for addr, off, size, pname, note in CONTINUATION_PARAMETERS:
+        w('        new(0x%08X, %d, %d, "%s"),  // %s' % (addr, off, size, pname, note))
     w('    ];')
     w('')
     w('    /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>')
@@ -1068,7 +1185,7 @@ def build():
     with open(OUTFILE, 'w') as handle:
         handle.write(text)
     print('wrote %s: %d functions, %d parameter rows, %d cookie tags, %d sysvars, %d lineavars (%d sym symbols checked)'
-          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions), len(cookies),
+          % (os.path.relpath(OUTFILE, ROOT), len(functions), sum(len(f[5]) for f in functions) + len(CONTINUATION_PARAMETERS), len(cookies),
              len(sysvars), len(lineavars), lineavars_checked))
 
 

@@ -136,11 +136,11 @@ argument is declared as a local at its first use (chapter 8's `_mfpint` and chap
 `_xmalloc` are the worked cases). Where EmuTOS's source gives the function a signature, the
 slot carries the source's own parameter name — `num` and `vector` in `_mfpint`, `amount` in
 `_xmalloc`, `tree` and `obj` in `_just_draw` — or a byte view of the parameter's bytes
-(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 676 of the 1 909 slot
-locals carry such a name, and the remaining 233 keep the positional `arg_XX` form **(static)**.
+(`_set_dma_addr(in u32 addr @ sp + 4)` with `u8 addr_b1 @ sp + 5;` …); 1 782 of the 1 909 slot
+locals carry such a name, and the remaining 127 keep the positional `arg_XX` form **(static)**.
 The head parameters add
-177 more slots (114 named at their own width, 42 positional, and the 21 read-only `in` parameters
-with 23 byte views) across 94 function heads. The trap entries themselves are the exception: `_biostrap`,
+181 more slots (116 named at their own width, 40 positional, and the 25 read-only `in` parameters
+with 27 byte views) across 94 function heads. The trap entries themselves are the exception: `_biostrap`,
 `_xbiostrap` and `_trap1` read the trap frame straight off the stack, because that frame is the
 processor's, not the C calling convention's **(static)**.
 

@@ -808,6 +808,8 @@ public static class EmutosSourceNames
         new(0x00E13F0C, 8, 1, "drive"),
         // 0x00E13F26 _extract_drive_number  util/miscutil.c:35  WORD extract_drive_number(const char *path) {
         new(0x00E13F26, 4, 4, "path"),
+        // 0x00E13F62 _set_all_files  util/miscutil.c:52  void set_all_files(char *target) {
+        new(0x00E13F62, 4, 4, "target"),
         // 0x00E13F76 _pgmld  util/gemdos.c:34  WORD pgmld(WORD handle, char *pname, LONG **ldaddr) {
         new(0x00E13F76, 4, 2, "handle"),
         new(0x00E13F76, 6, 4, "pname"),
@@ -1506,6 +1508,10 @@ public static class EmutosSourceNames
         new(0x00E241F2, 4, 2, "state"),
         // 0x00E24268 _b_delay  aes/geminput.c:156  void b_delay(WORD amnt) {
         new(0x00E24268, 4, 2, "amnt"),
+        // 0x00E242F0 _set_ctrl  aes/geminput.c:189  void set_ctrl(GRECT *pt) {
+        new(0x00E242F0, 4, 4, "pt"),
+        // 0x00E24308 _get_ctrl  aes/geminput.c:200  void get_ctrl(GRECT *pt) {
+        new(0x00E24308, 4, 4, "pt"),
         // 0x00E24320 _get_mown  aes/geminput.c:211  void get_mown(AESPD **pmown) {
         new(0x00E24320, 4, 4, "pmown"),
         // 0x00E2432C _dq  aes/geminput.c:257  UWORD dq(CQUEUE *qptr) {
@@ -2848,10 +2854,8 @@ public static class EmutosSourceNames
         new(0x00E32478, 12, 2, "amount"),
         // 0x00E05916 _fdc_start_dma_write  bios/floppy.c  static void fdc_start_dma_write(WORD count) {
         new(0x00E05916, 4, 2, "count"),
-        // 0x00E07144 _ata_request_sense  bios/ide.c  static LONG ata_request_sense(WORD dev, WORD buflen, UBYTE *buffer) {
+        // 0x00E07144 _ata_identify  bios/ide.c  static LONG ata_identify(WORD dev) {
         new(0x00E07144, 4, 2, "dev"),
-        new(0x00E07144, 6, 2, "buflen"),
-        new(0x00E07144, 8, 4, "buffer"),
         // 0x00E0F0B4 _create_chain  bdos/fsbuf.c  static void *create_chain(UBYTE *p,LONG n) {
         new(0x00E0F0B4, 4, 4, "p"),
         new(0x00E0F0B4, 8, 4, "n"),
@@ -2979,6 +2983,175 @@ public static class EmutosSourceNames
         new(0x00E0F458, 4, 4, "s11"),
         // 0x00E0F484 _contains_wildcard_characters  bdos/fsdir.c  static BOOL contains_wildcard_characters(const char *test) {
         new(0x00E0F484, 4, 4, "test"),
+        // 0x00E02D6A _icd_clock_begin  bios/clock.c  static WORD icd_clock_begin(void) {
+        // 0x00E040D0 _VALID_PARTITION  bios/disk.c  static int VALID_PARTITION(struct partition_info *pi, unsigned long hdsiz) {
+        new(0x00E040D0, 4, 4, "pi"),
+        new(0x00E040D0, 8, 4, "hdsiz"),
+        // 0x00E04148 _internal_inquire  bios/disk.c  static LONG internal_inquire(UWORD unit, ULONG *blocksize, ULONG *deviceflags, char *productname, UWORD stringlen) {
+        new(0x00E04148, 4, 2, "unit"),
+        new(0x00E04148, 6, 4, "blocksize"),
+        new(0x00E04148, 10, 4, "deviceflags"),
+        new(0x00E04148, 14, 4, "productname"),
+        new(0x00E04148, 18, 2, "stringlen"),
+        // 0x00E069D0 _check_interface_magic  bios/ide.c  static int check_interface_magic(volatile struct IDE *interface, WORD ifnum) {
+        new(0x00E069D0, 4, 4, "interface"),
+        new(0x00E069D0, 8, 2, "ifnum"),
+        // 0x00E06C26 _check_lun_and_zeroes  bios/ide.c  static LONG check_lun_and_zeroes(IDECmd *cmd, UWORD zerobits) {
+        new(0x00E06C26, 4, 4, "cmd"),
+        new(0x00E06C26, 8, 2, "zerobits"),
+        // 0x00E06CA6 _ata_request_sense  bios/ide.c  static LONG ata_request_sense(WORD dev, WORD buflen, UBYTE *buffer) {
+        new(0x00E06CA6, 4, 2, "dev"),
+        new(0x00E06CA6, 6, 2, "buflen"),
+        new(0x00E06CA6, 8, 4, "buffer"),
+        // 0x00E06DDE _ide_rw_start  bios/ide.c  static void ide_rw_start(UWORD ifnum,UWORD dev,ULONG sector,UWORD count,UBYTE cmd) {
+        new(0x00E06DDE, 4, 2, "ifnum"),
+        new(0x00E06DDE, 6, 2, "dev"),
+        new(0x00E06DDE, 8, 4, "sector"),
+        new(0x00E06DDE, 12, 2, "count"),
+        new(0x00E06DDE, 14, 1, "cmd"),
+        // 0x00E07232 _handle_atapi_device  bios/ide.c  static LONG handle_atapi_device(WORD dev, IDECmd *cmd) {
+        new(0x00E07232, 4, 2, "dev"),
+        new(0x00E07232, 6, 4, "cmd"),
+        // 0x00E082DE _handle_mouse_mode  bios/ikbd.c  static BOOL handle_mouse_mode(WORD newkey) {
+        new(0x00E082DE, 4, 2, "newkey"),
+        // 0x00E08436 _convert_scancode  bios/ikbd.c  static WORD convert_scancode(UBYTE *scancodeptr) {
+        new(0x00E08436, 4, 4, "scancodeptr"),
+        // 0x00E0AA08 _atari_setphys  bios/screen.c  static void atari_setphys(const UBYTE *addr) {
+        new(0x00E0AA08, 4, 4, "addr"),
+        // 0x00E0AE4C _put_iorecbuf  bios/serport.c  static void put_iorecbuf(IOREC *out, WORD b) {
+        new(0x00E0AE4C, 4, 4, "out"),
+        new(0x00E0AE4C, 8, 2, "b"),
+        // 0x00E0AE7A _get_iorecbuf  bios/serport.c  static LONG get_iorecbuf(IOREC *in) {
+        new(0x00E0AE7A, 4, 4, "in"),
+        // 0x00E0B0AE _write_scc  bios/serport.c  static void write_scc(SCC_PORT *port, UBYTE reg, UBYTE data) {
+        new(0x00E0B0AE, 4, 4, "port"),
+        new(0x00E0B0AE, 8, 1, "reg"),
+        new(0x00E0B0AE, 10, 1, "data"),
+        // 0x00E0E994 _getch  bdos/console.c  static long getch(int h) {
+        new(0x00E0E994, 4, 2, "h"),
+        // 0x00E0E9F0 _constat  bdos/console.c  static long constat(int h) {
+        new(0x00E0E9F0, 4, 2, "h"),
+        // 0x00E0F50E _dopath  bdos/fsdir.c  static char *dopath(DND *p, char *buf, int *len) {
+        new(0x00E0F50E, 4, 4, "p"),
+        new(0x00E0F50E, 8, 4, "buf"),
+        new(0x00E0F50E, 12, 4, "len"),
+        // 0x00E0F73A _match  bdos/fsdir.c  static BOOL match(char *s1, char *s2) {
+        new(0x00E0F73A, 4, 4, "s1"),
+        new(0x00E0F73A, 8, 4, "s2"),
+        // 0x00E11152 _usrio  bdos/fsio.c  static void usrio(int rwflg, int num, long strt, char *ubuf, DMD *dm) {
+        new(0x00E11152, 4, 2, "rwflg"),
+        new(0x00E11152, 6, 2, "num"),
+        new(0x00E11152, 8, 4, "strt"),
+        new(0x00E11152, 12, 4, "ubuf"),
+        new(0x00E11152, 16, 4, "dm"),
+        // 0x00E120A8 _pgfix01  bdos/kpgmld.c  static LONG pgfix01(UBYTE *lastcp, LONG nrelbytes, PGMINFO *pi) {
+        new(0x00E120A8, 4, 4, "lastcp"),
+        new(0x00E120A8, 8, 4, "nrelbytes"),
+        new(0x00E120A8, 12, 4, "pi"),
+        // 0x00E123E0 _unlink_mdblock  bdos/osmem.c  static WORD unlink_mdblock(MDBLOCK *mdb) {
+        new(0x00E123E0, 4, 4, "mdb"),
+        // 0x00E134DC _numconv  util/doprintf.c  static void *numconv(char *p, unsigned long value, int radix, int precision, unsigned int flags) {
+        new(0x00E134DC, 4, 4, "p"),
+        new(0x00E134DC, 8, 4, "value"),
+        new(0x00E134DC, 12, 2, "radix"),
+        new(0x00E134DC, 14, 2, "precision"),
+        new(0x00E134DC, 16, 2, "flags"),
+        // 0x00E13D64 _sprintf_outc  util/string.c  static void sprintf_outc(int c) {
+        new(0x00E13D64, 4, 2, "c"),
+        // 0x00E169EE _set_color  vdi/vdi_col.c  static void set_color(WORD colnum, WORD *rgb) {
+        new(0x00E169EE, 4, 2, "colnum"),
+        new(0x00E169EE, 6, 4, "rgb"),
+        // 0x00E1745C _bios_conws  vdi/vdi_esc.c  static void bios_conws(char *string) {
+        new(0x00E1745C, 4, 4, "string"),
+        // 0x00E176F8 _crunch_queue  vdi/vdi_fill.c  static void crunch_queue(void) {
+        // 0x00E17740 _pixelread  vdi/vdi_fill.c  pixelread(const WORD x, const WORD y) {
+        new(0x00E17740, 4, 2, "x"),
+        new(0x00E17740, 6, 2, "y"),
+        // 0x00E18A64 _gchr_key  vdi/vdi_input.c  static WORD gchr_key(void) {
+        // 0x00E1AE9C _set_mouse_form  vdi/vdi_mouse.c  static void set_mouse_form(const MFORM *src, Mcdb *dst) {
+        new(0x00E1AE9C, 4, 4, "src"),
+        new(0x00E1AE9C, 8, 4, "dst"),
+        // 0x00E1B36E _dis_cur  vdi/vdi_mouse.c  static void dis_cur(void) {
+        // 0x00E1B83C _bit_blt  vdi/vdi_raster.c  static void bit_blt(struct blit_frame *blit_info) {
+        new(0x00E1B83C, 4, 4, "blit_info"),
+        // 0x00E20E5E _get_drive  aes/gemfslib.c  static WORD get_drive(char *path) {
+        new(0x00E20E5E, 4, 4, "path"),
+        // 0x00E234AE _bb_set  aes/gemgsxif.c  static void bb_set(BOOL save, GRECT *r) {
+        new(0x00E234AE, 4, 2, "save"),
+        new(0x00E234AE, 6, 4, "r"),
+        // 0x00E237BE _readfile  aes/geminit.c  static LONG readfile(char *filename, LONG count, char *buf) {
+        new(0x00E237BE, 4, 4, "filename"),
+        new(0x00E237BE, 8, 4, "count"),
+        new(0x00E237BE, 12, 4, "buf"),
+        // 0x00E25088 _find_pos  aes/gemobed.c  static WORD find_pos(char *str, WORD pos) {
+        new(0x00E25088, 4, 4, "str"),
+        new(0x00E25088, 8, 2, "pos"),
+        // 0x00E273AE _sh_draw  aes/gemshlib.c  static void sh_draw(const char *lcmd, BOOL clear) {
+        new(0x00E273AE, 4, 4, "lcmd"),
+        new(0x00E273AE, 8, 2, "clear"),
+        // 0x00E2B3E2 _do_viewmenu  desk/deskmain.c  static WORD do_viewmenu(WORD item) {
+        new(0x00E2B3E2, 4, 2, "item"),
+        // 0x00E2D89C _gr_extent  desk/deskact.c  static void gr_extent(WORD numpts, Point *xylnpts, GRECT *pt) {
+        new(0x00E2D89C, 4, 2, "numpts"),
+        new(0x00E2D89C, 6, 4, "xylnpts"),
+        new(0x00E2D89C, 10, 4, "pt"),
+        // 0x00E2E482 _setup_iconblks  desk/deskapp.c  static WORD setup_iconblks(const ICONBLK *ibstart, WORD count) {
+        new(0x00E2E482, 4, 4, "ibstart"),
+        new(0x00E2E482, 8, 2, "count"),
+        // 0x00E2FBE2 _user_abort  desk/deskdir.c  static WORD user_abort(void) {
+        // 0x00E2FC30 _dos_sdta  include/gemdos.h  static __inline__ void dos_sdta(void *ldta) {
+        new(0x00E2FC30, 4, 4, "ldta"),
+        // 0x00E2FC48 _item_exists  desk/deskdir.c  static WORD item_exists(char *path, BOOL is_folder) {
+        new(0x00E2FC48, 4, 4, "path"),
+        new(0x00E2FC48, 8, 2, "is_folder"),
+        // 0x00E2FCBA _d_dofdel  desk/deskdir.c  static WORD d_dofdel(char *ppath) {
+        new(0x00E2FCBA, 4, 4, "ppath"),
+        // 0x00E2FFC4 _d_dofcopy  desk/deskdir.c  static WORD d_dofcopy(char *psrc_file, char *pdst_file, WORD time, WORD date, WORD attr) {
+        new(0x00E2FFC4, 4, 4, "psrc_file"),
+        new(0x00E2FFC4, 8, 4, "pdst_file"),
+        new(0x00E2FFC4, 12, 2, "time"),
+        new(0x00E2FFC4, 14, 2, "date"),
+        new(0x00E2FFC4, 16, 2, "attr"),
+        // 0x00E302A0 _d_dofileren  desk/deskdir.c  static WORD d_dofileren(char *oldname, char *newname, BOOL is_folder) {
+        new(0x00E302A0, 4, 4, "oldname"),
+        new(0x00E302A0, 8, 4, "newname"),
+        new(0x00E302A0, 12, 2, "is_folder"),
+        // 0x00E3383A _ins_posdisk  desk/deskins.c  static void ins_posdisk(WORD dx, WORD dy, WORD *pdx, WORD *pdy) {
+        new(0x00E3383A, 4, 2, "dx"),
+        new(0x00E3383A, 6, 2, "dy"),
+        new(0x00E3383A, 8, 4, "pdx"),
+        new(0x00E3383A, 12, 4, "pdy"),
+        // 0x00E33902 _insert_icon  desk/deskins.c  static void insert_icon(OBJECT *tree, WORD obj, WORD nicon) {
+        new(0x00E33902, 4, 4, "tree"),
+        new(0x00E33902, 8, 2, "obj"),
+        new(0x00E33902, 10, 2, "nicon"),
+        // 0x00E34F4A _bios_conis  desk/desksupp.c  static WORD bios_conis(void) {
+        // 0x00E34F60 _bios_conout  desk/desksupp.c  static void bios_conout(WORD ch) {
+        new(0x00E34F60, 4, 2, "ch"),
+        // 0x00E34F7C _bios_conws  desk/desksupp.c  static void bios_conws(const char *s) {
+        new(0x00E34F7C, 4, 4, "s"),
+        // 0x00E3504C _user_input  desk/desksupp.c  static WORD user_input(WORD c, BOOL flow_control) {
+        new(0x00E3504C, 4, 2, "c"),
+        new(0x00E3504C, 6, 2, "flow_control"),
+        // 0x00E356F4 _file_exists  desk/desksupp.c  static DTA *file_exists(char *path, char *name) {
+        new(0x00E356F4, 4, 4, "path"),
+        new(0x00E356F4, 8, 4, "name"),
+        // 0x00E3B58C _get_nflops  cli/cmdmain.c  PRIVATE WORD get_nflops(void) {
+        // 0x00E3BA14 _replace_line  cli/cmdedit.c  PRIVATE WORD replace_line(char *line,WORD num) {
+        new(0x00E3BA14, 4, 4, "line"),
+        new(0x00E3BA14, 8, 2, "num"),
+        // 0x00E3E66C _getjar  cli/cmdutil.c  PRIVATE LONG getjar(void) {
+        // Continuation slots that are the owner's C source parameters (CONTINUATION_PARAMETERS):
+        // the continuation is entered at a branch with a fixed stack delta, so its slot at
+        // offset N is the owner's entry offset N + delta; the emitter's own offset is used.
+        new(0x00E065CA, 76, 2, "track"),  // bios/floppy.c flopfmt(WORD track) owner 0x00E063FE offset 16; branch delta -60
+        new(0x00E065CA, 78, 2, "side"),  // bios/floppy.c flopfmt(WORD side) owner 0x00E063FE offset 18; branch delta -60
+        new(0x00E06D58, 10, 2, "buflen"),  // bios/ide.c ata_request_sense(WORD buflen) owner 0x00E06CA6 offset 6; branch delta -4; min(buflen,18)
+        new(0x00E06D58, 12, 4, "buffer"),  // bios/ide.c ata_request_sense(UBYTE *buffer) owner 0x00E06CA6 offset 8; branch delta -4; memcpy source
+        new(0x00E07B8E, 82, 2, "count"),  // bios/ide.c ide_rw(UWORD count) owner 0x00E07938 offset 10; branch delta -72; count -=, loop on it
+        new(0x00E215DE, 260, 4, "pisel"),  // aes/gemfslib.c fs_input(char *pisel) owner 0x00E20ECA offset 8; branch delta -252; pushed to strcpy
+        new(0x00E215DE, 264, 4, "pbutton"),  // aes/gemfslib.c fs_input(WORD *pbutton) owner 0x00E20ECA offset 12; branch delta -252; *pbutton = d0
+        new(0x00E25732, 38, 4, "pth"),  // aes/gemobjop.c ob_sst(WORD *pth) owner 0x00E25674 offset 30; branch delta -8; *pth = d0
     ];
 
     /// <summary>Data objects the EmuTOS source names at fixed ROM addresses (see EmutosRomData).</summary>
@@ -3135,7 +3308,7 @@ public static class EmutosSourceNames
         new(0x00E30FEA, "_remove_one_level", "desk/deskfun.c static remove_one_level, matched by stack signature and the named functions it calls"),
         new(0x00E32478, "_scroll_conf_funkeys", "desk/deskinf.c static scroll_conf_funkeys, matched by stack signature and the named functions it calls"),
         new(0x00E05916, "_fdc_start_dma_write", "bios/floppy.c static fdc_start_dma_write, matched by stack signature and the named functions it calls"),
-        new(0x00E07144, "_ata_request_sense", "bios/ide.c static ata_request_sense, matched by stack signature and the named functions it calls"),
+        new(0x00E07144, "_ata_identify", "bios/ide.c static ata_identify, matched by stack signature and the named functions it calls"),
         new(0x00E0F0B4, "_create_chain", "bdos/fsbuf.c static create_chain, matched by stack signature and the named functions it calls"),
         new(0x00E13064, "_find_mpb", "bdos/umem.c static find_mpb, matched by stack signature and the named functions it calls"),
         new(0x00E16D8C, "_build_vwk_chain", "vdi/vdi_control.c static build_vwk_chain, matched by stack signature and the named functions it calls"),
@@ -3185,6 +3358,61 @@ public static class EmutosSourceNames
         new(0x00E22FCE, "_gsx_setmb", "aes/gemgsxif.c static gsx_setmb, matched by stack signature and the named functions it calls"),
         new(0x00E0F458, "_namlen", "bdos/fsdir.c static namlen, matched by stack signature and the named functions it calls"),
         new(0x00E0F484, "_contains_wildcard_characters", "bdos/fsdir.c static contains_wildcard_characters, matched by stack signature and the named functions it calls"),
+        new(0x00E02D6A, "_icd_clock_begin", "bios/clock.c static icd_clock_begin, matched by stack signature and the named functions it calls"),
+        new(0x00E040D0, "_VALID_PARTITION", "bios/disk.c static VALID_PARTITION, matched by stack signature and the named functions it calls"),
+        new(0x00E04148, "_internal_inquire", "bios/disk.c static internal_inquire, matched by stack signature and the named functions it calls"),
+        new(0x00E069D0, "_check_interface_magic", "bios/ide.c static check_interface_magic, matched by stack signature and the named functions it calls"),
+        new(0x00E06C26, "_check_lun_and_zeroes", "bios/ide.c static check_lun_and_zeroes, matched by stack signature and the named functions it calls"),
+        new(0x00E06CA6, "_ata_request_sense", "bios/ide.c static ata_request_sense, matched by stack signature and the named functions it calls"),
+        new(0x00E06DDE, "_ide_rw_start", "bios/ide.c static ide_rw_start, matched by stack signature and the named functions it calls"),
+        new(0x00E07232, "_handle_atapi_device", "bios/ide.c static handle_atapi_device, matched by stack signature and the named functions it calls"),
+        new(0x00E082DE, "_handle_mouse_mode", "bios/ikbd.c static handle_mouse_mode, matched by stack signature and the named functions it calls"),
+        new(0x00E08436, "_convert_scancode", "bios/ikbd.c static convert_scancode, matched by stack signature and the named functions it calls"),
+        new(0x00E0AA08, "_atari_setphys", "bios/screen.c static atari_setphys, matched by stack signature and the named functions it calls"),
+        new(0x00E0AE4C, "_put_iorecbuf", "bios/serport.c static put_iorecbuf, matched by stack signature and the named functions it calls"),
+        new(0x00E0AE7A, "_get_iorecbuf", "bios/serport.c static get_iorecbuf, matched by stack signature and the named functions it calls"),
+        new(0x00E0B0AE, "_write_scc", "bios/serport.c static write_scc, matched by stack signature and the named functions it calls"),
+        new(0x00E0E994, "_getch", "bdos/console.c static getch, matched by stack signature and the named functions it calls"),
+        new(0x00E0E9F0, "_constat", "bdos/console.c static constat, matched by stack signature and the named functions it calls"),
+        new(0x00E0F50E, "_dopath", "bdos/fsdir.c static dopath, matched by stack signature and the named functions it calls"),
+        new(0x00E0F73A, "_match", "bdos/fsdir.c static match, matched by stack signature and the named functions it calls"),
+        new(0x00E11152, "_usrio", "bdos/fsio.c static usrio, matched by stack signature and the named functions it calls"),
+        new(0x00E120A8, "_pgfix01", "bdos/kpgmld.c static pgfix01, matched by stack signature and the named functions it calls"),
+        new(0x00E123E0, "_unlink_mdblock", "bdos/osmem.c static unlink_mdblock, matched by stack signature and the named functions it calls"),
+        new(0x00E134DC, "_numconv", "util/doprintf.c static numconv, matched by stack signature and the named functions it calls"),
+        new(0x00E13D64, "_sprintf_outc", "util/string.c static sprintf_outc, matched by stack signature and the named functions it calls"),
+        new(0x00E169EE, "_set_color", "vdi/vdi_col.c static set_color, matched by stack signature and the named functions it calls"),
+        new(0x00E1745C, "_bios_conws", "vdi/vdi_esc.c static bios_conws, matched by stack signature and the named functions it calls"),
+        new(0x00E176F8, "_crunch_queue", "vdi/vdi_fill.c static crunch_queue, matched by stack signature and the named functions it calls"),
+        new(0x00E17740, "_pixelread", "vdi/vdi_fill.c static pixelread, matched by stack signature and the named functions it calls"),
+        new(0x00E18A64, "_gchr_key", "vdi/vdi_input.c static gchr_key, matched by stack signature and the named functions it calls"),
+        new(0x00E1AE9C, "_set_mouse_form", "vdi/vdi_mouse.c static set_mouse_form, matched by stack signature and the named functions it calls"),
+        new(0x00E1B36E, "_dis_cur", "vdi/vdi_mouse.c static dis_cur, matched by stack signature and the named functions it calls"),
+        new(0x00E1B83C, "_bit_blt", "vdi/vdi_raster.c static bit_blt, matched by stack signature and the named functions it calls"),
+        new(0x00E20E5E, "_get_drive", "aes/gemfslib.c static get_drive, matched by stack signature and the named functions it calls"),
+        new(0x00E234AE, "_bb_set", "aes/gemgsxif.c static bb_set, matched by stack signature and the named functions it calls"),
+        new(0x00E237BE, "_readfile", "aes/geminit.c static readfile, matched by stack signature and the named functions it calls"),
+        new(0x00E25088, "_find_pos", "aes/gemobed.c static find_pos, matched by stack signature and the named functions it calls"),
+        new(0x00E273AE, "_sh_draw", "aes/gemshlib.c static sh_draw, matched by stack signature and the named functions it calls"),
+        new(0x00E2B3E2, "_do_viewmenu", "desk/deskmain.c static do_viewmenu, matched by stack signature and the named functions it calls"),
+        new(0x00E2D89C, "_gr_extent", "desk/deskact.c static gr_extent, matched by stack signature and the named functions it calls"),
+        new(0x00E2E482, "_setup_iconblks", "desk/deskapp.c static setup_iconblks, matched by stack signature and the named functions it calls"),
+        new(0x00E2FBE2, "_user_abort", "desk/deskdir.c static user_abort, matched by stack signature and the named functions it calls"),
+        new(0x00E2FC30, "_dos_sdta", "include/gemdos.h static dos_sdta, matched by stack signature and the named functions it calls"),
+        new(0x00E2FC48, "_item_exists", "desk/deskdir.c static item_exists, matched by stack signature and the named functions it calls"),
+        new(0x00E2FCBA, "_d_dofdel", "desk/deskdir.c static d_dofdel, matched by stack signature and the named functions it calls"),
+        new(0x00E2FFC4, "_d_dofcopy", "desk/deskdir.c static d_dofcopy, matched by stack signature and the named functions it calls"),
+        new(0x00E302A0, "_d_dofileren", "desk/deskdir.c static d_dofileren, matched by stack signature and the named functions it calls"),
+        new(0x00E3383A, "_ins_posdisk", "desk/deskins.c static ins_posdisk, matched by stack signature and the named functions it calls"),
+        new(0x00E33902, "_insert_icon", "desk/deskins.c static insert_icon, matched by stack signature and the named functions it calls"),
+        new(0x00E34F4A, "_bios_conis", "desk/desksupp.c static bios_conis, matched by stack signature and the named functions it calls"),
+        new(0x00E34F60, "_bios_conout", "desk/desksupp.c static bios_conout, matched by stack signature and the named functions it calls"),
+        new(0x00E34F7C, "_bios_conws", "desk/desksupp.c static bios_conws, matched by stack signature and the named functions it calls"),
+        new(0x00E3504C, "_user_input", "desk/desksupp.c static user_input, matched by stack signature and the named functions it calls"),
+        new(0x00E356F4, "_file_exists", "desk/desksupp.c static file_exists, matched by stack signature and the named functions it calls"),
+        new(0x00E3B58C, "_get_nflops", "cli/cmdmain.c static get_nflops, matched by stack signature and the named functions it calls"),
+        new(0x00E3BA14, "_replace_line", "cli/cmdedit.c static replace_line, matched by stack signature and the named functions it calls"),
+        new(0x00E3E66C, "_getjar", "cli/cmdutil.c static getjar, matched by stack signature and the named functions it calls"),
         new(0x00E00074, "_vbr_ok", "bios/startup.S:408 local label vbr_ok, matched by source order and instruction shape (the illegal-instruction return address after movec d0,vbr (0xE00070); body move.l #not_falcon,8 then the Falcon reset pair)"),
         new(0x00E00088, "_not_falcon", "bios/startup.S:429 local label not_falcon, matched by source order and instruction shape (reset; the bus-error handler installed by 0xE00074; body reset then the diagnostic-cartridge check)"),
         new(0x00E000B2, "_cache_done", "bios/startup.S:472 local label cache_done, matched by source order and instruction shape (the illegal-instruction return address after movec d0,cacr (0xE000AE); body move.l #not_68030,0x2c)"),
