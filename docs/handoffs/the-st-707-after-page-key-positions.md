@@ -10,7 +10,9 @@ plus the `KEY_SLOTS` map, a five-row harness leg in `check-input-post` and one s
 Base `82a5b19c` (origin/main when the sitting opened); branch `707-page-key-positions`; code
 `95d69361` (page + design), `1eca7e6b` (harness); inbound landed during the sitting — #690's fifth
 sitting (`7bdc53b8`) merged in `3f9a9b05`, then #693 and #699 (`b4d6b792`) merged in `54a82fd9`;
-PR #728. The gate was run on the merged tree `54a82fd9`.
+PR #728 merged it into `main` as `7376c897` (first parent `b4d6b792`, second `face2be2`). The gate
+was run on the merged tree `54a82fd9`; `git diff 54a82fd9 7376c897 --stat` is the two
+`docs/handoffs/the-st-707-*` files only and `src tools tests '*.sln'` is `da429de8…` on both.
 
 ## Commits
 

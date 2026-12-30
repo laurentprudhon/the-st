@@ -1,13 +1,15 @@
 # #707 — closing state: the page's no-character keys travel by their grid position
 
-> **Closing state, 2026-12-29** (host wslc). On PR #728 (branch `707-page-key-positions`): page
-> `95d69361`, harness `1eca7e6b`, inbound #690's fifth sitting merged in `3f9a9b05`, then #693 and
-> #699 merged in `54a82fd9` (base `82a5b19c`); record `docs/handoffs/the-st-707-after-page-key-positions.md`.
-> Gate on `54a82fd9`: stamp `runs/20261230T012024Z`, **3 210 `ok` rows (4 228 with every indent),
-> 0 FAIL**, G8 10.76 ms (budget 11.50, 9.63 on the desktop, 68 251.5 pops a frame, n 1399). Fold
-> pairs on `54a82fd9`: colour `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops; mono
-> `12c25539…` / `7ab87ff8…`, desktop 1191, 73 460.0 pops — byte-identical to the inbound
-> `b4d6b792`'s own boot. `src/TheST.Machine` `41e8c90b…` unchanged.
+> **Closing state, 2026-12-30** (host wslc). Merged on `main` in `7376c897` (PR #728; first parent
+> `b4d6b792`, second `face2be2`): page `95d69361`, harness `1eca7e6b`, inbound #690's fifth sitting
+> merged in `3f9a9b05`, then #693 and #699 merged in `54a82fd9` (base `82a5b19c`); record
+> `docs/handoffs/the-st-707-after-page-key-positions.md`. Merged-main proof: `git diff 54a82fd9
+> 7376c897 --stat` is the two `docs/handoffs/the-st-707-*` files only; `src tools tests '*.sln'`
+> `da429de8…` on both; `src/TheST.Machine` `41e8c90b…` unchanged. Gate on `54a82fd9`: stamp
+> `runs/20261230T012024Z`, **3 210 `ok` rows (4 228 with every indent), 0 FAIL**, G8 10.76 ms
+> (budget 11.50, 9.63 on the desktop, 68 251.5 pops a frame, n 1399). Fold pairs on `54a82fd9`:
+> colour `82335cea…` / `8c4f675e…`, desktop 1121, 68 251.5 pops; mono `12c25539…` / `7ab87ff8…`,
+> desktop 1191, 73 460.0 pops — byte-identical to the inbound `b4d6b792`'s own boot. No bless owed.
 
 ## Next ticket
 
