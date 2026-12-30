@@ -80,8 +80,23 @@ commit `8116e75e`:
   `frame_mean_ms=10.81`, `frame_mean_on_desktop_ms=9.91`, `frame_budget_ms=11.50`, `frame_n=1399`,
   `pops_per_frame=68251.5` — the same counts, both stamps quoted.
 - **source tree hash** `git ls-tree -r 8116e75e -- src tools tests '*.sln' | sha256sum` =
-  `55cee8a7379c6b38544041c404dbd496e445faa63876f3b677511d31b5f88438` on the code commit (and the same after the docs commit below; the machine sources were
-  never touched by this ticket).
+  `55cee8a7379c6b38544041c404dbd496e445faa63876f3b677511d31b5f88438` on the code commit (and the same
+  after the docs commit dc5bce4a below; the machine sources were never touched by this ticket).
+
+**Merged-tree proof (inbound #690 landed above the cut during the session).** `origin/main` moved from
+`82a5b19c` to `7bdc53b8` while the branch was graded (the fifth sitting's ReverseC names and its harness
+rows; `git diff --stat 82a5b19c 7bdc53b8 -- src/TheST.Machine` empty, `validate.sh` unchanged). The inbound
+was merged into the branch (`--no-ff`, merge `2722e7c4`, no conflict) and the merged tree re-graded on it:
+`scripts/validate.sh` stamp `runs/20261229T235612Z`: **4223 ok** (#690's rows add 11), 1 FAIL — G8 only
+(12.20 ms of 20.03, budget 11.50, 11.30 on the desktop, n 1399, 68 251.5 pops) again under the sibling
+gate; G8 re-taken on `2722e7c4` with the host quiet (`runs/g8-retake-merged/try1/run.state`): `g8=green`,
+`frame_mean_ms=10.95`, `frame_mean_on_desktop_ms=10.00`, `frame_budget_ms=11.50`, n 1399, 68 251.5 pops.
+`scripts/cpu-shape-check.sh 7bdc53b8` stamp `runs/20261230T004006Z/shape`: **PASS** — corpus 317 500 /
+317 500 both columns; folds colour `82335cea…`/`8c4f675e…` (desktop 1121, 68 251.5 pops) and mono
+`12c25539…`/`7ab87ff8…` (desktop 1191, 73 460.0 pops) unchanged; G8 parent 11.91/10.85/11.24 vs child
+11.33/11.09/10.96 ms, deltas −0.42/+0.33/−0.44, median −0.42 ms on the desktop, 68 251.5 pops both;
+interface green. Merged-tree hash `git ls-tree -r 2722e7c4 -- src tools tests '*.sln' | sha256sum` =
+`840c101e605ea64000969185f287a8f67f895831df68fface9f39c59be3897c4` (#690's files plus this ticket's two).
 
 ## 5. residue that is not #699's
 
