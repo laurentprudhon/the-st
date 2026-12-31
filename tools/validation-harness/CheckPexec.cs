@@ -2,19 +2,29 @@
 // check-pexec — #719: `boot --pexec FRAME:PROGRAM` starts a GEMDOS program through the VBL queue
 //
 // The fixture is a literal 720 KB FAT12 volume built here (no committed image, no owner disk —
-// ADR 0010 §4): no boot code, a root-level PEXEC.PRG whose TEXT is 12 bytes —
-// `move.l #$5A5AC0DE,$0000F000` (the marker) and `bra.s *` (it owns the machine after that).
+// ADR 0010 §4): no boot code, a root-level PEXEC.PRG whose TEXT is 38 bytes:
+//   move.l #$5A5AC0DE,$0000F000   the marker
+//   move.w sr,d1 ; move.w d1,$0000F004   the SR the child started at (#734)
+//   move.w #7,-(sp) ; trap #1 ; addq.l #2,sp   GEMDOS Crawcin — a console read (#734)
+//   move.l #$DEADBEEF,$0000F008   the second marker, written after the key returns (#734)
+//   bra.s *                       it owns the machine after that
 //
 // The run boots EmuTOS 1.4 to the desktop, `--pexec 600:A:\PEXEC.PRG` posts the stub into the
 // first free `_vblqueue` slot at that frame boundary, and the guest's VBL handler jsr's it:
 // GEMDOS Pexec(0) loads the program, whose own first instruction writes the marker at $F000.
 // What is graded:
 //   * the fixture parses as a FAT12 volume with the one file (BPB, FAT chain 2 → $FFF, root name);
-//   * the program run: exit 0 (the desktop was reached), run.state carries `pexec=600 A:\PEXEC.PRG
+//   * the program run: the desktop was reached, run.state carries `pexec=600 A:\PEXEC.PRG
 //     (stub at $…, …; vblqueue slot N at $…), slot_after=00000000` — the stub's own `clr.l slot.l`
 //     cleared the slot, so the VBL calls it once and not every VBL;
 //   * `--peek F000:4` reads 5A5A C0DE — the program really ran;
-//   * the control run without `--pexec` reads 0000 0000 at $F000 and `pexec=none`;
+//   * #734: `--peek F004:2` reads a child SR whose IPL is 3 — `move.w #$2300,sr` in the stub gives
+//     the EmuTOS child SR 0x0300 (proc_go: `sp->sr = get_sr() & 0x0700`); the old `move.w #$2700,sr`
+//     leaves 0x0700 (IPL 7);
+//   * #734: the GEMDOS Crawcin returns after `--scancode 0x39:700:704` (Space) and the program
+//     writes DEAD BEEF at $F008, `stuck_frames=0` — an IPL-7 child stops at stop #$2700 inside
+//     bconin2 and never writes it;
+//   * the control run without `--pexec` reads 0000 0000 at $F000/$F008, 0000 at $F004, `pexec=none`;
 //   * two runs of the same schedule read the same marker (deterministic).
 // ============================================================================================
 
@@ -31,8 +41,12 @@ internal static class PexecChecks
     const int SectorsPerTrack = 9;
     const int Frames = 900;
     const int PexecFrame = 600;
+    const int KeyFrame = 700;                                  // the Space that answers Crawcin (#734)
     const string Program = @"A:\PEXEC.PRG";
     const string Marker = "5a5a c0de";
+    const string SecondMarker = "dead beef";
+    const uint SrCell = 0xF004;                                // the child's starting SR (#734)
+    const uint SecondMarkerCell = 0xF008;                      // written after Crawcin returns (#734)
 
     static int _failures;
 
@@ -77,12 +91,26 @@ internal static class PexecChecks
                 "a second run of the same schedule reads the same marker and the same pexec state", PeekText(second.Probes, 0xF000));
 
             Console.WriteLine();
-            Console.WriteLine("2. the control run — no --pexec, no marker");
+            Console.WriteLine("2. the child's own SR, and a GEMDOS console read — #734");
+            string srWord = PeekWords(run.Probes, SrCell, 1);
+            bool srRead = int.TryParse(srWord, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int sr);
+            Check(srRead && (sr & 0x2700) == 0x0300,
+                "the child's first instruction reads SR & 0x2700 == 0x0300 (user mode, IPL 3 — the desktop's GEMDOS mask); a stub at #$2700 leaves 0x0700, IPL 7",
+                srRead ? "SR " + srWord + " at $" + SrCell.ToString("x6", CultureInfo.InvariantCulture) + ", & 0x2700 = " + (sr & 0x2700).ToString("X4", CultureInfo.InvariantCulture) : "F004 reads '" + srWord + "'");
+            string secondMarker = PeekWords(run.Probes, SecondMarkerCell, 2);
+            string stuck = StateValue(run.State, "stuck_frames");
+            Check(secondMarker == SecondMarker && stuck == "0",
+                "GEMDOS Crawcin returned after the posted Space: the second marker at $F008 reads DEAD BEEF, stuck_frames=0 (an IPL-7 child stops at stop #$2700 inside bconin2 and never writes it)",
+                "F008 " + secondMarker + ", stuck_frames=" + stuck + ", exit " + run.Exit.ToString(CultureInfo.InvariantCulture));
+
+            Console.WriteLine();
+            Console.WriteLine("3. the control run — no --pexec, no marker");
             Check(control.Exit == 0, "the control run reaches the desktop too (exit 0)", $"exit {control.Exit}");
             Check(StateValue(control.State, "pexec") == "none", "run.state reads pexec=none without the flag",
                 StateValue(control.State, "pexec"));
-            Check(PeekWords(control.Probes, 0xF000, 2) == "0000 0000",
-                "without --pexec the marker at $F000 reads 0000 0000 — the flag is what ran the program",
+            Check(PeekWords(control.Probes, 0xF000, 2) == "0000 0000" && PeekWords(control.Probes, SrCell, 1) == "0000"
+                  && PeekWords(control.Probes, SecondMarkerCell, 2) == "0000 0000",
+                "without --pexec the cells at $F000/$F004/$F008 read 0000 — the flag is what ran the program",
                 PeekText(control.Probes, 0xF000));
         }
         finally
@@ -109,12 +137,20 @@ internal static class PexecChecks
 
     // ---- the fixture ---------------------------------------------------------------------------
 
-    /// <summary>The 40-byte program: 28-byte header (TEXT 12 bytes, no DATA/BSS/SYMBOLS/relocations) + TEXT.</summary>
+    /// <summary>
+    /// The 66-byte program: 28-byte header (TEXT 38 bytes, no DATA/BSS/SYMBOLS/relocations) + TEXT.
+    /// </summary>
     static byte[] FixtureProgram()
     {
         byte[] text =
         [
             0x23, 0xFC, 0x5A, 0x5A, 0xC0, 0xDE, 0x00, 0x00, 0xF0, 0x00,   // move.l #$5A5AC0DE,$0000F000
+            0x40, 0xC1,                                                     // move.w sr,d1
+            0x33, 0xC1, 0x00, 0x00, 0xF0, 0x04,                             // move.w d1,$0000F004   the starting SR
+            0x3F, 0x3C, 0x00, 0x07,                                         // move.w #7,-(sp)       GEMDOS Crawcin
+            0x4E, 0x41,                                                     // trap #1
+            0x54, 0x8F,                                                     // addq.l #2,sp
+            0x23, 0xFC, 0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x00, 0xF0, 0x08,   // move.l #$DEADBEEF,$0000F008
             0x60, 0xFE,                                                     // bra.s *
         ];
         var prg = new byte[PrgFile.HeaderLength + text.Length];
@@ -173,8 +209,8 @@ internal static class PexecChecks
             "the volume parses (Volume.Open): not bootable, one root file, PEXEC.PRG",
             $"{volume.Files.Length} file(s), boot checksum ${volume.Report.BootChecksum:x4}");
         PrgFile parsed = PrgFile.Parse(prg);
-        Check(parsed.Verdict == PrgVerdict.Prg && parsed.Text.Length == 12 && parsed.Data.Length == 0,
-            "the program parses as a GEMDOS PRG (magic $601A, TEXT 12 bytes, no DATA)",
+        Check(parsed.Verdict == PrgVerdict.Prg && parsed.Text.Length == 38 && parsed.Data.Length == 0,
+            "the program parses as a GEMDOS PRG (magic $601A, TEXT 38 bytes, no DATA)",
             $"verdict {parsed.Verdict}, TEXT {parsed.Text.Length} bytes");
     }
 
@@ -190,12 +226,16 @@ internal static class PexecChecks
             "--frames", Frames.ToString(CultureInfo.InvariantCulture),
             "--keep-frames",
             "--peek", "F000:4",
+            "--peek", "F004:2",
+            "--peek", "F008:4",
             "--out", outDir,
         };
         if (pexec)
         {
             arguments.Add("--pexec");
             arguments.Add($"{PexecFrame.ToString(CultureInfo.InvariantCulture)}:{Program}");
+            arguments.Add("--scancode");
+            arguments.Add($"0x39:{KeyFrame.ToString(CultureInfo.InvariantCulture)}:{(KeyFrame + 4).ToString(CultureInfo.InvariantCulture)}");
         }
 
         TextWriter original = Console.Out;

@@ -17,7 +17,7 @@ address is written into the first free `_vblqueue` slot (the long at `$456` poin
 
 ```
 42 B9 <slot>.l     clr.l slot.l            one-shot: the slot clears itself before the trap
-46 FC 27 00        move.w #$2700,sr        supervisor, interrupts masked — a clean GEMDOS context
+46 FC 23 00        move.w #$2300,sr        supervisor at the desktop's GEMDOS mask, IPL 3 — #734
 42 A7              clr.l -(sp)             env = NULL
 48 7A <disp>       pea cmd(pc)             command line (a length byte + text, or one NUL)
 48 7A <disp>       pea name(pc)            "A:\NAME.PRG"
