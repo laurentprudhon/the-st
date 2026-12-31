@@ -4,6 +4,17 @@
 > at `8df58dde` (after #735's merge; ticket #738 opened the same day). §0's block was run end-to-end in
 > a throwaway worktree (removed) before this file landed. The owner lifted ADR 0013 §4's "Timer D
 > stays arithmetic" ruling on 2026-12-31; this ticket is the reversal and the full timer model.
+>
+> **Closing state — 2026-12-31.** Executed on branch `738-timer-d-live-full` (base `4ae933c4`), commit
+> **`42af7ee2`**, PR **#739**. Gate on that commit: `runs/20261231T152150Z` — **PASS, 4 253 ok / 0 FAIL**,
+> G8 **8.24 ms** (budget 11.50, 7.40 desktop, n 1399, 68 249.9 pops). Witnesses: `check-timers-interrupts`
+> **64 ok / 0 notes**, `check-mfp-corners` **23 ok**, `check-mfp-trace` boot re-blessed (218 905 → 743 248
+> wakes, `d30a1352…`) and `check-scu-trace` boot re-blessed (7 134 840 → 7 135 545 wakes, `ee8775fa…`),
+> scripted legs unmoved; measured cost **+0.80 ms overall / +0.70 ms desktop, 6/6 Release pairs**
+> (8 524 341 expiries in 1 400 frames = 6 088.8/frame; FINDINGS §32). Folds: colour `71652203…` /
+> `e6a1ad5c…` desktop 1121, mono `a4ffc68e…` / `efec8d5e…` desktop 1191 — **the owner's re-bless is the
+> one blocking row** (`EXPECT_*` untouched); the after-record is
+> `docs/handoffs/the-st-738-after-timer-d-live.md`.
 
 ## 1. the ticket and the small alternative
 
