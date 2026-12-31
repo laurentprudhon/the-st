@@ -91,8 +91,10 @@ patches in `the-st-software`). No image bytes committed.
   `resolved` (commit `cf3ddb0` on `origin/emu-pipeline`), with the `image-report`/`check-stx` readings
   and the Timer D caveat.
 
-## 6. Open ruling (owner)
+## 6. Ruling (given 2026-12-31)
 
-Does Timer D stay the ruled static read, or is a live counter a new ticket? The consequence is
-concrete: Speedball 2 (Pasti Original) reaches its intro on the-st only with a live `TDDR` read; Hatari
-and Steem already model it live, and the ruled behavior now has a shipped-game witness (`$0108B6`).
+**Ruling given 2026-12-31:** the static read is replaced by a live Timer D read and a full Timer D
+model. Ticket **#738**, brief `docs/handoffs/the-st-738-timer-d-live-full.md` (main `de7b25f5`); the
+consequence recorded above (Speedball 2 reaches its intro only with a live `TDDR` read; Spectrum 512
+also waits on the source-4 interrupt, M10) is the ticket's scope. Until #738 lands, the ruled static
+read stays in the tree.
