@@ -72,6 +72,7 @@ internal static class StxChecks
         DuplicateIds();
         IndexCrossing();
         PlacedSizes();
+        ShortImageTracks();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "stx PASS" : $"stx FAIL — {_failures} assertion(s)");
@@ -855,6 +856,172 @@ internal static class StxChecks
     }
 
     // =========================================================================================
+    // #735 — a stored TrackImageSize shorter than MfmSize is the track's own length.
+    // =========================================================================================
+    static void ShortImageTracks()
+    {
+        Console.WriteLine("#735 — a stored TrackImageSize shorter than MfmSize is the track's own length");
+
+        // 1 byte short (6 251 against 6 252), the shape fourteen Speedball 2 tracks have: the
+        // image's last payload byte is the track's last byte and the revision-2 timing record
+        // starts immediately after the image. A reader that still takes MfmSize bytes swallows
+        // the timing record's first byte into the map and reads a track one byte too long.
+        {
+            const int mfm = 6_252;
+            const int imageSize = mfm - 1;
+            var payload = Payload(35, DataBytes);
+            var image = new byte[imageSize];
+            Array.Fill(image, Gap);
+            const int at = 5_677; // its field's CRC ends at the image's last byte
+            int bitPosition = WriteField(image, at, 0, 0, 1, 2, payload, out _, out int markAt);
+            ushort fieldCrc = Crc16(image.AsSpan(markAt - 3, 4 + DataBytes));
+
+            var descriptors = new List<byte>();
+            // dataOffset names the field inside the image; the sync-less image header is 2 bytes.
+            AddDescriptor(descriptors, 2u + (uint)(markAt + 1), bitPosition, 16_000, 1, 2, status: 1);
+
+            const int entries = DataBytes / 16;
+            var timing = new List<byte>();
+            AddLE16(timing, 0);                 // TimingFlags
+            AddLE16(timing, 4 + (entries * 2)); // TimingSize, the whole record
+            for (int entry = 0; entry < entries; entry++)
+            {
+                int value = 0x0100 + (entry * 0x0011);
+                timing.Add((byte)(value >> 8));
+                timing.Add((byte)value);
+            }
+
+            var bytes = StxBytes(0x41, 1, mfm, descriptors, fuzzy: null, image, payloads: null,
+                trailing: timing.ToArray());
+            var media = LoadAccepted("short-1.stx", bytes, "a track whose image is 1 byte shorter than MfmSize is accepted");
+            if (media is not null)
+            {
+                var map = media.GetTrack(0, 0)!;
+                Check(map.Length == imageSize,
+                    "a track whose image is 1 byte shorter than MfmSize keeps its stored 6 251-byte length",
+                    $"{map.Length} bytes (MfmSize {mfm})");
+                Check(map.Length > 0 && map.Bytes[^1] == (byte)(fieldCrc & 0xFF),
+                    "and its last byte is the field's own CRC low byte, not the timing record's first byte",
+                    map.Length > 0 ? $"${map.Bytes[^1]:X2}, expected ${(byte)(fieldCrc & 0xFF):X2}" : "empty map");
+                var payloadRead = map.DataField(1);
+                Check(payloadRead.Length == DataBytes && payloadRead[DataBytes - 1] == payload[DataBytes - 1],
+                    "the sector's last payload byte is intact",
+                    payloadRead.Length == DataBytes
+                        ? $"byte 511 = ${payloadRead[DataBytes - 1]:X2}, expected ${payload[DataBytes - 1]:X2}"
+                        : $"{payloadRead.Length} bytes");
+
+                Block dataBlock = map.Blocks.FirstOrDefault(block => block.Kind == BlockKind.Data && block.Sector == 1);
+                bool timingOk = false;
+                if (dataBlock.Timing is { } table && table.Length == entries)
+                {
+                    timingOk = true;
+                    for (int entry = 0; entry < entries && timingOk; entry++)
+                    {
+                        timingOk = table[entry] == 0x0100 + (entry * 0x0011);
+                    }
+                }
+
+                Check(timingOk,
+                    "and the revision-2 timing table is parsed from the true image end",
+                    dataBlock.Timing is { } t && t.Length == entries
+                        ? $"entry 0 ${t[0]:X4}, entry {entries - 1} ${t[entries - 1]:X4}"
+                        : "no timing table");
+            }
+        }
+
+        // 21 bytes short (6 227 against 6 248), Speedball 2's track 0 shape, in the 4-byte sync
+        // header form its tracks use; nine 512-byte sectors fill the image before its end.
+        {
+            const int mfm = 6_248;
+            const int imageSize = mfm - 21;
+            var image = new byte[imageSize];
+            Array.Fill(image, Gap);
+            var descriptors = new List<byte>();
+            var payloads = new byte[9][];
+            for (int sector = 1; sector <= 9; sector++)
+            {
+                payloads[sector - 1] = Payload(50 + sector, DataBytes);
+                int bitPosition = WriteField(image, Slot(sector), 0, 0, sector, 2, payloads[sector - 1],
+                    out int payloadOffset, out _);
+                // The sync header is 4 bytes: syncPosition then imageSize, then the image.
+                AddDescriptor(descriptors, 4u + (uint)payloadOffset, bitPosition, 0, sector, 2, 0);
+            }
+
+            var bytes = StxBytes(0xC1, 9, mfm, descriptors, fuzzy: null, image, payloads: null,
+                imageSync: true);
+            var media = LoadAccepted("short-21.stx", bytes, "a track whose image is 21 bytes shorter than MfmSize is accepted");
+            if (media is not null)
+            {
+                var map = media.GetTrack(0, 0)!;
+                Check(map.Length == imageSize,
+                    "a track whose image is 21 bytes shorter than MfmSize keeps its stored 6 227-byte length",
+                    $"{map.Length} bytes (MfmSize {mfm})");
+
+                bool intact = true;
+                for (int sector = 1; sector <= 9 && intact; sector++)
+                {
+                    var read = map.DataField(sector);
+                    intact = read.Length == DataBytes && read.SequenceEqual(payloads[sector - 1]);
+                }
+
+                Check(intact, "and all nine sectors read their payloads intact",
+                    $"last sector's byte 511 = ${map.DataField(9)[DataBytes - 1]:X2}, expected ${payloads[8][DataBytes - 1]:X2}");
+            }
+
+            // The genuinely truncated cases are still refused: the stored image running past the
+            // file, and a track block running past it.
+            var oversized = (byte[])bytes.Clone();
+            const int storedSizeAt = 16 + 16 + (9 * 16) + 2; // syncPosition(2) then imageSize
+            const int oversizedSize = 6_500;
+            oversized[storedSizeAt] = (byte)(oversizedSize & 0xFF);
+            oversized[storedSizeAt + 1] = (byte)(oversizedSize >> 8);
+            string? truncated = Refusal(oversized, "short-21-oversized.stx");
+            Check(truncated is not null && truncated.Contains("past the file"),
+                "a stored image running past the end of the file is still refused",
+                truncated ?? "loaded");
+
+            var pastBlock = (byte[])bytes.Clone();
+            uint huge = (uint)bytes.Length + 1_000;
+            pastBlock[16] = (byte)huge;
+            pastBlock[17] = (byte)(huge >> 8);
+            pastBlock[18] = (byte)(huge >> 16);
+            pastBlock[19] = (byte)(huge >> 24);
+            string? block = Refusal(pastBlock, "short-21-past-block.stx");
+            Check(block is not null && block.Contains("runs past the end of the file"),
+                "and a track block running past the end of the file is still refused",
+                block ?? "loaded");
+        }
+
+        Console.WriteLine();
+    }
+
+    static DiskMedia? LoadAccepted(string name, byte[] bytes, string what)
+    {
+        try
+        {
+            return LoadMedia(name, bytes);
+        }
+        catch (ImageLoadException exception)
+        {
+            Check(false, what, exception.Reason);
+            return null;
+        }
+    }
+
+    static string? Refusal(byte[] bytes, string name)
+    {
+        try
+        {
+            LoadMedia(name, bytes);
+            return null;
+        }
+        catch (ImageLoadException exception)
+        {
+            return exception.Reason;
+        }
+    }
+
+    // =========================================================================================
     // Fixtures.
     // =========================================================================================
 
@@ -975,7 +1142,9 @@ internal static class StxChecks
         List<byte> descriptors,
         byte[]? fuzzy,
         byte[]? image,
-        byte[]? payloads)
+        byte[]? payloads,
+        byte[]? trailing = null,
+        bool imageSync = false)
     {
         var body = new List<byte>();
         body.AddRange(descriptors);
@@ -986,6 +1155,11 @@ internal static class StxChecks
 
         if (image is not null)
         {
+            if (imageSync)
+            {
+                AddLE16(body, 0);               // syncPosition
+            }
+
             AddLE16(body, image.Length);
             body.AddRange(image);
         }
@@ -993,6 +1167,11 @@ internal static class StxChecks
         if (payloads is { Length: > 0 })
         {
             body.AddRange(payloads);
+        }
+
+        if (trailing is { Length: > 0 })
+        {
+            body.AddRange(trailing);
         }
 
         var bytes = new List<byte>();

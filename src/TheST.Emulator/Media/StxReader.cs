@@ -17,9 +17,13 @@ namespace TheST.Emulator.Media;
 ///
 /// <para>
 /// <b>Three shapes a track can take, and all three are in the wild.</b> A track with an image (flag
-/// bit 6) is read as dumped: its bytes are the image, its length is <c>MFMSize</c>, its gaps are its
-/// own (<c>gaps: as-dumped</c>), and a 6 283-byte track stays 6 283 — the cadence #128/#129 built
-/// follows the map's own length. A sector-only track with descriptors (flag bit 0) is placed by
+/// bit 6) is read as dumped: its bytes are the image, its length is the stored image size
+/// (<c>TrackImageSize</c>; <c>MFMSize</c> only when that field is zero), and its gaps are its own
+/// (<c>gaps: as-dumped</c>). A producer may store an image shorter than <c>MFMSize</c> — Speedball 2
+/// stores 6 227 bytes on track 0 where it declares 6 248, and fourteen other tracks one byte short —
+/// and that stored size is the track's own length (Hatari's <c>TrackSize = TrackImageSize</c>), not
+/// a truncation. A 6 283-byte track stays 6 283 — the cadence #128/#129 built follows the map's own
+/// length. A sector-only track with descriptors (flag bit 0) is placed by
 /// <see cref="DiskFormat"/>'s row for its own sector count — Steem's rule, <c>disk_stx.cpp:53-88</c>:
 /// <c>PostIndexGap() + RecordLength() × i</c> — with its IDs, CRC/RNF/deleted status, fuzzy mask,
 /// sector sizes and track length still the image's. And a <b>simple</b> track (bit 0 clear, which the
@@ -431,22 +435,20 @@ internal static class StxReader
         long imageStart = block.TrackData + (block.HasImageSync ? 4 : 2);
         int imageSize = block.HasImageSync ? U16(bytes, block.TrackData + 2) : U16(bytes, block.TrackData);
 
-        if (imageStart + imageSize > bytes.Length)
-        {
-            throw new ImageLoadException(
-                $"Pasti: track {block.Track} side {block.Side}'s image is {imageSize:N0} bytes from {imageStart:N0}, past the file's {bytes.Length:N0}");
-        }
-
-        int length = block.MfmSize != 0 ? block.MfmSize : imageSize;
+        // The stored image size is the payload length Hatari reads (TrackSize = TrackImageSize);
+        // MfmSize is the declared track length and may be larger — a producer can store a shorter
+        // image and that is not a truncation. Read the stored size, never MfmSize, or the span
+        // swallows the bytes after the image (the payloads or the timing record).
+        int length = imageSize > 0 ? imageSize : block.MfmSize;
         if (length == 0)
         {
             throw new ImageLoadException($"Pasti: track {block.Track} side {block.Side} declares a track length of zero");
         }
 
-        if (imageSize < length)
+        if (imageStart + length > bytes.Length)
         {
             throw new ImageLoadException(
-                $"Pasti: track {block.Track} side {block.Side}'s image is {imageSize:N0} bytes, shorter than the {length:N0} it declares — a truncated record");
+                $"Pasti: track {block.Track} side {block.Side}'s image is {length:N0} bytes from {imageStart:N0}, past the file's {bytes.Length:N0}");
         }
 
         var data = bytes.AsSpan((int)imageStart, length).ToArray();
