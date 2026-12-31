@@ -89,8 +89,10 @@ internal static class MfpRowChecks
         Console.WriteLine("check-mfp-corners — #136: the armed data write, the DS latch, the falling edge");
 
         ArmedWrite();
+        ArmedWriteD();
         ControlWriteRestarts();
         TheLatch();
+        TheLatchD();
         TheFallingEdge();
         TheDdrWrite();
         TheEdgeBitIsAnInput();
@@ -149,6 +151,55 @@ internal static class MfpRowChecks
             "the roll-over loaded the armed value and armed the next period from it",
             $"c={after.TimerC}, cexp {Deadline(after.CExpiry)} — expected c=16, cexp {armed + secondPeriod} " +
             $"(16 counts × 64 clocks = {secondPeriod} ticks after the roll-over, the 625/48 carry kept)");
+    }
+
+    /// <summary>
+    /// Corner 1's Timer D twin (#738): the same armed data write on the prescaler field in TCDCR's low
+    /// nibble — 192 counts at ÷100, an armed 16 mid-period, and the roll-over that loads it.
+    /// </summary>
+    static void ArmedWriteD()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The armed write — Timer D's twin (TCDCR low nibble, ÷100)");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Tddr, 192);
+        bench.Write(2 * Step, Mfp.Tcdcr, 0x06);     // D ÷100
+        bench.Write(3 * Step, Mfp.Tddr, 16);        // armed: not applied while the timer runs
+
+        bench.RunTo((3 * Step) - 1);
+        long armed = bench.Timers.Sample().DExpiry;
+
+        long remainder = 0;
+        long firstPeriod = Ticks(192 * 100, ref remainder);
+        long origin = armed - firstPeriod;
+        Check(origin > 2 * Step && origin <= (2 * Step) + AnswerSlack,
+            "Timer D: the prescaler armed one whole period from the control write",
+            $"dexp {Deadline(armed)} — 192 counts × 100 clocks = 19 200 MFP clocks = {firstPeriod} ticks " +
+            $"after a write at {origin}, which sits in ({2 * Step}, {(2 * Step) + AnswerSlack}]");
+
+        bench.RunTo((3 * Step) + AnswerSlack);
+        TimersAndEvents.TraceSample early = bench.Timers.Sample();
+        Check(early.DExpiry == armed,
+            "Timer D: the mid-period TDDR write left the running expiry in place",
+            $"dexp {Deadline(early.DExpiry)} — armed at {armed}, not restarted at the write's instant");
+        Check(early.TimerD == 192,
+            "Timer D: and the counter still holds the running period",
+            $"d={early.TimerD} — the armed value 16 is not in the counter until the roll-over");
+
+        remainder = 0;
+        _ = Ticks(192 * 100, ref remainder);
+        long secondPeriod = Ticks(16 * 100, ref remainder);
+        bench.RunTo(armed);
+
+        TimersAndEvents.TraceSample after = bench.Timers.Sample();
+        Check(bench.Timers.TimerDExpiries == 1,
+            "Timer D: the first period expired exactly once",
+            $"{bench.Timers.TimerDExpiries} expiry(ies) by instant {armed}");
+        Check(after.TimerD == 16 && after.DExpiry == armed + secondPeriod,
+            "Timer D: the roll-over loaded the armed value and armed the next period from it",
+            $"d={after.TimerD}, dexp {Deadline(after.DExpiry)} — expected d=16, dexp {armed + secondPeriod} " +
+            $"(16 counts × 100 clocks = {secondPeriod} ticks after the roll-over, the 625/48 carry kept)");
     }
 
     /// <summary>
@@ -244,6 +295,46 @@ internal static class MfpRowChecks
     {
         double clocks = ticks * 2_457_600.0 / 32_000_000.0;
         return (int)Math.Ceiling(clocks / divider);
+    }
+
+    /// <summary>
+    /// Corner 2's Timer D twin (#738): TDDR answers the live down-counter captured at the read's DS
+    /// edge — not the reload value and not the armed byte.
+    /// </summary>
+    static void TheLatchD()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The DS latch — Timer D's twin (TDDR ÷100)");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Tddr, 0xC0);      // 192
+        bench.Write(2 * Step, Mfp.Tcdcr, 0x06);     // D ÷100: 192 × 100 clocks = 250 000 ticks
+        int first = bench.Read(3 * Step, Mfp.Tddr);
+        int again = bench.Read(4 * Step, Mfp.Tddr);
+        bench.Write(5 * Step, Mfp.Tddr, 0x08);      // armed: the data register now holds 8
+        int latched = bench.Read(6 * Step, Mfp.Tddr);
+        bench.RunTo((6 * Step) + AnswerSlack);
+
+        long carry = 0;
+        long period = Ticks(192 * 100, ref carry);
+        int expectedFirst = RemainingCounts(period - Step, 100);
+        int expectedAgain = RemainingCounts(period - (2 * Step), 100);
+        int expectedLatched = RemainingCounts(period - (4 * Step), 100);
+
+        Check(bench.Answer(first) == expectedFirst,
+            "Timer D: a counter read answers the live down-counter, not the reload value",
+            $"TDDR answered {bench.Answer(first):x2} one Step after the control write — expected {expectedFirst} " +
+            $"(${expectedFirst:x2}) (192 counts ÷100 = {period} ticks; the reload value would answer C0)");
+
+        Check(bench.Answer(again) == expectedAgain && bench.Answer(again) < bench.Answer(first),
+            "Timer D: two reads one Step apart differ by the counts that elapsed",
+            $"{bench.Answer(first):x2}, then {bench.Answer(again):x2} one Step = {Step} ticks later — expected " +
+            $"{expectedAgain} (${expectedAgain:x2})");
+
+        Check(bench.Answer(latched) == expectedLatched,
+            "Timer D: the read answers the running counter, not the armed data register value 08",
+            $"TDDR answered {bench.Answer(latched):x2} with the data register holding 08 — expected {expectedLatched} " +
+            $"(${expectedLatched:x2}); a live sample of the register file would answer 08 and the reload value C0");
     }
 
     /// <summary>

@@ -200,6 +200,13 @@ internal static class TimersInterruptsChecks
         Check(cdAfter == cdBefore,
             "changing only TCDCR's low nibble (Timer D) leaves Timer C's deadline untouched",
             $"C cexp {Deadline(cdBefore)} → {Deadline(cdAfter)} after TCDCR 60→61 (Hatari and Steem compare the two fields separately)");
+
+        long dArmRem = 0;
+        long dArmPeriod = Ticks(256 * 4, ref dArmRem);
+        long dExpiry = crossD.Timers.Sample().DExpiry;
+        Check(dExpiry > 4 * Step && dExpiry <= (4 * Step) + AnswerSlack + dArmPeriod,
+            "starting Timer D in TCDCR's low nibble arms its own deadline",
+            $"D dexp {Deadline(dExpiry)} after TCDCR 60→61 — expected one whole 256-count ÷4 period ({dArmPeriod} ticks) from the write");
         Console.WriteLine();
     }
 
@@ -237,20 +244,12 @@ internal static class TimersInterruptsChecks
         CheckTimerLive("B", bench => bench.Write(1 * Step, Mfp.Tbdr, 200),
             (bench, at) => bench.Read(at, Mfp.Tbdr), bench => bench.Write(2 * Step, Mfp.Tbcr, 0x06));
 
-        // Timer D is arithmetic by the confirmed ADR 0013 §4 ruling: TDDR answers the programmed
-        // value, not the live count both oracles would compute.
-        var benchD = new Bench();
-        benchD.Write(1 * Step, Mfp.Tddr, 200);
-        benchD.Write(2 * Step, Mfp.Tcdcr, 0x06);     // D ÷100 (arithmetic only)
-        int dRead = benchD.Read(start + period / 2, Mfp.Tddr);
-        benchD.RunTo(start + period);
-        Check(benchD.Answer(dRead) == 0xC8,
-            "TDDR read answers the programmed value (Timer D arithmetic — confirmed ADR 0013 §4 ruling)",
-            $"TDDR answered {benchD.Answer(dRead):x2} at half a 20 000-clock period — expected C8");
-        Note("Timer D live read", "both oracles compute the remaining count ~100 ($64); the confirmed ruling keeps D arithmetic so TDDR is static");
+        // Timer D: the same live-read law now that the USART is no longer a reason to keep it static.
+        CheckTimerLive("D", bench => bench.Write(1 * Step, Mfp.Tddr, 200),
+            (bench, at) => bench.Read(at, Mfp.Tddr), bench => bench.Write(2 * Step, Mfp.Tcdcr, 0x06));
     }
 
-    // Helper that keeps the three other timers' live-read rows identical in shape.
+    // Helper that keeps the four timers' live-read rows identical in shape.
     static void CheckTimerLive(
         string name,
         Action<Bench> writeData,
@@ -316,6 +315,28 @@ internal static class TimersInterruptsChecks
             "restarting without rewriting TCDR continues from the remaining count (~100), not a fresh 200",
             $"expiry is {Deadline(expiry)}, {fromRestart} ticks after the restart — expected ~{period / 2} ticks; " +
             $"a fresh 200-count period would be ~{fullPeriod} ticks (both oracles continue from the preserved counter)");
+
+        // Timer D's twin: the stop preserves the main counter, the restart continues from it.
+        var benchD = new Bench();
+        benchD.Write(start, Mfp.Tddr, 200);
+        benchD.Write(control, Mfp.Tcdcr, 0x06);      // D ÷100
+        benchD.Write(stopAt, Mfp.Tcdcr, 0x00);
+        int dCaptured = benchD.Read(stopAt + 2_000, Mfp.Tddr);
+        benchD.Write(restartAt, Mfp.Tcdcr, 0x06);
+        benchD.RunTo(stopAt + 2_000 + AnswerSlack);
+        int dCapturedValue = benchD.Answer(dCaptured);
+        Check(Near(dCapturedValue, expected, 4),
+            "stopping Timer D preserves its main counter — the read after the stop answers ~100, not 200",
+            $"TDDR answered {dCapturedValue:x2} after stop at half a 200-count period — expected {expected} (${expected:x2}) ±4 " +
+            "(datasheet §6.2.2: stopped contents are not affected; both oracles capture the counter on the stop)");
+
+        benchD.RunTo(restartAt + AnswerSlack);
+        long dExpiry = benchD.Timers.Sample().DExpiry;
+        long dFromRestart = dExpiry - restartAt;
+        Check(dFromRestart > 90_000 && dFromRestart < 180_000,
+            "restarting Timer D without rewriting TDDR continues from the remaining count (~100), not a fresh 200",
+            $"expiry is {Deadline(dExpiry)}, {dFromRestart} ticks after the restart — expected ~{period / 2} ticks; " +
+            $"a fresh 200-count period would be ~{fullPeriod} ticks");
         Console.WriteLine();
     }
 
@@ -362,6 +383,23 @@ internal static class TimersInterruptsChecks
             "Timer B's mid-period TBDR write is armed the same way",
             $"bexp {Deadline(bFirst)} → {Deadline(bAfter)} after the write; next {Deadline(benchB.Timers.Sample().BExpiry)} " +
             $"wanted {Deadline(bFirst + bNext)}");
+
+        var benchD = new Bench();
+        benchD.Write(1 * Step, Mfp.Tddr, 200);
+        benchD.Write(start, Mfp.Tcdcr, 0x06);       // D ÷100
+        benchD.Write(start + 10_000, Mfp.Tddr, 50);
+        benchD.RunTo(start + AnswerSlack);
+        long dFirst = benchD.Timers.Sample().DExpiry;
+        benchD.RunTo(start + 10_000 + AnswerSlack);
+        long dAfter = benchD.Timers.Sample().DExpiry;
+        benchD.RunTo(dFirst);
+        long dRem = 0;
+        _ = Ticks(200 * 100, ref dRem);
+        long dNext = Ticks(50 * 100, ref dRem);
+        Check(dAfter == dFirst && benchD.Timers.Sample().DExpiry == dFirst + dNext,
+            "Timer D's mid-period TDDR write is armed the same way",
+            $"dexp {Deadline(dFirst)} → {Deadline(dAfter)} after the write; next {Deadline(benchD.Timers.Sample().DExpiry)} " +
+            $"wanted {Deadline(dFirst + dNext)}");
 
         // Stopped: each data write loads the counter and reads back at once.
         var stopped = new Bench();
@@ -410,19 +448,8 @@ internal static class TimersInterruptsChecks
             "TBCR=09 is the pulse-width control — both oracles run it as delay ÷4 and it expires",
             $"{benchB.Timers.TimerBExpiries} Timer B expiry(ies) in 2 000 ticks for data 4 at ÷4");
 
-        // Timer D is arithmetic by the confirmed ADR 0013 §4 ruling: it arms no date and sets no
-        // pending bit. Both oracles run it and set source 4; the note records the ruled divergence.
-        var benchD = new Bench();
-        benchD.Write(1 * Step, Mfp.Ierb, 0x10);       // enable Timer D source 4
-        benchD.Write(2 * Step, Mfp.Tddr, 4);
-        benchD.Write(3 * Step, Mfp.Tcdcr, 0x01);      // D ÷4 = 16 MFP clocks = 209 ticks
-        int iprb = benchD.Read(3 * Step + 1_000, Mfp.Iprb);
-        benchD.RunTo(3 * Step + 1_000 + AnswerSlack);
-        int pending = benchD.Timers.Sample().Pending;
-        Check(benchD.Answer(iprb) == 0 && (pending & 0x0010) == 0,
-            "Timer D arms no expiry and sets no pending bit (arithmetic — confirmed ADR 0013 §4 ruling)",
-            $"IPRB answered {benchD.Answer(iprb):x2}, pending {pending:x4} after a Timer D period");
-        Note("Timer D expiry", "both oracles run Timer D, expire and set source 4 (IPRB bit4); the confirmed ruling keeps D off the wake list while the USART is a stub");
+        // Timer D runs, expires and sets source 4 (IPRB bit 4), through the same interval row as A/B/C.
+        CheckIntervalExpiry("D", Mfp.Ierb, 0x10, Mfp.Tddr, Mfp.Tcdcr, 0x01, 0x0010, 0x10);
 
         // Timer A/B/C interval expiry pending bits, with IER set (the enabled-channel gate).
         CheckIntervalExpiry("A", Mfp.Iera, 0x20, Mfp.Tadr, Mfp.Tacr, 0x01, 0x2000, 0x20);
@@ -438,7 +465,7 @@ internal static class TimersInterruptsChecks
         bench.Write(1 * Step, ier, ierValue);
         bench.Write(2 * Step, tdr, 4);
         bench.Write(3 * Step, tcr, tcrValue);
-        uint ipr = name == "C" ? Mfp.Iprb : Mfp.Ipra;
+        uint ipr = name == "C" || name == "D" ? Mfp.Iprb : Mfp.Ipra;
         int handle = bench.Read(3 * Step + 800, ipr);
         bench.RunTo(3 * Step + 800 + AnswerSlack);
         int pending = bench.Timers.Sample().Pending;
@@ -973,8 +1000,7 @@ internal static class TimersInterruptsChecks
         }
         Console.WriteLine();
 
-        // (g) Timer D interrupt through the CPU: both oracles vector source 4. The model's ADR
-        // 0013 ruling leaves D arithmetic, so this is the CPU-visible face of that divergence.
+        // (g) Timer D interrupt through the CPU: source 4 through the encoder, vector 0x44.
         {
             const uint Handler = 0x2000, MarkerRun = 0x3000;
             var g = new Guest();
@@ -994,10 +1020,9 @@ internal static class TimersInterruptsChecks
             g.SetVector(0x44, Handler);
             g.Run(80_000);
 
-            Check(g.Byte(MarkerRun) == 0x00,
-                "Timer D never interrupts the CPU (arithmetic — confirmed ADR 0013 §4 ruling)",
+            Check(g.Byte(MarkerRun) == 0xA1,
+                "Timer D interrupts the CPU through source 4 and vector 0x44",
                 $"handler marker {g.Byte(MarkerRun):x2} after a programmed Timer D run");
-            Note("Timer D CPU interrupt", "both oracles expire Timer D and vector source 4 ($44); the confirmed ruling leaves D arithmetic while the USART is a stub");
         }
         Console.WriteLine();
 
@@ -1036,13 +1061,15 @@ internal static class TimersInterruptsChecks
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ierb, 0x20);
         bench.Write(2 * Step, Mfp.Tcdr, 4);
-        bench.Write(3 * Step, Mfp.Tcdcr, 0x10);
+        bench.Write(2 * Step, Mfp.Tddr, 4);
+        bench.Write(3 * Step, Mfp.Tcdcr, 0x11);
         bench.Write(4 * Step, Mfp.ImskB, 0x20);
         long beforeReset = (4 * Step) + 2_000;
         bench.RunTo(beforeReset);
         bool asserted = bench.Timers.Sample().Irq;
         int levelBefore = bench.Machine.SystemControlUnit.ResolvedLevelAt(beforeReset);
         int pendingBefore = bench.Timers.Sample().Pending;
+        long dExpiryBefore = bench.Timers.Sample().DExpiry;
 
         // Hatari's MFP_Reset clears IPRA/IPRB/ISRA/ISRB/IERA/IERB/IMRA/IMRB and sets IRQ=0/IRQ_CPU=0;
         // the System Control Unit's MFPINT level is a level driven by that line, so the reset has to
@@ -1053,6 +1080,7 @@ internal static class TimersInterruptsChecks
         bool released = bench.Timers.Sample().Irq;
         int levelAfter = bench.Machine.SystemControlUnit.ResolvedLevelAt(after + (2 * Step));
         int pendingAfter = bench.Timers.Sample().Pending;
+        long dExpiryAfter = bench.Timers.Sample().DExpiry;
 
         ValueLog ipl = bench.Machine.Engine.Log(Wires.Ipl);
         long seenAt = -1;
@@ -1081,6 +1109,9 @@ internal static class TimersInterruptsChecks
             "the MFP's /RESET clears the pending source and drops the SCU's level 6 — the part and the wire follow",
             $"Irq {asserted}→{released}, pending {pendingBefore:x4}→{pendingAfter:x4}, level {levelBefore}→{levelAfter}, " +
             $"IPL 6 @{seenAt} then ≠6 @{clearedAt}");
+        Check(dExpiryBefore != long.MaxValue && dExpiryAfter == long.MaxValue,
+            "the MFP's /RESET clears Timer D's deadline with the others",
+            $"D dexp {Deadline(dExpiryBefore)} → {Deadline(dExpiryAfter)}");
         Console.WriteLine();
     }
 

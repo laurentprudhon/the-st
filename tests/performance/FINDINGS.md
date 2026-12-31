@@ -2579,3 +2579,66 @@ load: 199 ns/cycle at load 8). The census is the arbiter for the frame's own bil
   remaining compiler-state-machine coroutine after #168 (1 wake a frame, 17.7 µs). Neither moves a
   reading; a two-line rename and a `SimTask` swap if a sweep asks.
 
+## 32. Timer D back on the wake list (#738): the reversal measured **+0.80 ms a frame**, against a 0.71 ms wake-only floor
+
+The owner lifted ADR 0013 §4's "Timer D stays arithmetic" ruling on 2026-12-31 (ticket #738): a live
+`TDDR` read for Speedball 2's calibration loop and a full Timer D model (delay timer on `TCDCR` bits 2–0,
+expiry, source 4 pending, vector `$44`, `Channels.TimerD` anchor, wake). The build reproduces #63's number:
+EmuTOS 1.4's `TCDCR 0x51` / `TDDR 2` makes Timer D expire **8 524 341 times in 1 400 frames = 6 088.8 a
+frame** (`timer_d=` in `run.state`).
+
+**The estimate before the build.** The wake-only arithmetic on §31's current per-wake price — 6 088.8 ×
+118.1 ns = **0.72 ms** — is a floor, not an answer; #63's identical cut measured 1.27 ms against its 0.67 ms
+projection (1.9×, FINDINGS §21.3) because its pair also collected the chip's re-entry, the 22nd log in
+every instant's trim and 4.35 M anchors into the ring. The range quoted before building was therefore
+**0.7–1.4 ms**. **Measured: +0.80 ms overall / +0.70 ms on the desktop window** — the forecast's floor,
+because `SimTask` (#168) removed the invisible machinery that doubled #63's pair.
+
+Six adjacent alternating Release pairs (`boot --frames 1400`, `loadavg` 0.86–1.09, `n` 1399, allocation
+0.00 MB a frame on both sides, `pops_per_frame` 68 251.5 → 68 249.9):
+
+| pair | base overall | newD overall | base desktop | newD desktop | cost overall (new−base) | cost desktop (new−base) |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 AB | 7.64 | 8.59 | 6.80 | 7.69 | +0.95 | +0.89 |
+| 2 BA | 7.82 | 8.73 | 7.02 | 7.80 | +0.91 | +0.78 |
+| 3 AB | 7.98 | 8.43 | 7.17 | 7.53 | +0.45 | +0.36 |
+| 4 BA | 7.64 | 8.38 | 6.88 | 7.48 | +0.74 | +0.60 |
+| 5 AB | 7.94 | 8.65 | 7.09 | 7.68 | +0.71 | +0.59 |
+| 6 BA | 7.57 | 8.60 | 6.73 | 7.69 | +1.03 | +0.96 |
+| **mean** | **7.77** | **8.56** | **6.95** | **7.65** | **+0.80, 6/6** | **+0.70, 6/6** |
+
+That is **131 ns an expiry** overall (115 ns on the desktop window) against the 118.1 ns mean wake the
+chip read in §31.3 — and the 0.72 ms floor is why the arithmetic alone could not be quoted: the work that
+moved outside the multiplication is real and had to be counted beside it. Over the 1 400 Debug frames that
+also produce the fold pair: **batches 58 633 305 → 66 598 002 (+7 964 697, +5 689 a frame)** — a date every
+104 ticks caps the drain interval and splits batches that used to coalesce; **subscriptions 158 186 079 →
+200 805 567 (+30 444 a frame, 5 per expiry)**; **read_suspensions 115 085 355 → 123 604 170**; **anchors
+overwritten +8 520 261**; Debug frame mean 94.67 → 100.81 ms (+6.5 %). Those are the numbers a per-expiry
+multiplication does not see, and they are why the two folds move by construction.
+
+**Witnesses (the bless is pending — `EXPECT_*` untouched).**
+
+- `check-timers-interrupts`: **64 ok / 0 Timer D notes** (was 59 / 3): the live `TDDR` row (`~$64 ±4`), the
+  `CheckIntervalExpiry("D", …)` source-4 row, `TheCpuPrograms` (g) vector `$44` marker `0xA1`, plus D twins
+  for the restart, the mid-period armed write, the stop/restart and the `/RESET` deadline.
+- `check-mfp-corners`: **23 ok** (was 15): `ArmedWriteD` and `TheLatchD` (÷100 armed write at roll-over;
+  the DS-latch read live, not the reload or the armed byte).
+- `check-mfp-trace`: scripted leg **unchanged** (`53565343…`, 5 225 lines, 4 840 wakes); boot leg
+  re-blessed with `--boot-only --re-bless`: **218 905 → 743 248 wakes**, top rung `3837fd09…` →
+  `d30a1352…`, the ladder agreed to frame 6 and first moved at 12; last line shows `d=2`,
+  `dexp=64102439`, anchor `[timerD/ffff/0002@64102335]`.
+- `check-scu-trace`: scripted leg unchanged (`ceb186d6…`, 29 807 lines, 29 422 wakes); boot leg moved by
+  the same extra dates and was re-blessed `--boot-only`: **7 134 840 → 7 135 545 wakes**, hash
+  `db10fffa…` → `ee8775fa…`, agreed to frame 6, first moved at 12.
+- Folds (Debug 1 400 frames, both moved by construction): colour `82335cea…` / `8c4f675e…`, desktop 1121 →
+  **`71652203…` / `e6a1ad5c…`**, desktop 1121, pops 68 249.9, batches 66 598 002, instructions 17 100 107,
+  bus cycles 40 486 928; mono `12c25539…` / `7ab87ff8…`, desktop 1191 → **`a4ffc68e…` / `efec8d5e…`**,
+  desktop 1191, pops 73 449.0, batches 72 924 855, instructions 17 796 652, bus cycles 42 168 815.
+- Speedball 2 (Pasti Original, `c2ddc582…`): `boot --floppy sb2.stx --frames 5000 --keep-frames` exits 2
+  (the game replaces the desktop) and reaches the intro screen under EmuTOS 1.4 UK — `final.ppm` sha256
+  **`bc00805f…a7006`**, matching the brief's scratch live-read build — and under TOS 1.62 UK
+  (`6340cce7…`, same screen one scroll line further, `pc $0008f4` vs `$0008f8`). The `$0108B6` loop is gone.
+- Spectrum 512: its TOSEC image (crc32 `7fc1679a`) was not on this host (the #693 scratch is gone and no
+  blob matches), so the end-to-end re-run is **not** recorded here; the guest path is carried by
+  `check-timers-interrupts`' source-4/vector rows and M10's revision.
+

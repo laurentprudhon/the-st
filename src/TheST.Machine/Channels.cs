@@ -76,7 +76,7 @@ public static class Channels
     /// <summary>Shifter pixel clock, pixel counter/bit and next-pixel tick — no anchor exists today.</summary>
     public static readonly Channel VideoPixel = new(ChannelKind.Internal, 0x49, "video pixel");
 
-    /// <summary>MFP Timer D — arithmetic by ADR 0013 §4, so no anchor exists today.</summary>
+    /// <summary>MFP Timer D — the live counter and its expiry anchor (#738).</summary>
     public static readonly Channel TimerD = new(ChannelKind.Internal, 0x4A, "timer D");
 
     /// <summary>

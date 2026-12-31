@@ -1608,6 +1608,7 @@ internal static class BootCommand
             $"vbl={machine.SystemControlUnit.VblRecords.ToString(CultureInfo.InvariantCulture)}",
             $"chunks={machine.Video.ChunkWrites.ToString(CultureInfo.InvariantCulture)}",
             $"timer_c={machine.Timers.TimerCExpiries.ToString(CultureInfo.InvariantCulture)}",
+            $"timer_d={machine.Timers.TimerDExpiries.ToString(CultureInfo.InvariantCulture)}",
             $"timer_b_counts={machine.Timers.DeCounts.ToString(CultureInfo.InvariantCulture)}",
             $"irq={machine.Timers.IrqAssertions.ToString(CultureInfo.InvariantCulture)}",
             $"pc={machine.Cpu.PC.ToString("x6", CultureInfo.InvariantCulture)}",

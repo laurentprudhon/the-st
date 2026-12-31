@@ -39,10 +39,11 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     long _aExpiry = long.MaxValue;
     long _bExpiry = long.MaxValue;
     long _cExpiry = long.MaxValue;
-    long _dExpiry = long.MaxValue;    // Timer D arms nothing while the USART is a stub (ADR 0013, #63)
+    long _dExpiry = long.MaxValue;
     long _aRemainder;
     long _bRemainder;
     long _cRemainder;
+    long _dRemainder;
     int _aCounter;
     int _bCounter;
     int _cCounter;
@@ -88,6 +89,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     public long TimerAExpiries { get; private set; }
     public long TimerCExpiries { get; private set; }
     public long TimerBExpiries { get; private set; }
+    public long TimerDExpiries { get; private set; }
     public long IrqAssertions { get; private set; }
     public long ExecutedAcknowledges { get; private set; }
     public long StaleAcknowledges { get; private set; }
@@ -153,6 +155,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _bExpiry = long.MaxValue;
         _cExpiry = long.MaxValue;
         _dExpiry = long.MaxValue;
+        _dRemainder = 0;
         _tai.Clear();
         _aCounter = 0;
         _bCounter = 0;
@@ -225,12 +228,16 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
                 ExpireTimerC();
             }
 
+            if (Clock >= _dExpiry)
+            {
+                ExpireTimerD();
+            }
+
             ApplyInputs();
 
-            // nextDeadline is the minimum over the counters that can assert a pending bit — A, B and C
-            // (design §2 and §8) — and over the delayed TAI transition, which is a date this chip armed
-            // from a record and therefore belongs in the wait (design §10.1: the 4 µs is *before* TAI).
-            // Timer D is arithmetic by ruling (ADR 0013 §4), so it is not here.
+            // nextDeadline is the minimum over the four counters — A, B, C and D (design §2 and §8) —
+            // and over the delayed TAI transition, which is a date this chip armed from a record and
+            // therefore belongs in the wait (design §10.1: the 4 µs is *before* TAI).
             await WaitFor(
                 NextDeadline(),
                 Wires.MfpSelect, _selectSeq,
@@ -277,8 +284,8 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     }
 
     /// <summary>
-    /// The four dates this chip can wake on: A's delayed edge, A's interval expiry, B's, C's and the
-    /// absent D's. One expression, because a deadline that is computed and not awaited is #136's bug.
+    /// The dates this chip can wake on: A's delayed edge (its interval expiry), B's, C's and D's.
+    /// One expression, because a deadline that is computed and not awaited is #136's bug.
     /// </summary>
     long NextDeadline() => Math.Min(
         Math.Min(NextTaiEdge, _aExpiry),
@@ -709,7 +716,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
 
                         if (oldD != newD)
                         {
-                            UpdateTimerD();
+                            UpdateTimerD(instant, oldD, newD);
                         }
 
                         UpdateIrq(instant);
@@ -795,11 +802,11 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     void CaptureCounters(long instant)
     {
         // Event-count timers change only on counted edges, and a stopped timer reads the main counter
-        // its stop preserved; Timer D stays the ruled static read (ADR 0013 §4).
+        // its stop preserved.
         _aLatch = LiveCounter(_aExpiry, instant, _aCounter, DelayDivider(_r[0x19] & 0x0F), IsEventField(_r[0x19] & 0x0F), _r[0x1F]);
         _bLatch = LiveCounter(_bExpiry, instant, _bCounter, DelayDivider(_r[0x1B] & 0x0F), IsEventField(_r[0x1B] & 0x0F), _r[0x21]);
         _cLatch = LiveCounter(_cExpiry, instant, _cCounter, Divider((_r[0x1D] >> 4) & 0x07), false, _r[0x23]);
-        _dLatch = _dCounter;
+        _dLatch = LiveCounter(_dExpiry, instant, _dCounter, Divider(_r[0x1D] & 0x07), false, _r[0x25]);
     }
 
     /// <summary>
@@ -1017,15 +1024,23 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _cExpiry = ArmDelay(instant, _cCounter, Divider(newField), ref _cRemainder);
     }
 
-    /// <summary>
-    /// Timer D's control change is arithmetic only while the USART is a stub (ADR 0013 §4): no
-    /// deadline, no expiry. Its counter follows the programmed data register, so TDDR reads back
-    /// the value written; Timer C is untouched.
-    /// </summary>
-    void UpdateTimerD()
+    /// <summary>Timer D's control change — prescaler only, the same law as <see cref="UpdateTimerC"/>.</summary>
+    void UpdateTimerD(long instant, int oldField, int newField)
     {
-        _dCounter = CountFromData(_r[0x25]);
-        _dExpiry = long.MaxValue;
+        if (newField == 0)
+        {
+            if (oldField != 0)
+            {
+                _dCounter = LiveCounter(_dExpiry, instant, _dCounter, Divider(oldField), false, _r[0x25]);
+                _dRemainder = 0;
+            }
+
+            _dExpiry = long.MaxValue;
+            return;
+        }
+
+        _dCounter = oldField == 0 ? (_dCounter == 0 ? 256 : _dCounter) : CountFromData(_r[0x25]);
+        _dExpiry = ArmDelay(instant, _dCounter, Divider(newField), ref _dRemainder);
     }
 
     /// <summary>
@@ -1099,6 +1114,25 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _cCounter = CountFromData(_r[0x23]);
         long ticks = MfpClock.TicksFor((long)_cCounter * cDivider, ref _cRemainder);
         _cExpiry = Clock + Math.Max(1, ticks);
+    }
+
+    /// <summary>A Timer D interval expiry — Timer C's shape on source 4 (`IPRB` bit 4) and channel `timer D`.</summary>
+    void ExpireTimerD()
+    {
+        TimerDExpiries++;
+        Anchor(Channels.TimerD, (ushort)_dCounter);
+        SetPending(4, Clock);
+
+        int dDivider = Divider(_r[0x1D] & 0x07);
+        if (dDivider == 0)
+        {
+            _dExpiry = long.MaxValue;   // stopped between the arm and the expiry: nothing to re-arm
+            return;
+        }
+
+        _dCounter = CountFromData(_r[0x25]);
+        long ticks = MfpClock.TicksFor((long)_dCounter * dDivider, ref _dRemainder);
+        _dExpiry = Clock + Math.Max(1, ticks);
     }
 
     /// <summary>A <c>DE</c> record: Timer B's event input (crossings.md §2, one count per active line).</summary>
