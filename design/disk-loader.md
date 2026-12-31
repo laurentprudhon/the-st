@@ -253,7 +253,7 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 
 | `.stx` field | becomes |
 |---|---|
-| track image present (track flag bit 6, + bit 7's 4-byte sync/size header) | `gaps: as-dumped`; the track's bytes are the image, its length is `MFMSize` |
+| track image present (track flag bit 6, + bit 7's 4-byte sync/size header) | `gaps: as-dumped`; the track's bytes are the image, its length is the stored image size (`TrackImageSize`, Hatari's `TrackSize`) — `MFMSize` only when that field is 0; a producer may store shorter than `MFMSize` (Speedball 2: 6 227 against 6 248), which is the track's own length, not a truncation (#735) |
 | no track image | `gaps: synthetic`, sectors placed by §4's row for the track's own sector count — Steem's rule, `read` at `disk_stx.cpp:53-88` (`PostIndexGap() + RecordLength() * i` when `pSectorDesc == NULL`) |
 | `trackLength` | `TrackMap.Length` — a 6 283-byte track stays 6 283, and #129's cadence follows it |
 | sector descriptor `bitPosition` | the sector's order in the synthesised track (and the ID's place) |
@@ -320,6 +320,19 @@ Both placement calls pass the descriptor's `ID_Size` (masked to its two bits) as
 size code — not the default 512-byte code 2 — so a placed 1024-byte sector's ID reads 3 and its data
 block describes 1 025 bytes (Lemmings' sectors 101–105 read 512 bytes wide and the loader looped for
 ever, #702).
+
+**Amended 2026-12-31 (#735):** a track image's payload span is the **stored image size**
+(`TrackImageSize`, read from the image header at `TrackData+0` or `TrackData+2` on sync tracks), not
+`MFMSize`. `MFMSize` stays the declared track length for the long-track/high-density test only; the old
+`imageSize < MfmSize` refusal as "a truncated record" is dropped, and the file-bounds refusal
+(`imageStart + length > file length`) stays. Speedball 2 (Pasti Original) is a valid complete dump whose
+track 0 stores 6 227 bytes against 6 248 and fourteen other tracks one byte short; Hatari reads
+`TrackSize = pStxTrack->TrackImageSize` and never compares it with `MFMSize` (`stx.c:1092-1104,1421`), and
+reading `MFMSize` bytes would swallow the bytes after the image (a payload or the timing record).
+`ParseTimings` already took the stored image size; it is unchanged. The unit witness is `check-stx`'s
+`#735` rows (the 1-byte-short case asserts the map length, its last byte, the sector's last payload byte
+and the revision-2 timing table parsed from the true image end; a 21-byte-short sync-header track; both
+real truncations still refused).
 
 ### 5.5 `.stt` — STEEM's track container
 
