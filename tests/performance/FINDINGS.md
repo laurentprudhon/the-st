@@ -2623,7 +2623,9 @@ splits — which is why the gated shape, not a re-priced multiplication, is what
 `82335cea…` / `8c4f675e…`, desktop 1121 → **`b89e6db9…` / `07382306…`**, desktop 1121, pops 68 249.9,
 batches 58 630 683, instructions 17 100 107, bus cycles 40 486 928. Mono `12c25539…` / `7ab87ff8…`, desktop
 1191 → **`6683cf56…` / `9be8d6ec…`**, desktop 1191, pops 73 449.0, batches 65 010 742, instructions
-17 796 652, bus cycles 42 168 815. Both desktops unchanged.
+17 796 652, bus cycles 42 168 815. Both desktops unchanged. **The owner blessed the pair on 2027-01-01**
+(*"bless the pair and merge"*) and the constants are applied in `scripts/cpu-shape-check.sh`; the gates
+were not re-run after the bless at the owner's word.
 
 **Trace goldens.** `check-mfp-trace` scripted unchanged (`53565343…`, 5 225 lines, 4 840 wakes); boot
 re-blessed `--boot-only` **218 905 → 219 062 wakes**, `3837fd09…` → `32cb303e…` (agreed to frame 6, first

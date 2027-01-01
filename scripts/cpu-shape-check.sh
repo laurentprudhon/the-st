@@ -538,12 +538,27 @@ EXPECT_MAME_FILES=127
 #           17 802 497 instructions, 42 175 417 bus cycles, 65 016 066 batches
 # The SCU boot wake chain was re-blessed on the branch (hash `47433e34…` → `db10fffa…`,
 # 7 134 840 wakes identical, first moves at frame 12); scripted leg and MFP chain unmoved.
-EXPECT_DIGEST=82335cea
-EXPECT_STREAM=8c4f675e
+# **Blessed 2027-01-01, on the owner's word** (*"bless the pair and merge"*) for **#738**,
+# Timer D a live counter gated on source 4's enable (`IERB` bit 4): `TDDR` reads the live
+# down-counter at the DS edge; while disabled its rollovers are closed-form arithmetic at the
+# accesses that see them (no wake, anchor or pending: `SetPending`'s enable gate); while enabled
+# `ExpireTimerD` sets source 4 / vector `$44`, anchors `Channels.TimerD` and re-arms from `TDDR`.
+# Both folds moved by the **guest's own 167 Timer D interrupts** (EmuTOS 1.4 briefly enables
+# source 4 in its early init, frames ~12), not by the disabled timer's arithmetic — the guest
+# counters moved the same way in the always-armed first build; measured on `e6a126b2`:
+#   colour  **b89e6db9… / 07382306…**, desktop executed **1121**, 68 249.9 pops a frame,
+#           17 100 107 instructions, 40 486 928 bus cycles, 58 630 683 batches
+#   mono    **6683cf56… / 9be8d6ec…**, desktop executed **1191**, 73 449.0 pops a frame,
+#           17 796 652 instructions, 42 168 815 bus cycles, 65 010 742 batches
+# Trace boot chains re-blessed on the branch: MFP `3837fd09…` → `32cb303e…` (219 062 wakes) and
+# SCU `db10fffa…` → `912f83e3…` (7 135 545 wakes); scripted legs unmoved. Gate `validate.sh` on
+# `e6a126b2`: PASS, 4 256 ok / 0 FAIL, G8 7.79 ms (runs/20270101T210838Z).
+EXPECT_DIGEST=b89e6db9
+EXPECT_STREAM=07382306
 EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=12c25539
-EXPECT_MONO_STREAM=7ab87ff8
+EXPECT_MONO_DIGEST=6683cf56
+EXPECT_MONO_STREAM=9be8d6ec
 EXPECT_MONO_DESKTOP=1191
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta

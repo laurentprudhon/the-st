@@ -15,9 +15,10 @@
 > `912f83e3…`), scripted legs unmoved; six Release pairs base → gated: 7.71/6.92 → 7.81/6.88 ms
 > (+0.10 overall / −0.04 desktop, within noise; always armed was +0.80/+0.70). Folds: colour
 > `b89e6db9…` / `07382306…` desktop 1121, mono `6683cf56…` / `9be8d6ec…` desktop 1191 — the guest's own
-> 167 Timer D interrupts (EmuTOS enables source 4 briefly at frame ~12); **the owner's re-bless is the
-> one blocking row** (`EXPECT_*` untouched). Speedball 2 reaches its intro; Spectrum 512 reaches its
-> editor on the P1-patched disk under EmuTOS 1.4. After-record:
+> 167 Timer D interrupts (EmuTOS enables source 4 briefly at frame ~12); **blessed by the owner
+> 2027-01-01** (*"bless the pair and merge"*): the constants are applied in the bless commit and PR
+> #739 merges (the gates were not re-run after the bless, at the owner's word). Speedball 2 reaches its
+> intro; Spectrum 512 reaches its editor on the P1-patched disk under EmuTOS 1.4. After-record:
 > `docs/handoffs/the-st-738-after-timer-d-live.md`.
 
 ## 1. the ticket and the small alternative

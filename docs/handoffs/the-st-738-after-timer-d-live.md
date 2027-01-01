@@ -5,8 +5,9 @@
 > **Final code commit `e6a126b2`** (the gated design the owner ruled). The ticket's first build,
 > `42af7ee2` (always armed), is superseded and kept only for its measurement in FINDINGS §32.
 > Gate on `e6a126b2`: `runs/20270101T210838Z` — **PASS, 4 256 ok / 0 FAIL**, G8 **7.79 ms** of 20.03 (budget 11.50, 6.88 on the desktop, n 1399, 68 249.9 pops).
-> **The Debug folds moved (the guest's own 167 Timer D interrupts); the owner's re-bless is the one
-> blocking row** — `EXPECT_*` in `scripts/cpu-shape-check.sh` is untouched (see §4).
+> **Blessed by the owner 2027-01-01** (*"bless the pair and merge"*): the fold constants in
+> `scripts/cpu-shape-check.sh` are applied on this branch and PR #739 merges (see §4); the gate was not
+> re-run on the bless commit at the owner's word.
 
 ## 1. What landed
 
@@ -72,7 +73,14 @@ Why the arithmetic reading ("6 089 expiries × 118 ns = 0.72 ms") was not enough
 always-armed pair's extra batches (+7 964 697), subscriptions (+30 444/frame) and anchors (+8 520 261),
 nor the guest's own 167 interrupts; the gated shape is what it bought back.
 
-## 4. The folds — quoted for the owner's word (bless pending)
+## 4. The folds — blessed by the owner 2027-01-01 and applied
+
+`scripts/cpu-shape-check.sh` now holds `EXPECT_DIGEST=b89e6db9`, `EXPECT_STREAM=07382306`,
+`EXPECT_DESKTOP=1121`, `EXPECT_MONO_DIGEST=6683cf56`, `EXPECT_MONO_STREAM=9be8d6ec`,
+`EXPECT_MONO_DESKTOP=1191` — the owner's word *"bless the pair and merge"* of 2027-01-01, with the dated
+comment above the constants. The gate (`runs/20270101T210838Z`, PASS, 4 256 ok / 0 FAIL) was run on
+`e6a126b2`, before this bless-only commit; **the owner asked that the gates not be run again**, so the
+bless commit itself carries no new gate stamp.
 
 | tube | before (`4ae933c4`) | after (`e6a126b2`) | desktop | pops | batches | instructions | bus cycles |
 |---|---|---|---|---:|---:|---:|---:|
@@ -92,10 +100,10 @@ mono `a4ffc68e…` / `efec8d5e…`, quoted in FINDINGS §32 and in the supersede
 - Gate skips `PLAY_DISK`, `WORDPLUS_DISK`, `TOS162_DIR` (owner's media, ordinary declared skips).
 - No GPIP, Timer A/B or Sound behaviour changed.
 
-## 6. What is left — one row, the owner's
+## 6. Blessed and merged
 
-`scripts/cpu-shape-check.sh` still holds `EXPECT_DIGEST=82335cea`, `EXPECT_STREAM=8c4f675e`,
-`EXPECT_DESKTOP=1121`, `EXPECT_MONO_*=12c25539 / 7ab87ff8 / 1191`. The bless asked on PR #739 and the
-ticket: **`b89e6db9…` / `07382306…` / 1121** and **`6683cf56…` / `9be8d6ec…` / 1191**. On the owner's
-word the constants and the dated comment land in a follow-up commit on the same branch,
-`cpu-shape-check.sh` is re-run for its four verdicts, and the PR merges with the record updated.
+The owner's word of 2027-01-01 (*"bless the pair and merge"*) closed the one blocking row: the four
+constants and the two desktop frames (`b89e6db9…` / `07382306…` / 1121 and `6683cf56…` / `9be8d6ec…` /
+1191) are applied in the bless commit (`scripts/cpu-shape-check.sh`), and PR #739 merges into `main` on
+this branch's tip. No gate was re-run after the bless at the owner's word; the gate of record stays
+`runs/20270101T210838Z` on `e6a126b2` (PASS, 4 256 ok / 0 FAIL, G8 7.79 ms).
