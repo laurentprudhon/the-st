@@ -4,7 +4,7 @@
 > [#739](https://github.com/laurentprudhon/the-st/pull/739). Base `4ae933c4` (`origin/main`).
 > **Final code commit `e6a126b2`** (the gated design the owner ruled). The ticket's first build,
 > `42af7ee2` (always armed), is superseded and kept only for its measurement in FINDINGS §32.
-> Gate on `e6a126b2`: **GATE_PLACEHOLDER**.
+> Gate on `e6a126b2`: `runs/20270101T210838Z` — **PASS, 4 256 ok / 0 FAIL**, G8 **7.79 ms** of 20.03 (budget 11.50, 6.88 on the desktop, n 1399, 68 249.9 pops).
 > **The Debug folds moved (the guest's own 167 Timer D interrupts); the owner's re-bless is the one
 > blocking row** — `EXPECT_*` in `scripts/cpu-shape-check.sh` is untouched (see §4).
 

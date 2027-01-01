@@ -10,7 +10,7 @@
 > day: Timer D's expiry is a date only while source 4 is enabled (`IERB` bit 4); while disabled its
 > rollovers are arithmetic at the accesses that see them — no wake, anchor or pending (the always-armed
 > first build `42af7ee2` is superseded; its measurement is FINDINGS §32). Gate on `e6a126b2`:
-> **GATE_PLACEHOLDER**. Witnesses: `check-timers-interrupts` **67 ok / 0 notes**, `check-mfp-corners`
+> `runs/20270101T210838Z` — **PASS, 4 256 ok / 0 FAIL**, G8 **7.79 ms** of 20.03 (budget 11.50, 6.88 on the desktop, n 1399, 68 249.9 pops). Witnesses: `check-timers-interrupts` **67 ok / 0 notes**, `check-mfp-corners`
 > **23 ok**, trace boots re-blessed (mfp 218 905 → 219 062, `32cb303e…`; SCU 7 134 840 → 7 135 545,
 > `912f83e3…`), scripted legs unmoved; six Release pairs base → gated: 7.71/6.92 → 7.81/6.88 ms
 > (+0.10 overall / −0.04 desktop, within noise; always armed was +0.80/+0.70). Folds: colour
