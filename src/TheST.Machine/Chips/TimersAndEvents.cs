@@ -228,15 +228,15 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
                 ExpireTimerC();
             }
 
-            if (Clock >= _dExpiry)
+            if (Clock >= _dExpiry && TimerDEnabled)
             {
                 ExpireTimerD();
             }
 
             ApplyInputs();
 
-            // nextDeadline is the minimum over the four counters — A, B, C and D (design §2 and §8) —
-            // and over the delayed TAI transition, which is a date this chip armed from a record and
+            // nextDeadline is the minimum over A, B and C, over D while source 4 is enabled, and
+            // over the delayed TAI transition, which is a date this chip armed from a record and
             // therefore belongs in the wait (design §10.1: the 4 µs is *before* TAI).
             await WaitFor(
                 NextDeadline(),
@@ -284,12 +284,19 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     }
 
     /// <summary>
-    /// The dates this chip can wake on: A's delayed edge (its interval expiry), B's, C's and D's.
-    /// One expression, because a deadline that is computed and not awaited is #136's bug.
+    /// The dates this chip can wake on: A's delayed edge (its interval expiry), B's, C's and, only
+    /// while source 4 is enabled, D's. One expression, because a deadline that is computed and not
+    /// awaited is #136's bug; and D's is gated on the enable bit because a disabled channel latches
+    /// nothing (SetPending's rule) and a live TDDR read needs no date (design §2, §8; #738).
     /// </summary>
-    long NextDeadline() => Math.Min(
-        Math.Min(NextTaiEdge, _aExpiry),
-        Math.Min(_bExpiry, Math.Min(_cExpiry, _dExpiry)));
+    long NextDeadline()
+    {
+        long deadline = Math.Min(Math.Min(NextTaiEdge, _aExpiry), Math.Min(_bExpiry, _cExpiry));
+        return TimerDEnabled ? Math.Min(deadline, _dExpiry) : deadline;
+    }
+
+    /// <summary>Source 4's enable — IERB bit 4 (<c>IPRB</c> bit 4).</summary>
+    bool TimerDEnabled => (_enabled & 0x0010) != 0;
 
     /// <summary>The next delayed `TAI` transition's due instant — the shift register's first stage.</summary>
     long NextTaiEdge => _tai.Count > 0 ? _tai[0].Due : long.MaxValue;
@@ -588,7 +595,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         int index = addressed >= 0x31 && addressed <= 0x3F ? addressed - 0x30 : addressed;
         byte data = (byte)(value & 0xFF);
 
-        CaptureCounters(instant);
+        CaptureCounters(instant, index);
 
         if (!isWrite)
         {
@@ -623,6 +630,13 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
                 return 0;
 
             case 0x09:   // IERB — same rule, low byte (datasheet §4.3.1; both oracles: IPR &= IER)
+                // Enabling source 4 from disabled: roll Timer D's arithmetic phase up to now first,
+                // so the date the wake list takes is the next real expiry from where the counter is.
+                if ((data & 0x0010) != 0)
+                {
+                    CatchUpTimerD(instant);
+                }
+
                 _r[0x09] = data;
                 _enabled = (ushort)((_enabled & 0xFF00) | data);
                 _pending &= (ushort)(0xFF00 | data);
@@ -702,6 +716,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
 
             case 0x1D:   // TCDCR — bits 7 and 3 unused (read zero); C is bits 6-4, D is bits 2-0
                 {
+                    CatchUpTimerD(instant);   // a disabled D's phase, before its control changes
                     int oldC = (_r[0x1D] >> 4) & 0x07;
                     int oldD = _r[0x1D] & 0x07;
                     _r[0x1D] = (byte)(data & 0x77);
@@ -799,14 +814,20 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     /// answers it. It is *not* taken by <see cref="RegisterFileAnswers"/>: that method is the
     /// witness's sampler, and a sampler that moved the latch would change the value it is measuring.
     /// </summary>
-    void CaptureCounters(long instant)
+    void CaptureCounters(long instant, int index)
     {
         // Event-count timers change only on counted edges, and a stopped timer reads the main counter
-        // its stop preserved.
+        // its stop preserved. Timer D's latch is only ever observed by a TDDR read, so a disabled
+        // Timer D is rolled to the access's own instant only on that register's DS edge — no other
+        // MFP access pays its arithmetic (#738).
         _aLatch = LiveCounter(_aExpiry, instant, _aCounter, DelayDivider(_r[0x19] & 0x0F), IsEventField(_r[0x19] & 0x0F), _r[0x1F]);
         _bLatch = LiveCounter(_bExpiry, instant, _bCounter, DelayDivider(_r[0x1B] & 0x0F), IsEventField(_r[0x1B] & 0x0F), _r[0x21]);
         _cLatch = LiveCounter(_cExpiry, instant, _cCounter, Divider((_r[0x1D] >> 4) & 0x07), false, _r[0x23]);
-        _dLatch = LiveCounter(_dExpiry, instant, _dCounter, Divider(_r[0x1D] & 0x07), false, _r[0x25]);
+        if (index == 0x25)
+        {
+            CatchUpTimerD(instant);
+            _dLatch = LiveCounter(_dExpiry, instant, _dCounter, Divider(_r[0x1D] & 0x07), false, _r[0x25]);
+        }
     }
 
     /// <summary>
@@ -1116,7 +1137,11 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _cExpiry = Clock + Math.Max(1, ticks);
     }
 
-    /// <summary>A Timer D interval expiry — Timer C's shape on source 4 (`IPRB` bit 4) and channel `timer D`.</summary>
+    /// <summary>
+    /// A Timer D interval expiry — Timer C's shape on source 4 (`IPRB` bit 4) and channel `timer D`.
+    /// Reached only while source 4 is enabled (a date exists only then), so this is the one place an
+    /// expiry is an event: counted, anchored, and offered to the pending bit.
+    /// </summary>
     void ExpireTimerD()
     {
         TimerDExpiries++;
@@ -1133,6 +1158,53 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _dCounter = CountFromData(_r[0x25]);
         long ticks = MfpClock.TicksFor((long)_dCounter * dDivider, ref _dRemainder);
         _dExpiry = Clock + Math.Max(1, ticks);
+    }
+
+    /// <summary>
+    /// A disabled Timer D's rollovers, rolled forward arithmetically to <paramref name="instant"/>.
+    /// No anchor, no pending, no wake, no `TimerDExpiries` entry: source 4 latches nothing while
+    /// disabled (SetPending's rule) and enabling it later cannot resurrect a past expiry, so the
+    /// counter's phase is the only thing that has to stay exact — and it is what the next `TDDR`
+    /// read and the next enable see. Closed form, so a quiet timer costing thousands of rollovers a
+    /// frame costs one division at the access instead of thousands of wakes (#738).
+    /// </summary>
+    void CatchUpTimerD(long instant)
+    {
+        if (TimerDEnabled || _dExpiry == long.MaxValue || instant < _dExpiry)
+        {
+            return;
+        }
+
+        int dDivider = Divider(_r[0x1D] & 0x07);
+        if (dDivider == 0)
+        {
+            _dExpiry = long.MaxValue;
+            return;
+        }
+
+        // The period that ends at _dExpiry used _dCounter; every later one reloads from TDDR, which
+        // no write has changed since the last catch-up (Register captures before it stores).
+        int nextCount = CountFromData(_r[0x25]);
+        long clocksPerPeriod = (long)nextCount * dDivider;
+        long scaledPerPeriod = clocksPerPeriod * MfpClock.TicksNumerator;
+
+        long elapsed = instant - _dExpiry;
+        long rem = _dRemainder;
+        // m = largest n with floor((n*P + rem)/48) <= elapsed (P = scaledPerPeriod); then the whole
+        // periods that passed after the due expiry have advanced the phase by that many periods.
+        long m = ((elapsed + 1) * MfpClock.TicksDenominator - 1 - rem) / scaledPerPeriod;
+        if (m < 0)
+        {
+            m = 0;
+        }
+
+        long scaled = m * scaledPerPeriod + rem;
+        long whole = scaled / MfpClock.TicksDenominator;
+        _dRemainder = scaled % MfpClock.TicksDenominator;
+        _dCounter = nextCount;
+
+        long ticks = MfpClock.TicksFor(clocksPerPeriod, ref _dRemainder);
+        _dExpiry = _dExpiry + whole + Math.Max(1, ticks);
     }
 
     /// <summary>A <c>DE</c> record: Timer B's event input (crossings.md §2, one count per active line).</summary>
@@ -1318,7 +1390,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
 
     public TraceSample Sample() =>
         new(_aCounter, _bCounter, _cCounter, _dCounter,
-            _aExpiry, NextTaiEdge, _cExpiry, _dExpiry, _bExpiry, _aRemainder, _cRemainder,
+            _aExpiry, NextTaiEdge, _cExpiry, TimerDEnabled ? _dExpiry : long.MaxValue, _bExpiry, _aRemainder, _cRemainder,
             LineLevels(), _pending, _enabled, _masked, _inService, _irqAsserted);
 
     /// <summary>

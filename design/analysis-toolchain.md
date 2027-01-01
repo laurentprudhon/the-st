@@ -298,7 +298,7 @@ and so on."* So there is no separate view object and no `Sample(now)` record str
 | Video held block / paint run (the emitted pixels) | **output**, not a log: the Tube's committed face (`FrameSnapshot`); finding: per-pixel output is the display itself, no channel |
 | **Timers** `TimerA`/`TimerB`/`TimerC`, expiries, `AEdge` | channels: slots 2/3/1 `timer A`/`timer B`/`timer C`; TAI edge slot 4 `port` |
 | Timers `ARemainder`/`CRemainder` | derived from the expiry arithmetic (the 625/48 carries); no record |
-| Timers `TimerD`, `DExpiry` | channel: `Channels.TimerD` (0x4A) — one anchor per expiry (#738); the live `TDDR` read is arithmetic at the `DS` edge, not a record |
+| Timers `TimerD`, `DExpiry` | channel: `Channels.TimerD` (0x4A) — one anchor per expiry while source 4 is enabled (#738); the live `TDDR` read is arithmetic at the `DS` edge, not a record, and disabled rollovers are arithmetic |
 | Timers `Lines` | channel: slot 4 `port` |
 | Timers `Pending`/`Enabled`/`Masked`/`InService`/`Irq` | channels: slot 0 `register`, slot 5 `IRQ`, slot 6 `acknowledge`; wire `IRQ` |
 | **Sound** `SelectedRegister`, `Psg(0..15)`, `TonePeriod`, `NoisePeriod`, `EnvelopePeriod`, `EnvelopeShape`, `SampleMode` | channel **`Channels.PsgRegisters` (0x4B)** — one anchor per accepted data-port write (#451): the register (0–15) in bits 11–8, the byte the port received in bits 7–0, full mask; a select write and the writes the chip ignores (the odd alias, a data write with no register selected) append nothing. The bus wire stays the PSG capture's source (`PsgCapture` cuts at the CPU's assertion record; the anchor is stamped at the cycle's answer instant) |

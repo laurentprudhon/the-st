@@ -36,19 +36,23 @@ Tickets: #28 (this design), #10 (the walking skeleton), #16 (the logic-reconstru
 > value. The CPU-facing suite asserts that ruled behaviour and prints `note`s for the oracle/datasheet
 > difference (both oracles run Timer D and compute a live read). No fix ticket is opened.
 >
-> **Reversed 2026-12-31 (owner, ticket #738):** Timer D is live — it arms a date, expires, sets pending
-> source 4 (vector `$44`) and `TDDR` reads the live main counter at the `DS` edge; the USART stays the
-> stub. See the correction below.
+> **Reversed 2026-12-31 (owner, ticket #738):** Timer D is live — it sets pending source 4 (vector `$44`)
+> while source 4 is enabled, `TDDR` reads the live main counter at the `DS` edge, and its rollovers are
+> arithmetic while disabled. The USART stays the stub. See the correction below.
 >
-> ### Correction — 2026-12-31 (owner lifted the Timer D ruling; ticket #738)
+> ### Correction — 2026-12-31 (owner lifted the Timer D ruling; ticket #738 — gated)
 >
-> **Timer D is a live counter, and `nextDeadline` is the minimum over A, B, C and D.** The 2026-12-16
-> ruling is withdrawn: `UpdateTimerD(instant, oldField, newField)` mirrors Timer C on `TCDCR` bits 2–0,
-> `ExpireTimerD` sets pending source 4 and re-arms from `TDDR` with the 625/48 carry, an expiry anchors
-> `Channels.TimerD`, and `CaptureCounters` answers `TDDR` live at the `DS` edge. Witnesses: Speedball 2
-> boots to its intro (`final.ppm` sha256 `bc00805f…a7006`) under EmuTOS 1.4 and TOS 1.62; Spectrum 512's
-> `$BF54` wait is the guest case that argued for the reversal (#693, M10). The USART register file and
-> sources 9–12 stay the stub; `TDO` stays dropped.
+> **Timer D is a live counter whose expiry is a date only while source 4 is enabled (IERB bit 4), and
+> `nextDeadline` is the minimum over A, B, C and D while that bit is set.** The 2026-12-16 ruling is
+> withdrawn: `UpdateTimerD(instant, oldField, newField)` mirrors Timer C on `TCDCR` bits 2–0 with the
+> 625/48 carry; while disabled the rollovers are arithmetic at the accesses that see them
+> (`CatchUpTimerD` — no wake, anchor or pending, since `SetPending` returns on a disabled channel and
+> enabling later cannot resurrect a past expiry); an enabled `ExpireTimerD` sets pending source 4,
+> anchors `Channels.TimerD`, and re-arms from `TDDR`; `CaptureCounters` answers `TDDR` live at the `DS`
+> edge. Witnesses: Speedball 2 boots to its intro (`final.ppm` sha256 `bc00805f…a7006`) under EmuTOS 1.4
+> and TOS 1.62; Spectrum 512 (the `$BF54` wait of #693, M10) reaches its Timer D handler and its editor
+> on the P1-patched disk under EmuTOS 1.4 (`timer_d` 1 095 expiries after the launch, source 4 in
+> service). The USART register file and sources 9–12 stay the stub; `TDO` stays dropped.
 >
 > **The `VR` S-bit flip is no longer `modelled-not`.** The deferral in §5 is withdrawn: the owner ruled
 > that clearing `VR`'s S bit must clear the in-service registers and re-evaluate `IRQ` (datasheet
@@ -124,12 +128,13 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
   ÷64, ÷100, ÷200; *interval* mode counts `data × divider` MFP clocks (data 0 = 256), *event count* mode
   (`TACR = 0x08`) counts input edges. The output shapes (`TAO`/`TBO`/`TCO`/`TDO`) are dropped: those pins
   reach nothing on this board.
-- **Timer C is a period, Timer B and Timer A are event counters, Timer D is a live interval timer.**
-  A prescaler-driven Timer B would disagree with the beam on every line that is not exactly 2 048
-  ticks. Timer D is a live counter with `nextDeadline` the minimum over all four (owner's ruling lifted
-  2026-12-31, ticket #738): `TCDCR` bits 2–0, its own `TDDR` and source 4, live read; the USART remains
-  the stub. *(The 2026-12-16 confirmation of "Timer D stays arithmetic" is withdrawn — see the
-  correction at the top of this file.)*
+- **Timer C is a period, Timer B and Timer A are event counters, Timer D is a live interval timer whose
+  expiry is gated on source 4's enable.** A prescaler-driven Timer B would disagree with the beam on
+  every line that is not exactly 2 048 ticks. Timer D is a live counter with `nextDeadline` the minimum
+  over A, B, C and D while IERB bit 4 is set (owner's ruling lifted 2026-12-31, ticket #738): `TCDCR`
+  bits 2–0, its own `TDDR` and source 4, live read; while disabled its rollovers are arithmetic at the
+  access and cost no wake; the USART remains the stub. *(The 2026-12-16 confirmation of "Timer D stays
+  arithmetic" is withdrawn — see the correction at the top of this file.)*
 
   **The code did not follow the three-counter section until ticket #63, and the cost of the gap was 5.4 % of the frame.**
   Armed, Timer D expired **6 008.7 times a frame** — 4 353 103 anchors in 724 frames written to a `timer D`
@@ -175,7 +180,8 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
   catalogued.
 - **#29** and **#30** own bits 5 and 3 respectively; each sets one pending bit and does nothing else.
 - **ADR 0001** gains a dated revision (the third clock domain); **ADR 0008 §5** gains one (the chip's deadline
-  list is four again since #738); `design/crossings.md` §11's `TAI` and HBL points are answered.
+  list is four counters again, D only while source 4 is enabled, since #738); `design/crossings.md` §11's
+  `TAI` and HBL points are answered.
 
 ## Considered options
 

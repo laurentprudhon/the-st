@@ -41,18 +41,25 @@ from `design/board-inventory.md` §3.8 for the pins.
 > **The `VR` S-bit flip is no longer `modelled-not`** (§5, §6): clearing the S bit must clear
 > `ISRA`/`ISRB` and re-evaluate `IRQ` (datasheet §4.3.4; both oracles). Ticket #369 implements it.
 >
-> ### Correction — 2026-12-31 (owner lifted the Timer D ruling; ticket #738)
+> ### Correction — 2026-12-31 (owner lifted the Timer D ruling; ticket #738 — gated 2026-12-31)
 >
-> **Timer D is a live timer** (§2, §3, §4, §6, §8): the owner lifted the 2026-12-16 ruling. Timer D now
-> mirrors Timer C — prescaler field `TCDCR` bits 2–0 (0 stopped, 1–7 ÷4…÷200), a 625/48 carry
-> (`_dRemainder`), `UpdateTimerD(instant, oldField, newField)` on a field change, `ExpireTimerD` on the
-> chip's deadline, `SetPending(4, Clock)` (source 4, `IPRB` bit 4, vector `$44`), and an anchor on
-> `Channels.TimerD` (0x4A) per expiry. `TDDR` answers the live main counter at the `DS` edge like
-> `TADR`/`TBDR`/`TCDR`; a stopped write loads the counter at once and a running write is armed until
-> roll-over; `/RESET` clears the deadline, counter, latch and remainder. **The USART remains the stub**
-> (§5): sources 9–12 still never set, and the `TDO` pin stays dropped. The CPU-facing witness is green:
-> `check-timers-interrupts` **64 assertions, 0 Timer D notes** (the 2026-12-16 block below recorded 54;
-> the tree read 59 at that date and reads 64 now — the three ruled rows and their notes are gone).
+> **Timer D is a live counter whose expiry is a date only while source 4 is enabled (IERB bit 4).**
+> The owner lifted the 2026-12-16 ruling, then ruled the gated shape the same day: pending is
+> enable-gated (`SetPending` returns on a disabled channel and enabling later cannot resurrect a past
+> expiry), `TDO` is dropped, and a `TDDR` read is arithmetic at the `DS` edge — so a disabled Timer D
+> needs **no wake, no anchor and no pending bit**. `UpdateTimerD(instant, oldField, newField)` mirrors
+> Timer C on `TCDCR` bits 2–0 with the 625/48 carry (`_dRemainder`); while disabled its rollovers are
+> rolled forward arithmetically at the accesses that see them (`CatchUpTimerD`: a `TDDR` read, a
+> `TCDCR`/`TDDR` write, an `IERB` write), closed form; enabling source 4 arms the next date from the
+> current phase; `ExpireTimerD` (`TimerDExpiries++`, anchor `Channels.TimerD` 0x4A, `SetPending(4, Clock)`,
+> reload from `TDDR`) is reached only while enabled. `TDDR` answers the live main counter at the `DS`
+> edge; a stopped write loads the counter at once and a running write is armed until roll-over;
+> `/RESET` clears the deadline, counter, latch and remainder. **The USART remains the stub** (§5):
+> sources 9–12 still never set, and the `TDO` pin stays dropped. Timer D's view reads `dexp=none`
+> while disabled. The CPU-facing witness is green: `check-timers-interrupts` **67 assertions, 0 Timer D
+> notes** (the 2026-12-16 block below recorded 54; the tree read 59 at that date), including a row that
+> grades the gating itself (no date, no anchor, no pending while disabled; the phase continues; enabling
+> arms the next expiry).
 
 > ### Correction — 2026-12-16 (tickets #362–#369 landed)
 >
@@ -131,9 +138,10 @@ becomes the same arm when it lands. `GPI4` is not a cursor at all — it is a `G
 > one-slot model loses the assertion and counts the release instead (measured by #137's
 > `check-timer-a`: the count landed one transition late).
 
-**Timers and events declares one `nextDeadline`** (ADR 0008 §5): the minimum over the four counters —
-**A, B, C and D** — and over the delayed `TAI` transition (`aedge`, #137). Timer D's expiry is a date
-like the other three since #738. The assertion is unchanged: *if `nextDeadline` is
+**Timers and events declares one `nextDeadline`** (ADR 0008 §5): the minimum over the counters that can
+assert a pending bit — **A, B and C**, and **D only while source 4 is enabled** (IERB bit 4) — and over
+the delayed `TAI` transition (`aedge`, #137). A disabled Timer D's rollovers are arithmetic at the
+access (`CatchUpTimerD`), never a date (#738). The assertion is unchanged: *if `nextDeadline` is
 set, a queued `Resume` for Timers and events exists at or before it.*
 
 **Timers and events drives exactly one wire that starts work elsewhere**: `IRQ`, one record per assertion and one per
@@ -205,11 +213,14 @@ MFP clock    = 2.4576 MHz  (Y200, X1/X2 pins 17/18 — a third crystal, not CLK4
   > board comes within three orders of magnitude of it (one `SINT` a frame, 160 000 ticks), and a filter
   > would be a model choice with no witness. A second transition inside the 4 µs window is *kept*, not
   > collapsed: eight stages, eight transitions in flight, a ninth lost — the part's own depth.
-- **Timer D** is a live interval timer on `TCDCR` bits 2–0, the same law as Timer C: a changed field arms
-  `data × divider`, an expiry sets pending source 4 (`IPRB` bit 4, vector `$44`) and reloads from `TDDR`
-  (data 0 = 256) with the 625/48 carry kept; `TDDR` reads the live main counter at the `DS` edge; a stop
-  captures the counter and drops the remainder; a running data write is armed until roll-over. The USART
-  it clocks remains the stub (§5), and the `TDO` pin stays dropped (#738).
+- **Timer D** is a live interval timer on `TCDCR` bits 2–0, the same law as Timer C, with the expiry
+  **gated on source 4's enable** (IERB bit 4): a changed field arms `data × divider`, an enabled expiry
+  sets pending source 4 (`IPRB` bit 4, vector `$44`), anchors and reloads from `TDDR` (data 0 = 256)
+  with the 625/48 carry kept; while disabled the rollovers are arithmetic at the accesses that see
+  them (no date, anchor or pending — `SetPending`'s enable gate); `TDDR` reads the live main counter at
+  the `DS` edge; a stop captures the counter and drops the remainder; a running data write is armed
+  until roll-over; enabling arms the next expiry from the current phase. The USART it clocks remains
+  the stub (§5), and the `TDO` pin stays dropped (#738).
 
 ## 4. The event selector — one rule, no table
 
@@ -474,17 +485,19 @@ subscription. Its changes are anchored (§8).
 | Log | Anchor at |
 |---|---|
 | the whole register file | **every software write** — register, value |
-| each counter | **every expiry** — C 200/frame, B one per `TBDR` events or one per period in interval mode, A one per sound frame end at `TAADR`, D every expiry while it runs (#738) |
+| each counter | **every expiry** — C 200/frame, B one per `TBDR` events or one per period in interval mode, A one per sound frame end at `TAADR`, D every expiry while it runs **and source 4 is enabled** (#738) |
 | `GPIP` | **every external level change** — the instant a pending bit moves with no write to blame (slot 4, value `(levels << 8) | bit`; #137) |
 
 Every other instant is arithmetic: a counter's value between two expiries, the selected source (a pure
 function of the bits), the `IRQ` level, and the vector byte (recorded once, at the `IACK`). `DE` counts
 into Timer B are **not** anchored — they are the `DE` wire's own records.
 
-**`nextDeadline` is the minimum over A, B, C and D** (§2), with the delayed `TAI` edge. #63 once took D off
-the list on the rule that "a counter whose expiry changes nothing another chip can observe is
-arithmetic"; #738 reversed that when the owner lifted the ruling, because a guest can observe `TDDR`
-and source 4 directly.
+**`nextDeadline` is the minimum over A, B and C, and over D while source 4 is enabled** (§2), with the
+delayed `TAI` edge. #63 took D off the list on the rule that "a counter whose expiry changes nothing
+another chip can observe is arithmetic"; #738 restored it **gated on the enable bit**: when source 4 is
+enabled an expiry is observable (pending/`IRQ`), when it is disabled the counter is arithmetic at the
+access and its rollovers are inner steps — the observability rule keeps its content and the boot pays
+nothing.
 
 **Rate test (G5):** Timer B 200 counts a frame, of which one expiry per `TBDR` events; Timer C 200
 expiries; Timer A one per sound frame end; register writes ~20 idle; `GPIP` changes per completion. Total
@@ -520,9 +533,10 @@ them here. A second source would fire twice and the digest would not see it (two
    from a 500 kHz source, which is correct.
 4. **`SINT`'s driver is the System Control Unit in the catalogue, and the sound-DMA frame end is Sound's fact.** The split
    stays as catalogued (#26 keeps the sound side); if #26 re-homes the record, only the `Driver` cell moves.
-5. **the chip's `nextDeadline` gained and lost a counter in one ticket:** §2's list is now four (A, B, C,
-   D) — #63 cut D off and #738 put it back when the owner lifted the ruling; ADR 0008 §5's four are
-   restored. That is a correction to that ADR, recorded there, not a silent change.
+5. **the chip's `nextDeadline` gained and lost a counter in one ticket:** §2's list is A, B, C and D
+   while source 4 is enabled — #63 cut D off, #738 restored it gated on the enable bit (ADR 0008 §5's
+   four counters, with D's expiry a date only while its pending bit can latch). That is a correction
+   to that ADR, recorded there, not a silent change.
 6. **The exact IACK latency is not modelled beyond the CPU's sampling window.** Hatari and NeoST hold `IRQ`
    invisible to the CPU for 4 cycles after it asserts; ADR 0009 already samples interrupts in the
    instruction's last bus cycle inside a 4-clock window, so the delay is subsumed rather than duplicated.

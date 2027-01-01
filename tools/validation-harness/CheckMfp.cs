@@ -163,6 +163,7 @@ internal static class MfpRowChecks
         Console.WriteLine("The armed write — Timer D's twin (TCDCR low nibble, ÷100)");
 
         var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Ierb, 0x10);       // source 4 enabled: the expiry is a date
         bench.Write(1 * Step, Mfp.Tddr, 192);
         bench.Write(2 * Step, Mfp.Tcdcr, 0x06);     // D ÷100
         bench.Write(3 * Step, Mfp.Tddr, 16);        // armed: not applied while the timer runs

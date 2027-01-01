@@ -66,6 +66,7 @@ internal static class TimersInterruptsChecks
         TheStopAndRestart();
         TheArmedDataWrite();
         TheTimerModes();
+        TheDisabledTimerD();
         TheEventEdges();
         TheInterruptGate();
         TheEncoderAndIrq();
@@ -189,6 +190,7 @@ internal static class TimersInterruptsChecks
 
         // (d) changing only Timer D's field in TCDCR (low nibble) leaves Timer C running.
         var crossD = new Bench();
+        crossD.Write(1 * Step, Mfp.Ierb, 0x10);      // source 4 enabled: D holds a date
         crossD.Write(1 * Step, Mfp.Tcdr, 200);
         crossD.Write(2 * Step, Mfp.Tcdcr, 0x60);     // C ÷100, D stopped
         crossD.Write(4 * Step, Mfp.Tcdcr, 0x61);     // D ÷4 starts; C's field is still 6
@@ -318,6 +320,7 @@ internal static class TimersInterruptsChecks
 
         // Timer D's twin: the stop preserves the main counter, the restart continues from it.
         var benchD = new Bench();
+        benchD.Write(1 * Step, Mfp.Ierb, 0x10);      // source 4 enabled: the restarted expiry is a date
         benchD.Write(start, Mfp.Tddr, 200);
         benchD.Write(control, Mfp.Tcdcr, 0x06);      // D ÷100
         benchD.Write(stopAt, Mfp.Tcdcr, 0x00);
@@ -385,6 +388,7 @@ internal static class TimersInterruptsChecks
             $"wanted {Deadline(bFirst + bNext)}");
 
         var benchD = new Bench();
+        benchD.Write(1 * Step, Mfp.Ierb, 0x10);      // source 4 enabled: the expiry is a date
         benchD.Write(1 * Step, Mfp.Tddr, 200);
         benchD.Write(start, Mfp.Tcdcr, 0x06);       // D ÷100
         benchD.Write(start + 10_000, Mfp.Tddr, 50);
@@ -455,6 +459,51 @@ internal static class TimersInterruptsChecks
         CheckIntervalExpiry("A", Mfp.Iera, 0x20, Mfp.Tadr, Mfp.Tacr, 0x01, 0x2000, 0x20);
         CheckIntervalExpiry("B", Mfp.Iera, 0x01, Mfp.Tbdr, Mfp.Tbcr, 0x01, 0x0100, 0x01);
         CheckIntervalExpiry("C", Mfp.Ierb, 0x20, Mfp.Tcdr, Mfp.Tcdcr, 0x10, 0x0020, 0x20);
+    }
+
+    // ---- 6b. a disabled Timer D is arithmetic -------------------------------------------------
+
+    static void TheDisabledTimerD()
+    {
+        Console.WriteLine("a disabled Timer D — arithmetic: no date, no anchor, no pending; the counter stays live");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Tddr, 4);
+        bench.Write(2 * Step, Mfp.Tcdcr, 0x01);       // D ÷4, 4 counts = 16 MFP clocks = 208.33 ticks
+        long at = (2 * Step) + 2_000;                 // ~9.6 periods later, source 4 still disabled
+        bench.RunTo(at);
+        TimersAndEvents.TraceSample off = bench.Timers.Sample();
+        var dlog = new Channel(ChannelKind.Internal,
+            (ushort)((bench.Machine.Timers.Id << 8) | (Channels.TimerD.Id & 0xFF)), Channels.TimerD.Name);
+        long anchors = bench.Machine.Engine.Log(dlog).Count;
+
+        Check(bench.Timers.TimerDExpiries == 0 && (off.Pending & 0x0010) == 0 && off.DExpiry == long.MaxValue && anchors == 0,
+            "with source 4 disabled Timer D wakes nothing: no expiry, no pending bit, no date and no anchor",
+            $"after ~9 periods: expiries {bench.Timers.TimerDExpiries}, pending {off.Pending:x4}, dexp {Deadline(off.DExpiry)}, timerD anchors {anchors}");
+
+        // The counter still rolls over, arithmetically: a stop captures the live remainder (~1–3), not the reload 4.
+        var stopped = new Bench();
+        stopped.Write(1 * Step, Mfp.Tddr, 4);
+        stopped.Write(2 * Step, Mfp.Tcdcr, 0x01);
+        stopped.Write(at, Mfp.Tcdcr, 0x00);
+        int captured = stopped.Read(at + 1_000, Mfp.Tddr);
+        stopped.RunTo(at + 1_000 + AnswerSlack);
+        int value = stopped.Answer(captured);
+        Check(value >= 1 && value <= 3,
+            "its rollovers are arithmetic: the preserved count after ~9 silent periods is the live remainder, not the reload 4",
+            $"TDDR answered {value} after stop at ~9.6 periods — expected 1..3 (reload would be 4; period = 208.33 ticks)");
+
+        // Enabling source 4 arms the next expiry from the current phase, and that expiry sets pending source 4.
+        var enabled = new Bench();
+        enabled.Write(1 * Step, Mfp.Tddr, 4);
+        enabled.Write(2 * Step, Mfp.Tcdcr, 0x01);
+        enabled.Write(at, Mfp.Ierb, 0x10);
+        enabled.RunTo(at + 1_000);
+        TimersAndEvents.TraceSample on = enabled.Timers.Sample();
+        Check(enabled.Timers.TimerDExpiries >= 1 && (on.Pending & 0x0010) != 0 && on.DExpiry > at + 1_000,
+            "enabling source 4 arms Timer D from the current phase and the next expiry sets pending bit 4",
+            $"{enabled.Timers.TimerDExpiries} expiry(ies), pending {on.Pending:x4}, dexp {Deadline(on.DExpiry)}");
+        Console.WriteLine();
     }
 
     static void CheckIntervalExpiry(string name, uint ier, int ierValue, uint tdr, uint tcr, int tcrValue,
@@ -1059,7 +1108,7 @@ internal static class TimersInterruptsChecks
         Console.WriteLine("reset and the level — the MFP drops its IRQ at /RESET, so the SCU's level 6 does not outlive it");
 
         var bench = new Bench();
-        bench.Write(1 * Step, Mfp.Ierb, 0x20);
+        bench.Write(1 * Step, Mfp.Ierb, 0x30);       // Timer C (source 5) and Timer D (source 4) enabled
         bench.Write(2 * Step, Mfp.Tcdr, 4);
         bench.Write(2 * Step, Mfp.Tddr, 4);
         bench.Write(3 * Step, Mfp.Tcdcr, 0x11);

@@ -7,14 +7,14 @@ image=etos256uk.img
 image_sha256=3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0
 frames=100
 grid_ticks=5000
-wakes=743248
+wakes=219062
 grid_samples=12900
 rung 1 650f6e8993cf0fa76d707a22a640c469bde749f923ae630a6596f37b98a94263
 rung 3 b32ceb080c4102212bfbffb6d9ba84f11e7f779664a0837e211fb79e6f2c14fe
 rung 6 49462647db5bf8dc5216ee6b40da14979f7ba1ed578d9098f616ae31075ad809
-rung 12 e1d9791d03ab33110b9a8d4f07d201c5c67a65fbda4b394cb6a70984bd534aa6
-rung 25 2bf81402b3857549c5bc6d0d7223b95d536924506245868736577e8601cbe8b5
-rung 50 91a867fbb0391e206cec78513205a0a2ecc9df6dbc452a6b7541d4ef97ae2763
-rung 100 d30a135232a17e39824df6ae4e813c645453d214bdcfc100e78b21b614b375b5
+rung 12 cff3e590ca3d03c1e59f96e4bca7509285dc766ab10ce298f33d28809661df29
+rung 25 3e4d96adda2cba510c701e2fd50ad38c1ed8d80b6afbc8ee2e825a67c0db58ed
+rung 50 0aabb1666ad7e48cd7dc9387830e32b591f8c12567deefa373d4abc38d901ec0
+rung 100 32cb303e589157315eb1074dad1454dafa4e14dd006da096b3cabe75d66afb83
 first=760 wire:RESET#296 a=0 b=0 c=0 d=0 aexp=none aedge=none cexp=none dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=0000 msk=0000 ins=0000 irq=0 dl=none recs=0 fold=cbf29ce484222325
-last=64102335 date a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64171912 dexp=64102439 bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64102439 recs=1 fold=80918389cbfc67ea [timerD/ffff/0002@64102335]
+last=64102272 wire:DE#23752917 a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64171912 dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64171912 recs=0 fold=cbf29ce484222325

@@ -11,7 +11,9 @@ public sealed partial class TimersAndEvents : ITimersView
     long ITimersView.AEdge => NextTaiEdge;
     long ITimersView.BExpiry => _bExpiry;
     long ITimersView.CExpiry => _cExpiry;
-    long ITimersView.DExpiry => _dExpiry;
+    // A disabled Timer D holds no date (its rollovers are arithmetic until source 4 is enabled),
+    // so the view answers `none` — the same reading a wake-list consumer would see.
+    long ITimersView.DExpiry => TimerDEnabled ? _dExpiry : long.MaxValue;
     long ITimersView.ARemainder => _aRemainder;
     long ITimersView.CRemainder => _cRemainder;
     byte ITimersView.Lines => LineLevels();
