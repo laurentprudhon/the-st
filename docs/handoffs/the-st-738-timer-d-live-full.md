@@ -19,7 +19,7 @@
 > 2027-01-01** (*"bless the pair and merge"*): the constants are applied in the bless commit and PR
 > #739 merges (the gates were not re-run after the bless, at the owner's word). Speedball 2 reaches its
 > intro; Spectrum 512 reaches its editor on the P1-patched disk under EmuTOS 1.4. After-record:
-> `docs/handoffs/the-st-738-after-timer-d-live.md`.
+> `docs/handoffs/the-st-738-after-timer-d-live.md`. **Merged as `fb68e274`** (PR #739), 2027-01-01.
 
 ## 1. the ticket and the small alternative
 

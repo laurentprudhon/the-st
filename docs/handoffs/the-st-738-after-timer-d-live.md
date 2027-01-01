@@ -2,7 +2,8 @@
 
 > **Record, 2026-12-31** — ticket `laurentprudhon/the-st#738`, branch `738-timer-d-live-full`, PR
 > [#739](https://github.com/laurentprudhon/the-st/pull/739). Base `4ae933c4` (`origin/main`).
-> **Final code commit `e6a126b2`** (the gated design the owner ruled). The ticket's first build,
+> **Final code commit `e6a126b2`** (the gated design the owner ruled), bless commit `2f84a908`, **merged into
+> `main` as `fb68e274`** (PR #739) on 2027-01-01. The ticket's first build,
 > `42af7ee2` (always armed), is superseded and kept only for its measurement in FINDINGS §32.
 > Gate on `e6a126b2`: `runs/20270101T210838Z` — **PASS, 4 256 ok / 0 FAIL**, G8 **7.79 ms** of 20.03 (budget 11.50, 6.88 on the desktop, n 1399, 68 249.9 pops).
 > **Blessed by the owner 2027-01-01** (*"bless the pair and merge"*): the fold constants in
@@ -104,6 +105,6 @@ mono `a4ffc68e…` / `efec8d5e…`, quoted in FINDINGS §32 and in the supersede
 
 The owner's word of 2027-01-01 (*"bless the pair and merge"*) closed the one blocking row: the four
 constants and the two desktop frames (`b89e6db9…` / `07382306…` / 1121 and `6683cf56…` / `9be8d6ec…` /
-1191) are applied in the bless commit (`scripts/cpu-shape-check.sh`), and PR #739 merges into `main` on
-this branch's tip. No gate was re-run after the bless at the owner's word; the gate of record stays
+1191) are applied in the bless commit (`scripts/cpu-shape-check.sh`), and PR #739 merged into `main` as
+`fb68e274` on 2027-01-01. No gate was re-run after the bless at the owner's word; the gate of record stays
 `runs/20270101T210838Z` on `e6a126b2` (PASS, 4 256 ok / 0 FAIL, G8 7.79 ms).
