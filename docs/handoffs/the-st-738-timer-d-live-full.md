@@ -4,6 +4,22 @@
 > at `8df58dde` (after #735's merge; ticket #738 opened the same day). §0's block was run end-to-end in
 > a throwaway worktree (removed) before this file landed. The owner lifted ADR 0013 §4's "Timer D
 > stays arithmetic" ruling on 2026-12-31; this ticket is the reversal and the full timer model.
+>
+> **Closing state — 2026-12-31 (reworked to the gated design).** Branch `738-timer-d-live-full` (base
+> `4ae933c4`), final code commit **`e6a126b2`**, PR **#739**. The owner ruled the gated shape the same
+> day: Timer D's expiry is a date only while source 4 is enabled (`IERB` bit 4); while disabled its
+> rollovers are arithmetic at the accesses that see them — no wake, anchor or pending (the always-armed
+> first build `42af7ee2` is superseded; its measurement is FINDINGS §32). Gate on `e6a126b2`:
+> `runs/20270101T210838Z` — **PASS, 4 256 ok / 0 FAIL**, G8 **7.79 ms** of 20.03 (budget 11.50, 6.88 on the desktop, n 1399, 68 249.9 pops). Witnesses: `check-timers-interrupts` **67 ok / 0 notes**, `check-mfp-corners`
+> **23 ok**, trace boots re-blessed (mfp 218 905 → 219 062, `32cb303e…`; SCU 7 134 840 → 7 135 545,
+> `912f83e3…`), scripted legs unmoved; six Release pairs base → gated: 7.71/6.92 → 7.81/6.88 ms
+> (+0.10 overall / −0.04 desktop, within noise; always armed was +0.80/+0.70). Folds: colour
+> `b89e6db9…` / `07382306…` desktop 1121, mono `6683cf56…` / `9be8d6ec…` desktop 1191 — the guest's own
+> 167 Timer D interrupts (EmuTOS enables source 4 briefly at frame ~12); **blessed by the owner
+> 2027-01-01** (*"bless the pair and merge"*): the constants are applied in the bless commit and PR
+> #739 merges (the gates were not re-run after the bless, at the owner's word). Speedball 2 reaches its
+> intro; Spectrum 512 reaches its editor on the P1-patched disk under EmuTOS 1.4. After-record:
+> `docs/handoffs/the-st-738-after-timer-d-live.md`.
 
 ## 1. the ticket and the small alternative
 

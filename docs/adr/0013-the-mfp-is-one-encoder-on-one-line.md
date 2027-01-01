@@ -36,6 +36,24 @@ Tickets: #28 (this design), #10 (the walking skeleton), #16 (the logic-reconstru
 > value. The CPU-facing suite asserts that ruled behaviour and prints `note`s for the oracle/datasheet
 > difference (both oracles run Timer D and compute a live read). No fix ticket is opened.
 >
+> **Reversed 2026-12-31 (owner, ticket #738):** Timer D is live — it sets pending source 4 (vector `$44`)
+> while source 4 is enabled, `TDDR` reads the live main counter at the `DS` edge, and its rollovers are
+> arithmetic while disabled. The USART stays the stub. See the correction below.
+>
+> ### Correction — 2026-12-31 (owner lifted the Timer D ruling; ticket #738 — gated)
+>
+> **Timer D is a live counter whose expiry is a date only while source 4 is enabled (IERB bit 4), and
+> `nextDeadline` is the minimum over A, B, C and D while that bit is set.** The 2026-12-16 ruling is
+> withdrawn: `UpdateTimerD(instant, oldField, newField)` mirrors Timer C on `TCDCR` bits 2–0 with the
+> 625/48 carry; while disabled the rollovers are arithmetic at the accesses that see them
+> (`CatchUpTimerD` — no wake, anchor or pending, since `SetPending` returns on a disabled channel and
+> enabling later cannot resurrect a past expiry); an enabled `ExpireTimerD` sets pending source 4,
+> anchors `Channels.TimerD`, and re-arms from `TDDR`; `CaptureCounters` answers `TDDR` live at the `DS`
+> edge. Witnesses: Speedball 2 boots to its intro (`final.ppm` sha256 `bc00805f…a7006`) under EmuTOS 1.4
+> and TOS 1.62; Spectrum 512 (the `$BF54` wait of #693, M10) reaches its Timer D handler and its editor
+> on the P1-patched disk under EmuTOS 1.4 (`timer_d` 1 095 expiries after the launch, source 4 in
+> service). The USART register file and sources 9–12 stay the stub; `TDO` stays dropped.
+>
 > **The `VR` S-bit flip is no longer `modelled-not`.** The deferral in §5 is withdrawn: the owner ruled
 > that clearing `VR`'s S bit must clear the in-service registers and re-evaluate `IRQ` (datasheet
 > §4.3.4; Hatari `MFP_VectorReg_WriteByte` and Steem `iow.cpp` both do). Ticket #369 implements it;
@@ -110,22 +128,23 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
   ÷64, ÷100, ÷200; *interval* mode counts `data × divider` MFP clocks (data 0 = 256), *event count* mode
   (`TACR = 0x08`) counts input edges. The output shapes (`TAO`/`TBO`/`TCO`/`TDO`) are dropped: those pins
   reach nothing on this board.
-- **Timer C is a period, Timer B and Timer A are event counters, Timer D is arithmetic.** A prescaler-driven
-  Timer B would disagree with the beam on every line that is not exactly 2 048 ticks. Timer D's only job is
-  the USART baud clock, and the USART is a stub — so ADR 0008 §5's own rule retires it from the wake list:
-  **the chip's `nextDeadline` is the minimum over A, B and C**. *(Confirmed by the owner 2026-12-16
-  after `check-timers-interrupts`; the CPU-facing suite asserts the ruled behaviour and `note`s the
-  oracle difference.)*
+- **Timer C is a period, Timer B and Timer A are event counters, Timer D is a live interval timer whose
+  expiry is gated on source 4's enable.** A prescaler-driven Timer B would disagree with the beam on
+  every line that is not exactly 2 048 ticks. Timer D is a live counter with `nextDeadline` the minimum
+  over A, B, C and D while IERB bit 4 is set (owner's ruling lifted 2026-12-31, ticket #738): `TCDCR`
+  bits 2–0, its own `TDDR` and source 4, live read; while disabled its rollovers are arithmetic at the
+  access and cost no wake; the USART remains the stub. *(The 2026-12-16 confirmation of "Timer D stays
+  arithmetic" is withdrawn — see the correction at the top of this file.)*
 
-  **The code did not follow this section until ticket #63, and the cost of the gap was 5.4 % of the frame.**
+  **The code did not follow the three-counter section until ticket #63, and the cost of the gap was 5.4 % of the frame.**
   Armed, Timer D expired **6 008.7 times a frame** — 4 353 103 anchors in 724 frames written to a `timer D`
-  log with no subscriber and no reader, its counter never decremented, its USART absent. It now **arms no
-  date at all** while the USART is a stub: the register file still loads Timer D's counter, so a read of
-  `TDDR` answers what the OS programmed and a write to `TCDCR`/`TDDR` still restarts it in the register
-  sense, but it produces no instant, no anchor and no wake. Measured 2026-11-15 at the owner's re-bless,
-  which is what a moved fold costs: **12.29 → 11.02 ms a frame, −1.27 ms, 6/6 pairs**, allocation and pops
-  unmoved (`alloc_mb_per_frame` 7.93, `pops_per_frame` 63 592.7 — a dated wake was never a queue entry).
-  FINDINGS §21; the new reference pair is `2bfb229b…` / 9 136 634 and `238faddf…` / 9 135 915.
+  log with no subscriber and no reader, its counter never decremented, its USART absent. Between #63
+  (2026-11-15) and #738 it **armed no date at all**: the register file still loaded Timer D's counter, so a
+  read of `TDDR` answered what the OS programmed, but it produced no instant, no anchor and no wake.
+  #63's cut measured **12.29 → 11.02 ms a frame, −1.27 ms, 6/6 pairs**, allocation and pops unmoved
+  (`alloc_mb_per_frame` 7.93, `pops_per_frame` 63 592.7 — a dated wake was never a queue entry), FINDINGS
+  §21; its reference pair was `2bfb229b…` / 9 136 634 and `238faddf…` / 9 135 915. **#738 reverses the cut**
+  at the owner's word and prices it again on the current tree (FINDINGS §32).
 - **The MFP clock enters the one time domain as an exact rational**: one master tick = 48/625 MFP clocks;
   counters keep subticks, expiries round **up** to a whole tick, the remainder is carried. No float, no
   fractional instant, and the 200 Hz tick lands on 160 000 exactly. ADR 0001 is revised in place: one time
@@ -139,8 +158,8 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
 - **USART**: a register file that always answers "idle" (`TSR` sets the empty flag, `RSR` reads 0, `UDR`
   reads 0 and discards writes, `UCR`/`SCR` store). **No USART source ever sets a pending bit.** A debug
   assertion reports any write that enables one. Reversal is additive: a serial ticket gives sources 9–12 a
-  producer and puts Timer D back on the wake list — one line in `RestartCounters` to arm `_dExpiry` from
-  `data × divider` again, and the expiry back on the chip's deadline.
+  producer (Timer D itself is already live since #738; `TDO` — timer output D, pin 16 wired back to
+  `TC`/`RC` as the USART baud clock — stays dropped).
 - **`GPIP`**: four live lines (bit 3 `BINT`, 4 keyboard ACIA, 5 `FDINT`/`DINT`, 7 `SINT`), four inputs tied
   inactive-high (bits 0, 1, 2, 6), `DDR = 0x00` at reset. Edge rule: an input line sets its pending bit when
   the new level equals its `AER` bit, so an `AER` or `DDR` write can itself be an edge.
@@ -161,7 +180,8 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
   catalogued.
 - **#29** and **#30** own bits 5 and 3 respectively; each sets one pending bit and does nothing else.
 - **ADR 0001** gains a dated revision (the third clock domain); **ADR 0008 §5** gains one (the chip's deadline
-  list is three); `design/crossings.md` §11's `TAI` and HBL points are answered.
+  list is four counters again, D only while source 4 is enabled, since #738); `design/crossings.md` §11's
+  `TAI` and HBL points are answered.
 
 ## Considered options
 
@@ -175,7 +195,8 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
 - **Model the USART and give sources 9–12 producers.** Rejected: RS-232 is out of scope on the map, and a
   stub with a defined return costs one table.
 - **Timer D on the wake list.** Rejected by the project's own rule (ADR 0008 §5): its expiry is observable
-  only through a USART that does not exist. Reversal is one line when serial returns.
+  only through a USART that does not exist. **Ruled back in 2026-12-31 (#738):** a guest reads `TDDR`
+  and can enable source 4, so the expiry is observable directly; the USART stays a stub.
 - **Quantise the MFP clock to an integer tick** (13 master ticks, +0.16 %). Rejected: TOS's 12 288-clock pair
   would then mean 4.9915 ms and `_frclock` would drift 34 ticks per 100 frames — the OS's own clock stops
   being the proof G6 uses.

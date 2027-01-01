@@ -298,11 +298,11 @@ and so on."* So there is no separate view object and no `Sample(now)` record str
 | Video held block / paint run (the emitted pixels) | **output**, not a log: the Tube's committed face (`FrameSnapshot`); finding: per-pixel output is the display itself, no channel |
 | **Timers** `TimerA`/`TimerB`/`TimerC`, expiries, `AEdge` | channels: slots 2/3/1 `timer A`/`timer B`/`timer C`; TAI edge slot 4 `port` |
 | Timers `ARemainder`/`CRemainder` | derived from the expiry arithmetic (the 625/48 carries); no record |
-| Timers `TimerD`, `DExpiry` | **no history** (arithmetic by ADR 0013 §4) — **channel added**: `Channels.TimerD` (0x4A) |
+| Timers `TimerD`, `DExpiry` | channel: `Channels.TimerD` (0x4A) — one anchor per expiry while source 4 is enabled (#738); the live `TDDR` read is arithmetic at the `DS` edge, not a record, and disabled rollovers are arithmetic |
 | Timers `Lines` | channel: slot 4 `port` |
 | Timers `Pending`/`Enabled`/`Masked`/`InService`/`Irq` | channels: slot 0 `register`, slot 5 `IRQ`, slot 6 `acknowledge`; wire `IRQ` |
 | **Sound** `SelectedRegister`, `Psg(0..15)`, `TonePeriod`, `NoisePeriod`, `EnvelopePeriod`, `EnvelopeShape`, `SampleMode` | channel **`Channels.PsgRegisters` (0x4B)** — one anchor per accepted data-port write (#451): the register (0–15) in bits 11–8, the byte the port received in bits 7–0, full mask; a select write and the writes the chip ignores (the odd alias, a data write with no register selected) append nothing. The bus wire stays the PSG capture's source (`PsgCapture` cuts at the CPU's assertion record; the anchor is stamped at the cycle's answer instant) |
-| Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **arithmetic by ADR 0013 §4 — a named exception like `TimerD`**: the counters are formulas over the register file and there is no per-edge record (`Sound`), so `Channels.PsgEnvelope` (0x4C) is registered and owes no anchor (#451) |
+| Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **arithmetic by ADR 0013 §4 — a named exception**: the counters are formulas over the register file and there is no per-edge record (`Sound`), so `Channels.PsgEnvelope` (0x4C) is registered and owes no anchor (#451; `TimerD` was the other exception until #738 made it live) |
 | Sound `Playing`, `SoundRequest` | wires `SREQ` (`Wires.SoundRequest`) and `SLOAD` (`Wires.SoundLoad`) |
 | Sound `FifoOccupancy`, `NextSample`, `LeftLatch`/`RightLatch`, `WordsLatched`, `SamplesDrained` | **no history — channel added**: `Channels.AudioFifo` (0x4D) |
 | Sound `Underruns`, `MicrowireShift`, `MicrowireWord`/`Mask` | counters; command bytes on channel `Microwire` (slot 0x55 — its own since #528; 0x44 is `Channels.BlitterCommand`), request wires `SREQ`/`SLOAD`; shift derived from it |
@@ -328,8 +328,9 @@ The fourteen new channel homes (0x47 `CPU registers`, 0x48 `CPU prefetch`, 0x49 
 stays unmoved. Writing anchors into them is the finding's follow-up (a folded record would move both
 folds and is the owner's bless, not S1's). **#451 took Sound's two homes:** `Channels.PsgRegisters`
 (0x4B) carries the anchor above from `Sound.Register` — a folded record, so its pair is the owner's
-bless; `Channels.PsgEnvelope` (0x4C) is settled as the arithmetic exception like `TimerD` (ADR 0013
-§4): registered, no anchor owed, and no second model of the counters.
+bless; `Channels.PsgEnvelope` (0x4C) is settled as the arithmetic exception (`TimerD` was the other
+exception until #738 made it live; ADR 0013 §4): registered, no anchor owed, and no second model of
+the counters.
 
 ### 3.3 Memory keeps one previous value
 

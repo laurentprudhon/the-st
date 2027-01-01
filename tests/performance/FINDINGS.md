@@ -2579,3 +2579,68 @@ load: 199 ns/cycle at load 8). The census is the arbiter for the frame's own bil
   remaining compiler-state-machine coroutine after #168 (1 wake a frame, 17.7 µs). Neither moves a
   reading; a two-line rename and a `SimTask` swap if a sweep asks.
 
+
+## 32. Timer D back on the wake list (#738): the gated design costs ~0.1 ms a frame, the always-armed model 0.80
+
+The owner lifted ADR 0013 §4's "Timer D stays arithmetic" ruling on 2026-12-31. Two shapes were built and
+measured on the same ticket:
+
+1. **Always armed** (commit `42af7ee2`): Timer D's expiry was a date every period, as Timer C's is. EmuTOS
+   programs `TCDCR 0x51` / `TDDR 2`, so the model expired **8 524 341 times in 1 400 frames = 6 088.8 a
+   frame** and the boot paid **+0.80 ms overall / +0.70 ms desktop, 6/6 pairs** (base 7.77/6.95 → 8.56/7.65;
+   131 ns an expiry against the 0.72 ms wake-only floor), with batches +7 964 697, subscriptions +30 444 a
+   frame, anchors overwritten +8 520 261 and the Debug frame 94.67 → 100.81 ms. That is the price of
+   waking for a timer whose pending bit cannot latch: `SetPending` returns on a disabled channel.
+2. **Gated — the owner's ruling the same day, and the branch's final shape**: the expiry is a date **only
+   while source 4 is enabled** (`IERB` bit 4); while disabled the counter's rollovers are closed-form
+   arithmetic at the accesses that see them (`CatchUpTimerD`: a `TDDR` read/write, `TCDCR`, `IERB`), with no
+   wake, anchor or pending bit; enabling source 4 arms the next expiry from the current phase. `TDDR` stays
+   live at the `DS` edge either way.
+
+**The gated measurement.** `timer_d=` in the 1 400-frame boot is **167**, not 8 524 341: EmuTOS 1.4 briefly
+enables source 4 in its early init (a ~17 000-tick window; the trace's first divergence is frame 12), so the
+guest genuinely takes 167 Timer D interrupts and nothing else wakes. Six adjacent alternating Release pairs
+(`boot --frames 1400`, `loadavg` 0.44–1.00, n 1399, alloc 0.00 both sides, pops 68 251.5 → 68 249.9):
+
+| pair | base overall | gated overall | base desktop | gated desktop | cost overall | cost desktop |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 AB | 7.72 | 7.72 | 6.92 | 6.67 | 0.00 | −0.25 |
+| 2 BA | 7.82 | 7.86 | 7.03 | 6.92 | +0.04 | −0.11 |
+| 3 AB | 7.72 | 7.80 | 6.89 | 6.86 | +0.08 | −0.03 |
+| 4 BA | 7.60 | 7.73 | 6.82 | 6.90 | +0.13 | +0.08 |
+| 5 AB | 7.68 | 7.92 | 6.84 | 7.05 | +0.24 | +0.21 |
+| 6 BA | 7.72 | 7.84 | 7.02 | 6.89 | +0.12 | −0.13 |
+| **mean** | **7.71** | **7.81** | **6.92** | **6.88** | **+0.10** | **−0.04** |
+
+The gated design is within the pair's noise band around zero and ~0.7 ms cheaper than the always-armed
+model. The guest path itself moved the same way in both designs (instructions 17 103 054 → 17 100 107,
+pops 68 251.5 → 68 249.9, desktop still 1121): the 167 Timer D interrupts EmuTOS enables for itself. What
+the arithmetic reading ("6 089 expiries × 118 ns = 0.72 ms") could not see is still what the pair counted on
+the always-armed build: the chip's re-entry in a denser regime, the anchors and the batches a 104-tick date
+splits — which is why the gated shape, not a re-priced multiplication, is what the boot can afford.
+
+**Folds (moved by the guest's 167 interrupts; the always-armed build's extra records are gone).** Colour
+`82335cea…` / `8c4f675e…`, desktop 1121 → **`b89e6db9…` / `07382306…`**, desktop 1121, pops 68 249.9,
+batches 58 630 683, instructions 17 100 107, bus cycles 40 486 928. Mono `12c25539…` / `7ab87ff8…`, desktop
+1191 → **`6683cf56…` / `9be8d6ec…`**, desktop 1191, pops 73 449.0, batches 65 010 742, instructions
+17 796 652, bus cycles 42 168 815. Both desktops unchanged. **The owner blessed the pair on 2027-01-01**
+(*"bless the pair and merge"*) and the constants are applied in `scripts/cpu-shape-check.sh`; the gates
+were not re-run after the bless at the owner's word.
+
+**Trace goldens.** `check-mfp-trace` scripted unchanged (`53565343…`, 5 225 lines, 4 840 wakes); boot
+re-blessed `--boot-only` **218 905 → 219 062 wakes**, `3837fd09…` → `32cb303e…` (agreed to frame 6, first
+moved at 12). `check-scu-trace` scripted unchanged (`ceb186d6…`, 29 807 lines); boot re-blessed `--boot-only`
+**7 134 840 → 7 135 545 wakes**, `db10fffa…` → `912f83e3…`.
+
+**Witnesses.** `check-timers-interrupts` **67 ok / 0 Timer D notes** (was 59 / 3): the live `TDDR` row, the
+`CheckIntervalExpiry("D")` source-4 row, the CPU vector `$44` row, the D twins for restart/armed
+write/stop-restart/reset, and `TheDisabledTimerD` — no expiry, no pending, no date and no anchor while
+disabled (past ~9 silent periods), the preserved count is the live remainder (1–3, not the reload 4), and
+enabling source 4 arms the next expiry from the phase and sets pending bit 4. `check-mfp-corners` **23 ok**
+(was 15): `ArmedWriteD`, `TheLatchD`. **Speedball 2** reaches its intro under EmuTOS 1.4 (`final.ppm`
+sha256 `bc00805f…a7006`) and TOS 1.62 (`6340cce7…`). **Spectrum 512** (v1.01, sha256 `1a6a7c18…`, the
+#693 handle; P1-patched disk, sha256 `caefdd35…`) reaches its Timer D handler and its **editor** under
+EmuTOS 1.4: clicks `800:33:44:d`, `1000:310:128`, `1100:310:128`, `1300:55:88:d`; at frame 3000
+`timer_d=1262` (1 095 expiries after the launch), `pc 0206cc`, `IERB=$70`, `ISRB=$10`, the Spectrum 512
+menus on the tube. The unpatched disk still panics under EmuTOS because of C1 (#693), and the TOS 1.62
+click route was not tuned past the A: window.
