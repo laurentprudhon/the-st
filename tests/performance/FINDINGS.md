@@ -2626,7 +2626,7 @@ batches 58 630 683, instructions 17 100 107, bus cycles 40 486 928. Mono `12c255
 17 796 652, bus cycles 42 168 815. Both desktops unchanged.
 
 **Trace goldens.** `check-mfp-trace` scripted unchanged (`53565343…`, 5 225 lines, 4 840 wakes); boot
-re-blessed `--boot-only` **218 905 → 219 062 wakes**, `3837fd09…` → `4820631c…` (agreed to frame 6, first
+re-blessed `--boot-only` **218 905 → 219 062 wakes**, `3837fd09…` → `32cb303e…` (agreed to frame 6, first
 moved at 12). `check-scu-trace` scripted unchanged (`ceb186d6…`, 29 807 lines); boot re-blessed `--boot-only`
 **7 134 840 → 7 135 545 wakes**, `db10fffa…` → `912f83e3…`.
 
