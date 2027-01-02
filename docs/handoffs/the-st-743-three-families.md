@@ -139,6 +139,12 @@ trusting any number.
    we have; identical ⇒ rent. Output: a table per source with the record that moves if any.
 9. **D1 (#752) / D2 (#753)** — the owner's rulings, once the five measurements are in.
 
+**Per-ticket briefs** (written 2027-01-02, same branch): `the-st-740-742-the-three-guest-defects.md`
+(the three bugs filed from this session), `the-st-744-reference-mix-from-titles.md` (W1),
+`the-st-747-between-wakes-cost-table.md` (M1), `the-st-748-the-cost-of-one-wake.md` (M2),
+`the-st-750-the-sreq-arm-e1.md` (M4), `the-st-751-sound-path-census.md` (M5). Claim the map ticket and
+read its brief before starting.
+
 ## 5. the bar to reproduce (§33.2, loadavg 1.0–1.4, frames 1400–2400)
 
 | row | window ms | cpu ms/frame | instructions | pops/f | subscriptions/f |
