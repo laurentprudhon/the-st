@@ -326,6 +326,32 @@ internal static class RegisterChecks
             "on STE writing base high or middle resets base-low `$FF820D` to zero",
             $"after $FF8201 ← 22: $FF820D = {scu.ReadRegister(0xFF820D):X2}; after $FF8203 ← 44: " +
             $"VideoBase = ${scu.VideoBase:X6}");
+
+        // #741 — the read image of $FF8200–$FF8206: the base bytes are read/write latches that
+        // answer their store; the even addresses beside them have no read net and answer the idle
+        // image $FF; the counter triple answers the running counter, not the base
+        // (design/video.md §4's 2027-01-02 note; Hatari IoMem tables + Steem ior.cpp).
+        scu.WriteRegister(0xFF8201, 0x0F);
+        scu.WriteRegister(0xFF8203, 0x80);
+        scu.WriteRegister(0xFF820D, 0x00);
+
+        Check(scu.ReadRegister(0xFF8201) == 0x0F && scu.ReadRegister(0xFF8203) == 0x80
+              && scu.ReadRegister(0xFF820D) == 0x00,
+            "byte reads of the base answer the stored latch — $FF8201 = $0F, $FF8203 = $80, $FF820D = $00 for base $0F8000",
+            $"$FF8201 = {scu.ReadRegister(0xFF8201):X2}, $FF8203 = {scu.ReadRegister(0xFF8203):X2}, $FF820D = {scu.ReadRegister(0xFF820D):X2}");
+
+        Check(scu.ReadRegister(0xFF8200) == SystemControlUnit.NoReadImage
+              && scu.ReadRegister(0xFF8202) == SystemControlUnit.NoReadImage
+              && scu.ReadRegister(0xFF8204) == SystemControlUnit.NoReadImage
+              && scu.ReadRegister(0xFF8206) == SystemControlUnit.NoReadImage,
+            "the even addresses $FF8200/$FF8202/$FF8204/$FF8206 have no read net — they answer the idle image $FF, not the base",
+            $"$FF8200 = {scu.ReadRegister(0xFF8200):X2}, $FF8202 = {scu.ReadRegister(0xFF8202):X2}, " +
+            $"$FF8204 = {scu.ReadRegister(0xFF8204):X2}, $FF8206 = {scu.ReadRegister(0xFF8206):X2}");
+
+        byte counterHigh = (byte)((scu.VideoAddress >> 16) & 0xFF);
+        Check(scu.ReadRegister(0xFF8205) == counterHigh && scu.ReadRegister(0xFF8205) != 0xFF,
+            "$FF8205 answers the video counter's high byte, not the base high byte (the counter is the STE's third byte of the triple)",
+            $"$FF8205 = {scu.ReadRegister(0xFF8205):X2} (counter ${scu.VideoAddress:X6}, high {counterHigh:X2}), base high $FF8201 = {scu.ReadRegister(0xFF8201):X2}");
         Console.WriteLine();
     }
 
@@ -416,6 +442,29 @@ internal static class RegisterChecks
         Check(all,
             "every read net in the System Control Unit and sound register pages answers through the guest's bus path (sound base/top masked at the store, stopped count answering the frame base)",
             $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as recorded");
+
+        // #741 — a word load at the even address beside the base composes the even lane's idle
+        // image ($FF: no read net) with the odd lane's base latch — the #340 lane law on an 8-bit
+        // register (design/video.md §4's 2027-01-02 note: $FF8200 = $FF0F, $FF8202 = $FF80).
+        var words = new BusBench();
+        long wordAt = SystemControlUnit.LineTicks / 2;
+        words.Write(wordAt, 0xFF8201, 0x0F, bytes: true);
+        wordAt += 8_192;
+        words.Write(wordAt, 0xFF8203, 0x80, bytes: true);
+        wordAt += 8_192;
+        words.Read(wordAt, 0xFF8200);
+        wordAt += 8_192;
+        words.Read(wordAt, 0xFF8202);
+        words.RunTo(wordAt + 8_192);
+
+        bool worded = words.Driver.Answers.Count == 2
+            && words.Driver.Answers[0] == 0xFF0F
+            && words.Driver.Answers[1] == 0xFF80;
+        Check(worded,
+            "word reads at $FF8200/$FF8202 compose the idle even byte $FF above the base latch — $FF0F and $FF80 for base $0F8000",
+            words.Driver.Answers.Count == 2
+                ? $"$FF8200 = {words.Driver.Answers[0]:X4}, $FF8202 = {words.Driver.Answers[1]:X4}"
+                : $"{words.Driver.Answers.Count} answers for two reads");
 
         // the counter triple: base = $123456 (high/mid/low through the bus), then the triple is
         // read during a blank line, where the reload has put the counter on the base: all three

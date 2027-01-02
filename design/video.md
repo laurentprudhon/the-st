@@ -234,6 +234,31 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 > `$FF820A` reads `$FE00`; the video base high byte `$FF8201` stores six bits (`& $3F`, Hatari
 > `DMA_MaskAddressHigh()`; Steem `iow.cpp:955–980`). Mapped in design/system-control-unit.md §18.
 
+> **Added — 2027-01-02 (#741: what a read of the video base bytes answers).** `$FF8200–$FF820F`
+> read as their byte nets name, on both oracles:
+>
+> | access | answer | source |
+> |---|---|---|
+> | byte `$FF8201` | base high latch, stored masked to six bits (`& $3F`) | Hatari `IoMem_ReadWithoutInterception` (`ioMemTabSTE.c:88`) + `Video_ScreenBase_WriteByte` (`video.c:5109–5119`); Steem `ior.cpp:180-181` (`Mmu.uVBase.d8[B2]`) |
+> | byte `$FF8203` | base middle latch | Hatari (`ioMemTabSTE.c:90`); Steem `ior.cpp:183-184` (`d8[B1]`) |
+> | byte `$FF820D` | base low latch — **on STE**; cleared to `$00` when `$FF8201` or `$FF8203` is written | Hatari `Video_BaseLow_ReadByte` (`video.c:5283–5292`: 0 on ST, stored on STE); Steem `ior.cpp:258-260` (`uVBase.d8[B0]` on STE) |
+> | byte `$FF8205` / `$FF8207` / `$FF8209` | the running video counter's high / middle / low byte | §4's counter law (#391) |
+> | byte `$FF820A` | `$FC | stored` | #388 above |
+> | byte `$FF820F` | line-width latch | `ioMemTabSTE.c:102` |
+> | byte `$FF8200/02/04/06` | no read net — the idle image `$FF` | `HasReadNet` (the even addresses are not the odd base registers; the base is `$FF8201`/`$FF8203`/`$FF820D`) |
+> | word `$FF8200/02/04/06/0C/0E` | the even byte's answer in the high lane, the odd byte's in the low lane | the #340 lane law: e.g. with base `$0F8000`, word `$FF8200` reads `$FF0F`, word `$FF8202` reads `$FF80` |
+>
+> The base bytes are **read/write latches, not write-only**: what a guest writes is what a guest
+> reads back. (Measured 2027-01-02 on HEAD with a --pexec guest: `_v_bas_ad` `$44E` = `$0F8000`,
+> `$FF8201` = `$0F`, `$FF8203` = `$80`, `$FF8205` = the counter high `$0F`; the earlier note "the base
+> bytes are write-only on the board" and the `$00`/`$FF`/`$0F` reading recorded in FINDINGS §33.1 do
+> **not** reproduce — the latch answers its store. The model's `HeldAt`/`ReadRegister` was already
+> this.) **A guest should still read the base from `$44E` (`_v_bas_ad`)**, where TOS keeps its own
+> shadow of the picture it draws into: that is portable across TOS versions and the board's write
+> order on ST/STE (`Video_ScreenBase_WriteByte` clears the low byte on STE writes), and it is what
+> the reference fixture does. Witnesses: `check-scu-registers`' base-read-image rows (unit sweep
+> and bus path).
+
 > **Decisions 4 and 5 — 2026-12-15 (#350).** The owner ruled the two remaining Video width/lane
 > questions on the recommended choices:
 > - **Decision 4 (`$FF8260/61` read-back).** The mode pair stores the full latched byte, but a read-back

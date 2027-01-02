@@ -112,6 +112,28 @@ internal static class PexecChecks
                   && PeekWords(control.Probes, SecondMarkerCell, 2) == "0000 0000",
                 "without --pexec the cells at $F000/$F004/$F008 read 0000 — the flag is what ran the program",
                 PeekText(control.Probes, 0xF000));
+
+            Console.WriteLine();
+            Console.WriteLine("4. a child that loses the disk — #742 (R7 = $3E deselects drive A; the GEMDOS Fread times out and the alert is named)");
+            string stuckPath = Path.Combine(directory, "stuck-fixture.st");
+            File.WriteAllBytes(stuckPath, BuildFixture(StuckProgram()));
+            (string State, string Probes, int Exit) diskless = BootOnce(stuckPath, directory, "stuck", pexec: true, frames: 1500, scancode: false);
+            string stuckState = StateValue(diskless.State, "pexec_state");
+            Check(diskless.Exit == 3 && stuckState.StartsWith("child in a GEMDOS trap:", StringComparison.Ordinal)
+                  && stuckState.Contains("critical-error alert pending", StringComparison.Ordinal),
+                "boot stops with the alert named (exit 3) and run.state carries `pexec_state=child in a GEMDOS trap … critical-error alert pending`",
+                $"exit {diskless.Exit}, pexec_state={stuckState}");
+            string handle = PeekWords(diskless.Probes, 0xF080, 2);
+            string firstRead = PeekWords(diskless.Probes, 0xF084, 2);
+            string postTrap = PeekWords(diskless.Probes, 0xF088, 2);
+            string secondRead = PeekWords(diskless.Probes, 0xF090, 2);
+            Check(handle.StartsWith("0000 ", StringComparison.Ordinal) && handle != "0000 0000"
+                  && firstRead == "0000 0200" && secondRead == "0000 0000" && postTrap == "0000 0000",
+                "the Fopen returned a handle ($F080), the first Fread read 512 bytes ($F084 = 0200), and the second Fread's witness ($F090) and the post-trap marker ($F088) stay 0000 — the GEMDOS trap never returned",
+                $"F080 {handle}, F084 {firstRead}, F088 {postTrap}, F090 {secondRead}, frames_run={StateValue(diskless.State, "frames_run")}");
+            Check(StateValue(diskless.State, "cpu_state") == "running" && StateValue(diskless.State, "stuck_frames") == "0",
+                "the machine keeps advancing (cpu_state=running, stuck_frames=0) — the state is named by pexec_state, not by a stuck CPU",
+                $"cpu_state={StateValue(diskless.State, "cpu_state")}, stuck_frames={StateValue(diskless.State, "stuck_frames")}");
         }
         finally
         {
@@ -160,6 +182,47 @@ internal static class PexecChecks
         return prg;
     }
 
+    /// <summary>
+    /// #742's program: R7 = $7E (port A output), R14 = $7E (the port-A latch EmuTOS's own
+    /// set_psg_porta overwrites when it selects a drive), Fopen("A:\PEXEC.PRG", 0)
+    /// and a first Fread(512) that succeeds ($F084 = $200) and leaves the drive's motor on and the
+    /// first sector in GEMDOS's buffer; then R14 = $BD (drive A, side 0) and R7 = $3E — the ordinary
+    /// "tone A on, noise off" mixer value, bit 6 clear, so port A turns input and drive A is
+    /// deselected — then a second Fread(512) for the next sector, which needs the disk: the floppy
+    /// timeout asks the AES for the "Drive A: is not responding" alert and the GEMDOS trap never
+    /// returns. The witness at $F090 (Fread's return) and the marker at $F088 stay 0
+    /// (design/disk-path.md §5.3). The TEXT is padded past one sector so the second read is a disk
+    /// access, not a buffer hit.
+    /// </summary>
+    static byte[] StuckProgram()
+    {
+        byte[] core =
+        [
+            0x13, 0xFC, 0x00, 0x07, 0x00, 0xFF, 0x88, 0x00, 0x13, 0xFC, 0x00, 0x7E,   // move.b #$07,$FF8800 ; move.b #$7E,$FF8802  R7 = port A/B outputs
+            0x00, 0xFF, 0x88, 0x02, 0x13, 0xFC, 0x00, 0x0E, 0x00, 0xFF, 0x88, 0x00,   // ... ; move.b #$0E,$FF8800  R14
+            0x13, 0xFC, 0x00, 0x7E, 0x00, 0xFF, 0x88, 0x02, 0x30, 0x3C, 0x00, 0x00,   // move.b #$7E,$FF8802  drive A, side 0 ; move.w #0,d0
+            0x3F, 0x00, 0x48, 0x7A, 0x00, 0x7C, 0x3F, 0x3C, 0x00, 0x3D, 0x4E, 0x41,   // move.w d0,-(sp) ; pea name(pc) ; move.w #$3D,-(sp) ; GEMDOS Fopen
+            0x23, 0xC0, 0x00, 0x00, 0xF0, 0x80, 0x50, 0x8F, 0x2F, 0x3C, 0x00, 0x00,   // move.l d0,$F080 ; addq.l #8,sp ; move.l #$8000,-(sp)
+            0x80, 0x00, 0x2F, 0x3C, 0x00, 0x00, 0x02, 0x00, 0x3F, 0x00, 0x3F, 0x3C,   // ... buf ; move.l #512,-(sp) ; move.w d0,-(sp) ; move.w #$3F,-(sp)
+            0x00, 0x3F, 0x4E, 0x41, 0x23, 0xC0, 0x00, 0x00, 0xF0, 0x84, 0x58, 0x8F,   // GEMDOS Fread ; move.l d0,$F084 ; addq.l #12,sp
+            0x13, 0xFC, 0x00, 0x0E, 0x00, 0xFF, 0x88, 0x00, 0x13, 0xFC, 0x00, 0xBD,   // move.b #$0E,$FF8800 ; move.b #$BD,$FF8802  R14 = drive A, side 0
+            0x00, 0xFF, 0x88, 0x02, 0x13, 0xFC, 0x00, 0x07, 0x00, 0xFF, 0x88, 0x00,   // ... ; move.b #$07,$FF8800  R7
+            0x13, 0xFC, 0x00, 0x3E, 0x00, 0xFF, 0x88, 0x02, 0x20, 0x39, 0x00, 0x00,   // move.b #$3E,$FF8802  bit 6 clear — the mixer value that loses the disk ; move.l $F080,d0
+            0xF0, 0x80, 0x2F, 0x3C, 0x00, 0x00, 0x80, 0x00, 0x2F, 0x3C, 0x00, 0x00,   // ... handle ; move.l #$8000,-(sp) ; move.l #512,-(sp)
+            0x02, 0x00, 0x3F, 0x00, 0x3F, 0x3C, 0x00, 0x3F, 0x4E, 0x41, 0x23, 0xC0,   // ... count ; move.w d0,-(sp) ; move.w #$3F,-(sp) ; GEMDOS Fread
+            0x00, 0x00, 0xF0, 0x90, 0x58, 0x8F, 0x23, 0xFC, 0xDE, 0xAD, 0xBE, 0xEF,   // move.l d0,$F090 ; addq.l #12,sp ; move.l #$DEADBEEF,$F088)
+            0x00, 0x00, 0xF0, 0x88, 0x60, 0x00, 0xFF, 0xFE, 0x41, 0x3A, 0x5C, 0x50,   // ... ; bra * ; "A:\PEXEC.PRG"
+            0x45, 0x58, 0x45, 0x43, 0x2E, 0x50, 0x52, 0x47, 0x00,
+        ];
+        var text = new byte[core.Length + 1100];   // past two 512-byte sectors (two 1024-byte clusters): the second Fread hits a sector Pexec did not leave cached
+        core.CopyTo(text, 0);
+        var prg = new byte[PrgFile.HeaderLength + text.Length];
+        WriteBe16(prg, 0, PrgFile.Magic);
+        WriteBe32(prg, 2, (uint)text.Length);
+        text.CopyTo(prg, PrgFile.HeaderLength);
+        return prg;
+    }
+
     static byte[] BuildFixture(byte[] prg)
     {
         var disk = new byte[Tracks * Sides * SectorsPerTrack * Sector];
@@ -177,13 +240,30 @@ internal static class PexecChecks
         WriteU16(boot, 0x18, SectorsPerTrack);
         WriteU16(boot, 0x1A, Sides);
 
-        // FAT12 (both copies): $FF9 media, $FFF entry 1, and entry 2 → $FFF (the program's one cluster).
+        // FAT12 (both copies): $FF9 media, $FFF entry 1, and the program's clusters from 2 up, chained
+        // to $FFF at the end (a 66-byte program is one cluster; #742's padded one needs two).
         byte[] fat = new byte[3 * Sector];
         fat[0] = 0xF9;
         fat[1] = 0xFF;
         fat[2] = 0xFF;
-        fat[3] = 0xFF;
-        fat[4] = 0x0F;
+        int clusters = Math.Max(1, (prg.Length + 1024 - 1) / 1024);
+        for (int k = 0; k < clusters; k++)
+        {
+            int entry = 2 + k;
+            int value = k + 1 < clusters ? entry + 1 : 0xFFF;
+            int at = entry + (entry / 2);
+            if ((entry & 1) != 0)
+            {
+                fat[at] = (byte)((fat[at] & 0x0F) | ((value & 0x0F) << 4));
+                fat[at + 1] = (byte)(value >> 4);
+            }
+            else
+            {
+                fat[at] = (byte)(value & 0xFF);
+                fat[at + 1] = (byte)((fat[at + 1] & 0xF0) | ((value >> 8) & 0x0F));
+            }
+        }
+
         fat.CopyTo(disk, 1 * Sector);
         fat.CopyTo(disk, 4 * Sector);
 
@@ -216,26 +296,34 @@ internal static class PexecChecks
 
     // ---- the boot ------------------------------------------------------------------------------
 
-    static (string State, string Probes, int Exit) BootOnce(string diskPath, string directory, string label, bool pexec)
+    static (string State, string Probes, int Exit) BootOnce(string diskPath, string directory, string label,
+        bool pexec, int frames = Frames, bool scancode = true)
     {
         string outDir = Path.Combine(directory, label);
         Directory.CreateDirectory(outDir);
         var arguments = new List<string>
         {
             "--floppy", diskPath,
-            "--frames", Frames.ToString(CultureInfo.InvariantCulture),
+            "--frames", frames.ToString(CultureInfo.InvariantCulture),
             "--keep-frames",
             "--peek", "F000:4",
             "--peek", "F004:2",
             "--peek", "F008:4",
+            "--peek", "F080:4",
+            "--peek", "F084:4",
+            "--peek", "F088:4",
+            "--peek", "F090:4",
             "--out", outDir,
         };
         if (pexec)
         {
             arguments.Add("--pexec");
             arguments.Add($"{PexecFrame.ToString(CultureInfo.InvariantCulture)}:{Program}");
-            arguments.Add("--scancode");
-            arguments.Add($"0x39:{KeyFrame.ToString(CultureInfo.InvariantCulture)}:{(KeyFrame + 4).ToString(CultureInfo.InvariantCulture)}");
+            if (scancode)
+            {
+                arguments.Add("--scancode");
+                arguments.Add($"0x39:{KeyFrame.ToString(CultureInfo.InvariantCulture)}:{(KeyFrame + 4).ToString(CultureInfo.InvariantCulture)}");
+            }
         }
 
         TextWriter original = Console.Out;

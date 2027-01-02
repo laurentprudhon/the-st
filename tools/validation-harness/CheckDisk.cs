@@ -264,6 +264,39 @@ internal static class DiskChecks
             "with no drive selected the controller reads the released levels",
             "SelectedDrive = −1, TrackLength = 0, IP −1, RD high");
 
+        // #740 — a guest's ordinary mixer value clears R7 bit 6: port A turns input and its pull-ups
+        // read $FF, which the board sees as "no drive selected" (a real ST loses the disk until the
+        // guest writes R7 with bit 6 set again; design/sound-path.md §3.3's 2027-01-02 note).
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0x7E, 0xFF8802)      // both ports outputs (bit 6 set)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBD, 0xFF8802)      // drive A, side 0
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0x3E, 0xFF8802)      // mixer: tone A on, noise off — bit 6 clear
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Sound.PortA == 0xFF && bench.Machine.Disk.SelectedDrive == -1
+              && !bench.Machine.Disk.Drive(0).DriveSelect,
+            "a guest mixer write of `R7` = $3E (bit 6 clear) makes port A an input — reads $FF and deselects drive A",
+            $"port A = ${bench.Machine.Sound.PortA:X2}, R14 = ${bench.Machine.Sound.Psg(0x0E):X2}, selected = {bench.Machine.Disk.SelectedDrive}");
+
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0x3E, 0xFF8802)      // the mixer value that loses the disk
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBD, 0xFF8802)      // the latch the ROM's set_psg_porta would write (drive A, side 0)
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0x7E, 0xFF8802)      // the guest restores bit 6
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Sound.PortA == 0xBD && bench.Machine.Disk.SelectedDrive == 0
+              && bench.Machine.Disk.Drive(0).DriveSelect,
+            "restoring `R7` bit 6 ($7E) puts the unchanged `R14` latch ($BD) back on the pins — drive A selected again",
+            $"port A = ${bench.Machine.Sound.PortA:X2}, selected = {bench.Machine.Disk.SelectedDrive}");
+
         Console.WriteLine();
     }
 

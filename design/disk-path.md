@@ -330,6 +330,46 @@ The stub models **no pins**. It answers the boot poll with the FDC's "record not
 `BERR`, never blocks, and says in its own comment that it is a stub — so a later session does not mistake the
 immediate answer for the modelled timeout.
 
+### 5.2 The selects are PSG port A's pins, and `R7` bit 6 gates them (#740)
+
+`Disk.ApplyBoard` reads `Sound.PortA`: bits 1/2 are the drive A/B selects and bit 0 the side select,
+all active low (`research/standard-parts-implementation.md` §6.1; `disk-drive-model.md` §7's side
+row). Those pins are the PSG's port A, and the port drives them only while its direction bit `R7`
+bit 6 (`IOA`) is set — an input port floats high through its pull-ups, which reads as "no drive
+selected". So a guest's `R7` write with bit 6 clear (`$3E`, a plausible "tone A on, noise off"
+mixer value) deselects the drive at that instant; EmuTOS's `set_psg_porta` only rewrites `R14`, so
+the disk stays lost until the guest writes `R7` with bit 6 set again (`$7E`). The polarity (1 =
+output) is Steem's, EmuTOS's and the datasheet's; Hatari ignores the direction bits. Full sourcing
+in `design/sound-path.md` §3.3's 2027-01-02 note; witnesses in `check-disk` and `check-sound`.
+
+### 5.3 The floppy timeout inside a `--pexec` child — the critical-error alert (#742)
+
+A GEMDOS floppy read that times out (the drive deselected — §5.2 — or a drive that never answers)
+reaches TOS's critical-error path: EmuTOS 1.4's `criterr_handler` (`aes/gemdosif.S`) calls `_eralert`
+→ `form_alert` directly, not through the AES trap, and draws "Drive A: is not responding. Please
+check the disk drive, or insert a disk." with Cancel/Retry buttons. What the machine does next was
+measured 2027-01-02 on the #740 fixture (a guest that writes `R7 = $3E` and then calls GEMDOS
+`Fopen`/`Fread` on `A:\REFER.DAT`):
+
+- **`boot --pexec` (the #719 VBL-queue stub):** `Fopen` returns a handle (the directory sits in
+  GEMDOS's buffer from the load), the `Fread` trap never returns, the alert is on the screen and
+  the machine spins inside EmuTOS's keyboard-queue flush `fq()` — `$E24354` → `dq()` at `$E2432C`
+  — because the AES process pointer `rlr` (`$00C7B2`) is 0 in the VBL-interrupt context and `fq()`
+  dereferences it (`aes/geminput.c:272–276`). `cpu_state=running`, `stuck_frames=0`, no panic,
+  frames keep completing and the post-trap witness word stays 0.
+- **Launched from the desktop** (Disk A → `A:\*.*` → double-click `REFER.PRG`): the same guest
+  draws the same alert, and the machine then sits in the AES's normal event wait —
+  `stop_until_interrupt` at `$E13CA2`, the same PC and SR (`$2300`) an idle desktop has — with the
+  pointer alive. It is a modal alert waiting for a human to answer it, not a deadlock in the
+  machine model.
+
+So the emulator's critical-error path is **not** the bug: it is EmuTOS's AES critical-error code
+running in a context it was not entered through. Calling `Pexec(0)` from inside a VBL handler is a
+property of the `--pexec` door, not of a real ST (the desktop calls Pexec from the desktop process,
+not from the VBL handler); a real machine shows the alert and the user answers it. The harness names
+the `--pexec` state in `run.state` and fails `boot` with the alert in its failure text instead of
+running out of frames; `check-pexec` reproduces it (`R7 = $3E`, `Fread` witness stays 0).
+
 ## 6. The loader seam (#12)
 
 **Ruled** (owner: "*1*"): the loader **normalises every format to the block stream**; the FDC has one input

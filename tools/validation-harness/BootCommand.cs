@@ -859,6 +859,14 @@ internal static class BootCommand
         int stuckFrames = 0;
         TheST.Machine.CpuActivity cpuAtEnd = TheST.Machine.CpuActivity.Running;
 
+        // ---- #742: the --pexec child stuck inside a GEMDOS trap ------------------------------------
+        // Counted per frame: Pexec(0) outstanding (the stub's return flag is still 0), supervisor code
+        // in TOS's ROM, and the part retiring instructions (`running`, not parked in STOP).
+        const int PexecStuckFrames = 400;
+        int pexecStuck = 0;
+        uint pexecStuckPc = 0;
+        bool pexecAlert = false;
+
         // ---- G9's state: when the host posts, and what the machine's own ring received ----------
         // `typeFrame` is derived the moment the desktop is up (a fixed boundary, `desktop + 20`), and
         // the breaks go at the boundary after it, so the matrix's own scan sees a press and a release
@@ -1021,6 +1029,34 @@ internal static class BootCommand
                     waitHz = hz;
                     waitDiskWrites = machine.Disk.Writes;
                     waitDiskReads = machine.Disk.Reads;
+                }
+
+                // ---- #742: a --pexec child stuck inside a GEMDOS trap ---------------------------------
+                // The stub's own return flag says whether Pexec(0) has come back (the child exited).
+                // While it is outstanding and the part is executing supervisor code inside TOS's ROM
+                // for a long run of frames, the child's GEMDOS call never returned: the measured
+                // critical-error alert (form_alert, "Drive A: is not responding") and, under the
+                // VBL-queue --pexec door, EmuTOS's AES queue flush fq() spinning on a null rlr
+                // (design/disk-path.md §5.3, #742). 400 frames = 8 s of emulated time, well past any
+                // normal load or floppy timeout; an idle child in STOP is not `running`, so a
+                // console wait never counts.
+                if (pexecInstalled is { } pexecLive && !PexecGuest.Returned(machine, pexecLive)
+                    && (machine.Cpu.SR & 0x2000) != 0 && pc >= 0xE00000 && pc < 0xE40000
+                    && activity == TheST.Machine.CpuActivity.Running)
+                {
+                    pexecStuck++;
+                    pexecStuckPc = pc;
+                }
+                else if (pexecInstalled is not null)
+                {
+                    pexecStuck = 0;
+                }
+
+                if (pexecStuck >= PexecStuckFrames)
+                {
+                    pexecAlert = true;
+                    probes.Add($"frame {frame,5}  PEXEC STUCK: Pexec(0) outstanding, TOS supervisor code at ${pc:x6} for {pexecStuck} frames — critical-error alert pending (form_alert)");
+                    break;
                 }
 
                 if (frame % probeEvery == 0 || frame <= 5)
@@ -1715,6 +1751,10 @@ internal static class BootCommand
         state.Add($"click_frames={string.Join(",", clicks.Select(c => c.Frame.ToString(CultureInfo.InvariantCulture)))}");
         state.Add($"pointer_events={machine.Controllers.PointerEvents.ToString(CultureInfo.InvariantCulture)}");
         state.Add("pexec=" + PexecGuest.Describe(pexecFrame, pexecProgram ?? "(no program)", pexecInstalled, machine, pexecRefusal));
+        if (pexecAlert)
+        {
+            state.Add($"pexec_state=child in a GEMDOS trap: Pexec(0) outstanding, TOS supervisor code at ${pexecStuckPc:x6} for {pexecStuck} frames — critical-error alert pending (form_alert, e.g. Drive A: is not responding); the machine spins in the AES queue flush (no panic)");
+        }
         foreach (WindowTotal window in windows)
         {
             state.Add($"window_{window.Name}_frames={window.From.ToString(CultureInfo.InvariantCulture)}-{window.To.ToString(CultureInfo.InvariantCulture)}");
@@ -1940,6 +1980,15 @@ internal static class BootCommand
         {
             Console.Error.WriteLine("boot: never reached the desktop — see run.state and probes.log");
             return 2;
+        }
+
+        if (pexecAlert)
+        {
+            Console.Error.WriteLine(
+                $"boot: failed — the --pexec child's GEMDOS call never returned: the machine has been in TOS " +
+                $"supervisor code at ${pexecStuckPc:x6} for {pexecStuck} frames and the critical-error alert " +
+                $"(form_alert, e.g. \"Drive A: is not responding\") is pending — see run.state pexec_state");
+            return 3;
         }
 
         if (!g5Green || !g6Green || (budgetMeasured && !g8Green) || (typing is not null && !g9Green) || !l1Green)

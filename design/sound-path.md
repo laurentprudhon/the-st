@@ -322,6 +322,30 @@ cannot be read back — the part has no register for it.
 > `psg.odd_alias.read`, `psg.mirror.read`, `psg.reset.r14`, `psg.port.r7_40/r7_80/r7_00_drivesel`,
 > and `check-sound`'s register-file, ports and reset rows.
 
+> **Added — 2027-01-02 (#740: `R7` bit 6 is the floppy's enable — a guest mixer value can lose the disk).**
+> `R7`'s top two bits are the ports' directions, and the board's drive and side selects are port A's
+> pins (§3.3's table: `IOA1`/`IOA2` drive 0/1, `IOA0` side, all active low). While bit 6 is clear,
+> `Sound.PortA` answers `$FF` — the pull-ups — whatever `R14` holds, so `Disk.ApplyBoard` reads "no
+> drive selected" (`SelectedDrive = −1`) and every GEMDOS disk call runs into TOS's floppy timeout.
+> **The polarity is the model's, and it stands: a set bit is an output.** Steem gates its port-A
+> write on `psg_reg[PSGR_MIXER] & BIT_6` (`steemsse-V4.2.0_R10/steem/iow.cpp:694`), EmuTOS names
+> `0x40` `PSG_PORTA_OUTPUT` (`roms/emutos-1.4/src/bios/psg.h:27`) and writes both direction bits
+> `$C0` at boot (`bios/sound.c:79`), and `research/standard-parts-implementation.md` §6.1's register
+> row reads the YM2149 datasheet's direction bit as "a `0` … makes the port an input". Hatari is the
+> outlier: it stores `R7`'s full byte (`hatari/src/psg.c:352`) but ignores bits 6/7 for the mixer
+> (`hatari/src/sound.c:1445` masks its copy to `$3F`) and gates port A on nothing — a hatari
+> divergence, not a model defect. **A guest writing `R7 = $3E`** (an ordinary "tone A on, noise
+> off" mixer value with bit 6 clear) therefore takes port A to input: the selects read `$FF` and
+> drive A is deselected at that instant. EmuTOS's `set_psg_porta` (`bios/floppy.c:1405–1420`) reads
+> the old latch, writes `(old & 0xF8) | n` to `R14` and restores it, and never writes `R7`; the
+> guest's `R7` survives every GEMDOS call, so the disk stays lost until the guest writes `R7` with
+> bit 6 set again (`$7E`). Steem's gate is on the port-A write (clearing bit 6 leaves its last
+> select in place); the model's read-out rule is the electrical one — pins floating high are no
+> select. **A guest must leave `R7` bit 6 set** (TOS/EmuTOS boot does; the reference fixture writes
+> `$7E`). Witness: `check-disk`'s drive-selection rows (`R7 = $3E` → `PortA = $FF`,
+> `SelectedDrive = −1`; `$7E` → drive A selected again with the same `R14`) and `check-sound`'s
+> ports row. No model change: the polarity is the sources' and has been the model's since #371.
+
 ## 4. The requester — the sample clock, the FIFO and the byte split
 
 ### 4.1 The FIFO is four words

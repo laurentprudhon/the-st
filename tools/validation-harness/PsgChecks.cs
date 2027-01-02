@@ -582,8 +582,28 @@ internal static class PsgChecks
         Check(directions.Psg.PortA == 0xFF && directions.Psg.PortB == 0x5A
               && directions.Machine.Disk.SelectedDrive == -1,
             "`R7` = $80 makes port B the output only — port A reads `$FF`, and R14 writes leave the drive select at −1",
-            $"port A = ${directions.Psg.PortA:X2}, port B = ${directions.Psg.PortB:X2}, " +
+            $"port A = {directions.Psg.PortA:X2}, port B = {directions.Psg.PortB:X2}, " +
             $"selected drive = {directions.Machine.Disk.SelectedDrive} (R7 = ${directions.Psg.Psg(0x07):X2})");
+
+        // #740 — an ordinary mixer value with bit 6 clear (0x3E) turns port A into an input: the
+        // pull-ups read $FF and the board's drive/side selects see no drive. Restoring bit 6 brings
+        // the unchanged R14 latch back to the pins (design/sound-path.md §3.3's 2027-01-02 note).
+        var mixer = new Bench();
+        mixer.Register(100, 0x0E, 0xBD);     // R14 = drive A, side 0 — written while port A is an input
+        mixer.Register(200, 0x07, 0x3E);     // mixer: tone A on, noise off — bit 6 clear
+        mixer.Register(400, 0x07, 0x7E);     // the guest restores bit 6
+        mixer.Register(500, 0x0E, 0xBD);     // and EmuTOS's set_psg_porta rewrites the same latch
+        mixer.RunTo(300);
+
+        Check(mixer.Psg.PortA == 0xFF && mixer.Machine.Disk.SelectedDrive == -1,
+            "`R7` = $3E (bit 6 clear) makes port A an input — it reads $FF and leaves no drive selected",
+            $"port A = {mixer.Psg.PortA:X2}, R14 = ${mixer.Psg.Psg(0x0E):X2}, selected = {mixer.Machine.Disk.SelectedDrive} (R7 = ${mixer.Psg.Psg(0x07):X2})");
+
+        mixer.RunTo(600);
+
+        Check(mixer.Psg.PortA == 0xBD && mixer.Machine.Disk.SelectedDrive == 0,
+            "restoring `R7` bit 6 ($7E) puts the unchanged `R14` latch ($BD) back on the pins — drive A selected again",
+            $"port A = {mixer.Psg.PortA:X2}, R14 = ${mixer.Psg.Psg(0x0E):X2}, selected = {mixer.Machine.Disk.SelectedDrive} (R7 = ${mixer.Psg.Psg(0x07):X2})");
         Console.WriteLine();
     }
 

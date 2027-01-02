@@ -35,11 +35,17 @@ namespace TheST.Harness;
 
 internal static class PexecGuest
 {
-    /// <summary>Where a stub that installed landed: its address, its slot and the queue's.</summary>
-    internal readonly record struct Installed(uint StubAddress, int Slot, uint QueueAddress, int Bytes);
+    /// <summary>Where a stub that installed landed: its address, its slot and the queue's; and the
+    /// 4-byte return flag the stub sets once Pexec(0) returns (the child has exited).</summary>
+    internal readonly record struct Installed(uint StubAddress, int Slot, uint QueueAddress, int Bytes, uint FlagAddress);
 
-    /// <summary>The Pexec stub: `clr.l slot.l` then the five arguments and the trap, then the name and command line.</summary>
-    internal static byte[] Stub(string program, string commandLine, uint slotAddress)
+    /// <summary>True once the child's Pexec(0) has returned to the stub (the stub wrote its flag).</summary>
+    internal static bool Returned(MachineModel machine, Installed installed) =>
+        machine.PeekLong(installed.FlagAddress) != 0;
+
+    /// <summary>The Pexec stub: `clr.l slot.l` then the five arguments and the trap; on return a
+    /// `move.l #1,flag.l` sets the stub's own return flag; then the name and command line.</summary>
+    internal static byte[] Stub(string program, string commandLine, uint slotAddress, uint stubAddress)
     {
         byte[] name = Encoding.Latin1.GetBytes(program + "\0");
         byte[] command = Encoding.Latin1.GetBytes(commandLine);
@@ -57,6 +63,8 @@ internal static class PexecGuest
         code.AddRange([0x3F, 0x3C, 0x00, 0x4B]);                  // move.w #$4B,-(sp)
         code.AddRange([0x4E, 0x41]);                              // trap #1
         code.AddRange([0x4F, 0xEF, 0x00, 0x10]);                  // lea 16(sp),sp
+        int flagMove = code.Count;
+        code.AddRange([0x23, 0xFC, 0x00, 0x00, 0x00, 0x01, 0, 0, 0, 0]); // move.l #1,flag.l — patched below (#742)
         code.AddRange([0x4E, 0x75]);                              // rts
 
         int nameAt = code.Count;
@@ -74,6 +82,22 @@ internal static class PexecGuest
 
         Patch(peaCommand, commandAt);
         Patch(peaName, nameAt);
+
+        // #742: the 4-byte return flag, after the strings and word-aligned; the flag instruction's
+        // absolute operand is its address (the stub is position-dependent: it is poked at a fixed
+        // address below TOS's supervisor stack, so the address is known at install time).
+        while ((code.Count & 1) != 0)
+        {
+            code.Add(0);
+        }
+
+        int flagAt = code.Count;
+        code.AddRange([0, 0, 0, 0]);
+        uint flagAddress = stubAddress + (uint)flagAt;
+        code[flagMove + 6] = (byte)(flagAddress >> 24);
+        code[flagMove + 7] = (byte)(flagAddress >> 16);
+        code[flagMove + 8] = (byte)(flagAddress >> 8);
+        code[flagMove + 9] = (byte)flagAddress;
         return code.ToArray();
     }
 
@@ -116,10 +140,10 @@ internal static class PexecGuest
             return null;
         }
 
-        byte[] stub = Stub(program, commandLine, queue + (uint)(slot * 4));
+        byte[] stub = Stub(program, commandLine, queue + (uint)(slot * 4), address);
         machine.PokeBytes(address, stub);
         machine.PokeBytes(queue + (uint)(slot * 4), [(byte)(address >> 24), (byte)(address >> 16), (byte)(address >> 8), (byte)address]);
-        return new Installed(address, slot, queue, stub.Length);
+        return new Installed(address, slot, queue, stub.Length, address + (uint)(stub.Length - 4));
     }
 
     /// <summary>The run.state value: `FRAME PROGRAM (stub at $…, vblqueue slot N at $…), slot_after=…`, or `none`.</summary>
@@ -134,6 +158,7 @@ internal static class PexecGuest
 
         uint slotAddress = pexec.QueueAddress + (uint)(pexec.Slot * 4);
         return $"{frame.ToString(CultureInfo.InvariantCulture)} {program} (stub at ${pexec.StubAddress:x6}, {pexec.Bytes} bytes; "
-            + $"vblqueue slot {pexec.Slot} at ${slotAddress:x6}), slot_after={machine.PeekLong(slotAddress):x8}";
+            + $"vblqueue slot {pexec.Slot} at ${slotAddress:x6}), slot_after={machine.PeekLong(slotAddress):x8} "
+            + $"returned={(Returned(machine, pexec) ? 1 : 0)}";
     }
 }
