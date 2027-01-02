@@ -2792,3 +2792,206 @@ measured on the boot — and that is ADR 0009's decision, not a local edit.
 - How to re-run: `python3 scripts/ablate-reference.py all` (17 runs, ~12 min at loadavg 1–2; ~25 min at
   loadavg 15 — and at loadavg 15 two identical rows read 13.08 and 15.41 ms, which is #176's noise with
   the box's load on top: quote `cpu ms/frame` beside the window mean there).
+## 34. W1 measured from play (#744): Brain Damage end to end (99.5 M blit words) and Rick Dangerous in play
+
+The reference workload's mix (§33) is the six blocks the fixture's author guessed from the chips, and
+the only software this tree had been measured *running* was the desktop boot and §31.5's windows of
+the owner's game. #744 asked for the census over the titles the tree can boot, and the first pass
+answered it with plain-boot title/menu windows (no input, no Pexec). The owner's correction was
+plain: **measure games while they are played**. This section records the two played runs that were
+taken — a downloaded Atari STe demo run end to end, and a 1989 game played from its revival guide —
+with the end-to-end statistics, before the sample is widened. All rows are deterministic machine
+counters or bus-cycle I/O reads; wall time is unused.
+
+### 34.1 The two runs, the instrument and the witnesses
+
+**Instrument (scratch, not committed).** A copy of this tree at `42891f75` (`w1-harness`) moves
+`CycleObserver` out of `#if DEBUG` in `M68000.Emulator.cs`, invokes it unconditionally in
+`M68000.Bus.cs`, and adds `tools/validation-harness/IoHistogram.cs` and two switches to
+`BootCommand.cs`: `--iohist FROM:TO:FILE` (window histograms of reads/writes per I/O address, ack
+vectors, value histograms, and the last value written to held registers `$FF8900/01/20/21`,
+`$FF8A3A–3D`, `$FF8260/64/65`, `$FF820A`) and `--ioseries FILE:FROM:TO` (one row per frame of deltas:
+instructions, bus cycles, interrupts, ack vectors, blitter transfers/words/grants, disk commands,
+YM select/data writes, palette words, mode/sync/scroll/base writes, sound writes, blitter register
+writes, video-counter/GPIP/IKBD/`_frclock`/`_hz_200` reads, total I/O). Built `-c Release`; the
+instrumented frame loop costs ~10 ms a frame as before, and nothing in the repo's `src/` changed.
+
+**Brain Damage (Aggression & Kruz, Atari STe, 1993).** Provenance: pouët prod 4631 →
+`https://ftp.untergrund.net/users/ltk_tscc/fujiology/ST/A/AGGRESSN/BRAINDMG.ZIP` (1 379 807 B, sha256
+`59839d689309c40f1c7a16ec031fd93fd02e299d6026470bc52a400f44301280`); members `BRAIND_A.MSA`
+(839 428 B, sha256 `515c0b4a762c4bc9…`), `BRAIND_B.MSA` (836 990 B, `335b7b0abc593c2d…`) and
+`BDAMAGE.DOC` ("boot from disk 1. Insert disk 2 when prompted"). One run:
+
+```
+boot --frames 22500 --keep-frames --floppy BRAIND_A.MSA --insert-at 2300:BRAIND_B.MSA \
+     --ioseries bd-series.json:2:22500 --iohist 7568:8568:bd-iohist.json \
+     --frame-out bd-22500.ppm --out bd-end
+```
+
+The demo's own `Insert disk 2` screen is up at frame 2300; the swap at that boundary carries it on
+with no further prompt. Screen witnesses: the disk-1 text at 600–2100, `Insert disk 2` at 2300,
+the logo at 6000, the Necronomicon contact card at 12000, a glenz scene at 18000, and **`AMEN.`**
+at 22500. The demo body ends at **frame 20 249**; from 20 262 on the machine is in the final `AMEN.`
+loop (2 239 frames measured, constant per-frame signature below), not back at the desktop.
+
+**Rick Dangerous (Core Design, 1989).** The owner's copy already in the cache
+(`~/corpus-cache/blobs/05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`, 368 640 B)
+and the guide in `revivals/rick-dangerous/guide/` (`00-manual.md`, `03-walkthrough.md`; the measured
+start schedule is `the-st-573`). Played on joystick port 1 with the manual's controls — `T` +
+`space` at the cracktro, fire from 1700 to leave the title and the mission text, then right to
+walk, fire+right for free flat shots, fire alone for an up-shot — 4 000 frames:
+
+```
+boot --frames 4000 --keep-frames --floppy 05a43357dff2f9ab.st \
+  --scancode 0x14:1300:1301 --scancode 0x39:1600:1601 \
+  --stick 1:0x80:1700:2100 --stick 1:0x08:2200:2600 --stick 1:0x88:2600:2640 \
+  --stick 1:0x08:2680:3000 --stick 1:0x80:3000:3010 --stick 1:0x08:3020:3400 \
+  --stick 1:0x88:3400:3420 --stick 1:0x08:3440:3900 \
+  --ioseries rick-series.json:2:4000 --iohist 1753:3900:rick-iohist.json
+```
+
+Witnesses that the machine is *playing*: player x (`0x03C33E`, the guide's address, 16-byte peek
+at `0x03C33C`) reads `0x0008` at f 1701 (level loaded), then `0x004A` (74) at 2600, `0x0090` (144)
+at 3000, `0x0034` (52) at 3400, `0x0054` (84) at 3900 — he walks, the x resets at 3400 (a room
+change or a respawn) and he walks again; the frame at 4 000 is the playfield (score 000000, 6
+bullets, 6 dynamite, 6 lives); the IKBD delivered 2 ACIA interrupts per schedule boundary — 22
+inside the 1 753–3 900 window, 51 in the whole 4 000-frame run — so every injected event reached
+the 68000.
+
+### 34.2 Brain Damage, end to end
+
+Per-frame figures in the phases (all means unless marked; frames 2–22 500 recorded):
+
+| phase | frames | instructions mean / med / max | bus cycles mean | interrupts mean (max) | blitter transfers mean (max) | blitter words mean (max) | palette words mean (max) | FDC cmds |
+|---|---:|---|---:|---|---:|---:|---:|---:|
+| pre-swap (boot, disk 1, prompt) | 2 299 | 12 828 / 14 434 / 20 323 | 32 011 | 2.33 (25) | 0 | 0 | 0.15 (16) | 0.67/f |
+| **demo body (2301–20 249)** | **17 949** | **14 203 / 14 540 / 30 899** | **28 218** | **3.85 (76)** | **13.19 (217)** | **5 541.5 (39 855)** | **91.1 (754)** | **1 409 total** |
+| end loop (20 262–22 500) | 2 239 | 2 408.3 / 2 408 / 2 432 | 7 313 | 1.00 (1) | 8.00 (8) | 21 600 (21 920) | 8.00 (8) | 0 |
+| whole run (2–22 500) | 22 499 | 12 882 / 14 434 / 30 899 | 26 514 | 3.41 (76) | 11.32 (217) | 6 570.9 (39 855) | 73.51 (754) | 2 947 total |
+
+Demo-body totals: **254 923 137 instructions**, 506 482 383 bus cycles, **236 705 blit commands /
+99 464 217 blit words**, 1 635 745 palette words, 49 829 Timer B acks, 1 409 FDC commands, 19 516
+video-base writes, 501 frames of fine-scroll writes, 363 DMA sound control writes. Distribution over
+the body's 17 949 frames (p50 / p90 / p99 / max):
+
+| per frame | p50 | p90 | p99 | max |
+|---|---:|---:|---:|---:|
+| instructions | 14 540 | 19 929 | 21 564 | 30 899 (f 3471) |
+| bus cycles | 31 762 | 36 232 | 37 397 | 40 020 (f 10 745) |
+| interrupts | 1 | 2 | 76 | 76 (f 7570; 75 Timer B) |
+| blitter transfers | 1 | 15 | 202 | 217 (f 10 501) |
+| blitter words | 3 200 | 14 544 | 19 206 | 39 855 (f 13 626) |
+| palette words | 0 | 754 | 754 | 754 (f 18 168) |
+| Timer B acks | 0 | 0 | 75 | 75 |
+| video-counter reads | 0 | 1 676 | 2 578 | 5 020 (f 18 187) |
+| queue pops | 70 619 | 84 551 | 84 901 | 84 987 |
+| subscriptions | 191 589 | 213 691 | 353 802 | 354 593 |
+
+- **Blitter is the demo's dominant path**: 11 244 of 17 949 frames issue a blit (21.1 blits a frame
+  on the 11 235 active frames), 11 235 frames have grants; the end loop is 8 blits / 21 600 words
+  every frame (a 2-blit 39 855-word frame, f 13 626, executes 43 instructions — a HOG blit nearly
+  starves the CPU; two more such frames are 938 and 312 instructions with 37 746–39 180 words).
+  Blit commands (window 7568–8568): control `$FF8A3C` written 83 364 times = `0xC0` (BUSY + HOG, no
+  SMUDGE, line 0; one write of `0x00`), `HOP` `$FF8A3A` = 0 (301), 1 (632), 2 (631) — all-ones,
+  halftone word, skewed source; `LOP` `$FF8A3B` = 0 (631), 3 (549), 6 (82); `$FF8A3D` (FXSR/NFSR/SKEW)
+  **never written** — skew amount 0 throughout.
+- **DMA sound, not YM**: 0 YM data writes in the window (141 whole demo body, 0.01/frame); `SAMPMOD`
+  held `0x0081` = **mono, 12 517 Hz**; `SCNTL` (`$FF8901`) toggled 0/1 12 times each in the window;
+  `$FF8907/09/0B/0D` read 1 001 times each (once a frame, the buffer check).
+- **Timer B** is the demo's raster clock: 42.59 interrupts/frame in the window (vector `$48`, ≈ 2 130
+  Hz), bursts up to 75/frame on 1 130 frames; Timer A 0, Timer C 0, Timer D 0 in the body.
+- Palette: 8 379 frames write palette words, up to 754/frame (f 18 168), mean 91.1 over the body.
+- Loads are bursts, and only bursts: five disk windows carry the whole body's 1 409 commands —
+
+| load window | frames | FDC commands | commands / minute | FDC interrupts | mean instructions |
+|---|---:|---:|---:|---:|---:|
+| 598–2 017 (disk 1, pre-swap) | 1 420 | 1 493 | 3 154 | 1 493 | 14 434 |
+| 4 862–5 333 | 472 | 496 | 3 153 | 496 | 14 434 |
+| 5 490–5 845 | 356 | 374 | 3 152 | 374 | 14 434 |
+| 11 845–11 973 | 129 | 136 | 3 163 | 136 | 14 430 |
+| 15 884–16 259 | 376 | 395 | 3 152 | 395 | 14 430 |
+
+- **Idle share**: 882 demo-body frames (4.9 %) run under 2 000 instructions and issue no blit — the
+  guest stops the CPU between parts (11–1 831 instructions, 5 259–14 089 pops, 18 790–49 166
+  subscriptions): the only "spin" here is STOP, not polling; GPIP reads are 0 across the body
+  (15.5/frame whole run, all in the loader).
+- Loads are not the only disk use: the body also reads the video counter for beam sync on 1 879
+  frames (up to 5 020 reads/frame), writes fine scroll on 501 frames (`$FF8264`, values 0x02…0x2E),
+  and flips the screen base 19 516 times (1.09/frame mean; 383 word writes at `$FF8200` per 1 001-frame
+  window). Mode stays low-res and sync 50 Hz.
+
+### 34.3 Rick Dangerous, end to end
+
+| phase | frames | instructions mean / med / max | bus cycles mean | interrupts mean (med / max) | Timer A/f | YM data writes mean / med / max | base writes | palette frames |
+|---|---:|---|---:|---|---:|---|---:|---:|
+| boot + disk load (2–657) | 656 | 10 892 / 14 402 / 17 754 | 25 984 | 5.26 (5 / 25) | 0 | 0.13 / 0 / 3 | 2 | 1 |
+| cracktro wait (658–1 299) | 642 | 8 356 / 13 243 / 17 390 | 15 878 | 5.01 (5 / 6) | 0 | 0.25 / 0 / 3 | 0 | 1 |
+| startup / title (1 300–1 700) | 401 | 10 756 / 10 664 / 17 451 | 37 121 | 5.01 (5 / 6) | 0 | 10.39 / 11 / 15 | 2 | 27 |
+| **play (1 701–4 000)** | **2 300** | **12 152 / 11 235 / 14 324** | **36 053** | **18.46 (5 / 106)** | **13.44 (318 frames)** | **49.85 / 11 / 297** | **2 222 total** | **20** |
+| play loop (1 753–4 000) | 2 248 | 12 185 / 11 440.5 / 14 324 | 36 015 | 18.77 (5 / 106) | 13.75 | 50.75 / 11 / 297 | 2 222 | 0 |
+
+Play-loop detail (frames 1 753–4 000, N = 2 248): instructions median 11 440.5 (p90 13 938, p99
+14 295, max 14 324, min 8 419 — even/odd frames 11 224 / 12 684: the guide's **two-frame pass**);
+bus cycles median 36 527 (max 39 897); interrupts median 5 = VBL 1 + Timer C 4 (the TOS 200 Hz tick),
+with **Timer A bursts to 99/frame** on 318 frames (30 906 acks — the gun and effect sounds); **YM2149
+data writes median 11, mean 50.75, max 297** (114 076 writes in the loop; registers 0–13: tone/noise/
+mixer 0–7 each 0.88/f, volumes 8–10 each 12.9/f, envelope 11–13 occasional); **video base flipped
+every two frames** (`$FF8201/03` 1 063 writes each in the 2 148-frame window, 0 or 2 a frame);
+palette 0 during the loop (the 20 palette frames in the play phase are the four 5-step fades of
+1702–1751, up to 42 words/frame); **blitter 0, DMA sound 0, fine scroll 0, FDC commands 0, GPIP
+reads 0, `_frclock` reads 0** in play — the game spins on its own VBL counter and never polls the
+OS during play. Queue pops median 82 761, subscriptions median 126 587. Boot/load (436–648): 235
+FDC commands in 213 frames = **3 310 commands/minute**, GPIP polled 1 577 times/frame on average in
+the boot phase (up to 2 411)
+— EmuTOS's `timeout_gpip`, not the game.
+
+### 34.4 The reference guest, the boot-only sample and the two played rows side by side
+
+| activity (per frame) | §33 guest, same instrument (window 1400–2400) | boot-only 24 windows (no input) | Rick Dangerous play | Brain Damage demo body |
+|---|---|---|---|---|
+| compute | 15 262 instr | 263–22 628, med 12 952 | 11 440 med (8.4–14.3 k) | 14 540 med (mean 14 203, max 30 899) |
+| blit | 2 cmds / 288 words | **0 / 0** | 0 | **13.2 cmds / 5 541 words**, max 39 855 |
+| palette | 16 words | 11/24 use, med 16, max 237 | 0 (title fades 16) | 91 mean, max 754 |
+| YM writes | 2 data | 13/24 use, med 11 | **11 med / 50.8 mean** (max 297) | 0 |
+| DMA sound | on, mono 12 517 Hz, loop | **0/24** | 0 | **on, mono 12 517 Hz**, SCNTL toggling |
+| Timer B | ~10/frame | 6/24, med 1, max 237 | 0 | 2.8 mean; 42.6 in raster window, max 75 |
+| Timer A | 0 | 3/24, max 160 | 13.4 mean bursts (max 99) | 0 |
+| Timer C / Timer D | 4 / 0 | 20/24 4/f, 0/24 0 | 4.01 / 0 | 0 / 0 (body) |
+| FDC commands | 0 in window (hits EOF), 58 a run | 0 | 0 in play; 3 310/min in load burst | 0 in parts; ~3 152–3 163/min in 5 load bursts |
+| fine scroll | 0 | 0/24 | 0 | 501 frames (`$FF8264` 0x02–0x2E) |
+| raster | low-res, 50 Hz | low-res, 50 Hz; sync switch 1/24 | low-res, 50 Hz | low-res, 50 Hz |
+
+The two played rows are the ones the mix should be sized from; the boot-only table stays as the
+title/idle baseline (STOP-idle rows at 263 instructions/frame, TOS keyboard-wait rows at 17 471).
+Read together: the STe demo spends its frames in the blitter and DMA sound — 99 464 217 blit words
+in 236 705 blits over 17 949 frames, a blit on 62.6 % of the frames — while the 1989 game plays at
+~11 400 instructions/frame, 11 YM writes a frame and a base flip every two frames; neither title
+polls the OS or touches the disk while it plays.
+
+### 34.5 What the two runs cover, and what is still open for #744
+
+Covered by the two played runs (counted): blitter HOG with LOP 0/3/6 and HOP 0/1/2 (halftone and
+skewed-source pre-merge, no `FXSR/NFSR/SKEW` bits); DMA sound mono 12 517 Hz with SCNTL enable
+toggling and a once-a-frame buffer read; Timer B raster bursts; fine scroll; palette rotation up to
+754 words/frame; base flip every frame / every two frames; YM registers 0–13; Timer A effect bursts;
+STOP-idle frames (4.9 % of the demo body); FDC load bursts at ~3 150–3 310 commands/minute.
+
+Still open before #744 can close, in the ticket's own terms:
+
+1. **N = 2 played experiences, one per path.** Every played row above rests on one title (Brain
+   Damage for blitter, DMA sound, fine scroll, Timer B, palette; Rick Dangerous for gameplay, YM,
+   Timer A). #744's witness rule is "every row's source is a run and a counter; the sample size is
+   on the ticket, and no row is quoted from a single title" — the 24-window table meets N but not
+   play; this section meets play but not N. A played sample across the corpus (drive input from
+   `recipes.jsonl` / `check-play` schedules, both ROMs, playable titles — say 6–10 titles with
+   play windows) is needed to take min/median/max with N beside every row.
+2. **Spin/idle share** is still a proxy: poll reads (`GPIP`, `_frclock`, `_hz_200`) and the STOP-idle
+   frame count (4.9 % for Brain Damage; 0 for Rick play). The ticket asks for "the share of the
+   frame spent in a spin/idle loop" — either a PC-range/loop-share instrument or an agreed
+   definition (cycles under a tight poll loop vs STOP) is still to be fixed.
+3. **The rare/never list** is thin with two titles: mid/high-res, 60 Hz switching, overscan, DMA
+   sound stereo / 16-bit / other rates (Brain Damage is mono 12 517 Hz only), blitter SMUDGE,
+   `FXSR/NFSR/SKEW` (0 here), Timer D, FDC search/STX, IKBD/mouse polling, YM port B — each still
+   needs the played sample to be called rare or never with an N.
+4. Then the final activity → range table and the W2 (#745) owner ruling; W3 (#746) re-measures after
+   it. The recipe and raw files stay on #744; this section is the FINDINGS record of the two runs.
