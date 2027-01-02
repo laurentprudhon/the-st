@@ -2782,3 +2782,292 @@ measured on the boot — and that is ADR 0009's decision, not a local edit.
 - How to re-run: `python3 scripts/ablate-reference.py all` (17 runs, ~12 min at loadavg 1–2; ~25 min at
   loadavg 15 — and at loadavg 15 two identical rows read 13.08 and 15.41 ms, which is #176's noise with
   the box's load on top: quote `cpu ms/frame` beside the window mean there).
+
+## 34. The between-wakes cost table (#747, M1): every component's body split by code part, on the boot and the reference workload
+
+Where a frame's host time goes **inside the chips' wake bodies** — the column §31.3 lacked. Taken
+2027-01-02 on this WSL host (Intel Core Ultra 9 285K, 24 cores, `loadavg` 4.4–4.7 while sibling
+sessions W1/M2/M4/M5 ran), base `60110d2f` (`git diff origin/main..HEAD -- src` empty; the material
+branch `65-abl` at `42891f75`). Two scratch builds outside the checkout — `/opt/data/cache/scratch-747/st-census`
+(the region build: `WakeCensus.cs`, one hook at each of the engine's three resume sites, a hook in
+`SimTaskBuilder+Box<T>.MoveNext`, and named-region wrappers) and `/opt/data/cache/scratch-747/st-brackets`
+(the timing build: `WakeCensus.cs` and the engine hooks only, no region wrappers — the per-chip table's
+times come from this one, the body split from the first). Nothing under `src/` changed.
+
+### 34.1 The instrument, its inertness, and its tax
+
+- **The brackets.** `WakeCensus.BeginWake(chip, origin)` at each of `ExecuteDate`, `ExecuteImmediate`
+  and `Execute(QueuedResume)` (after the stale-token test), `BeginBody(chip)` immediately before
+  `continuation.MoveNext()`, `EndWake(chip)` immediately after. `mach` = `t1 − t0` (the dispatch:
+  `DropDate`/`Disarm`, clock write, debug hooks, `CountRun`), `body` = `t2 − t1` (the continuation).
+  `origin` is by call site: a held date (`ExecuteDate`) or a wire/own-write pop (`ExecuteImmediate`,
+  `Execute(QueuedResume)`); `awaited_writes` is 0.0 on both workloads, so every pop wake is a wire wake.
+- **Work deltas (count mode).** `WorkSum(chip)` read before and after the continuation: CPU bus cycles +
+  instructions; SCU bus answers + group deliveries + events + line ends + bus faults + register writes +
+  burst cycles/bursts/grants + the address-lane assertions (`Mask == 0xFF00`) `ConsumeBusRecords` takes
+  (a scratch-only `CensusBusRecords` counter; without it the SCU "found no work" share is 48 % — the
+  assertion is the work a wire wake does); Video groups + pixels + word loads + reloads + palette
+  replays; Timers expiries A–D + DE counts + IRQ assertions + register writes + TAI edges +
+  acknowledges; Sound reads/writes + block completions + samples drained + request edges + words
+  latched + envelope/noise/tone events + Microwire + underruns/overruns; Controllers columns + bytes +
+  events + port reads; ACIA reads/writes; Blitter accesses/grants/transfers/yields/register accesses;
+  Disk reads/writes/bursts/sector-count loads/dropouts; Floppy commands/interrupts/lost bytes/search
+  revolutions/writes. A zero delta is a wake that found no work by the chip's own counters.
+- **Inertness, proven on the final build.** Debug, 1400 frames, the reference workload, count mode
+  (`ST_CENSUS_MODE=count ST_CENSUS_WINDOW=2:1400`): `digest_sha256`
+  `4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`, `stream_sha256`
+  `f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, `instructions` 9 688 693,
+  `frames_to_desktop` 380, `batches` 40 276 303 — identical to the clean tree's folds. **Counts are
+  quotable; no frame mean is taken from the census builds.**
+- **Counts reconcile with §31.2 before any time is read.** Boot, 1399 frames (2–1400): 111 405.0 resumes
+  a frame (CPU 36 974.8, SCU 67 373.8, Video 4 401.2, Timers 2 197.3, Controllers 455.3, Blitter 1.5,
+  Sound 1.0, ACIA 0.06, FDC 0.024) against §31.2's 111 422.1; the zero-work rows agree with §31.2 to
+  ≤1.5 a frame (CPU 4 099.6/11.1 %, SCU 4 114.0/6.1 %, Video 200.1/4.5 %, Timers 1 993.2/90.7 %,
+  Blitter 0.9/57.2 %). And `wire resumes 68 149.5 + stale 90.5 + 9.9 ApplyWrite pops = pops_per_frame
+  68 249.9` — a wire chip resume is a pop, a stale pop is not a resume, and an `ApplyWrite` pop is not a
+  chip resume.
+- **Rent and tax.** `ST_CENSUS_MODE=null` does one bare `Stopwatch.GetTimestamp` pair per resume in the
+  same binary: **13.0 ns** on the boot, **13.66 ns** on the reference workload. One rent is subtracted
+  from each interval. The time build is taxed: its own window mean reads 13.86 ms on the boot against
+  the plain build's 7.89 ms and 18.67 ms on the reference workload's window against 11.00 ms (three
+  timestamps and ~15 static reads a wake, ~60 ns × 111–128 k wakes); the measured intervals exclude
+  that bookkeeping, its frame mean is never quoted.
+- **The region pairs (split only).** `st-census` wraps the named synchronous methods
+  (`BeginCycle`/`EndCycle`; SCU `NextEvent`, `HandleEvent`, `ConsumeBusRecords`, `ConsumeGrantChain`,
+  `ApplyReset`, `ConsumeSoundRequest`, `PerformBusCycle`, `BurstCycle`, `EndBurst`, `RecomputeIpl`,
+  `SoundSlotAt`; Video `ProcessGroup`, `TryEmitLowBlock`, `EmitLowBulk`, `EmitOne`,
+  `AdvancePixelClockBefore`, `ApplyDeUpTo`, `DrainGroupsBefore`, `FlushHeld`, `FlushRun`; Timers
+  `NextDeadline`, `ExpireTimerA–D`, `UpdateTimerA–D`, `SetPending`; Sound `PublishRequest`,
+  `ConsumeLoads`, `ConsumeMicrowire`, `AdvanceTo`; Blitter `PerformAccess`, `BeginWord`, `FinishWord`,
+  `FetchSource`, `Merge`, `ReadWord`, `WriteWord`; Disk `Register`/`RegisterZero`/`RegisterOne`/
+  `Status`; Floppy `Search`) and, in `SimTaskBuilder+Box<T>.MoveNext`, each async state machine's
+  `StateMachine.MoveNext()` (name parsed from `T`'s compiler name → `Async:<owner>.<method>`). Only
+  **1 in 32 wakes** (multiplicative hash of the per-chip wake sequence, not `n % 32`, which would alias
+  with the machine's periodic wakes) carries the pairs; the region calls are then recorded with a
+  parent→child call histogram. One in-situ region call has a floor of **~15 ns** (the cheapest leaf
+  regions read 15.5–18 ns a call across chips — the timestamp pair itself plus stack bookkeeping).
+  The split is derived as: for every region except the root, `raw_self − 15 ns × calls − o × direct
+  child calls`, with `o = C − 15 ns` and `C = (sampled body mean − unsampled body mean) / region calls
+  per sample` (the overhead of the wrapper's outside-interval call, charged to the parent that holds
+  it), clamped at zero, then **normalised to the chip's measured body** (share × total); cells below
+  ~0.01 ms a frame are folded into the chip's remainder. The model's un-normalised sum lands within
+  ±10 % of the chip body on every chip. **Evidence tiers**: resumes, origins, zero-work, calls and the
+  per-chip mach/body times are **counted**; every part's ms a frame is **derived** from its share ×
+  the chip's counted body total.
+- **The sampling profiler was tried and rejected.** `dotnet-trace` 11.0.756701 was installed
+  (`~/.dotnet/tools`, as the handoff invited). `dotnet-sampled-thread-time` on the clean boot trace
+  attributed **91.03 %** exclusive to `Buffer.BulkMoveWithWriteBarrier` and 41.5 % of sample stacks
+  ended in startup frames (`AppContext.Setup`/`InitHelpers`) that run once in the first second — the
+  managed stack walk on this WSL/.NET 11 build is unusable. It is not the source of any number below.
+
+### 34.2 The boot: per-chip table (1400 frames, window 2–1400, 1399 frames, Release, loadavg 4.4–4.6)
+
+Times from `st-brackets` (`ST_CENSUS_MODE=time`), counts from `st-census` (`ST_CENSUS_MODE=count`).
+
+| chip | resumes/f | by a wire | by a date | found no work | machinery ns | body ns | **ms/f** | share |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| CPU | 36 974.8 | 29 008.4 | 7 966.4 | 4 099.6 (11.1 %) | 2.7 | 109.6 | **4.15** | 49.6 % |
+| SystemControlUnit | 67 373.8 | 32 945.9 | 34 427.9 | 4 114.0 (6.1 %) | 3.9 | 48.5 | **3.53** | 42.2 % |
+| Video | 4 401.2 | 4 001.1 | 400.1 | 200.1 (4.5 %) | 7.9 | 87.7 | **0.42** | 5.0 % |
+| TimersAndEvents | 2 197.3 | 2 193.2 | 4.1 | 1 993.2 (90.7 %) | 8.4 | 74.0 | **0.18** | 2.2 % |
+| Controllers | 455.3 | 0.0 | 455.3 | 0 (0.0 %) | 2.7 | 142.5 | **0.07** | 0.8 % |
+| Sound | 1.0 | 0.004 | 1.0 | 0.004 (0.4 %) | 6.7 | 10 264.8 | **0.01** | 0.1 % |
+| Blitter | 1.5 | 0.9 | 0.6 | 0.9 (57.2 %) | 3.2 | 750.0 | **0.00** | 0.0 % |
+| U201 ACIA | 0.06 | 0.03 | 0.03 | 0.06 (100 %) | 4.7 | 9 351.3 | **0.00** | 0.0 % |
+| Floppy (FDC) | 0.024 | 0.021 | 0.003 | 0.001 (5.9 %) | 22.0 | 105 530.2 | **0.00** | 0.0 % |
+| **the chips** | **111 405.0** | **68 149.5** | **43 255.5** | | | | **8.36** | **100 %** |
+
+**Closure and comparison.** The clean plain Release boot on the same build reads **7.89 ms** a frame
+(`frame_n` 1399); the chips sum to **8.36 ms** (+6.0 %). The gap is the pair's true in-situ cost: the
+back-to-back null pair is 13.0 ns, and at §31.3's in-situ **17.03 ns** the same intervals give
+**7.46 ms** (−5.4 % against 7.89); the truth lies between the two rents. The shares are the reading and
+they reproduce §31.3 (on the older host and tree): CPU 50.7 → **49.6 %**, SCU 41.1 → **42.2 %**,
+Video 5.0 → **5.0 %**, Timers 2.1 → **2.2 %**, Controllers 0.8 → **0.8 %**, Sound 0.1 → **0.1 %**. The
+absolute fell 12.48 → 8.36 ms with this host and tree (clean 12.42 → 7.89). The engine's own resume
+path is not in the table (it is the machinery + ~0.31 ms of §31.3 and sits inside the closure gap).
+
+### 34.3 The reference workload: per-chip table (window 1400–2400, 1001 frames, Release, loadavg 4.4–4.7)
+
+| chip | resumes/f | by a wire | by a date | found no work | machinery ns | body ns | **ms/f** | share |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| SystemControlUnit | 78 592.5 | 40 341.5 | 38 251.0 | 7 933.4 (10.1 %) | 3.6 | 72.5 | **5.98** | 50.0 % |
+| CPU | 42 955.5 | 32 957.0 | 9 998.4 | 7 415.1 (17.3 %) | 2.6 | 117.3 | **5.15** | 43.1 % |
+| Video | 4 400.0 | 4 000.0 | 400.0 | 200.0 (4.5 %) | 7.5 | 83.7 | **0.40** | 3.4 % |
+| Sound | 753.2 | 250.7 | 502.4 | 0 (0.0 %) | 5.0 | 317.7 | **0.24** | 2.0 % |
+| TimersAndEvents | 438.0 | 424.0 | 14.1 | 224.0 (51.1 %) | 9.7 | 120.5 | **0.06** | 0.5 % |
+| Controllers | 455.3 | 0.0 | 455.3 | 0 (0.0 %) | 2.6 | 137.8 | **0.06** | 0.5 % |
+| Blitter | 611.9 | 315.9 | 296.0 | 317.9 (52.0 %) | 2.4 | 92.9 | **0.06** | 0.5 % |
+| Floppy (FDC) | <0.01 | 0.0 | <0.01 | 1 wake (100 %) | 8.3 | — | **0.00** | 0.0 % |
+| **the chips** | **128 206.3** | **78 289.1** | **49 917.2** | | | | **11.95** | **100 %** |
+
+**Closure.** Clean plain Release window mean **11.00 ms** (1001 frames; matches §33's 11.0);
+the chips sum **11.95 ms** (+8.6 %); at 17.03 ns rent the same intervals give **10.94 ms** (−0.5 %).
+**Sound-on flips the order**: SCU takes 50.0 % against the boot's 42.2 % and CPU falls 49.6 → 43.1 %;
+SCU goes 3.53 → 5.98 ms a frame (+2.45 ms, of which the SCU body +2.28 ms: Run remainder +1.51,
+NextEvent +0.32, ConsumeSoundRequest +0.23, PerformBusCycle +0.14, HandleEvent +0.02, the consume/
+reset/grant lines +0.06) — the 2.85 ms sound channel of §33.2 is mostly inside the SCU's own wake
+body, with the Sound chip 0.24 ms and the rest spread over the other chips. The FDC has one wake in
+this window (0.001 a frame): the guest's eight 512-byte Freads finish by ~frame 1320 (58 FDC commands
+in the 2400-frame run, none after the window starts), so the disk row is empty by design; `Sound` is
+753.2 wakes a frame at 318 ns (its DMA block loop, 3.4× its silent 1 wake).
+
+### 34.4 The body split by code part
+
+CPU grouped by code part (`microcode scripts` = every async state machine declared in
+`M68000.Scripts.cs`; `bus helpers` = the async read/fetch/refill/close state machines of `M68000.cs`;
+`arbitration` = `ClocksAsync`, `ReturnBusAsync`, `WaitForStop`; `instruction loop` = `M68000.Run`'s own
+segments). Calls a frame are **counted**; ms a frame are **derived** (normalised share × the chip's
+body in 34.2/34.3).
+
+| CPU part | boot calls/f | boot ms/f | boot % body | ref calls/f | ref ms/f | ref % body |
+|---|---:|---:|---:|---:|---:|---:|
+| instruction loop (`Run` own segments) | 16 092 | 1.460 | 35.2 % | 15 359 | **1.900** | **38.3 %** |
+| bus cycle begin/end (`BeginCycle`+`EndCycle`) | 57 824 | 1.479 | 35.7 % | 65 895 | **1.585** | **32.0 %** |
+| microcode scripts (104 async state machines) | 49 222 | 0.937 | 22.6 % | 75 665 | **1.242** | **25.0 %** |
+| bus helpers (Read/Fetch/Refill/TrailingFetch/CloseInstruction async) | 29 131 | 0.225 | 5.4 % | 33 152 | 0.191 | 3.9 % |
+| arbitration / grant (`ClocksAsync`, `ReturnBusAsync`, `WaitForStop`) | 8 073 | 0.037 | 0.9 % | 10 029 | 0.027 | 0.5 % |
+| exception path (`TakePendingException`/`CheckInterrupt`/`ResetSequence`) | 74 | 0.009 | 0.2 % | 147 | 0.014 | 0.3 % |
+| **CPU body** | | **4.15** | **100 %** | | **4.96** | **100 %** |
+
+Largest named scripts on the reference workload: `ReadLongOperandAsync` 0.226 ms/f (10 176 calls),
+`MoveScriptAsync` 0.199 (7 884), `ReadLongEaAsync` 0.184 (9 096), `AluLongShapeAsync` 0.176 (7 214),
+`AluIntoRegisterAsync` 0.134 (12 059), `RefillAsync` 0.113 (5 234), `DecrementAndBranchAsync` 0.059
+(2 434), `BranchAsync` 0.054 (2 741); none of the 104 scripts exceeds 4.5 % of the CPU body.
+
+SystemControlUnit body — the whole wake, once per wake; the `Run loop/await remainder` is the async
+`Run`'s own time (the `WaitFor` 2/4-arm awakes, the enabled branches, the loop) net of the named calls:
+
+| SCU part | boot calls/f | boot ms/f | boot % body | ref calls/f | ref ms/f | ref % body |
+|---|---:|---:|---:|---:|---:|---:|
+| `Run` loop / await remainder (async `Run` self) | 67 374 | 1.254 | 36.7 % | 78 592 | **2.766** | **48.6 %** |
+| `PerformBusCycle` | 28 925 | 0.806 | 23.6 % | 32 913 | **0.949** | **16.7 %** |
+| `HandleEvent` | 8 936 | 0.677 | 19.8 % | 9 158 | **0.695** | **12.2 %** |
+| `NextEvent` | 76 310 | 0.314 | 9.2 % | 87 751 | **0.631** | **11.1 %** |
+| `ConsumeBusRecords` | 67 374 | 0.271 | 7.9 % | 78 592 | 0.283 | 5.0 % |
+| `ConsumeSoundRequest` | — (SoundEnabled false) | — | — | 78 592 | 0.227 | 4.0 % |
+| `ApplyReset` | 67 374 | 0.076 | 2.2 % | 78 592 | 0.093 | 1.6 % |
+| `ConsumeGrantChain` | 67 374 | <0.01 | <0.3 % | 78 592 | 0.035 | 0.6 % |
+| `RecomputeIpl` + `SoundSlotAt` | 630 | 0.012 | 0.4 % | 641+1 254 | 0.016 | 0.3 % |
+| **SCU body** | | **3.42** | **100 %** | | **5.70** | **100 %** |
+
+Per call: `NextEvent` 4.1 ns on the boot and 7.2 ns on the reference workload (1.12 a wake);
+`PerformBusCycle` 27.9 / 28.8 ns; `HandleEvent` 75.8 / 75.9 ns; `ConsumeSoundRequest` 2.9 ns a wake;
+`ConsumeBusRecords` 4.0 / 3.6 ns a wake.
+
+Video body:
+
+| Video part | boot calls/f | boot ms/f | boot % body | ref calls/f | ref ms/f | ref % body |
+|---|---:|---:|---:|---:|---:|---:|
+| async `Run` remainder | 4 401 | 0.140 | 31.4 % | 4 400 | 0.121 | 32.5 % |
+| `TryEmitLowBlock` | 4 001 | 0.104 | 23.4 % | 4 000 | 0.076 | 20.5 % |
+| `ApplyDeUpTo` | 15 162 | 0.081 | 18.3 % | 13 490 | 0.071 | 19.0 % |
+| `FlushHeld` | 3 801 | 0.060 | 13.5 % | 3 800 | 0.052 | 14.0 % |
+| `ProcessGroup` | 4 001 | 0.015 | 3.3 % | 4 000 | 0.017 | 4.5 % |
+| `EmitLowBulk` | 201 | 0.014 | 3.2 % | 200 | 0.013 | 3.4 % |
+| `DrainGroupsBefore` | 4 601 | 0.013 | 2.9 % | 4 600 | 0.013 | 3.4 % |
+| `AdvancePixelClockBefore` | 4 557 | 0.013 | 2.9 % | 2 889 | 0.004 | 1.2 % |
+| `FlushRun` | 3 404 | 0.006 | 1.3 % | 3 400 | 0.006 | 1.5 % |
+| `EmitOne` (and sub-floor rest) | 3 004 | <0.01 | <1 % | 3 000 | <0.01 | <1 % |
+| **Video body** | | **0.45** | **100 %** | | **0.37** | **100 %** |
+
+(Pixel work is 16 pixels a group — 4 001 groups a frame — and 4 001 `ProcessGroup` calls a frame;
+its 0.10 ms a frame is 1.2 % of the boot and 0.8 % of the reference workload's frame.)
+
+The small chips, coarse by construction: **Timers** — async `Run` 97 % of its 0.17 ms boot body
+(2 197 wakes, 74 ns a wake), 80 % of its 0.05 ms reference body (438 wakes); `SetPending` 8 %, the
+rest `NextDeadline` and `ExpireTimerB/C`. **Sound** — reference only (753 wakes): `BlockPath`
+(`ConsumeLoads`/`ConsumeMicrowire`/`AdvanceTo`) **0.208 ms/f (89.0 %, 2 259 calls/f)**,
+`PublishRequest` 0.026 ms/f (11.0 %, 753 calls/f); boot: 1 wake a frame, body 10.3 µs (async
+`ValueTask`, no split). **Blitter** — reference: async `Run` 80.9 %, `WriteWord` 7.1 %, `PerformAccess`
+5.5 %, `BeginWord` 3.4 %, `Merge` 1.9 %, `FinishWord` 1.1 % of 0.05 ms; boot 1.5 wakes a frame,
+0.001 ms. **Controllers** — async `Run` 100 % of 0.06 ms (455.3 column scans, 138 ns a scan).
+**FDC/Disk** — boot 0.024 wake/frame (34 wakes in 1399 frames, 106 µs a wake), reference window none.
+
+### 34.5 Reconciliation
+
+- Counts vs §31.2 (boot): resumes 111 405.0 vs 111 422.1; zero-work each chip within 1.5/frame; pops
+  `68 149.5 wire + 90.5 stale + 9.9 ApplyWrite = 68 249.9` exactly.
+- Body sums: every chip's parts sum to its counted body by construction (normalised share × total);
+  before normalisation the region model lands within ±10 % of the body on every chip (the leftover is
+  the probe floor on sub-15 ns calls). Each chip's machinery + body × resumes/frame is the table's ms.
+- Closure: boot chips **8.36** vs clean **7.89 ms** (+6.0 %; 7.46 at 17.03 ns rent, −5.4 %); reference
+  chips **11.95** vs clean window **11.00 ms** (+8.6 %; 10.94 at 17.03 ns, −0.5 %). Shares reproduce
+  §31.3 on the boot to ≤1.1 points.
+- Witness counts beside every row: the deterministic `instructions`, `bus_cycles`, `queue_pops`,
+  `subscriptions`, `pops_per_frame` are unchanged by the instrument (`24 950 568` instructions,
+  `133 157.6` subscriptions/frame on the reference workload; `17 100 107` instructions, `112 989.5`
+  subscriptions/frame on the boot).
+
+### 34.6 The ranked list handed to D1 (#752)
+
+1. **SCU wake body's own remainder — the `WaitFor` arm and loop** (`Async:SystemControlUnit.Run` self):
+   **2.77 ms/f on the reference workload (48.6 % of the SCU body, 25.2 % of the 11.0 ms clean frame)**,
+   1.25 ms/f on the boot (36.7 % of SCU, 15.9 % of 7.89 ms). It is the code between the named calls of
+   every wake: construction and registration of the 2-/4-arm `WaitFor` (133 158 subscriptions/frame on
+   the reference workload; 36 813 of them the `SREQ` arm, §33.3), the `SoundEnabled`/burst branches
+   and the loop. It more than doubles when the DMA channel plays (1.25 → 2.77 ms) — this is where most
+   of the 2.85 ms sound cost sits. Movable by fewer/fatter SCU wakes (D2) or a cheaper arm (E1's −0.40
+   ms moved the folds; E2's field cache was neutral; M4/M5 own the shapes).
+2. **CPU bus cycle begin/end** (`BeginCycle` + `EndCycle`): **1.59 ms/f on the reference workload
+   (32.0 % of the CPU body, 14.4 % of the frame)**, 1.48 ms/f on the boot (35.7 %, 18.7 %); 32 953 and
+   28 914 bus cycles a frame, ~48 ns a cycle across the two calls. Both are invoked ~0.77× a wake;
+   the two record appends, the log lookups and the state bookkeeping are what a fold or a leaner pair
+   would attack (ADR 0008's record shape).
+3. **CPU instruction loop** (`M68000.Run`'s own async segments): **1.90 ms/f on the reference workload
+   (38.3 % of CPU, 17.3 % of the frame)**, 1.46 ms/f on the boot (35.2 %, 18.5 %). 15 359 CPU wakes a
+   frame resume at the `Run` box itself (16 092 on the boot); the CPU still crosses 1.28 wakes a bus
+   cycle. The L3 fold of the instruction layer (ADR 0009 decision) is this part; the microcode
+   scripts are the other 1.24 ms/f (25.0 %), spread over 104 small state machines, the largest 4.5 %
+   of CPU — a script-level rewrite has no single hot script to bite.
+4. **SCU event path** (`NextEvent` + `PerformBusCycle` + `HandleEvent`): **2.28 ms/f on the reference
+   workload (0.63 + 0.95 + 0.70; 40.0 % of the SCU body, 20.7 % of the frame)**, 1.80 ms/f on the boot
+   (52.6 % of SCU). `NextEvent` runs 1.12× a wake (87 751 calls/frame, 7.2 ns each) re-evaluating its
+   ~12 conditions; `PerformBusCycle` is 29 ns a call at 32 913 calls; `HandleEvent` 76 ns at 9 158.
+   Worth a cheaper event evaluation only after item 1's arm/loop (shared wake budget).
+
+### 34.7 How to re-run (instrument stays scratch — rent, §14)
+
+```bash
+# base: worktree of ~/the-st on 65-abl (42891f75; src == origin/main 60110d2f)
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# scratch builds outside the checkout: st-census (region build), st-brackets (bracket timing build)
+dotnet build TheST.sln -c Release -v q --nologo
+# the reference disk is regenerated by the script (never commit the image):
+python3 scripts/make-reference-disk.py runs/m1/refer-full.st
+H=tools/validation-harness/bin/Release/net11.0/validation-harness
+# counts (inert; also the Debug fold check under -c Debug):
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=2:1400 ST_CENSUS_OUT=count-boot.json \
+  $H boot --frames 1400 --window w:2:1400 --out runs/m1/boot-count
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=count-ref.json \
+  $H boot --frames 2400 --keep-frames --floppy runs/m1/refer-full.st \
+  --pexec '1140:A:\\REFER.PRG' --peek F000:24 --peek F080:8 --window w:1400:2400 --out runs/m1/ref-count
+# timing (st-brackets for §34.2–34.3; st-census for the §34.4 split) and rent (null, same binary):
+ST_CENSUS_MODE=time ST_CENSUS_WINDOW=2:1400 ST_CENSUS_OUT=time-boot.json  $H ... (same command)
+ST_CENSUS_MODE=null ST_CENSUS_WINDOW=2:1400 ST_CENSUS_OUT=null-boot.json  $H ... (same command)
+```
+
+Each `ST_CENSUS_OUT` JSON holds per chip: resumes, date/wire, zero-work, work delta, machinery/body
+ticks, sampled/unsampled body ticks, and (region build) each region's calls, inclusive/self ticks and
+parent→child call counts. `ST_CENSUS_MODE=off` leaves the hooks inert. Scratch paths:
+`/opt/data/cache/scratch-747/st-census`, `…/st-brackets`, outputs `runs/m1/` in each; all are rent and
+may be pruned.
+
+### 34.8 Found beside the ticket
+
+- **`dotnet-trace` installed and rejected for the split** (11.0.756701 in `~/.dotnet/tools`): the
+  managed sampled-thread-time profile of the clean boot put 91.03 % exclusive in
+  `Buffer.BulkMoveWithWriteBarrier` and 41.5 % of stacks in startup frames that ran once — the
+  EventPipe stack walk is corrupt on this WSL/.NET 11 preview. Quote this rather than re-trying it
+  for a body split; the scratch Stopwatch instrument is the working method.
+- **The census time build's tax is ~60 ns a wake** with three `Stopwatch.GetTimestamp` calls plus the
+  static counter writes (window mean 13.86 vs 7.89 ms boot, 18.67 vs 11.00 ms reference). A future
+  instrument can keep the same brackets with two timestamps by taking the machinery boundary from a
+  single pair; the shares would be unchanged.
+- **`ConsumeBusRecords`'s work unit is the address-lane assertion** (`Mask == 0xFF00`), not every bus
+  record: counting every record the loop consumes hides the SCU's no-work wakes entirely (0.0 % vs
+  §31.2's 6.1 %). This is the census's rule for a wire wake's "did work" on the SCU, worth keeping in
+  M3's mute-and-compare build.
+- **Sound-on doubles the SCU's `NextEvent` calls** (76 310 → 87 751 a frame) and adds
+  `ConsumeSoundRequest` on every wake (78 592 calls, 0.227 ms/f) — the E1/E2 path priced from the
+  inside; the 4-arm `WaitFor` arm itself sits in the `Run` remainder (2.77 ms/f).
+
