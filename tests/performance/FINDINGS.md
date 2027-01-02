@@ -3071,3 +3071,341 @@ may be pruned.
   `ConsumeSoundRequest` on every wake (78 592 calls, 0.227 ms/f) — the E1/E2 path priced from the
   inside; the 4-arm `WaitFor` arm itself sits in the `Run` remainder (2.77 ms/f).
 
+## 35. What one wake costs (#748, M2): the JIT'd x64, pooled boxes, 24 cache lines, and one lever worth 0.59 ms
+
+Ticket #748's question: *what does one wake cost on this host, in the code that actually runs, and
+which part of that cost is reachable without changing the machine?* Taken 2027-01-02 on this WSL
+host — Intel Core Ultra 9 285K, 24 logical CPUs, WSL2 kernel 6.18.58.1, `cpu MHz` 3686, no governor
+files under WSL2; .NET SDK **11.0.101**, runtime **Microsoft.NETCore.App 11.0.1**; AVX2 supported,
+**AVX-512F not supported** (`Avx512F.IsSupported == false`); L1d 48 KiB / L2 3 MiB a core / L3 36 MiB
+shared; 64-byte cache line. Base `60110d2f` (`src` identical to `origin/main`; the measurement
+branch `65-abl` at `42891f75`); the findings land on branch **`748-cost-of-one-wake`** on top of
+`747-cost-table` (`f7055b1a`, §34) — no `src/` change, three prototype diffs and one line-count
+instrument in scratch (`/opt/data/cache/scratch/m2`). The box was shared throughout with the sibling
+sessions; every series below records its `loadavg`.
+
+The frame's bill is §34.3's census (128 206.3 resumes a frame on the reference workload, clean window
+**11.00 ms**, chips **11.95 ms**); this section explains what sits inside one of those wakes and
+prices the levers that a change to the wake itself could reach. Nothing below replaces §34's counts
+or moves the 11.50 ms budget.
+
+### 35.1 The cost model of one wake, on this host
+
+A wake is: **engine pick → resume machinery → `cont.MoveNext()` → chip body (and the suspension that
+ends it)**. On the reference workload window (frames 1400–2400, §34.3) the per-chip counts and totals
+are M1's census; the split inside a body is the bench's.
+
+| chip | resumes/f | machinery ns | body ns | total ns a wake | ms/frame | source |
+|---|---:|---:|---:|---:|---:|---|
+| SystemControlUnit | 78 592.5 | 3.6 | 72.5 | **76.1** | **5.98** | §34.3 census |
+| CPU | 42 955.5 | 2.6 | 117.3 | **119.9** | **5.15** | §34.3 census |
+| Video | 4 400.0 | 7.5 | 83.7 | **91.2** | **0.40** | §34.3 census |
+| Sound | 753.2 | 5.0 | 317.7 | **322.7** | **0.24** | §34.3 census |
+| TimersAndEvents | 438.0 | 9.7 | 120.5 | **130.2** | **0.06** | §34.3 census |
+| Controllers | 455.3 | 2.6 | 137.8 | **140.4** | **0.06** | §34.3 census |
+| Blitter | 611.9 | 2.4 | 92.9 | **95.3** | **0.06** | §34.3 census |
+| **the chips** | **128 206.3** | | | | **11.95** | §34.3 census |
+
+The segments, with the code that runs and the source of each number:
+
+1. **The batch pick (not in the chip bracket).** `Engine.Run` calls `NextInstant()` — 142 B of Tier1
+   x64, which calls `PriorityQueue<Entry,Key>.TryPeek` out of line — and `DrainInstant(t)` — 1978 B,
+   13 PGO inlinees + 35 single-block inlinees — picks the smallest `Seq` among the ready dated,
+   immediate and queued sources and has `ExecuteDate`/`ExecuteImmediate` inlined into it. This is
+   per *batch*, not per wake, and M1's chip brackets start after it; the census closure puts it in
+   the rent gap (§34.5), so no ns a wait is claimed for it here (open item, 35.9).
+2. **The resume machinery: 2.6–9.7 ns a wake (counted, §34.3).** The x64 is small and inlined:
+   `Chip.Disarm` is 2 stores (`Armed = 0; WakeToken++`, 10 B), `Chip.DropDate` is a test + a null
+   store + a flag clear (25 B), `Chip.TakeDate` 15 B; `Engine.DropDate` (222 B) removes the chip from
+   `_datedList` only when it held a date; `CountRun` is a bounds-checked increment of `_runs[index]`.
+   `Chip.Arm` is `Armed++` and a load (8 B). The 7.5–9.7 ns on Video/Timers is the census's bracket
+   seeing the same machinery plus their dated-list and timer work.
+3. **`cont.MoveNext()` — the continuation dispatch.** `ISimContinuation.MoveNext` is an interface
+   call. PGO guards the hot engine call sites (`DrainInstant`, `ExecuteImmediate`) with a type
+   compare against `SystemControlUnit`'s `Box<Run>` and calls its state machine directly, with the
+   `Box.MoveNext` wrapper inlined (Done test, `Version++`, free-list push with two
+   `CORINFO_HELP_ASSIGN_REF` write barriers, guarded parent cascade, else `tail.jmp` through
+   `ISimContinuation`). A **CPU wake misses that guard** (its continuation is
+   `Box<M68000+<ReadCycleAsync>>`) and takes the interface resolution-cell call at that site.
+   `Box<T>.MoveNext` itself (117–248 B) calls its state machine directly; one completed async frame
+   is the bench's **B − C** contrast.
+4. **The body: 43.1–50.0 % of the frame's chip time (counted, §34.3).** The chip's own code plus
+   the suspension that arms its next wake. Bench split on a fresh trace (16 alternating passes after
+   a 4-run warm-up; steady-state tail of the 16, load 4.4–4.6): A (suspend) **112.3**, B (answer
+   inline) **54.3**, C (no async) **42.3**, D (= A's control) **111.5 ns/bus cycle**; **A − B
+   (suspension) ≈ 58 ns/cycle**, **B − C (async frame) ≈ 12 ns/cycle**, A − D ≈ 0. With 1.42 resumes
+   a bus cycle that is **≈ 41 ns a resume for the suspension** and **≈ 8.7 ns a resume for the async
+   frame** (the bench's split; the census is the arbiter for the frame's bill).
+   **Caveat**: the bench allocates its `Wake` (48.4 B a resume, 20.58 MB over 425 097 resumes) while
+   the machine pools `QueuedResume` and uses the struct `_imm` ring (`alloc_mb_per_frame` 0.01); the
+   bench also links only the CPU, no SCU/chips.
+5. **The suspension side, inside the body.** At an `await` the compiler spills the whole awaiter
+   into the state machine: **40 B** for `WaitForOneAwaiter` (CPU, Video, Controllers) and **136 B**
+   for `WaitForAwaiter` (SCU, Timers) — Tier1 code carries a `CORINFO_HELP_BULK_WRITEBARRIER` call
+   around each spill. The first suspension of a coroutine invocation rents a pooled
+   `Box<TStateMachine>` and copies the whole state machine into it (112 B for
+   `M68000+<ReadCycleAsync>`, 200 B for `SystemControlUnit+<Run>`) with `CORINFO_HELP_CHECKED_ASSIGN_REF`
+   + `BULK_WRITEBARRIER`; later suspensions reuse the box. Then `Engine.WaitForOne`/`WaitForEither`
+   arms the chip, holds the date (`HoldDate`), looks up the log/subscriber set and inserts the
+   40 B `Subscriber` (`AddOrReplace`/`InsertOrdered`, a write barrier). A completed frame returns its
+   box to the per-type free list with **two** `CORINFO_HELP_ASSIGN_REF` write barriers
+   (`_nextFree = s_free; s_free = this`).
+
+**Conversion.** On this workload 10 ns a wake is **1.28 ms/frame** across all 128 206 resumes
+(0.43 ms if only the 42 956 CPU wakes; 0.79 ms if only the 78 593 SCU wakes). The measured prototype
+in 35.7 is the check on that arithmetic: removing a dead 32-byte argument from the enqueue path
+read −0.59 ms/frame.
+
+### 35.2 The generated x64 (sub-question 1)
+
+Captured with `DOTNET_JitDisasm=<method>` and `DOTNET_JitDisasmSummary=1` on the Release harness
+(boot, 60–80 frames; Tier1 listings; `DOTNET_JitStdOutFile` keeps the disassembly out of the
+harness's own stdout). `DOTNET_TieredPGO` is on by default, so the shipping code is Tier1 with
+Dynamic PGO; `Engine.Run` is Tier1-OSR. **There is no `SimContinuation` struct in the tree** —
+`ISimContinuation` is implemented by `SimNode`; concrete continuations are the pooled
+`SimTaskBuilder.Box<TStateMachine>` class and `ActionContinuation` (external `ValueTask` test chips
+only). The interface dispatch answer is therefore: **the hot engine call sites are guarded
+devirtualised to a concrete Box type (one class compare + direct call) with an interface tail jump
+fallback; the awaiter `Register(ISimContinuation)` call is a generic constrained call resolved to
+the struct method, never boxed.** No call site boxes a struct continuation.
+
+| method (Tier1 unless noted) | code | PGO inlinees + single-block | RNGCHK blocks | what the x64 shows |
+|---|---:|---:|---:|---|
+| `Engine.DrainInstant(long)` | 1978 B | 13 + 35 | 1 shared | `ExecuteDate`/`ExecuteImmediate` inlined; branchy pick (`pick` 1/2/3), `PriorityQueue.TryPeek` call per turn, 3-source `Seq` compare; guarded type compare → direct `SystemControlUnit+<Run>:MoveNext`; fallback `call [r11] ISimContinuation:MoveNext` |
+| `Engine.ExecuteImmediate(long)` | 554 B | 5 + 16 | 1 (3 jump sites: `_imm`, `_datedList`, `_runs`) | 24 of the 32 B slot read scalar, two refs nulled; `DropDate`/`Disarm`/clock/`CountRun` inlined; two `tail.jmp ISimContinuation:MoveNext` (guard misses) |
+| `Engine.EnqueueResume(...)` | 444 B | 0 + 2 | 1 (`_imm`) | immediate path stores Chip/Continuation with **2× `CORINFO_HELP_ASSIGN_REF`**, Token/Seq; queued path calls `QueuedResume.Reset` and `tail.jmp PriorityQueue.Enqueue` |
+| `Engine.FireSubscriptionsSet` | 913 B (654 B in P1) | 2 + 28 | 1 | prologue zeroes **96 B of stack** for the `WakeReason` temp (GC ref); fast `HasSingle` path copies 40 B `Subscriber` to regs, zeroes its 5 qwords, builds `WakeReason` on stack, calls `EnqueueResume` (inlines its immediate path) |
+| `Engine.NextInstant` | 142 B | 0 + 2 | 0 | `TryPeek` is a call; `_minDateDirty` branch; O(1) min date |
+| `Engine.Execute(Entry,long)` | 658 B (**Tier0** in boot) | — | — | switch on `QueuedResume`/`ApplyWrite`; queued resume path not promoted in the boot capture |
+| `ValueLog.IndexAfter` / `IndexBefore` / `HasRecordAfter` / `Append` | 133 / 100 / 61 / 169 B | small | 1 each | ring index `& _mask` still bounds-checked; `IndexAfter` bounds check **inside the walk loop**; `Append` copies 40 B `Record` (vmovdqu + mov) and calls `CORINFO_HELP_ASSIGN_REF` for `Channel.Name` |
+| `SubscriberSet.AddOrReplace` | 1051 B | 2 + 10 | 1 | `HasSingle` fast path; promotes to `List<Subscriber>` only on a second subscriber |
+| `WaitForOneAwaiter.IsCompleted` / `Register` | 178 / 1047 B | — | — | inlined into `M68000+<ReadCycleAsync>:MoveNext` (1383 B) at the hot suspend; `WaitForAwaiter.IsCompleted` (3×) and `Register` (3×) remain calls in the SCU's 2916 B `Run` state machine |
+| `SimTaskBuilder.AwaitUnsafeOnCompleted<...>` | 171 B | 2 + 5 | 0 | rent box, `CHECKED_ASSIGN_REF`, `BULK_WRITEBARRIER` 112/200 B (first suspension), then `WaitForOne` call |
+| `Box<T>.MoveNext` | 117 (SCU) / 248 (CPU ReadCycle) B | 0–1 | 0 | direct call to `TStateMachine.MoveNext`; on Done: `Version++`, 2× `ASSIGN_REF` free-list push, guarded parent direct call or interface `tail.jmp` |
+| `Chip.Arm` / `Disarm` / `DropDate` / `TakeDate` | 8 / 10 / 25 / 15 B | 0 | 0 | 1–4 instructions each |
+
+`[MethodImpl(AggressiveInlining)]` is honoured on the tiny awaiter/builder members (`GetResult`,
+`SetResult`, `Start`), but `AwaitUnsafeOnCompleted` still appears as a call (171 B) despite the
+attribute, and the big multi-input `WaitForAwaiter` accessors are not inlined into the SCU's state
+machine. Bounds checks are present on every ring array access (`_imm`, `_datedList`, `_dueChips`,
+`_runs`, `_records`, `SubscriberSet.Extra`): one shared `CORINFO_HELP_RNGCHKFAIL` block per method
+with several jump sites; the JIT does not prove the masked index (`& (len − 1)`) is in range. The
+`BreakWhen` condition is one null test per batch in `Run`; `Paused` one byte test. No `PauseWhen`
+exists in this tree.
+
+### 35.3 The stack and the stacks (sub-question 2)
+
+`SimTask.cs` is 287 lines: `ISimContinuation`, `ISimAwaiter`, `SimTask`/`SimTask<T>`, the two builders
+and their two pooled `Box<TStateMachine>` classes. The coroutine's "stack" is a **linked chain of
+pooled Box objects**, one per active async frame: `Parent` (ISimContinuation) at +0x08, `Version`
++0x10, `Done` +0x14, `_nextFree` +0x18, `StateMachine` at +0x20. Measured box sizes (managed struct
+size + 32 B from the method table: `SimNode`'s Parent/Version/Done/_nextFree plus the method table;
+the GC sync block sits in the 8 B before it): CPU `Run` 88 B, `ClocksAsync` 96, `ReadCycleAsync` 144; SCU `Run`
+232; Timers `Run` 192; Video `Run` 96; Sound `Run` 192; Controllers 192; Blitter 232; Disk 112;
+Floppy 208; ACIA 192. Sum of every box type the CPU can make: **13 000 B** (attr). The sampled async
+chains on the 300k-cycle bench trace run **1–14 frames** (most common 4: `ClocksAsync<IdleAsync<MoveNext`,
+then 1, 3, 8, 10; deepest 14: `ReadCycleAsync<ReadWordAsync<...<ExecuteAsync<MoveNext`), typically 2–4;
+each chip has its own chain (the SCU's `Run` is one frame of 200 B state + its awaited sub-frames).
+
+What a suspend costs in stores: the continuation is one object reference (8 B in `Chip.DateContinuation`,
+`Subscriber`, `ImmediateResume`, `QueuedResume`) — there is **no struct continuation to shrink**.
+The bytes are in the **awaiter spill**: 40 B (`WaitForOneAwaiter`: Chip 8 + Channel 16 + instant 8 +
+afterSeq 8) or **136 B** (`WaitForAwaiter`: chip 8 + 5 channel/seq pairs) written into the box's state
+machine with a `BULK_WRITEBARRIER` call each suspension; plus the one-time whole-state-machine copy at
+first suspension (112/200 B), plus `Subscriber` 40 B on each subscription insert, plus the 2 write
+barriers when a frame completes. A prototype replacing each 16 B `Channel` in both awaiters with a
+4 B (Kind, Id) key (40 → 32 B, 136 → 72 B, no channel-name GC refs) was **slower** — see 35.7, P3
+(+0.28 ms/frame, 3/3): reconstructing the `Channel` at each `IsCompleted`/`Register` costs more than
+the 56 B spill it saves. Shrinking the struct is not a local change worth making; a shared shape
+would need the async lowering itself (#168's territory).
+
+### 35.4 Data locality (sub-question 3)
+
+**Layout (measured):** pointer 8; object 24 B; `Engine` 248 B (the hot loop touches 5 lines of it);
+`M68000` chip object **368 B / 7 lines** (the chip base class plus the CPU's fields); continuation box
+average **112.7 B / 2.8 lines** on a CPU wake; `ValueLog` object 2 lines; `Channel` 16 B; `Record`
+40 B; `SimTask`/`SimTask<T>` 16 B; `WaitForOneAwaiter` 40 B, `WaitForAwaiter` 136 B; `Subscriber` 40 B
+in memory as **Chip, Continuation, From, Token, AfterSeq** (the runtime has already put the two GC
+refs first); `ImmediateResume` 32 B (Chip, Continuation, Token, Seq).
+
+**Counted lines a real CPU wake walks.** Scratch instrument (`LocalityProbe.cs` in the scratch copy:
+pins nothing, reads the object base from the reference itself, adds the 64-byte lines of each hot
+object span/slot, deduplicates per wake; boot 25 frames Release, loadavg 5.76, 240 000 sampled CPU
+wakes of 960 000, every 4th):
+
+| what the wake touches | distinct lines (average) |
+|---|---:|
+| `Engine` object (240 B) | 5.00 |
+| CPU chip object (368 B) | 7.00 |
+| continuation box (112.7 B) | 2.80 |
+| queue entry / `_imm` slot (32 B, avg) | 1.03 |
+| Answer `ValueLog` object | 2.00 |
+| Answer ring, two newest records (2 × 40 B) | 3.00 |
+| `SubscriberSet` (single subscriber inline) | 2.00 |
+| `_runs` slot | 1.00 |
+| `_wireLogs` table slot | 1.00 |
+| `_datedList` slot (when the chip held a date, 31 % of wakes) | 0.31 |
+| **union distinct lines per CPU wake** | **24.27** (histogram: 23: 19 870; 24: 140 993; 25: 72 598; 26: 6 539) |
+
+**Cache cost on this host** (pointer chase in one 64-byte-strided array, median of 5 reps, loadavg
+4.19–4.42): 4 / 32 / 48 KB **0.76 ns/load** (L1); 1 MB **4.17** and 3 MB **6.88** (L2); 12 MB
+**20.57** (L3, 24.56 in an earlier series); 32 MB **144.6–146.4** and 128 MB **166.7** (DRAM under
+the shared box's load). The 24.3 lines span ~1.5 KB and are the reused working set of every wake
+(the same 40-odd logs, boxes and subscriber sets), so most are L1/L2-resident; there is no
+pointer-chase-style miss chain to remove. Reordering `ImmediateResume`/`Subscriber` is already done
+by the runtime (refs first) or costs at most a line; the engine/chip objects are multi-line by size.
+**No locality lever is priced as a win**: a 2–3 line reduction at L1 is ~2 ns/wake (0.1 ms/frame at
+58k–128k wakes), below the readability cost of splitting fields into hot/cold objects, and it was
+not prototyped.
+
+### 35.5 SIMD / intrinsics (sub-question 4)
+
+Host supports AVX2, **not AVX-512** (`Avx512F.IsSupported == false`; `Vector256.IsHardwareAccelerated
+== true`). Scratch microbenchmarks (`/opt/data/cache/scratch/m2/microbench`, Release, loadavg 6.4):
+
+| candidate | scalar today | vector / alternative | measured delta | projected on the reference frame | verdict |
+|---|---|---|---:|---:|---|
+| video 16-pixel group (`Video.TryEmitLowBlock`, 4 000–4 001 groups/f) | **13.1 ns/group** (16-iteration shift/mask + palette lookup; verified against AVX2 on 1 000 random word sets) | AVX2 `ShiftRightLogicalVariable` + `GatherVector256` + `Vector256.Narrow`: **2.9 ns/group** | **10.2 ns/group** | 10.2 × 4 000 = **0.041 ms/frame** (0.4–0.5 % of the frame); `TryEmitLowBlock` itself is 0.076–0.104 ms/frame (§34.4) | **not worth it**: ~35 intrinsic lines + AVX2 guard/fallback for 0.04 ms |
+| blitter word loop (`Blitter.Logic[_lop].Apply` delegate) | **2.17–2.70 ns/word** | switch statement **1.60–1.64 ns/word** | **0.55–1.06 ns/word** | ~128 words/frame full run (306 736 accesses / 2 400) → **≤0.0003 ms/frame** | **not worth it**; SIMD does not apply to a word-at-a-time bus-access FSM |
+| sound block (`Sound.AdvanceBlock` → `MixEntry`, 5 008 entries/frame) | not microbenchmarked: the **whole** sound BlockPath is **0.208 ms/frame** on the reference workload (§34.4, 753 wakes, 2 259 calls) | table-driven 3-channel volume lookup + signed DAC; AVX2 gather + fallback | not measured (ceiling below) | ceiling **< 0.21 ms/frame**, mix is a fraction of it | **not worth it** on the owner's readability bar; M5 owns where the 2.4 ms sound-on cost actually sits |
+
+The video prototype was verified output-identical (1 000 random `r0..r3` against the scalar loop)
+before timing; the first two reps (54 → 13 ns) were tiering warm-up, the steady readings are quoted.
+
+### 35.6 The runtime and its switches (sub-question 5)
+
+**Runtime version (counted):** `dotnet --list-sdks` 11.0.101; `dotnet --list-runtimes`
+`Microsoft.NETCore.App 11.0.1` and `Microsoft.AspNetCore.App 11.0.1`; the releases index's newest
+entry is **11.0.1** (2026-12-08, active, STS); the newest LTS is **10.0.16** (older, cannot run a
+`net11.0` build without retargeting); `12.0/releases.json` is 404. **No newer runtime exists to
+pair** — the installed 11.0.1 is the latest GA, so there is no runtime-version lever today.
+
+**Host JIT switches, alternating pairs** (default vs switch off; 3 pairs each, `scripts/measure-reference.py`,
+loadavg 3.5–9.3; window mean and the load-robust `cpu ms/frame`; A = default, B = switch off, so a
+positive delta is a regression):
+
+| switch off | median Δ window ms | spread | median Δ cpu ms/frame | spread | sign | instructions |
+|---|---:|---|---:|---|---|---|
+| `DOTNET_TieredPGO=0` | **+5.08** | +4.50 .. +5.66 | **+3.171** | +2.978 .. +3.382 | regressions 3/3 | 24 950 568 = |
+| `DOTNET_TieredCompilation=0` | **+6.09** | +5.65 .. +6.20 | **+3.652** | +3.004 .. +3.819 | regressions 3/3 | 24 950 568 = |
+| `DOTNET_TC_QuickJitForLoops=0` | **+1.13** | +1.03 .. +1.34 | **+0.723** | +0.525 .. +0.736 | regressions 3/3 | 24 950 568 = |
+| `DOTNET_ReadyToRun=0` | +0.07 | −0.75 .. +0.58 | 0.000 | −0.158 .. +0.190 | neutral (signs mixed) | 24 950 568 = |
+
+**The defaults are the levers**: the shipping configuration is already the fastest one; turning
+tiering/PGO/QuickJit-for-loops off costs 1.1–6.1 ms a frame, and ReadyToRun off is neutral. If a
+switch were ever applied, it must be applied to the harness process's environment (not the build);
+none is worth applying. **Folds verified once** with all four off on the Debug build, 1 400 frames,
+reference workload: `digest_sha256 4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`,
+`stream_sha256 f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, `batches 40 276 303`,
+`frames_to_desktop 380`, `instructions 9 688 693` — identical to the clean baseline.
+
+### 35.7 The three scratch prototypes (measured pairs, 3 alternating pairs each, clean base at `42891f75`, loadavg 2.6–3.0)
+
+| # | what changes | files | result vs clean base | instructions | folds | verdict |
+|---|---|---|---|---|---:|---|---|
+| **P1** | `WakeReason` is built and passed into `EnqueueResume` on every fire even in Release, where it is never read. Prototype: make the struct empty under `#else` (Debug sees the original text). | `src/TheST.Machine/Wakes.cs` (+12 lines, `#if DEBUG` guard/stub) | **−0.59 ms window** (−0.72 / −0.57 / −0.59), **−0.373 cpu ms/frame** (−0.489 / −0.294 / −0.373), **3/3 negative**; `FireSubscriptionsSet` Tier1 **913 → 654 B** | 24 950 568 = | Debug build (original struct) digest `4dccc119…` / stream `f30639e7…` / batches 40 276 303 / instructions 9 688 693 / desktop 380 = baseline | **the one measured win**; landable as an internal `#if DEBUG` parameter/call-site (leave public `WakeReason` untouched) |
+| **P2** | Store `Record` without `Channel.Name` (40 B + GC ref → 32 B, no write barrier): custom struct exposes `Channel` by (Kind, Id) and an empty name. | `src/TheST.Machine/Record.cs` (24-line struct) | −0.13 ms window (−0.16 / −0.13 / +0.06), −0.057 cpu ms/frame; 2/3 negative, not decided; microbench says `ValueLog.Append` 1.55–1.81 vs 0.38 ns/append (1.2 ns saved × ~192k appends/frame predicted 0.23 ms, not seen) | 24 950 568 = | Debug digest `4dccc119…` / stream `f30639e7…` / batches 40 276 303 / instructions 9 688 693 = baseline | **neutral / not worth**: public `Record` shape changes, `Channel.Name` lost in traces; the barrier was not the cost |
+| **P3** | Replace each 16 B `Channel` in `WaitForOneAwaiter`/`WaitForAwaiter` with a (Kind, Id) key and reconstruct at `IsCompleted`/`Register` (40→32 B, 136→72 B, drops channel-name GC refs). | `src/TheST.Machine/Chip.cs` (awaiters) | **+0.28 ms window** (+0.28 / +0.10 / +0.65), +0.190 cpu ms/frame, **3/3 positive** (slower) | 24 950 568 = | not claimed (no win) | **rejected**: reconstructing the Channel per check/registration costs more than the spill bytes saved |
+
+### 35.8 The ranked lever list for D1 (#752) / D2 (#753)
+
+**Reachable per-wake levers with a measured number on the reference workload:**
+
+1. **P1 — compile the dead `WakeReason` argument out of the Release enqueue path. −0.59 ms/frame
+   window (−0.37 cpu ms/frame), folds identical.** Changes: `Wakes.cs` + the internal
+   `Engine.EnqueueResume`/`QueuedResume` signature or call sites under `#if DEBUG` (the prototype
+   only emptied the struct in Release, +12 lines; the engine's internal callers can instead omit the
+   argument in Release, leaving the public `WakeReason` API as is). Readability cost: ~10–15 lines
+   of conditional compilation and a comment; no model change. **Evidence tier: counted** (3/3
+   alternating pairs, clean base; JIT code 913 → 654 B; instructions equal; Debug folds equal).
+
+**Not levers, measured (ranked after the one win):**
+
+- P2 `Record` 40 → 32 B / no GC ref: **−0.13 ms window, −0.06 cpu, 2/3 negative → neutral**. Readability
+  and API cost (public `Record` shape, `Channel.Name` lost in trace text) — do not land on this
+  evidence. **Counted.**
+- P3 smaller awaiters (channel keys): **+0.28 ms, 3/3 slower** — reject. **Counted.**
+- Video AVX2 group loop: **−0.041 ms/frame projected** (10.2 ns × 4 000 groups; microbench 13.1 → 2.9
+  ns/group verified equal), ~35 intrinsic lines + fallback — below the owner's bar. **Measured
+  microbench + derived projection.**
+- Blitter delegate → switch: **≤0.0003 ms/frame** (0.55–1.06 ns/word × ~128/frame) — not worth.
+  **Counted microbench.**
+- Sound block SIMD: whole Sound BlockPath ceiling **0.208 ms/frame**; mix is a fraction, requires
+  gathers/fallback — not worth. **Counted ceiling (§34.4) + derived.**
+- Bounds-check elimination (`Unsafe`/`MemoryMarshal`) on the ring arrays: 1 shared `RNGCHKFAIL` block
+  per hot method with 2–10 jump sites; est. **≤0.1 ms/frame derived**, not prototyped; unsafe and
+  readability cost — not worth without a pair. **Derived/unverified.**
+- Data-locality compaction / field reordering: **24.3 distinct 64 B lines per CPU wake** counted;
+  runtime already refs-first; lines are the reused working set (L1 0.76 ns, L2 4–9, L3 20–25, DRAM
+  145–167 ns measured) — headroom ~2 ns/wake, below readability cost. **Counted + derived.**
+- Runtime switches: defaults are already optimal (off costs +1.1 to +6.1 ms; ReadyToRun off neutral);
+  runtime 11.0.1 is the newest available. **Counted.**
+
+**Unpriced, and why:** the batch pick (`NextInstant` + `DrainInstant`'s 3-source pick) is per batch,
+not per wake, and sits in the census's rent gap (§34.5); the fresh x64 shows a `PriorityQueue.TryPeek`
+call and a 1978 B inlined dispatcher, but its cost is inside 34's closure spread and is not claimed
+here. It belongs to M1's between-wakes work, and to D2's "fewer and fatter wakes" question rather
+than to this per-wake list.
+
+### 35.9 What was measured and found not worth it (the neutral findings)
+
+- `DOTNET_ReadyToRun=0`: neutral (median +0.07 ms, cpu 0.000, signs mixed) — the only switch that
+  did not cost.
+- `Record` without its 8-byte `Channel.Name` ref: 1.2 ns/append microbench saving not visible on the
+  full workload (−0.13 median, 2/3) — a neat micro-win that dies in the frame.
+- Shrinking the awaiters (P3): slower, not faster — the spill is not the bottleneck the arithmetic
+  suggested.
+- AVX2 video, AVX2 sound, blitter switch: all below 0.05 ms/frame or not applicable to the protocol.
+- Ring bounds checks: present and visible in every hot listing, but the compare+branch is below the
+  bar for an unsafe rewrite.
+- **Found beside the ticket (tree-level):** `tools/cpu-dissection/Program.cs`'s `Report` prints the
+  paired delta as **`deltas.Average()`** while §31.7/FINDINGS call it the paired **median** (the
+  alternating protocol's datum), and `Bench`'s 4 warm-up runs are not enough for tiered PGO to
+  promote: on this host the first 7–8 timed passes are still the tiering ramp (A 210 → 34 ms/pass),
+  so a `bench 8` median (193 ns/cycle) is ~1.7× the steady state (112 ns/cycle). Filed as **#755**
+  with the symptom and the fix (median + warm-up/tail). A fresh trace was also needed: the old
+  300k-cycle trace predates #738, so the tree now replays to **157 816 instructions / 425 097 A/D
+  resumes** (was 158 076 / 425 377 in the brief), `pc e0cdc2`, `sr 2300`, `a7 00000f16`,
+  `same_work yes`.
+
+### 35.10 Recipe and what is in the tree
+
+All scratch (rent, under `/opt/data/cache/scratch/m2`; the trace stays in
+`/opt/data/cache/scratch/dissect`): `trace-src` (capture + locality instrument), `base-src` (clean
+`42891f75`), `proto-src` (P1), `proto2-src` (P2), `proto3-src` (P3), `microbench`, `ab-env.py`,
+`ab/`, `jit/`.
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+cd <worktree on 65-abl>                         # base 42891f75 (src == 60110d2f)
+dotnet build TheST.sln -c Release -v q --nologo
+uptime                                          # record loadavg
+python3 scripts/measure-reference.py --tag m2-smoke     # 11.89 ms, cpu 8.81, 24 950 568 instr, 58 364.8 pops/f
+
+# JIT disassembly (one method per run; JitStdOutFile keeps stdout clean):
+DOTNET_JitStdOutFile=out.txt DOTNET_JitDisasm='TheST.Machine.Engine:DrainInstant' \
+  tools/validation-harness/bin/Release/net11.0/validation-harness boot --frames 80 --out /tmp/m2-jit
+# methods read: DrainInstant, ExecuteImmediate, EnqueueResume, NextInstant, FireSubscriptionsSet,
+# Execute, DropDate, CountRun, HoldDate, SubscribersOf, ValueLog.{IndexAfter,IndexBefore,HasRecordAfter,Append},
+# SubscriberSet.AddOrReplace, SimTaskBuilder.AwaitUnsafeOnCompleted, Box<T>.MoveNext,
+# SystemControlUnit/Timers/Video/M68000 Run + ClocksAsync/ReadCycleAsync MoveNext, Video.TryEmitLowBlock
+
+# bench: fresh trace (boot --frames 120 Debug + temporary DissectCapture in M68000.BeginCycle/EndCycle
+# and Engine.Debug.cs AfterRecordAppended, first 300 000 cycles kept in /opt/data/cache/scratch/dissect)
+cd tools/cpu-dissection && python3 gen.py && dotnet build -c Release
+dotnet bin/Release/net11.0/cpu-dissection.dll check     # 300 000 cy, 157 816 instr, 425 097 A/D, same_work yes
+for i in 1 2 3; do dotnet bin/Release/net11.0/cpu-dissection.dll bench 16; done
+# quote the tail 8 passes: A 112.3, B 54.3, C 42.3, D 111.5 ns/cy; A-B 58, B-C 12 ns/cy
+
+# switch pairs: python3 /opt/data/cache/scratch/m2/ab-env.py {pgo,tc,qjfl,r2r} (3 alternating pairs each)
+# microbench: cd /opt/data/cache/scratch/m2/microbench && dotnet run -c Release -- layout|chase|simd|blitter|record
+# prototypes: scripts/ab-reference.py base-src/harness proto-src/harness --pairs 3 --out ...
+# folds: Debug 1400 frames reference workload -> digest/stream/batches/instructions equal baseline
+```
+
+**In the tree (this branch `748-cost-of-one-wake`, on top of `747-cost-table`):** this FINDINGS §35
+only; no `src/`, no tool, no script (the instrument stayed scratch, as §31.1/§34.7 require). The three
+prototype diffs and their outputs are named in 35.7 and stay scratch; the win in 35.8 is the input to
+D1, not a change made by this ticket.
+
+
