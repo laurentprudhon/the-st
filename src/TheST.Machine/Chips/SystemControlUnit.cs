@@ -468,6 +468,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// wakes this chip when the level moves, and the cursor is what makes each record act once.
     /// </summary>
     long _sreqSeq = long.MinValue;
+    bool _sreqLevel;      // SREQ's level: the last record at or before the clock, kept by the cursor
 
     /// <summary>
     /// Drains `SREQ`'s records up to this chip's clock. The level itself is read from the wire
@@ -487,6 +488,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
             }
 
             _sreqSeq = record.Seq;
+            _sreqLevel = (record.Value & 0xFFFF) != 0;
         }
     }
 
@@ -497,7 +499,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// FIFO asks for nothing, so a standing request with `SCNTL`'s enable clear must not make this
     /// chip wake every window for a word nothing wants.
     /// </summary>
-    bool SoundSlotIsOwed() => SoundEnabled && !_de && Pads.SREQ;
+    bool SoundSlotIsOwed() => SoundEnabled && !_de && _sreqLevel;
 
     public long Events { get; private set; }
     public long WakeLoops { get; private set; }
