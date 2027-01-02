@@ -3318,6 +3318,8 @@ reference workload: `digest_sha256 4dccc11964702a5e975271160aae0306cf002c86d7d2a
    argument in Release, leaving the public `WakeReason` API as is). Readability cost: ~10–15 lines
    of conditional compilation and a comment; no model change. **Evidence tier: counted** (3/3
    alternating pairs, clean base; JIT code 913 → 654 B; instructions equal; Debug folds equal).
+   **Landed** on branch `752-p1-wakereason` (`0505252f`) in the owner's chosen shape A — `WakeReason`
+   is a DEBUG-only payload (see 35.11).
 
 **Not levers, measured (ranked after the one win):**
 
@@ -3325,6 +3327,13 @@ reference workload: `digest_sha256 4dccc11964702a5e975271160aae0306cf002c86d7d2a
   and API cost (public `Record` shape, `Channel.Name` lost in trace text) — do not land on this
   evidence. **Counted.**
 - P3 smaller awaiters (channel keys): **+0.28 ms, 3/3 slower** — reject. **Counted.**
+- **P4 dispatch-guard split** (scratch, on top of P1): split the resume call site by `chip.Id` so the
+  CPU gets its own PGO type profile. The Tier1 x64 then guards a CPU Box type where the profile is
+  single (`Box<AluIntoRegisterAsync>` in `DrainInstant`) and calls a few state machines directly, but
+  the CPU continuation is **polymorphic across its async state machines** — most CPU wakes still
+  take the interface fallback — and the dispatch code grows (`DrainInstant` 1978 → 2323 B,
+  `ExecuteImmediate` 554 → 637 B). Pairs vs P1: **+0.05 ms window** (+0.05 / +0.18 / −0.30), **+0.09
+  cpu ms/frame**, signs mixed → neutral; rejected, scratch only (see 35.11). **Counted.**
 - Video AVX2 group loop: **−0.041 ms/frame projected** (10.2 ns × 4 000 groups; microbench 13.1 → 2.9
   ns/group verified equal), ~35 intrinsic lines + fallback — below the owner's bar. **Measured
   microbench + derived projection.**
@@ -3407,5 +3416,31 @@ for i in 1 2 3; do dotnet bin/Release/net11.0/cpu-dissection.dll bench 16; done
 only; no `src/`, no tool, no script (the instrument stayed scratch, as §31.1/§34.7 require). The three
 prototype diffs and their outputs are named in 35.7 and stay scratch; the win in 35.8 is the input to
 D1, not a change made by this ticket.
+
+### 35.11 Landed: P1 shape A, and the dispatch-guard split prototyped (2027-01-02)
+
+**P1 landed as shape A — `WakeReason` is a DEBUG-only payload.** Branch `752-p1-wakereason` on top
+of `748-cost-of-one-wake`: `src/TheST.Machine/Wakes.cs` keeps the three-word witness under
+`#if DEBUG` and compiles an empty Release `WakeReason` (no payload, same public members, defaults —
+ADR 0008 §6). Source commit `0505252f`; no other `src/` change. Re-measured after the edit against
+the clean `42891f75` build, 3 alternating pairs at loadavg 2.8–2.9: window **−0.60 ms/frame**
+(−0.60 / −0.55 / −0.61), cpu **−0.423 ms/frame** (−0.462 / −0.346 / −0.423), 3/3 negative;
+`instructions 24 950 568` identical; peeks correct. Debug 1 400 frames reference workload folds:
+`digest_sha256 4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`,
+`stream_sha256 f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, batches
+40 276 303, frames_to_desktop 380, instructions 9 688 693 — all equal to the baseline.
+
+**P4 — the dispatch-guard split, scratch only.** `proto4-src` (on top of the P1 branch) branches each
+of the three resume sites (`ExecuteDate`, `ExecuteImmediate`, `Execute(QueuedResume)`) on
+`chip.Id == Machine.CpuId` so the CPU gets its own call site and PGO type profile. The Tier1 x64
+shows the split worked mechanically (`DrainInstant` now guards `Box<AluIntoRegisterAsync>` and calls
+`TrailingFetchAsync`/`Box<ClocksAsync>` directly in places), but the **CPU's continuation is
+polymorphic across its 104 async state machines**, so most CPU wakes still take the interface cell;
+the code grew (`DrainInstant` 1978 → 2323 B, `ExecuteImmediate` 554 → 637 B). Against the P1 build,
+3 alternating pairs (loadavg 2.1–2.2): window **+0.05 ms** (+0.05 / +0.18 / −0.30), cpu **+0.09
+ms/frame** (−0.156 … +0.100), signs mixed → **neutral**. Rejected; no source change, the prototype
+stays in `/opt/data/cache/scratch/m2/proto4-src`. The "CPU misses the guard" finding is therefore
+not a missing single type guard: a call-site split cannot give a polymorphic continuation a direct
+call, and the fallback is already a predictable indirect call.
 
 
