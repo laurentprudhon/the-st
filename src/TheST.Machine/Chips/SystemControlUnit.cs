@@ -350,7 +350,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
                     await WaitFor(
                         wakeAt,
                         Wires.Bus, _busSeenSeq,
-                        Wires.SoundRequest, _sreqSeq,
+                        default, 0,
                         default, 0,
                         default, 0);
                 }
