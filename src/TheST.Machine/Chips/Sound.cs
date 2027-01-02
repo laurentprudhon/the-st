@@ -401,6 +401,7 @@ public sealed partial class Sound : Chip, ISoundView
         _nextSample = instant;
         _sampleRemainder = 0;
         _playing = false;
+        _nextPop = long.MaxValue;
         _monoPhase = 0;
         _monoWord = 0;
         _leftLatch = 0;
@@ -816,6 +817,7 @@ public sealed partial class Sound : Chip, ISoundView
         AdvanceBlock(instant);
         AdvanceRequester(instant);
         AdvanceMicrowire(instant);
+        UpdateNextPop();
     }
 
     /// <summary>
@@ -1354,7 +1356,30 @@ public sealed partial class Sound : Chip, ISoundView
             _nextSample = instant + Rate.TicksFor(1, ref _sampleRemainder);
         }
 
+        UpdateNextPop();
         PublishRequest(instant);
+    }
+
+    /// <summary>M4 shape c4: the instant the FIFO next loses a word, kept as a field so the SCU can
+    /// arm a date at it without arithmetic in its own wake loop (see `NextPopInstant`).</summary>
+    long _nextPop = long.MaxValue;
+
+    void UpdateNextPop()
+    {
+        if (!_playing && _fifoCount == 0)
+        {
+            _nextPop = long.MaxValue;
+            return;
+        }
+
+        long t = _nextSample;
+        long remainder = _sampleRemainder;
+        if (Mono && _monoPhase == 1)
+        {
+            t += Rate.TicksFor(1, ref remainder);
+        }
+
+        _nextPop = t;
     }
 
     /// <summary>
@@ -1909,6 +1934,9 @@ public sealed partial class Sound : Chip, ISoundView
 
     /// <summary>The instant of the requester's next sample, while it plays.</summary>
     public long NextSample => _nextSample;
+
+    /// <summary>M4 shape c4: the instant at which the FIFO next loses a word (`UpdateNextPop`).</summary>
+    public long NextPopInstant => _nextPop;
 
     /// <summary>The left <c>74F374</c>'s byte — the high byte of the word in stereo.</summary>
     public byte LeftLatch => _leftLatch;

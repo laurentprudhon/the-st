@@ -278,6 +278,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
         while (true)
         {
             WakeLoops++;
+            _soundSlotServedAt = -1;
             ConsumeBusRecords();
             ConsumeGrantChain();
             ApplyReset();
@@ -347,10 +348,23 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
                     // never returns and `MachineHost._gate` stays held (the live dump of the frozen
                     // braindamage sitting: `_burstFifo = null`, `_rdySeq` 709 326 182, newest `RDY`
                     // record Seq 709 326 203).
+                    // M4 shape c4: no wire subscription, no wire read, no arithmetic in the loop — the
+                    // request level is the cursor's own field (E2) and the Sound chip keeps the
+                    // instant of its next FIFO pop as a field; while the request is low the SCU
+                    // arms a date there instead of subscribing to the wire.
+                    if (!_sreqLevel)
+                    {
+                        long pop = _machine.Sound.NextPopInstant;
+                        if (pop > Clock && pop < wakeAt)
+                        {
+                            wakeAt = pop;
+                        }
+                    }
+
                     await WaitFor(
                         wakeAt,
                         Wires.Bus, _busSeenSeq,
-                        Wires.SoundRequest, _sreqSeq,
+                        default, 0,
                         default, 0,
                         default, 0);
                 }
@@ -468,6 +482,8 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// wakes this chip when the level moves, and the cursor is what makes each record act once.
     /// </summary>
     long _sreqSeq = long.MinValue;
+    bool _sreqLevel;      // M4 shape c4/E2: SREQ's level, kept by the cursor (no per-wake wire read)
+    long _soundSlotServedAt = -1;
 
     /// <summary>
     /// Drains `SREQ`'s records up to this chip's clock. The level itself is read from the wire
@@ -487,6 +503,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
             }
 
             _sreqSeq = record.Seq;
+            _sreqLevel = (record.Value & 0xFFFF) != 0;
         }
     }
 
@@ -497,7 +514,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// FIFO asks for nothing, so a standing request with `SCNTL`'s enable clear must not make this
     /// chip wake every window for a word nothing wants.
     /// </summary>
-    bool SoundSlotIsOwed() => SoundEnabled && !_de && Pads.SREQ;
+    bool SoundSlotIsOwed() => SoundEnabled && !_de && _sreqLevel && Clock != _soundSlotServedAt;
 
     public long Events { get; private set; }
     public long WakeLoops { get; private set; }
@@ -545,6 +562,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
         if (SoundSlotIsOwed() && instant == SoundSlotAt())
         {
             SoundSlot(instant);
+            _soundSlotServedAt = instant;
             return;
         }
 
