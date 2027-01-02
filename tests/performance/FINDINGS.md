@@ -2686,6 +2686,16 @@ on the Fread, its "drive A not responding" alert could not be drawn because the 
 is port A's direction: a mixer value of $3E clears it, the ROM's `set_psg_porta` latch no longer reaches
 the pins, drive A is deselected and the same GEMDOS timeout follows. Both are guest bugs, both cost hours.
 
+> **Corrected 2027-01-02 (#741, #740, #742).** Re-measured with the read guest on HEAD: the base
+> bytes are **latches** — the model answers `$FF8201` = `$0F`, `$FF8203` = `$80` for base `$0F8000`
+> (`$FF8205` = the counter's high byte `$0F`); the `$00`/`$FF`/`$0F` reading above does not
+> reproduce (Hatari and Steem both read the stored latch back too — `design/video.md` §4's
+> 2027-01-02 note). `$44E` stays the fixture's route because TOS's own shadow is portable, not
+> because the register is write-only. The alert's outcome is also measured now: the machine is not
+> blocked in a deadlock by the emulator — under `--pexec` EmuTOS's `fq()` spins on the AES's null
+> `rlr` (a VBL-interrupt context a real ST never calls Pexec from), while a desktop-launched child
+> shows the same alert and waits in the AES's normal event loop (`design/disk-path.md` §5.3).
+
 ### 33.2 The matrix: 17 runs, frames 1400–2400, Release, loadavg 1.0–1.4
 
 `scripts/measure-reference.py` (one run → one JSON line: the window mean, the process's CPU seconds via
@@ -2782,6 +2792,180 @@ measured on the boot — and that is ADR 0009's decision, not a local edit.
 - How to re-run: `python3 scripts/ablate-reference.py all` (17 runs, ~12 min at loadavg 1–2; ~25 min at
   loadavg 15 — and at loadavg 15 two identical rows read 13.08 and 15.41 ms, which is #176's noise with
   the box's load on top: quote `cpu ms/frame` beside the window mean there).
+
+### 33.5 The sound channel's 2.85 ms split (#751, M5): the SCU body pays +1.94 ms, the Sound chip +0.17, and the await shape is the open lever
+
+Taken 2027-01-02 on the same host, base `60110d2f`, material branch `65-abl` at `42891f75` (`src/`
+untouched; `main` has since taken the #740–#742 guest fixes, not in these numbers). The contrast is
+**full vs `--skip dma`** — the same guest, sound on and off — so every delta below belongs to the
+channel, not to the guest's other blocks. Scratch census build `/opt/data/cache/scratch/m5/census`
+(§34's instrument: `WakeCensus.cs`, the three resume hooks, region wrappers, the per-chip work
+counters, plus window-gated single-level probes); window 1400–2400 (1001 frames); the timing build's
+rent is **13.70 ns** measured in the session's own binary (`ST_CENSUS_MODE=null`, 128 334 539 pairs).
+Counts from `ST_CENSUS_MODE=count`; per-chip body times from `ST_CENSUS_MODE=time`, three alternating
+full/dma runs (medians, loadavg 4.7–7.7). Clean Release means from `scripts/measure-reference.py` on a
+pristine build of `42891f75` (harness apphost sha `ac52137cec04`, loadavg 2.4–3.5).
+
+**The bar, reproduced.** full: 24 950 568 instructions, 58 364.8 pops/f, 133 157.6 subscriptions/f;
+`--skip dma`: 24 950 604 instructions, 58 012.1 pops/f, 94 918.4 subscriptions/f — both match §33.2
+exactly. Clean window means today: full **11.12 ms** (three runs 11.12 / 11.07 / 11.12), `--skip dma`
+**8.63** (8.76 / 8.55 / 8.63) → **delta 2.49 ms** against §33.2's 2.85 (11.0 → 8.18, loadavg 1.0–1.4).
+Debug folds at 1400 frames on `42891f75`: full digest
+`4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`, stream
+`f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, instructions 9 688 693, batches
+40 276 303; `--skip dma` digest `8c2d2e62a609dca030ce6708b10e94e4f5d06f78c8af7dac35f8335232f71a46`,
+stream `10b861d0401b1fdddf53af96a457e8d7808e8bbbace52cd552f68558ae16a210`, instructions 9 688 726,
+batches 40 191 325.
+
+**Where the channel appears — counts (`counted`, per frame).** The channel moves **only the SCU and
+the Sound chip's wake counts**; every other chip's wakes, origins and work are identical.
+
+| chip | resumes full | resumes dma | Δ | origins full (date / wire) | origins dma | work units Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU | 42 955.5 | 42 955.5 | 0 | 9 998.4 / 32 957.0 | same | 0 |
+| SystemControlUnit | **78 592.5** | **77 862.1** | **+730.4** | 38 251.0 / 40 341.5 | 38 004.2 / 39 858.0 | +250.7 |
+| Video | 4 400.0 | 4 400.0 | 0 | 400.0 / 4 000.0 | same | 0 |
+| Sound | **753.2** | **1.0** | **+752.2** | 502.4 / 250.7 | 1.0 / 0.0 | +1 530.5 |
+| TimersAndEvents | 438.0 | 438.0 | 0 | 14.1 / 424.0 | same | 0 |
+| Controllers | 455.3 | 455.3 | 0 | 455.3 / 0.0 | same | 0 |
+| Blitter | 611.9 | 611.9 | 0 | 296.0 / 315.9 | same | 0 |
+
+**Times (`counted`; medians of three alternating runs; one rent of 13.70 ns subtracted from each
+body ns/wake; machinery is ~2–10 ns a wake and moves by <0.1 ms a frame over the machine).**
+
+| chip | full body ns/wake | full ms/f | dma body ns/wake | dma ms/f | Δ ms/f |
+|---|---:|---:|---:|---:|---:|
+| SystemControlUnit | 73.6 | 5.783 | 49.4 | 3.846 | **+1.937** |
+| CPU | 118.3 | 5.081 | 120.1 | 5.159 | −0.078 |
+| Video | 85.5 | 0.376 | 87.9 | 0.387 | −0.011 |
+| Sound | 310.4 | 0.234 | 61 994.5 | 0.062 | **+0.172** |
+| TimersAndEvents | 122.8 | 0.054 | 127.6 | 0.056 | −0.002 |
+| Controllers | 157.4 | 0.072 | 160.6 | 0.073 | −0.001 |
+| Blitter | 91.6 | 0.056 | 87.8 | 0.054 | +0.002 |
+| **the chips** | | **11.66** | | **9.64** | **+2.02** |
+
+The time build's own window mean reads 19.73 ms (full) against 17.42 (dma) = +2.31 ms — the
+instrument tax (clean 11.1), never quoted as a frame mean. The reading is the **share**: the SCU's
+body grows **+24.2 ns a wake** (49.4 → 73.6) at nearly the same wake count.
+
+**Inside the SCU body (+1.94 ms).** Window-gated single-level probe pairs (calls `counted`; the
+pair's own rent subtracted):
+
+| SCU part | full calls/f | dma calls/f | cost/call full → dma | Δ ms/f |
+|---|---:|---:|---:|---:|
+| `NextEvent()` (1.117 calls a wake) | 87 765 | 86 784 | 6.90 → 4.01 ns | **+0.254** |
+| `ConsumeSoundRequest()` | 78 592 | 0 | 4.21 ns | **+0.07–0.33** |
+| `HandleEvent()` | 9 173 | 8 922 | 78.7 → 71.8 ns | **+0.081** |
+| remainder — `Run` loop and its await path | 78 592 wakes | 77 862 wakes | — | **≈ +1.37** |
+
+`ConsumeSoundRequest` reads 0.33 ms/f from the probe and 0.227 ms/f from §34.4's normalised body
+model (2.9 ns a wake); the region build reads 0.12–0.37 depending on rent, so quote **0.07–0.33**.
+`HandleEvent`'s slot work is inside its 0.081 ms: **250.7 granted slots a frame** (one SLOAD word
+each, the 12.5 kHz word rate), ~31 ns a slot = **0.008 ms/f** — not a lever.
+
+**The remainder is the wait shape.** In the window every one of the 78 592 SCU waits takes the
+sound-on no-burst branch: the 4-channel `WaitFor(...)` overload → `WaitForAwaiter` (12 fields) →
+`Engine.WaitForEither` (13 arguments) with **two real subscribers** (Bus + SREQ) — **157 185
+`AddSubscriber` calls a frame**. Sound off awaits the 1-wire `WaitForOneAwaiter` (4 fields) →
+`Engine.WaitForOne` with one subscriber — **77 862 calls a frame**. Delta **+79 323 subscribers a
+frame** (`counted`). The burst branch (4 wires) is **0 waits in the window** — the guest's 8 Freads
+finish by ~frame 1320 (§34.3). Of the 1.37 ms: the extra **SREQ subscriber** alone is **−0.40 ms**
+when dropped (E1, §33.3; folds move `4dccc119… → 2d6af2aa…`; M4 #750 owns it; not re-measured here),
+and E2 (cache SREQ's level) stays **−0.09 ms median, neutral**, folds identical. The residual
+**≈ 0.97 ms/f** is the await shape itself (the 4-channel awaiter on a 2-wire wait against the 1-wire
+one) — magnitude **unverified** (see the controls below).
+
+**What the probes do not say.** The probe's timing of the wait methods themselves (`WaitForEither`
+62.6 ns against `WaitForOne` 27.0 ns, rent-adjusted) is not quotable: that differential (2.8 ms)
+exceeds the census body delta it sits in (1.94 ms). Only the call counts and `NextEvent`'s
+differential are quoted from the probes; the census body delta is the bound.
+
+**The Sound chip while playing.** **753.2 wakes a frame** (502.4 by a date, 250.7 by the `SoundLoad`
+wire — one per granted slot) against **1.0** silent; **310.4 ns body/wake** → **0.234 ms/f** against
+0.062 silent = **+0.172 ms/f** (it agrees with §34.3's 0.24 ms and 317.7 ns). §34.4 splits it:
+`BlockPath` (`ConsumeLoads`/`ConsumeMicrowire`/`AdvanceTo`) **0.208 ms/f (89 %)**, `PublishRequest`
+**0.026 ms/f (11 %)**; its `Run` is the compiler-driven `ValueTask` coroutine.
+
+**Reconciliation.** Clean full − `--skip dma` today **2.49 ms** (bar §33.2: 2.85 ms); SCU body Δ
+1.937 ms + Sound chip Δ 0.172 ms = **2.11 ms explained (counted / derived)**, **0.38 ms unexplained**
+(0.74 against the §33.2 bar) — it sits outside every chip's continuation (the engine-side dispatch
+and stale-subscriber handling, plus the box's spread while sibling sessions ran). Inside the SCU's
+1.94 ms the parts now close: await shape 1.02 (measured quiet-box on the sound-off guest, below) +
+SREQ arm 0.40 (E1) + `NextEvent` 0.25 + `ConsumeSoundRequest` 0.23 (§34) + `HandleEvent` 0.08 =
+**1.98 ms against 1.94 ms measured (within 0.04 ms)**. The whole split closes to **~85 % of today's
+clean delta**, not to ±0.2 ms — the 0.38 ms residual is outside every chip body.
+
+**Differential checks (the ticket's §3.3).**
+
+- **Muting `ConsumeSoundRequest()` hangs the run.** Debug, 1400 frames, 180 s timeout, rc 124:
+  `_sreqSeq` stays `long.MinValue`, the SREQ subscription's `HasRecordAfter` is permanently true,
+  `WaitForAwaiter.IsCompleted` is true on every pass, and `Run` spins synchronously at one instant —
+  the #434 failure shape. The cursor walk is required, not rent; its cost is the 0.07–0.33 ms above.
+- **The sound-off 1-wire wait while sound plays?** Not as-is: dropping the SREQ arm moves the folds
+  (E1); that is M4's re-bless question.
+- **Three await-shape builds, each pushed from `60110d2f`, each fold-identical (full digest
+  `4dccc119…`, stream `f30639e7…`, instructions 9 688 693, batches 40 276 303):**
+  - `65-exp-m5-shape2` (`9e4000e5`): the sound-off 1-wire await rewritten to the 4-channel
+    `WaitForAwaiter` overload (3 absent channels), same wakes and subscribers — folds identical on
+    full (`4dccc119…`) and skip-dma (`8c2d2e62…`). **Quiet-box (`--skip dma`, loadavg 1.0–1.5):
+    +1.02 ms/f median** (3/3: +1.25 / +0.85 / +1.02); the earlier loadavg 2.6–3.2 reading was
+    +1.10 (+1.01 / +1.10 / +1.20). **The await-shape cost is confirmed at ≈1.0 ms/frame** — ≈13 ns
+    a wait over 77 862 waits. On the **full** guest, whose window never takes the sound-off branch,
+    the window mean is unchanged (**−0.04 ms**, 3/3: −0.15 / +0.03 / −0.15) while process CPU rises
+    **+0.295 ms/frame** over the whole run — the boot's ~67 400 sound-off waits paying the same
+    shape (≈8 ns a wait).
+  - `65-exp-m5-lean-pair` (`2fcf02e6`): a new 6-field `WaitForTwoAwaiter` + `Engine.WaitForPair`
+    for the sound-on 2-wire wait — quiet-box **+0.38 ms/f slower** (3/3: +0.12 / +0.80 / +0.38;
+    dC +0.222), folds identical — **rejected** (earlier loadavg 2.4–2.8 reading +0.78).
+  - `65-exp-m5-one-type` (`16808485`): extend `WaitForOneAwaiter` with an optional second wire (no
+    new awaiter type in `Run`'s state machine) — quiet-box **+1.14 ms/f slower** (3/3: +1.06 / +1.25
+    / +1.14; dC +0.814), folds identical — **rejected** (earlier reading +0.83).
+- **Quiet-box controls (2027-01-02 09:46–09:57 UTC, loadavg 1.0–2.1, the sibling sessions stopped).**
+  The same pair protocol on the same builds: **same-binary A/A −0.07 ms median** (spread −0.15 ..
+  +0.35) and **identical-source build control −0.12 ms** (−0.35 .. +0.20) — the earlier +0.55 /
+  +1.20 ms were the box's load; the quiet-box pair spread is **±0.2 ms**. Under these conditions the
+  sound-off `shape2` delta is +1.02 ms and the two lean variants are +0.38 and +1.14 ms slower,
+  agreeing with §35's "smaller awaiters +0.28 slower".
+
+**Candidates for D1, ranked (ms a frame; folds status).**
+
+1. **SCU sound-on await shape** — **1.02 ms measured** on the sound-off guest (shape2, quiet-box
+   3/3, folds identical): the sound-on SCU pays the 4-channel `WaitForAwaiter` → `WaitForEither`
+   path with a second real channel where the sound-off SCU pays the 1-wire `WaitForOneAwaiter` →
+   `WaitForOne`. Behaviour-preserving in principle, but **the lever is not the smaller-awaiter
+   rewrite**: both concrete attempts were slower (`lean-pair` +0.38, `one-type` +1.14; §35's smaller
+   awaiters +0.28 too). The cost is in how the await path sits in `Run`'s state machine (the
+   12-field awaiter is hoisted; adding a new awaiter type or widening `WaitForOneAwaiter` costs more
+   than it saves), so the next step is that codegen, not another field-count variant.
+2. **The SREQ arm (E1)** — **0.40 ms measured** (3/3 pairs, loadavg 1.0–1.4), **folds move**
+   (`4dccc119… → 2d6af2aa…`): an owner re-bless decision, **owned by M4 (#750)**.
+3. **`NextEvent` per-call overhead** — **0.25 ms counted** (2.9 ns × 1.117 calls a wake): E2's cached
+   level was −0.09 ms neutral (folds identical); the rest is the `SoundSlotIsOwed` branch and the
+   `SoundSlotAt` arithmetic when owed — ceiling 0.25 ms.
+4. **`ConsumeSoundRequest`** — **0.07–0.33 ms** (§34: 0.227); cannot be muted (hangs); the only safe
+   shape is a cheaper empty-cursor check (count/seq before `Log()` + `IndexAfter`), folds identical
+   if cursor-equivalent, **0.05–0.2 ms estimated**.
+5. **Sound chip while playing** — **0.17–0.24 ms** (BlockPath 89 %, 753 wakes at 310 ns; its
+   `ValueTask` coroutine): a wake-count (M3) question, low ceiling.
+6. **`HandleEvent` slot work** — **0.08 ms** (250.7 slots a frame at 31 ns): not a lever.
+
+**In the tree / how to re-run.** No `src/` or instrument is committed; the scratch build is rent
+(§34.1's path, plus `ST_CENSUS_PROBES=1,3,4,5,13` for the window-gated single-level probes and
+`ST_CENSUS_MODE=null` for the rent). The three await-shape builds are branches `65-exp-m5-shape2`,
+`65-exp-m5-lean-pair`, `65-exp-m5-one-type` on `60110d2f`. Re-run:
+
+```bash
+cd /opt/data/cache/scratch/m5/census
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=count-full.json \
+  python3 scripts/measure-reference.py --out runs --tag count-full
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=count-dma.json \
+  python3 scripts/measure-reference.py --out runs --skip dma --tag count-dma
+ST_CENSUS_MODE=time ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=time-full.json \
+  python3 scripts/measure-reference.py --out runs --tag time-full
+ST_CENSUS_MODE=time ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=time-dma.json \
+  python3 scripts/measure-reference.py --out runs --skip dma --tag time-dma
+```
 
 ## 34. The between-wakes cost table (#747, M1): every component's body split by code part, on the boot and the reference workload
 
@@ -3448,4 +3632,831 @@ stays in `/opt/data/cache/scratch/m2/proto4-src`. The "CPU misses the guard" fin
 not a missing single type guard: a call-site split cannot give a polymorphic continuation a direct
 call, and the fallback is already a predictable indirect call.
 
+## 36. W1 measured from play (#744): Brain Damage end to end (99.5 M blit words) and Rick Dangerous in play
 
+The reference workload's mix (§33) is the six blocks the fixture's author guessed from the chips, and
+the only software this tree had been measured *running* was the desktop boot and §31.5's windows of
+the owner's game. #744 asked for the census over the titles the tree can boot, and the first pass
+answered it with plain-boot title/menu windows (no input, no Pexec). The owner's correction was
+plain: **measure games while they are played**. This section records the two played runs that were
+taken — a downloaded Atari STe demo run end to end, and a 1989 game played from its revival guide —
+with the end-to-end statistics, before the sample is widened. All rows are deterministic machine
+counters or bus-cycle I/O reads; wall time is unused.
+
+### 36.1 The two runs, the instrument and the witnesses
+
+**Instrument (scratch, not committed).** A copy of this tree at `42891f75` (`w1-harness`) moves
+`CycleObserver` out of `#if DEBUG` in `M68000.Emulator.cs`, invokes it unconditionally in
+`M68000.Bus.cs`, and adds `tools/validation-harness/IoHistogram.cs` and two switches to
+`BootCommand.cs`: `--iohist FROM:TO:FILE` (window histograms of reads/writes per I/O address, ack
+vectors, value histograms, and the last value written to held registers `$FF8900/01/20/21`,
+`$FF8A3A–3D`, `$FF8260/64/65`, `$FF820A`) and `--ioseries FILE:FROM:TO` (one row per frame of deltas:
+instructions, bus cycles, interrupts, ack vectors, blitter transfers/words/grants, disk commands,
+YM select/data writes, palette words, mode/sync/scroll/base writes, sound writes, blitter register
+writes, video-counter/GPIP/IKBD/`_frclock`/`_hz_200` reads, total I/O). Built `-c Release`; the
+instrumented frame loop costs ~10 ms a frame as before, and nothing in the repo's `src/` changed.
+
+**Brain Damage (Aggression & Kruz, Atari STe, 1993).** Provenance: pouët prod 4631 →
+`https://ftp.untergrund.net/users/ltk_tscc/fujiology/ST/A/AGGRESSN/BRAINDMG.ZIP` (1 379 807 B, sha256
+`59839d689309c40f1c7a16ec031fd93fd02e299d6026470bc52a400f44301280`); members `BRAIND_A.MSA`
+(839 428 B, sha256 `515c0b4a762c4bc9…`), `BRAIND_B.MSA` (836 990 B, `335b7b0abc593c2d…`) and
+`BDAMAGE.DOC` ("boot from disk 1. Insert disk 2 when prompted"). One run:
+
+```
+boot --frames 22500 --keep-frames --floppy BRAIND_A.MSA --insert-at 2300:BRAIND_B.MSA \
+     --ioseries bd-series.json:2:22500 --iohist 7568:8568:bd-iohist.json \
+     --frame-out bd-22500.ppm --out bd-end
+```
+
+The demo's own `Insert disk 2` screen is up at frame 2300; the swap at that boundary carries it on
+with no further prompt. Screen witnesses: the disk-1 text at 600–2100, `Insert disk 2` at 2300,
+the logo at 6000, the Necronomicon contact card at 12000, a glenz scene at 18000, and **`AMEN.`**
+at 22500. The demo body ends at **frame 20 249**; from 20 262 on the machine is in the final `AMEN.`
+loop (2 239 frames measured, constant per-frame signature below), not back at the desktop.
+
+**Rick Dangerous (Core Design, 1989).** The owner's copy already in the cache
+(`~/corpus-cache/blobs/05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`, 368 640 B)
+and the guide in `revivals/rick-dangerous/guide/` (`00-manual.md`, `03-walkthrough.md`; the measured
+start schedule is `the-st-573`). Played on joystick port 1 with the manual's controls — `T` +
+`space` at the cracktro, fire from 1700 to leave the title and the mission text, then right to
+walk, fire+right for free flat shots, fire alone for an up-shot — 4 000 frames:
+
+```
+boot --frames 4000 --keep-frames --floppy 05a43357dff2f9ab.st \
+  --scancode 0x14:1300:1301 --scancode 0x39:1600:1601 \
+  --stick 1:0x80:1700:2100 --stick 1:0x08:2200:2600 --stick 1:0x88:2600:2640 \
+  --stick 1:0x08:2680:3000 --stick 1:0x80:3000:3010 --stick 1:0x08:3020:3400 \
+  --stick 1:0x88:3400:3420 --stick 1:0x08:3440:3900 \
+  --ioseries rick-series.json:2:4000 --iohist 1753:3900:rick-iohist.json
+```
+
+Witnesses that the machine is *playing*: player x (`0x03C33E`, the guide's address, 16-byte peek
+at `0x03C33C`) reads `0x0008` at f 1701 (level loaded), then `0x004A` (74) at 2600, `0x0090` (144)
+at 3000, `0x0034` (52) at 3400, `0x0054` (84) at 3900 — he walks, the x resets at 3400 (a room
+change or a respawn) and he walks again; the frame at 4 000 is the playfield (score 000000, 6
+bullets, 6 dynamite, 6 lives); the IKBD delivered 2 ACIA interrupts per schedule boundary — 22
+inside the 1 753–3 900 window, 51 in the whole 4 000-frame run — so every injected event reached
+the 68000.
+
+### 36.2 Brain Damage, end to end
+
+Per-frame figures in the phases (all means unless marked; frames 2–22 500 recorded):
+
+| phase | frames | instructions mean / med / max | bus cycles mean | interrupts mean (max) | blitter transfers mean (max) | blitter words mean (max) | palette words mean (max) | FDC cmds |
+|---|---:|---|---:|---|---:|---:|---:|---:|
+| pre-swap (boot, disk 1, prompt) | 2 299 | 12 828 / 14 434 / 20 323 | 32 011 | 2.33 (25) | 0 | 0 | 0.15 (16) | 0.67/f |
+| **demo body (2301–20 249)** | **17 949** | **14 203 / 14 540 / 30 899** | **28 218** | **3.85 (76)** | **13.19 (217)** | **5 541.5 (39 855)** | **91.1 (754)** | **1 409 total** |
+| end loop (20 262–22 500) | 2 239 | 2 408.3 / 2 408 / 2 432 | 7 313 | 1.00 (1) | 8.00 (8) | 21 600 (21 920) | 8.00 (8) | 0 |
+| whole run (2–22 500) | 22 499 | 12 882 / 14 434 / 30 899 | 26 514 | 3.41 (76) | 11.32 (217) | 6 570.9 (39 855) | 73.51 (754) | 2 947 total |
+
+Demo-body totals: **254 923 137 instructions**, 506 482 383 bus cycles, **236 705 blit commands /
+99 464 217 blit words**, 1 635 745 palette words, 49 829 Timer B acks, 1 409 FDC commands, 19 516
+video-base writes, 501 frames of fine-scroll writes, 363 DMA sound control writes. Distribution over
+the body's 17 949 frames (p50 / p90 / p99 / max):
+
+| per frame | p50 | p90 | p99 | max |
+|---|---:|---:|---:|---:|
+| instructions | 14 540 | 19 929 | 21 564 | 30 899 (f 3471) |
+| bus cycles | 31 762 | 36 232 | 37 397 | 40 020 (f 10 745) |
+| interrupts | 1 | 2 | 76 | 76 (f 7570; 75 Timer B) |
+| blitter transfers | 1 | 15 | 202 | 217 (f 10 501) |
+| blitter words | 3 200 | 14 544 | 19 206 | 39 855 (f 13 626) |
+| palette words | 0 | 754 | 754 | 754 (f 18 168) |
+| Timer B acks | 0 | 0 | 75 | 75 |
+| video-counter reads | 0 | 1 676 | 2 578 | 5 020 (f 18 187) |
+| queue pops | 70 619 | 84 551 | 84 901 | 84 987 |
+| subscriptions | 191 589 | 213 691 | 353 802 | 354 593 |
+
+- **Blitter is the demo's dominant path**: 11 244 of 17 949 frames issue a blit (21.1 blits a frame
+  on the 11 235 active frames), 11 235 frames have grants; the end loop is 8 blits / 21 600 words
+  every frame (a 2-blit 39 855-word frame, f 13 626, executes 43 instructions — a HOG blit nearly
+  starves the CPU; two more such frames are 938 and 312 instructions with 37 746–39 180 words).
+  Blit commands (window 7568–8568): control `$FF8A3C` written 83 364 times = `0xC0` (BUSY + HOG, no
+  SMUDGE, line 0; one write of `0x00`), `HOP` `$FF8A3A` = 0 (301), 1 (632), 2 (631) — all-ones,
+  halftone word, skewed source; `LOP` `$FF8A3B` = 0 (631), 3 (549), 6 (82); `$FF8A3D` (FXSR/NFSR/SKEW)
+  **never written** — skew amount 0 throughout.
+- **DMA sound, not YM**: 0 YM data writes in the window (141 whole demo body, 0.01/frame); `SAMPMOD`
+  held `0x0081` = **mono, 12 517 Hz**; `SCNTL` (`$FF8901`) toggled 0/1 12 times each in the window;
+  `$FF8907/09/0B/0D` read 1 001 times each (once a frame, the buffer check).
+- **Timer B** is the demo's raster clock: 42.59 interrupts/frame in the window (vector `$48`, ≈ 2 130
+  Hz), bursts up to 75/frame on 1 130 frames; Timer A 0, Timer C 0, Timer D 0 in the body.
+- Palette: 8 379 frames write palette words, up to 754/frame (f 18 168), mean 91.1 over the body.
+- Loads are bursts, and only bursts: five disk windows carry the whole body's 1 409 commands —
+
+| load window | frames | FDC commands | commands / minute | FDC interrupts | mean instructions |
+|---|---:|---:|---:|---:|---:|
+| 598–2 017 (disk 1, pre-swap) | 1 420 | 1 493 | 3 154 | 1 493 | 14 434 |
+| 4 862–5 333 | 472 | 496 | 3 153 | 496 | 14 434 |
+| 5 490–5 845 | 356 | 374 | 3 152 | 374 | 14 434 |
+| 11 845–11 973 | 129 | 136 | 3 163 | 136 | 14 430 |
+| 15 884–16 259 | 376 | 395 | 3 152 | 395 | 14 430 |
+
+- **Idle share**: 882 demo-body frames (4.9 %) run under 2 000 instructions and issue no blit — the
+  guest stops the CPU between parts (11–1 831 instructions, 5 259–14 089 pops, 18 790–49 166
+  subscriptions): the only "spin" here is STOP, not polling; GPIP reads are 0 across the body
+  (15.5/frame whole run, all in the loader).
+- Loads are not the only disk use: the body also reads the video counter for beam sync on 1 879
+  frames (up to 5 020 reads/frame), writes fine scroll on 501 frames (`$FF8264`, values 0x02…0x2E),
+  and flips the screen base 19 516 times (1.09/frame mean; 383 word writes at `$FF8200` per 1 001-frame
+  window). Mode stays low-res and sync 50 Hz.
+
+### 36.3 Rick Dangerous, end to end
+
+| phase | frames | instructions mean / med / max | bus cycles mean | interrupts mean (med / max) | Timer A/f | YM data writes mean / med / max | base writes | palette frames |
+|---|---:|---|---:|---|---:|---|---:|---:|
+| boot + disk load (2–657) | 656 | 10 892 / 14 402 / 17 754 | 25 984 | 5.26 (5 / 25) | 0 | 0.13 / 0 / 3 | 2 | 1 |
+| cracktro wait (658–1 299) | 642 | 8 356 / 13 243 / 17 390 | 15 878 | 5.01 (5 / 6) | 0 | 0.25 / 0 / 3 | 0 | 1 |
+| startup / title (1 300–1 700) | 401 | 10 756 / 10 664 / 17 451 | 37 121 | 5.01 (5 / 6) | 0 | 10.39 / 11 / 15 | 2 | 27 |
+| **play (1 701–4 000)** | **2 300** | **12 152 / 11 235 / 14 324** | **36 053** | **18.46 (5 / 106)** | **13.44 (318 frames)** | **49.85 / 11 / 297** | **2 222 total** | **20** |
+| play loop (1 753–4 000) | 2 248 | 12 185 / 11 440.5 / 14 324 | 36 015 | 18.77 (5 / 106) | 13.75 | 50.75 / 11 / 297 | 2 222 | 0 |
+
+Play-loop detail (frames 1 753–4 000, N = 2 248): instructions median 11 440.5 (p90 13 938, p99
+14 295, max 14 324, min 8 419 — even/odd frames 11 224 / 12 684: the guide's **two-frame pass**);
+bus cycles median 36 527 (max 39 897); interrupts median 5 = VBL 1 + Timer C 4 (the TOS 200 Hz tick),
+with **Timer A bursts to 99/frame** on 318 frames (30 906 acks — the gun and effect sounds); **YM2149
+data writes median 11, mean 50.75, max 297** (114 076 writes in the loop; registers 0–13: tone/noise/
+mixer 0–7 each 0.88/f, volumes 8–10 each 12.9/f, envelope 11–13 occasional); **video base flipped
+every two frames** (`$FF8201/03` 1 063 writes each in the 2 148-frame window, 0 or 2 a frame);
+palette 0 during the loop (the 20 palette frames in the play phase are the four 5-step fades of
+1702–1751, up to 42 words/frame); **blitter 0, DMA sound 0, fine scroll 0, FDC commands 0, GPIP
+reads 0, `_frclock` reads 0** in play — the game spins on its own VBL counter and never polls the
+OS during play. Queue pops median 82 761, subscriptions median 126 587. Boot/load (436–648): 235
+FDC commands in 213 frames = **3 310 commands/minute**, GPIP polled 1 577 times/frame on average in
+the boot phase (up to 2 411)
+— EmuTOS's `timeout_gpip`, not the game.
+
+### 36.4 The reference guest, the boot-only sample and the two played rows side by side
+
+| activity (per frame) | §33 guest, same instrument (window 1400–2400) | boot-only 24 windows (no input) | Rick Dangerous play | Brain Damage demo body |
+|---|---|---|---|---|
+| compute | 15 262 instr | 263–22 628, med 12 952 | 11 440 med (8.4–14.3 k) | 14 540 med (mean 14 203, max 30 899) |
+| blit | 2 cmds / 288 words | **0 / 0** | 0 | **13.2 cmds / 5 541 words**, max 39 855 |
+| palette | 16 words | 11/24 use, med 16, max 237 | 0 (title fades 16) | 91 mean, max 754 |
+| YM writes | 2 data | 13/24 use, med 11 | **11 med / 50.8 mean** (max 297) | 0 |
+| DMA sound | on, mono 12 517 Hz, loop | **0/24** | 0 | **on, mono 12 517 Hz**, SCNTL toggling |
+| Timer B | ~10/frame | 6/24, med 1, max 237 | 0 | 2.8 mean; 42.6 in raster window, max 75 |
+| Timer A | 0 | 3/24, max 160 | 13.4 mean bursts (max 99) | 0 |
+| Timer C / Timer D | 4 / 0 | 20/24 4/f, 0/24 0 | 4.01 / 0 | 0 / 0 (body) |
+| FDC commands | 0 in window (hits EOF), 58 a run | 0 | 0 in play; 3 310/min in load burst | 0 in parts; ~3 152–3 163/min in 5 load bursts |
+| fine scroll | 0 | 0/24 | 0 | 501 frames (`$FF8264` 0x02–0x2E) |
+| raster | low-res, 50 Hz | low-res, 50 Hz; sync switch 1/24 | low-res, 50 Hz | low-res, 50 Hz |
+
+The two played rows are the ones the mix should be sized from; the boot-only table stays as the
+title/idle baseline (STOP-idle rows at 263 instructions/frame, TOS keyboard-wait rows at 17 471).
+Read together: the STe demo spends its frames in the blitter and DMA sound — 99 464 217 blit words
+in 236 705 blits over 17 949 frames, a blit on 62.6 % of the frames — while the 1989 game plays at
+~11 400 instructions/frame, 11 YM writes a frame and a base flip every two frames; neither title
+polls the OS or touches the disk while it plays.
+
+### 36.5 What the two runs cover, and what is still open for #744
+
+Covered by the two played runs (counted): blitter HOG with LOP 0/3/6 and HOP 0/1/2 (halftone and
+skewed-source pre-merge, no `FXSR/NFSR/SKEW` bits); DMA sound mono 12 517 Hz with SCNTL enable
+toggling and a once-a-frame buffer read; Timer B raster bursts; fine scroll; palette rotation up to
+754 words/frame; base flip every frame / every two frames; YM registers 0–13; Timer A effect bursts;
+STOP-idle frames (4.9 % of the demo body); FDC load bursts at ~3 150–3 310 commands/minute.
+
+Still open before #744 can close, in the ticket's own terms:
+
+1. **N = 2 played experiences, one per path.** Every played row above rests on one title (Brain
+   Damage for blitter, DMA sound, fine scroll, Timer B, palette; Rick Dangerous for gameplay, YM,
+   Timer A). #744's witness rule is "every row's source is a run and a counter; the sample size is
+   on the ticket, and no row is quoted from a single title" — the 24-window table meets N but not
+   play; this section meets play but not N. A played sample across the corpus (drive input from
+   `recipes.jsonl` / `check-play` schedules, both ROMs, playable titles — say 6–10 titles with
+   play windows) is needed to take min/median/max with N beside every row.
+2. **Spin/idle share** is still a proxy: poll reads (`GPIP`, `_frclock`, `_hz_200`) and the STOP-idle
+   frame count (4.9 % for Brain Damage; 0 for Rick play). The ticket asks for "the share of the
+   frame spent in a spin/idle loop" — either a PC-range/loop-share instrument or an agreed
+   definition (cycles under a tight poll loop vs STOP) is still to be fixed.
+3. **The rare/never list** is thin with two titles: mid/high-res, 60 Hz switching, overscan, DMA
+   sound stereo / 16-bit / other rates (Brain Damage is mono 12 517 Hz only), blitter SMUDGE,
+   `FXSR/NFSR/SKEW` (0 here), Timer D, FDC search/STX, IKBD/mouse polling, YM port B — each still
+   needs the played sample to be called rare or never with an N.
+4. Then the final activity → range table and the W2 (#745) owner ruling; W3 (#746) re-measures after
+   it. The recipe and raw files stay on #744; this section is the FINDINGS record of the two runs.
+
+## 37. The SREQ arm (E1) to the bottom (#750): 6 248 refills slip one strobe, and a shape that keeps both folds
+
+§33.3 priced E1 (drop the SCU's `SREQ` arm while the STE DMA sound channel plays) at −0.40 ms a frame
+and rejected it because the folds move. M4 (#750) takes that diff apart record by record, counts the
+refills, and measures the shapes that try to keep the saving without the fold move. Everything below
+is on `main@60110d2f`, the reference workload (`boot --frames 1400 --keep-frames --floppy refer-full.st
+--pexec '1140:A:\REFER.PRG'`), loadavg as noted per row.
+
+### 37.1 What moves: the `SLOAD` and the `SREQ` falling edge, one 16-tick strobe later
+
+Debug runs, 1 400 frames. Baseline (`/tmp/dbgA`): digest `4dccc119…c3cd`, stream `f30639e7…d2d9`,
+40 276 303 batches. E1 (`65-exp-e1` `c92cff95`): digest `2d6af2aa…1c10`, stream `6efa3910…7759`,
+40 278 172 batches.
+
+- **First differing `run.stream` line: 29 537 132** (both runs) = digest batch **34 213 009**,
+  instant **817 093 586** (the sparse index brackets it at 817 091 536–817 106 032; the exact
+  instant is from the scratch record dump) — frame **1 274.7**, the guest's channel has just started.
+- At that instant the baseline has three records in one batch: `SREQ=1` (Sound, drv 14), `SLOAD`
+  (SCU, drv 11, value `0000`), `SREQ=0` (Sound). E1 has only `SREQ=1`: the `SLOAD` and the falling
+  edge move to **817 093 602**, the next 16-tick strobe window (+16 ticks = 4 CPU clocks).
+- Over the whole sound-on span (instants 814 047 840–897 431 200, every batch with sound playing), a
+  scratch per-instant summary keyed by **instant** (not by batch) gives **identical class totals in
+  both runs** — 31 426 `SREQ` rises, 31 426 falls, 31 429 `SLOAD`s (WordsLatched 31 430), 33 490 791
+  other records (bus, MD, group, DE, anchors…) — and **no other-class difference at any instant**:
+  no SCU anchor, no sound block, no bus or video record moved or was reordered.
+- **6 248 of the 31 429 refills (19.9 %) are served one or more strobes late**: 5 116 move from an
+  instant that existed only for them in the baseline (the old instant disappears in E1) and 1 132
+  move off the shared `SREQ`-rise instant (where the baseline had rise+`SLOAD`+fall in one batch).
+  Every delay is a whole number of 16-tick strobe windows: **16 ticks for 6 062**, 32 for 49, 48 for
+  4, 64 for 9, 80 for 2, 96 for 4, 112 for 12, … and **1 296 ticks for 51** (a rise in the blanking
+  just before `DE` opens: the Sound's sample instant lands 5–15 ticks before the window opens and
+  the next SCU owner is the DE-close test, so the refill waits the whole 1 280-tick display window).
+  Median non-zero delay 16 ticks (4 CPU clocks), mean 28.9 ticks.
+- E1 carries **+737 empty batches** — instants drained with no record: the speculative next-slot
+  date the SCU arms after serving a slot (it computes `NextEvent()` before the Sound's fall record
+  lands, still sees the standing level, and arms the next strobe); in the baseline the `SREQ`
+  subscription fires on the fall record at the same instant and pre-empts that date. The accounting
+  closes: +1 132 new instants with records + 737 empty = **+1 869 batches** (40 276 303 →
+  40 278 172), and the stream's +1 132 lines (34 937 377 → 34 938 509) is exactly those 1 132 new
+  instants.
+
+### 37.2 The counters: the arm removes no work — it removes subscriptions and moves instants
+
+Sound-side counters (scratch instrument, Debug runs; identical in both, and identical across every
+shape below): `RequestEdges` 62 854, `WordsLatched` 31 430, `SamplesDrained` 62 851, `Underruns` 0,
+`SlotOverruns` 0, `BlockCompletions` 1 400, SCU `SoundFetches` 31 430, `SoundInterrupts` 0,
+`instructions` 9 688 693. SCU `Events` 12 533 444 in both.
+
+| counter (Debug, 1 400 frames) | baseline A | E1 | delta |
+|---|---:|---:|---:|
+| `scu_wake_loops` | 62 989 981 | 62 934 859 | −55 122 |
+| `queue_pops` | 61 216 605 | 61 157 438 | −59 167 |
+| `subscriptions` | 118 441 694 | 109 152 210 | **−9 289 484** |
+| `stale_wakes` | 164 904 | 162 736 | −2 168 |
+| batches | 40 276 303 | 40 278 172 | +1 869 |
+
+Release, window 1400–2400 (per frame): subscriptions **133 157.6 → 96 344.3 (−36 813.3)** — one
+`SREQ` subscriber per SCU wait while the channel plays — and pops **58 364.8 → 58 131.2 (−233.6)**;
+`instructions` 24 950 568 both.
+
+So the arm adds one subscription for **every** SCU wait while the channel plays (36 813 a frame,
+only 233.6 of which are pops) and the Sound publishes ~500 `SREQ` records a frame (two per refill,
+rise and fall), which fire 233.6 pops a frame. What each one does: the **rise** wake is what keeps
+the refill in its strobe for **6 248 refills (19.9 %)**; for the other 25 181 the SCU wakes anyway
+inside the same window and serves identically. The **fall** wake's only job is to pre-empt the
+speculative slot date (the 737 empty wakes without it). No refill is lost: 31 430 fetches in both,
+0 underruns, 0 slot overruns — the FIFO is four words and the guest's word drain is 2 557 ticks.
+
+The guest's rate is **25 033 Hz mono**: `SAMPMOD` `$82` is code 10 = 25 033 Hz on the board's table
+(`Sound.cs`'s `Rate => All[3 - (mode & 3)]`), 250.8 refills a frame — §33.1's "(mono, 12 517 Hz)" is a
+mislabel of `$82`, and §36's 0x0081 rows (code 01 = 12 517 Hz) are the true 12.5 kHz setting.
+
+### 37.3 The shapes: folds (Debug, boot and workload) and pairs (Release, vs main@60110d2f)
+
+Baseline folds to beat: **boot** `b89e6db9…` / `07382306…` / 58 630 683 batches (desktop at 1 121,
+17 100 107 instructions); **workload** `4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`
+/ `f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9` / 40 276 303 batches
+(9 688 693 instructions).
+
+| shape | branch | boot folds | workload folds | subs/f | pops/f | Release pairs (median; spread; loadavg) | verdict |
+|---|---|---|---:|---:|---:|---|---|
+| baseline A | `main@60110d2f` | — | — | 133 157.6 | 58 364.8 | — | — |
+| **E1** drop the arm | `65-exp-e1` `c92cff95` | identical | **moved**: digest `2d6af2aa…`, stream `6efa3910…`, batches 40 278 172 | 96 344.3 | 58 131.2 | −0.41 / −0.37 / −0.43 → **−0.41** (load 1.1–1.9); re-taken at load 7.8–8.4: −1.43 / −0.23 / −0.42 → **−0.42** | moves folds (6 248 refills slip a strobe, +737 empty batches) |
+| **a** arm only while `SREQ` is low | `65-exp-a` | identical | **stream identical**, digest `6a76474f…` (+769 empty batches), batches 40 277 072 | 128 790.9 (−4 366.7) | 58 248.0 (−116.8) | +0.37 / +0.27 / +0.22 → **+0.27** (load 1.4–2.2); cpu +0.154 / +0.124 / +0.095 | **worse**: the per-wake `Pads.SREQ` wire read costs more than the 4 367 subscriptions it avoids; drops the fall subscription → 769 empty batches |
+| **b** arm only outside the display window (`!_de`) | `65-exp-b` | identical | **moved**: digest `333c8c6a…`, stream `c4d343ab…`, batches 40 276 303 (same) | 118 255.1 (−14 902.5) | 58 318.2 (−46.6) | −0.03 / −0.20 / −0.23 → **−0.20** (load 1.6–2.9); cpu median −0.053 | moves folds by **ordering**: first diff batch 34 272 955, instant 817 883 584 — same 9 records, same seqs, the video group's 5 and the CPU's 4 bus records swap append order (the SCU's `DateSeq` at the shared instant is later in the baseline because it re-armed at the rise) |
+| **c** date the wake at Sound's next FIFO pop (wire read kept) | `65-exp-c` | identical | **stream identical**, digest `6a76474f…` (+769 empty), batches 40 277 072 | 96 448.9 | 58 131.2 | load 2.8–3.0: −0.01 / −0.14 / −0.15 → **−0.14** (cpu median −0.054); load 3.7–9.0: −0.82 / −0.23 / −0.35 → −0.35 | stream identical, digest moves only by 769 empty batches; the per-wake `Pads.SREQ` read + `NextPopInstant()` arithmetic eat most of the gain |
+| **c2** ask Sound for the owed state (`RequestOwedAt`) + pop date | `65-exp-c2` | identical | **identical** | 96 446.5 | 58 131.2 | +1.53 / +0.59 / +0.12 / −0.03 / −0.30 → **+0.12** (load 3.1–4.7); cpu median +0.169 | folds kept, but **neutral**: the Sound query on every `NextEvent` costs what the arm saved |
+| **c3** as c + no second slot at a served instant | `65-exp-c3` | identical | **identical** | 96 446.5 | 58 131.2 | load 1.8–3.5: +0.12 / +0.12 / +0.42 → **+0.12** (cpu median +0.211); load 4.4–8.9: −0.53 / −0.50 / +0.12 / −2.26 / −0.04 → −0.50 | folds kept, **neutral-to-worse**: the per-wake wire read and `NextPopInstant()` arithmetic still eat the 0.4 ms |
+| **c4** cached level (E2) + Sound's cached next-pop field + no second slot | `65-exp-c4` `dea00eb3` | **identical** | **identical** (digest `4dccc119…`, stream `f30639e7…`, batches 40 276 303, instructions 9 688 693) | 96 446.5 (−36 711.1) | 58 131.2 (= E1) | −0.33 / −0.25 / −0.40 / −0.48 / −0.26 → **−0.33** (5/5 negative; load 1.9–2.3); cpu median −0.119 (5/5 negative) | **fold-identical, four-fifths of E1's gain — candidate diff for D1** |
+| **d** subscribe once per block from the Sound side | — | — | — | — | — | — | **not viable as written**: one wake per sound block (frame) cannot feed the FIFO — 250.8 refills a frame. The implementable reading — one Sound-named wake per refill instead of the wire's two records per refill — is what c4 does (pops 58 364.8 → 58 131.2, the 737 empty batches gone) |
+
+The shape of the result: **any shape that keeps a per-wake query of the requester costs within ~0.4 ms
+of the arm itself.** c/a/c3 read the wire on every wait (`ValueAt`), c2 asks the Sound chip's
+arithmetic in `NextEvent`; each is neutral or worse. Only c4 makes the per-wake check two field
+reads (`_sreqLevel`, Sound's cached `_nextPop`) and keeps the saving.
+
+### 37.4 The recommendation for D1
+
+**Take c4 (`65-exp-c4` `dea00eb3`).** It removes the `SREQ` arm entirely — subscriptions −36 711.1 a
+frame, pops −233.6 a frame, **−0.33 ms median over 5 alternating pairs, 5/5 negative** — and **both
+folds stay identical** on the boot and the reference workload (`4dccc119…` / `f30639e7…` / 40 276 303
+batches / 9 688 693 instructions; sound counters identical), so it needs **no re-bless**. Its diff is
+~45 lines: `Sound.cs` (a `_nextPop` field updated in `AdvanceTo` / `ChannelEnabled` / `Reset`, and
+`NextPopInstant`) and `SystemControlUnit.cs` (E2's `_sreqLevel` cursor field, `SoundSlotIsOwed()`,
+the pop-date arm, `_soundSlotServedAt` suppressing the second slot at a served instant) — no engine
+change. E1's −0.41 is the ceiling and costs a re-bless for 0.08 ms more; not worth it while c4 is
+free. Caveats: the box was shared (loadavg 1.9–2.3 for c4's five pairs; c3/c2 rows were taken at
+3–9 and carry ±0.2 spread, the c row is quoted at both loads); the `cpu ms/frame` column agrees in
+sign on every pair of c4 but is smaller than the wall delta (median −0.119), as usual on a quiet box.
+
+### 37.5 Re-run
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+cd <worktree of 65-exp-c4>; dotnet build TheST.sln -c Debug -v q --nologo
+tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 --keep-frames \
+  [--floppy ~/the-st-wt/65-abl/runs/65-abl/refer-full.st --pexec '1140:A:\REFER.PRG'] --out /tmp/c4-dbg
+cd ~/the-st-wt/65-abl
+python3 scripts/ab-reference.py /tmp/ab/A/validation-harness <worktree>/tools/validation-harness/bin/Release/net11.0/validation-harness --pairs 5 --out /tmp/ab-c4
+```
+
+The stream classification used two scratch instruments in a private build (never committed): a
+per-batch record dump gated on `M4_DUMP` / `M4_DUMP_FROM` / `M4_DUMP_TO` (or `M4_DUMP_IFROM` /
+`M4_DUMP_ITO` by instant) in `Engine.Debug.cs::AfterBatch`, and a per-instant class summary
+`instant n sreq_rise sreq_fall sload other` gated on `M4_SUMMARY` / `M4_SUMMARY_FROM`;
+`scripts/sreq-summary-diff.py` aligns two summaries by instant and reports the class deltas. The
+instrumented Debug build produced the same digest as the clean build, so it moved no fold.
+## 38. The W1 census sample closed at four (#744): three games, one mono word processor, and their disk patterns
+
+The owner limited the census to **three games + one utility** — Brain Damage (§36), Rick Dangerous (§36),
+Speedball II and 1st Word Plus — and ruled that enough: this supersedes §36.5's open item 1. Both new
+runs use the same scratch instrument (`w1-harness`, base `42891f75`, `--ioseries` + `--iohist`; no repo
+change) and the windows below are the game's own play loop / the utility's editor.
+
+**Two new runs and their provenance.**
+
+- **Speedball II — Brutal Deluxe (Bitmap Brothers / Image Works, 1990)**, Pasti-original disk
+  `Speedball 2 (Pasti Original).stx`, 1 284 652 B, sha256
+  `c2ddc582ed2993177cede7de23e289603974e4907f16aef5a8557208300430cb` (catalogue title 440; 80 tracks ×
+  2 sides × 10 spt, 6 248-byte track; the copy in `/opt/data/cache/scratch/turn2/img/sb2_pasti.stx`).
+  `boot --frames 20000 --keep-frames --floppy sb2_pasti.stx --stick 1:0x80:5100:5104 --stick
+  1:0x80:6000:6004 … 11000:11004 --stick 1:0x02:12100:12120 --stick 1:0x80:12500:12504` then play input
+  (right/left/up/down/fire) from 12 800 to 16 630 with `--ioseries 2:20000 --iohist 12600:15000`.
+  The match arena is up from **frame 12 600** (frame 20 000 shows the court, players, 0–0 score bar);
+  its title/menus (1 000–7 000) run Timer A 225.7 interrupts/frame and YM 452.6 writes/frame, while the
+  **play loop is VBL-only** (1.01 interrupts/frame).
+- **1st Word Plus 2.02 (GST, 1986)** on `--monitor mono` (640 × 400, high res). Owner's original
+  `718297d3b38e787b.stx` was not on this box; used the AtariMania 21866 dump's disk 1
+  `1st_word_plus_2.02_disk_1_1986_gst_software.stx`, 817 532 B, sha256
+  `af2f4088c466758165523b3a20beef0b1238265c8f94b273c93f56365fe2a8e1` (same witness: desktop frame 381,
+  4 clicks, `type_read` `1e/61,30/62,2e/63,1c/0d`, editor at ~2 150). `boot --frames 3000 --keep-frames
+  --floppy <disk1.stx> --monitor mono --click 470:33:44:d --click 700:225:237:d --click 1650:252:362
+  --click 1950:271:229 --type abc --type-frame 2250 --scancode 0x1C:2300:2301 --scancode 0x39:2320:2321
+  --ioseries 2:3000 --iohist 2180:2980`. Frame 3 000 is the editor with `abc`, a space and the cursor
+  on line 2; **high-res raster** (`$FF8260` held `2`, read 1 143 times in the 801-frame window; VBL
+  acks 1.43/frame).
+
+### 38.1 Per-frame means in the four active windows
+
+| title (window, frames) | instr mean (med / max) | bus cyc | int/f | blit tr / words (max) | YM data/f | pal/f | base/f | disk cmd/f | GPIP/f | q-pop/f | STOP-idle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Brain Damage 2301–20 249 (17 949) | 14 203 (14 540 / 30 899) | 28 218 | 3.85 | 13.19 / 5 541.5 (217 / 39 855) | 0.01 | 91.1 | 1.09 | 0.08 | 0 | 65 278 | 4.9 % |
+| Rick Dangerous 1753–4 000 (2 248) | 12 185 (11 440.5 / 14 324) | 36 015 | 18.77 | 0 / 0 | 50.75 | 0 | 0.99 | 0 | 0 | 81 494 | 0 |
+| Speedball II 12 600–20 000 (7 401) | 13 115 (13 455 / 19 552) | 35 027 | 1.01 | 0 / 0 | 11.00 | 0 | 0.93 | 0 | 0.01 | 80 125 | 0 |
+| 1st Word Plus 2 150–3 000 (851) | 4 926 (4 821 / 12 186) | 16 367 | 5.45 | 0.04 / 31.6 (5 / 18 125) | 0.43 | 0 | 0 | 0 | 4.29 | 41 705 | 0 |
+
+### 38.2 Activity → per-frame ranges, N of 4 (per-title means; min / median / max over the titles that use it)
+
+| activity | N | min | median | max | titles at 0 |
+|---|---:|---:|---:|---:|---|
+| instructions | 4 | 4 926 | 12 650 | 14 203 | — |
+| bus cycles | 4 | 16 367 | 31 622 | 36 015 | — |
+| interrupts (all) | 4 | 1.01 | 4.65 | 18.77 | — |
+| VBL interrupts | 4 | 1.00 | 1.00 | 1.43 | — |
+| Timer A interrupts | 1 | 13.75 | 13.75 | 13.75 | BD, SB2, WP (SB2 title: 225.7) |
+| Timer B interrupts | 1 | 2.78 | 2.78 | 2.78 | Rick, SB2, WP (BD peak 75) |
+| Timer C (200 Hz) interrupts | 2 | 4.01 | 4.01 | 4.01 | BD, SB2 |
+| Timer D interrupts | 0 | — | — | — | all 4 |
+| ACIA interrupts | 3 | 0.01 | 0.01 | 0.01 | BD |
+| FDC interrupts | 1 | 0.08 | 0.08 | 0.08 | Rick, SB2, WP |
+| blitter transfers | 2 | 0.04 | 6.61 | 13.19 | Rick, SB2 |
+| blitter words | 2 | 31.64 | 2 786.57 | 5 541.49 | Rick, SB2 |
+| FDC commands | 1 | 0.08 | 0.08 | 0.08 | Rick, SB2, WP |
+| YM data writes | 4 | 0.01 | 5.71 | 50.75 | — |
+| palette words | 1 | 91.13 | 91.13 | 91.13 | Rick, SB2, WP |
+| fine scroll (`$FF8264`) writes | 1 | 0.03 | 0.03 | 0.03 | Rick, SB2, WP |
+| sync (`$FF820A`) writes | 0 | — | — | — | all 4 |
+| video base writes | 3 | 0.93 | 0.99 | 1.09 | WP |
+| video counter reads | 1 | 222.73 | 222.73 | 222.73 | Rick, SB2, WP |
+| DMA sound control/rate writes | 1 | 0.02 | 0.02 | 0.02 | Rick, SB2, WP |
+| GPIP reads | 2 | 0.01 | 2.15 | 4.29 | BD, Rick |
+| `_frclock` reads | 2 | 1.11 | 2.07 | 3.03 | Rick, SB2 |
+| `_hz_200` reads | 4 | 0.25 | 4.22 | 8.01 | — |
+| IKBD reads | 3 | 0.01 | 0.02 | 0.02 | BD |
+| SCU queue pops | 4 | 41 705 | 72 702 | 81 494 | — |
+| subscriptions | 4 | 79 167 | 123 600 | 183 950 | — |
+| video groups | 4 | 4 000 | 4 002 | 5 712 | — |
+
+Held raster state: low-res 50 Hz on Brain Damage, Rick Dangerous and Speedball II; **mono high-res
+640 × 400, 50 Hz** on 1st Word Plus (`$FF8260` held 2; `$FF820A` held 2 everywhere — 50 Hz). Spin/idle
+proxies: STOP-idle frames only Brain Damage (4.9 %); the heaviest poll read in each play window is
+Speedball II's low-memory `$447` **1 677 reads/frame** (plus `$4CC/4CE` 16.9/frame each), 1st Word Plus
+GPIP 4.29/frame + `$4A2/4A4` 26.2/frame, Rick Dangerous `_hz_200` 8.01/frame, Brain Damage video
+counter 222.7/frame mean (up to 5 020) — no title takes a timer/STOP spin share beyond these.
+
+### 38.3 The disk patterns of all 3 games + 1 utility
+
+Counted from the same per-frame series (`disk_commands`, ack vector `$47`, `search_revs`). A burst is a
+cluster of frames with a command, gaps of at most 2 frames merged; commands/minute is over the burst's
+frames.
+
+| title | image(s) | FDC cmds (run) | burst pattern (commands / frames = commands per minute) | FDC irqs | search revs | cmds in active window |
+|---|---|---:|---|---:|---:|---:|
+| Brain Damage | 2 × MSA: `BRAIND_A.MSA` 839 428 B `515c0b4a…` + `BRAIND_B.MSA` 836 990 B `335b7b0a…` (swap at 2300) | 2 947 | 598–2 017: 1 493/1 420 = **3 154**; 4 862–5 333: 496/472 = 3 152; 5 490–5 845: 374/356 = 3 152; 11 845–11 973: 136/129 = 3 163; 15 884–16 259: 395/376 = 3 152 | 2 939 | 0 | 1 409 |
+| Rick Dangerous | 1 × `.st` 368 640 B `05a43357…` | 272 | 436–648: 235/213 = **3 310**; 37 single-command boot probes else | 0 | 0 | 0 |
+| Speedball II | 1 × `.stx` Pasti 1 284 652 B `c2ddc582…` | 1 527 | 366–1 021: 1 209/668 = **5 430** mean; inside it, regular 20-frame bursts of 40 commands (6 000/min) with two 80- and one 160-command merge; later 7 214–8 517: five small bursts of 5–8 commands (1 071–2 100/min) | 0 | 0 | 0 |
+| 1st Word Plus | 1 × `.stx` Pasti 817 532 B `af2f4088…` (disk 1) | 500 | 847–1 180: 369/334 = **3 314**; 1 265–1 310: 51/46 = 3 326; scattered 1–15-cmd reads during the launch | 0 | 0 | 0 |
+
+Read as patterns: Brain Damage loads in five long bursts at ~3 150/min (four of them inside its body,
+between parts); Rick Dangerous and 1st Word Plus in one long burst at ~3 300/min plus short probes;
+Speedball II's Pasti original is the odd one — regular 40-command bursts two commands a frame
+(6 000/min) for its boot/load, then five small bursts around the menus. **No FDC command occurs inside
+the played windows themselves** (Rick Dangerous play, Speedball II arena, 1st Word Plus editor);
+Brain Damage's only body-time commands are its four inter-part load bursts (1 409 commands). Both
+Pasti images show **0 search revolutions** — the STX search path is not exercised by these two titles
+in this tree.
+
+*STOP-idle* in the table means frames under 2 000 instructions with no blit.
+
+### 38.4 What the four-title sample covers, and what is accepted as still missing
+
+Covered now (counted): low-res 50 Hz (3 titles) and **mono 640 × 400 high-res** (1st Word Plus); blitter
+**no-HOG** (1st Word Plus, control `$FF8A3C` = 0x82–0x8E with line numbers, BUSY only) and **HOG**
+(Brain Damage, 0xC0 on 83 364/83 365 writes); LOP 0/3/6, HOP 0/1/2 (all-ones, halftone word, skewed
+source); **`$FF8A3D` FXSR/NFSR/SKEW written 0x88, 0xC0, 0xC8, 0x00** (1st Word Plus — the skew path of
+#686); DMA sound mono 12 517 Hz (`SAMPMOD` 0x81, SCNTL toggling); Timer B (BD), Timer A (Rick bursts;
+Speedball title 225.7/frame), Timer C (Rick, WP); palette rotation up to 754 words/frame (BD); fine
+scroll (BD); base flip every 1–2 frames (BD 1.09, Rick 0.99, Speedball 0.93); YM registers 0–13 (Rick
+incl. envelope, Speedball 0–10, WP key-click writes); STOP-idle 4.9 % (BD); disk-load burst rates
+above.
+
+Accepted as still missing / proxy (recorded, not blocking the N=4 sample the owner ruled enough):
+mid-resolution; 60 Hz switching during play (held 50 Hz in all four); overscan/interlace; DMA sound
+stereo, 16-bit or rates other than 12 517 Hz; blitter SMUDGE (bit 5 never set); Timer D in play (0
+everywhere; 167 acks at boot in §36); FDC search revolutions on STX (0 on both Pasti images); YM
+port B; IKBD/mouse polling beyond ACIA status reads; and the **spin/idle share** is still measured by
+proxy (STOP-idle frames plus poll-read rates above), not as cycles inside a polling loop. Rows with
+N = 1 (Timer A/B, FDC interrupts/commands, palette, fine scroll, video-counter reads, DMA sound) stay
+labelled as single-title rows. Next is W2 (#745, the owner's mix ruling), then W3 (#746).
+
+## 39. The reference workload v2 (#746, W3): the ruled mix re-assembled — 38 runs across `low` and `mono`
+
+> **Supersedes §33's 17-row table as the second reading**; §33 stays as the first reading. The mix is
+> the owner's ruling on #745; the sample it is tuned to is §38 (N = 4). No `src/` change in this ticket.
+
+W3 re-assembles `scripts/make-reference-disk.py` to the ruled family of two guests — `low` (the
+low-res 50 Hz mixed workload retuned to the §38 ranges) and `mono` (the 1st Word Plus 640 × 400 shape,
+trimmed run) — adds `--variant` to the measurement scripts, regenerates the two fixtures, and retakes
+the ablation matrix at 19 rows a variant (2 full + 8 minus + 8 only + floor = **38 rows**).
+
+### 39.1 The two guests as built
+
+The fixture is still a 720 KB, 80 × 2 × 9 FAT12 volume with `REFER.PRG` and `REFER.DAT` (4 KB → **180 224 B**,
+deterministic pattern). Both fixtures regenerate byte-identically from the script:
+
+| fixture | bytes | sha256 |
+|---|---:|---|
+| `refer-low-full.st` | 737 280 | `2662a72957ecbe4068f799737d9a4ab655236d88e3dc6caab29d38fcb605f849` |
+| `refer-mono-full.st` | 737 280 | `5d17f68cc507a3774260fb5cf1f90e3bb9fdd2957e9c7887d8fcba38bc4b708b` |
+
+| block | `--variant low` (as built; target in parentheses) | `--variant mono` (built, inactive in the window unless noted) |
+|---|---|---|
+| compute + spin | **unchanged**: 1 200 rounds (`add`/`sub`/`dbra`, 9 instructions a round = 10 800 instr/f) + `_frclock` spin | 403-round chunk a frame (~547 rounds with poll/Vsync overhead) → **4 925 instr/f** window mean (target 4 926); no spin: 3 poll rounds + XBIOS Vsync |
+| palette | 91 word writes a frame cycling the 16-entry doubled table (5 × 16 + 11) | inactive (0 in the window) |
+| blit | 7 blits / **2 848 words**: 5 × (16 × 32) HOG copies over LOP 0/3/6 and HOP 0/1/2, one (16 × 8) skewed no-HOG copy (`$FF8A3D` 0x88/0xC0/0xC8) and one (40 × 4) fill LOP 0 (target ≈6.6 tr / ≈2 787 w; the §4 exact edits are 2 848 in 7) | 5 × (29 × 125) = **18 125 words** no-HOG skewed blits (`$FF8A3D` 0x88/0xC0/0xC8/0x00, control 0x82–0x8E) every 179th Vsync ≈ every 125 emulator frames at 1.43 VBL/f → **0.04 tr/f** (target 0.04 tr / 31.64 w) |
+| ym | 11 data writes a frame, registers 0–10, R7 = 0x7E (port A stays an output) | R13 = 0x00 on 3 of every 7 Vsyncs → **0.43 writes/f** (target 0.43) |
+| dma | SAMPMOD **`$81`** (mono, 12 517 Hz), SCNTL 3, 4 KB loop; `$FF8907/09/0B/0D` read once a frame; stale `$82` comments fixed | inactive (no DMA sound) |
+| timerb | burst on every 16th frame: TBDR 11, TBCR /100 → 2 234 Hz ≈ 45 interrupts a burst → **2.78/f** mean (target ≈2.8 mean, ≈42.6 burst) | inactive (0) |
+| timera | burst on every 7th frame: TADR 5, TACR /100 → 4 915 Hz ≈ 98 a burst → **14.0/f** mean (target 13.75; source 13, vector `$4D`, IERA/IMRA bit 5, ISRA/IPRA `0xDF`) | inactive (0) |
+| disk | 1 500-frame cycle: quiet countdown, Fopen `A:\REFER.DAT`, **one 180 224-byte Fread** (352 sectors), Fclose, 1 148 quiet frames — see the note below | inactive (0) |
+| raster / mode | low-res 50 Hz (`$FF8260` = 0, `$FF820A` = 2); base flip every 2 frames between the two pages via the `$FF8201`/`$FF8203` pair, own base shadow in `vars` for `screen_offset` (no `$44E` read after setup) | mono 640 × 400 50 Hz (`$FF8260` = 2, `$FF820A` = 2); no base writes |
+
+**The disk burst, and the one measured deviation from §4's edit form.** §4 item 8 asks for one
+512-byte Fread a frame for 352 frames. On this machine EmuTOS's single-sector Fread costs ≈10 frames
+(2 FDC commands; a 512-byte transfer sits one disk revolution, 6 400 000 ticks at 32 MHz, behind the
+sector-ID search), so 352 of them span ≈3 500 frames — more than two 1 500-frame cycles, and the
+window could not hold one burst. A whole-file Fread returns the same 352 sectors as one GEMDOS call
+and produces the ruled observable: TOS reads it back-to-back at ≈1 FDC command a frame. Measured in
+the low full run: **413 FDC commands over ≈1 540–1 975 (0.98 cmd/f burst ≈ 3 400 cmd/min, §38's burst
+rate 3 152–3 314)**; `REFER.DAT` returned 180 224 B at `$F084`. In the 1 001-frame window that is 415
+commands (0.41 cmd/f; target 0.35, the difference being the 100 frames of quiet tail the window sees
+after the burst).
+
+### 39.2 The matrix: 38 runs, 19 a variant
+
+`scripts/ablate-reference.py all` — `low`: frames 2400, window `work:1400:2400`; `mono`: frames 1900,
+`--monitor mono`, window `mono:1400:1900`. `--skip` remains the study switch (8 block names in both
+variants). The rows are in the gitignored `runs/65-abl/results.jsonl`; `full-a`/`full-b` are identical
+in every counter on both variants (instructions, pops, subscriptions, interrupts, blitter, disk,
+bus cycles), so the counters are structural witnesses and the window/cpu times are the host's
+(loadavg recorded per row).
+
+**`low`** (loadavg 2.7–4.1):
+
+| row | window ms | cpu ms/f | instructions | pops/f | subscriptions/f | interrupts | blit tr | blit accesses | FDC cmds | load |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `full-a` | 10.83 | 8.321 | 23 856 992 | 56 556.6 | 150 463.0 | 22 740 | 4 586 | 2 616 880 | 472 | 3.6 |
+| `full-b` | 10.82 | 8.201 | 23 856 992 | 56 556.6 | 150 463.0 | 22 740 | 4 586 | 2 616 880 | 472 | 3.1 |
+| `minus-compute` | 10.89 | 8.288 | 21 801 868 | 57 422.1 | 153 336.5 | 22 740 | 4 593 | 2 620 880 | 472 | 3.1 |
+| `minus-palette` | 10.91 | 8.283 | 23 795 716 | 56 543.1 | 150 480.3 | 22 625 | 4 593 | 2 620 880 | 472 | 3.6 |
+| `minus-blit` | 11.10 | 8.365 | 24 703 405 | 58 503.4 | 153 000.4 | 23 223 | 8 | 880 | 470 | 4.0 |
+| `minus-ym` | 10.94 | 8.312 | 23 852 866 | 56 559.5 | 150 502.1 | 22 740 | 4 586 | 2 616 880 | 472 | 4.1 |
+| `minus-dma` | 9.06 | 7.403 | 23 857 626 | 56 381.3 | 115 253.8 | 22 740 | 4 586 | 2 616 880 | 472 | 3.9 |
+| `minus-timerb` | 10.84 | 8.180 | 23 868 979 | 56 552.8 | 150 488.9 | 20 989 | 4 586 | 2 616 880 | 472 | 3.7 |
+| `minus-timera` | 10.82 | 8.250 | 23 913 803 | 56 543.4 | 150 424.8 | 13 937 | 4 586 | 2 616 880 | 472 | 3.4 |
+| `minus-disk` | 10.18 | 8.005 | 23 722 835 | 54 961.4 | 127 797.8 | 30 194 | 7 820 | 4 464 880 | 57 | 3.1 |
+| `only-compute` | 8.49 | 7.229 | 25 165 765 | 58 059.7 | 94 549.2 | 12 177 | 8 | 880 | 53 | 3.1 |
+| `only-palette` | 7.84 | 6.843 | 21 758 322 | 59 562.1 | 97 918.4 | 12 177 | 8 | 880 | 55 | 3.0 |
+| `only-blit` | 7.71 | 6.822 | 20 212 297 | 56 215.9 | 96 980.8 | 12 177 | 7 834 | 4 472 880 | 55 | 3.0 |
+| `only-ym` | 8.08 | 6.977 | 21 655 983 | 59 551.7 | 97 918.6 | 12 177 | 8 | 880 | 55 | 2.9 |
+| `only-dma` | 10.65 | 8.266 | 21 647 807 | 59 722.7 | 136 511.6 | 12 177 | 8 | 880 | 55 | 3.0 |
+| `only-timerb` | 7.97 | 6.858 | 21 628 123 | 59 553.6 | 97 957.6 | 15 213 | 8 | 880 | 55 | 2.8 |
+| `only-timera` | 8.14 | 7.029 | 21 547 638 | 59 570.9 | 98 030.1 | 27 858 | 8 | 880 | 55 | 2.9 |
+| `only-disk` | 9.17 | 7.548 | 22 630 722 | 59 174.9 | 117 272.8 | 12 177 | 8 | 880 | 470 | 2.9 |
+| `floor` | 8.52 | 7.138 | 21 646 681 | 59 547.7 | 98 035.8 | 12 177 | 8 | 880 | 53 | 2.7 |
+
+**`mono`** (loadavg 4.3–10.3 — the box was busy; counters exact, times indicative; `exit` is 1 on
+every mono row because the harness gates G5/G6 to the colour desktop — see 37.3):
+
+| row | window ms | cpu ms/f | instructions | pops/f | subscriptions/f | interrupts | blit tr | blit accesses | FDC cmds | load |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `full-a` | 6.60 | 8.544 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 5.6 |
+| `full-b` | 7.87 | 10.004 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 4.9 |
+| `minus-compute` | 4.81 | 7.836 | 8 148 889 | 33 267.5 | 71 647.1 | 10 491 | 27 | 182 010 | 55 | 4.3 |
+| `minus-palette` | 7.22 | 9.371 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 6.1 |
+| `minus-blit` | 7.26 | 9.616 | 10 941 480 | 38 651.2 | 78 161.5 | 10 491 | 2 | 760 | 55 | 7.5 |
+| `minus-ym` | 7.60 | 9.631 | 10 963 264 | 38 885.4 | 78 818.6 | 10 491 | 27 | 182 010 | 55 | 8.5 |
+| `minus-dma` | 7.51 | 9.644 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.1 |
+| `minus-timerb` | 7.22 | 9.599 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.6 |
+| `minus-timera` | 7.35 | 9.450 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.9 |
+| `minus-disk` | 6.78 | 9.045 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.6 |
+| `only-compute` | 6.90 | 8.883 | 10 932 499 | 38 626.2 | 78 120.1 | 10 491 | 2 | 760 | 55 | 9.3 |
+| `only-palette` | 4.65 | 7.882 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 8.5 |
+| `only-blit` | 4.76 | 7.896 | 8 140 031 | 33 242.2 | 71 619.3 | 10 491 | 27 | 182 010 | 55 | 7.9 |
+| `only-ym` | 4.71 | 7.900 | 8 082 778 | 32 942.2 | 70 890.3 | 10 491 | 2 | 760 | 55 | 7.0 |
+| `only-dma` | 4.95 | 7.952 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 6.9 |
+| `only-timerb` | 5.16 | 8.868 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 8.0 |
+| `only-timera` | 5.21 | 8.863 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 9.0 |
+| `only-disk` | 5.15 | 9.110 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 9.8 |
+| `floor` | 5.25 | 8.837 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 10.3 |
+
+In `mono` the five blocks the Word Plus window shows at 0 (palette, dma, timerb, timera, disk) are
+built but inactive: their `minus` rows repeat `full` (or `full-a`'s counters) and their `only` rows
+repeat `floor` exactly — recorded as null rows, not hidden. The `full-a`/`full-b` window means spread
+by 1.27 ms on the loaded box while every counter is identical.
+
+### 39.3 The witnesses, and what the rows say
+
+**Witnesses.** Every low row: exit **0**, `frames_run` 2400, `--peek F000:24` shows the setup marks
+`AB000000`–`AB000005`, `$F018` (guest frame counter, written every frame) and `$F01C` (disk state:
+`AD000001` opened, `AD000002` read, `AD000003` closed); `--peek F080:8` shows Fopen handle **0000 0006**
+and Fread result **0002 c000** (180 224) on full/block rows. `full-a` ends at `F018 = 0x28e` (654 guest
+frames; the burst stops the guest frame counter for ≈430 frames) and `F01C = AD000003`; `floor` ends at
+`F018 = 0x460` (1 120). Every mono row: `frames_run` 1900 and the marks, `F018 = 0x36a` (874 Vsync
+iterations) on full and `0x377` (887) on floor, `F080` zero (no GEMDOS call in mono), `FF8260` reading
+`0000`. L1 is green on both full rows — low `cpu at the last frame running`, mono `stopped (a STOP the
+guest executed itself: an interrupt starts it again…)`, 0 stuck frames of 2 020 / 1 526 on the desktop —
+the Vsync idle, not a dead guest.
+
+Three witness notes, measured rather than assumed:
+
+- **Mono exits 1 on the harness, by the gates' own calibration.** With `--monitor mono` the harness's
+  G5 compares video groups / DE records / Timer B against the colour desktop's 4 000 / 400 / 200 and
+  reads 5 700 / 1 140 / 570, and G6 requires `_frclock` to advance ≈1 a frame while the mono machine
+  delivers **1.43 VBL a frame** (`run.state` vbl = 2 712 over 1 900 = 1.427; the ruled mono shape, §3).
+  `boot` returns 1 whenever G5/G6 is red; that is the harness's colour-desktop gate, not a guest
+  failure — the same run's L1 and `frames_run` are clean. The VBL rate 1.43/f is itself the mono
+  raster witness.
+- **`$FF8260` cannot be the "peek = 2" witness**: the register has no read net
+  (`SystemControlUnit.HasReadNet` lists `$FF8201/03/05/07/09/A/D/F` and the sound block only;
+  `ReadRegister` returns the open-bus image 0xFF), so the harness peek shows the bus image
+  (`0000`/`FFFF`), never the Shifter's readback cell. The mode is witnessed by `run.report`'s
+  "screen face not read (a mono machine…)" / `--monitor mono` and by the VBL 1.43/f above;
+  the guest's `$FF8260 = 2` write is in the script.
+- **The disk burst witness**: low full `F080` = handle 6, `F084` = 180 224, `F01C = AD000003` (closed);
+  `disk_commands` 472 = boot 57 + burst **415** in the window (floor 53); `minus-disk` 57, `only-disk` 470.
+
+**The `low` reading (the spin caveat from §33 still applies).** The guest is busy the whole frame:
+its `floor` (the `_frclock` spin alone) is 8.52 ms, the full guest 10.83/10.82 ms, so `full − floor` is
+**+2.31 ms** and the window/cpu columns still show the block's emulated-cycle mix, not wall work. Read
+by contrast: **STE DMA sound** is the one large block — `minus-dma` 9.06 (−1.77 ms), `only-dma` 10.65
+(+2.13 ms vs floor) with **+38 475.8 subscriptions/f** (98 035.8 → 136 511.6) and **+175.0 pops/f**
+(59 547.7 → 59 722.7), instructions unchanged — the same `SREQ`-arm shape §33.3 priced, now on the
+ruled mix. **The disk burst** is the second: `minus-disk` 10.18 (−0.65 ms), `only-disk` 9.17
+(+0.65 ms), **+415 FDC commands** in the window (`only-disk − floor` 984 041 instructions: the burst's
+own work displaces the spin).
+**Blit** keeps its 7 transfers / 4 000 accesses a guest frame (**2 848 words**; `full` 4 586 transfers /
+2 616 880 accesses vs `minus-blit` 8 / 880, `only-blit` 7 834 / 4 472 880). **Timer A** shows in the
+interrupt counter (`only-timera` 27 858 vs floor 12 177; `minus-timera` 13 937 vs full 22 740) and not
+in the window mean on this box; **Timer B** likewise (15 213 vs 12 177; 20 989 vs 22 740). Palette, YM
+and compute are inside the spin's displacement noise (palette writes 91/f, YM 11/f, compute 10 800
+instr/f are all in the row counters and the instruction totals).
+
+**The `mono` reading.** Full 10 972 098 instructions over the run, `full − minus-compute` 2 823 209 and
+`only-compute − floor` 2 872 346: the 403-round chunk is the frame's work, and the 4 925 instr/f
+window mean (by the 1400→1900 instruction difference: 2 462 328 / 500) sits on the §3 sample's 4 926.
+The light poll is three rounds of GPIP/`_hz_200`/`$4A2`/`$4A4`/`_frclock` reads a Vsync (≈4.3 reads/f at
+1.43 Vsync/f) and XBIOS Vsync supplies the supervisor STOP; `full − minus-ym` 8 834 instructions
+(0.43 writes/f on R13); the blit burst is **5 × 18 125 words every 179 Vsyncs** — 27 transfers in the
+run vs floor's 2 (25 = 5 bursts), 182 010 accesses vs 760. The five null blocks repeat full/floor
+exactly (palette/dma/timerb/timera/disk).
+
+**Accepted gaps repeated from §38.4** (unchanged): mid-resolution; 60 Hz in play; overscan/interlace;
+DMA sound stereo, 16-bit or rates other than 12 517 Hz; blitter SMUDGE; Timer D in play; FDC search
+revolutions on STX; YM port B; IKBD/mouse polling beyond ACIA status; spin/idle as a proxy. The N=1
+rows stay labelled (Timer A, Timer B, FDC commands/interrupts, palette, fine scroll, video-counter
+reads, DMA sound). The guest's own spin is not a block: the whole-window totals sit beside the block
+work above, and the 10 800 instructions are never quoted as "compute" alone.
+
+## 40. The wake census (#749, M3): on the finalised machine every remaining wake is carried by work — the two situational arms are SREQ and the MFP's DE, and DE moves the fold for ≤0.13 ms
+
+M3 generalises #738's Timer D question — is a wake *situational*, observable only while some other
+condition holds, so the chip can arm nothing while the condition is false — across every arm site of
+§3's table. All numbers here are taken on **`65-abl` at `e6e6a8ea`** (the brief's `3e0ed90c` is its
+parent; the handoff commit only adds docs and scripts). No `src/` change lands from this ticket: every
+instrument and mute is a scratch copy under `/opt/data/cache/scratch/m3/` (`base` = census build,
+`de-gated`, `de-gated2` = the two mute shapes), never committed.
+
+### 40.1 Instrument, workloads and witnesses
+
+**Instrument (scratch, count-only).** A `WakeCensus.cs` in the scratch copy hooks the engine and is
+inert when `ST_WAKES_OUT` is unset: `Resume` at the three dispatch sites by reason kind (date / wire
+/ own-write), `Sub` in `Subscribe`/`AddSubscriber` per `(chip, channel)`, `Fire` in
+`FireSubscriptionsSet` on the token-matched subscriber only, and `Record` in `AppendRecordAndFire` /
+`AppendRecord` per channel. The window is by frame, `instant / Ticks.Frame` (`641 024` ticks), the same
+frame numbering the harness gates use. It reproduces §39's counters exactly — low: instructions
+23 856 992, pops/f 56 556.6, subscriptions/f 150 463.0, interrupts 22 740, timer_d 167, blitter
+4 586 / 2 616 880, FDC 472; mono: 10 972 098, 38 910.3, 78 832.2, 10 491, 27 / 182 010, 55 — so the
+hooks move no machine behaviour. **Tax:** the instrumented Release frame mean is 35.78 ms in the low
+window (the per-record dictionary cost); every instrumented run returns exit 1 on G8 red, which is
+the instrument, not the guest (`boot: … G8 is red` in each log). No ms figure below is from the
+census build.
+
+**Workloads.** Seven runs, all on the same build; the four titles are §38's N=4 sample.
+
+| workload | recipe (as run) | window (frames n) | exit | frames_run | witnesses (run.state) |
+|---|---|---|---:|---:|---:|---|
+| boot | `boot --frames 1400 --keep-frames` (EmuTOS 1.4 colour desktop) | 0:1399 (1 400) | 1 (G8 red, instrument) | 1400 | desktop 1 121; 17 100 107 instr; 7 170 interrupts; 68 249.9 pops/f; 112 989.5 subs/f |
+| low | `boot --frames 2400 --keep-frames --floppy runs/65-abl/refer-low-full.st --pexec '1140:A:\REFER.PRG' --window work:1400:2400` (sha `2662a729…`) | 1400:2400 (1 001) | 1 (G8 red, instrument) | 2400 | desktop 380; 23 856 992 instr; 22 740 interrupts; 472 FDC; 56 556.6 pops/f; 150 463.0 subs/f |
+| mono | `boot --frames 1900 --keep-frames --floppy refer-mono-full.st --monitor mono --pexec '1140:A:\REFER.PRG' --window mono:1400:1900` (sha `5d17f68c…`) | 1400:1900 (501) | 1 (G5/G6/G8 red) | 1900 | desktop 374; 10 972 098 instr; 10 491 interrupts; 55 FDC; 38 910.3 pops/f; 78 832.2 subs/f |
+| Brain Damage | `boot --frames 22500 --keep-frames --floppy BRAIND_A.MSA --insert-at 2300:BRAIND_B.MSA` (§36 recipe) | 2301:20249 (17 949) | 2 (took the machine) | 22500 | 289 840 312 instr; 254 622 blits / 147 839 352 accesses; 2 947 FDC; 76 790 interrupts |
+| Rick Dangerous | `boot --frames 4000 --keep-frames --floppy 05a43357…st` + §36's scancode/stick schedule | 1753:3900 (2 148) | 2 (took the machine) | 4000 | 44 779 693 instr; 0 blits; 272 FDC; 51 123 interrupts |
+| Speedball II | `boot --frames 20000 --keep-frames --floppy sb2_pasti.stx` + §38's fire/down/play schedule | 12600:20000 (7 401) | 2 (took the machine) | 20000 | 261 636 352 instr; 1 527 FDC; 1 430 540 interrupts (title/menus average) |
+| 1st Word Plus | `boot --frames 3000 --keep-frames --floppy 1st_word_plus_…disk_1.stx --monitor mono` + §38 clicks/type | 2150:3000 (851) | 1 (mono gates) | 3000 | desktop 381; 24 690 023 instr; 500 FDC; 16 665 interrupts |
+
+All four titles ran (N = 4); the exit codes are the §39 normals (mono gates, exit 2 for a disk that
+takes the machine), not a guest failure. Counts below are **window counts ÷ window frames**; the
+harness's `pops_per_frame` in `run.state` divides by `frames_run` (the whole run), which is why
+§39's 56 556.6 is not the window's mean — the low window itself carries 124 464.5 resumes/f (its
+1 001 frames hold 124.6 M of the run's 135.7 M queue pops). Totals per frame across all sources:
+low 124 464.5 wakes / 244 020.4 subs / 244 590.0 records; mono 55 856.6 / 61 062.2 / 93 984.8;
+boot 111 418.0 / 112 989.5 / 226 286.2; BD 111 910.1 / 183 945.9 / 217 911.8; Rick 129 122.5 /
+124 795.4 / 273 628.5; SB2 127 797.3 / 122 057.7 / 257 760.0; WP 73 056.9 / 79 075.5 / 144 583.2.
+
+### 40.2 The counts, per wake source
+
+Wakes per frame on each window (a wake is a token-matched resume; subscriptions are quoted where
+they differ from the wake count, because a subscription that never fires is cost without a wake):
+
+| source | low | mono | boot | BD | Rick | SB2 | WP |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| MFP timer dates (A/B/C, D gated) | 13.0 | 4.0 | 4.1 | 4.0 | 16.0 | 4.9 | 4.0 |
+| MFP DE wake | 399.6 | 1 140.1 | 400.1 | 400.0 | 400.0 | 399.9 | 1 141.0 |
+| MFP DE subscription | 1 509.9 | 1 152.1 | 2 196.1 | 406.8 | 443.9 | 404.9 | 1 153.2 |
+| MFP MFPCS wake | 1 102.2 | 8.2 | 1 801.0 | 2.6 | 28.1 | 0.0 | 8.3 |
+| MFP SINT wake | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| MFP FDINT wake | 0.8 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 |
+| MFP RESET wake | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| SCU date wake (raster/burst/slot) | 36 816.0 | 22 214.1 | 34 434.0 | 33 919.2 | 40 737.7 | 39 727.2 | 28 403.2 |
+| SCU Bus wake | 37 614.2 | 11 641.1 | 33 031.4 | 32 188.9 | 41 054.4 | 40 653.4 | 17 600.8 |
+| SCU Bus subscriptions | 74 316.2 | 33 472.6 | 67 384.9 | 65 922.6 | 81 255.8 | 79 835.6 | 45 799.1 |
+| SCU SREQ wake | 250.5 | 0.0 | 0.0 | 213.2 | 0.0 | 0.0 | 0.0 |
+| SCU SREQ subscriptions | 74 316.2 | 0.0 | 0.0 | 59 809.5 | 0.0 | 0.0 | 0.0 |
+| SCU RDY wake / subscriptions | 22.6 / 22 488.8 | 0.0 | 0.0 | 4.8 / 5 124.0 | 0.0 | 0.0 | 0.0 |
+| SCU BG wake / subscriptions | 22.6 / 22 488.8 | 0.0 | 0.0 | 4.8 / 5 124.0 | 0.0 | 0.0 | 0.0 |
+| Video line-date wake | 399.6 | 1 140.1 | 400.1 | 400.0 | 400.0 | 399.9 | 1 141.0 |
+| Video Group wake | 3 996.0 | 5 700.6 | 4 001.3 | 4 004.9 | 4 000.0 | 3 999.5 | 5 705.1 |
+| Blitter date wake | 2 160.6 | 294.1 | 0.6 | 5 567.9 | 0.0 | 0.0 | 32.2 |
+| Blitter Bus wake | 236.5 | 351.5 | 0.7 | 13.2 | 0.0 | 0.0 | 40.7 |
+| Blitter BG wake | 7.0 | 4.6 | 0.0 | 13.2 | 0.0 | 0.0 | 0.5 |
+| Blitter control wake / subscriptions | 3.8 / 2 407.8 | 0.0 / 650.2 | 0.1 / 1.5 | 13.2 / 5 607.4 | 0.0 | 0.0 | 5.1 / 78.5 |
+| Disk DMA date wake | 11.3 | 0.0 | 0.0 | 2.4 | 0.0 | 0.0 | 0.0 |
+| Disk DMA FDRQ wake | 0.7 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 |
+| Disk DMA BGACK wake | 22.6 | 0.0 | 0.0 | 4.8 | 0.0 | 0.0 | 0.0 |
+| Floppy date wake | 0.4 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 |
+| Floppy FDC-command wake | 0.4 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 |
+| Sound date wake (sample / block end) | 251.5 | 2.9 | 1.0 | 214.2 | 1.0 | 1.0 | 2.9 |
+| Sound SLOAD wake | 125.2 | 0.0 | 0.0 | 106.6 | 0.0 | 0.0 | 0.0 |
+| Controllers date wake (column scan) | 454.8 | 454.4 | 455.3 | 455.3 | 455.3 | 455.2 | 454.8 |
+| ACIA date / rx wake | 0.0 | 0.0 | 0.06 | 0.0 | 0.01 | 0.0 | 0.0 |
+| CPU date wake | 9 425.6 | 3 587.0 | 7 962.6 | 6 496.5 | 6 560.0 | 7 816.4 | 1 567.1 |
+| CPU Answer wake | 31 507.5 | 8 671.6 | 28 919.2 | 28 216.2 | 36 006.4 | 34 884.8 | 16 348.7 |
+| CPU BR wake | 18.3 | 4.6 | 0.0 | 15.6 | 0.0 | 0.0 | 0.5 |
+| CPU BGACK wake | 35.0 | 9.3 | 0.0 | 30.5 | 0.0 | 0.0 | 1.0 |
+| CPU IPL wake | 0.0 | 1 015.8 | 95.8 | 41.6 | 0.0 | 0.0 | 805.6 |
+
+**Timer A/B/C expiries while disabled** (counted at `SetPending`, `TimersAndEvents.cs:1232`): every
+expiry on low (A 7 546 / 7 546 enabled, B 1 452 / 1 452, C 4 007 / 4 007), mono (C 2 004 / 2 004),
+boot (C 5 584 / 5 584, D 167 / 167), Rick (A 25 755 / 25 755, C 8 605 / 8 605) and WP (C 3 406 / 3 406)
+occurred with the source enabled. The only disabled expiries are **Timer C in the two 50 Hz
+VBL-only play windows** — Brain Damage 71 911 (4.0/f) and Speedball II 36 431 (4.9/f) — because both
+games leave `TCDCR` running with source 5 masked. Disabled port-line edges are GPIP3 (blitter BINT:
+3.8/f low, 13.2/f BD, 0.04/f WP) and GPIP5 (FDC: 0.4/f low); they arrive through `DrivePin` inside
+the MFP's own wake, not as wakes of their own.
+
+### 40.3 The mute: the MFP's DE arm, gated on Timer B counting events
+
+Timer B reads `DE` only in event-count mode (`IsEventField(_r[0x1B] & 0x0F)`, `CountDe`,
+`TimersAndEvents.cs:1215`); in delay mode the model still subscribed the MFP to every `DE` record, so
+the MFP woke on each line edge for nothing. The scratch shape (`de-gated`): `Run` passes `DE` only
+while the event field is set, `UpdateTimerB` re-anchors the cursor on the mode switch, and
+`ApplyInputs` fast-forwards `_deSeq` to the last `DE` at or before `Clock` without scanning while
+disabled (a cursor left behind the ring trips Debug assertion 8 — the first attempt failed on
+exactly that, 944 records overwritten).
+
+| measure (window frames) | baseline | `de-gated` | delta |
+|---|---:|---:|---:|
+| low MFP wire wakes /f (1 001) | 1 496.9 | 1 103.0 | **−393.9** |
+| mono MFP wire wakes /f (501) | 1 148.1 | 8.2 | **−1 139.9** |
+| boot MFP wire wakes /f (1 400) | 2 192.0 | 1 801.0 | **−391.0** |
+| low total subscriptions /f | 244 020.4 | 240 934.9 | −3 085.5 |
+| mono total subscriptions /f | 61 062.2 | 55 350.4 | −5 711.8 |
+| boot total subscriptions /f | 112 989.5 | 109 229.5 | −3 760.0 |
+| low/boot/mono instructions | 23 856 992 / 17 100 107 / 10 972 098 | identical | 0 |
+| low interrupts | 22 740 | 22 740 | 0 |
+| low `timer_b_counts` | 480 093 | 0 | all skipped `DE` records (the `DeCounts` side counter no longer runs while the arm is off; not in any fold) |
+
+**Folds (Debug, 1 400 frames each; the workload run is the low fixture with `--pexec 1140:A:\REFER.PRG`
+and no window, as §37.5's re-run).** Both moved with the *same batch counts and instructions*:
+
+| fold | baseline | `de-gated` | `de-gated2` (register anchor at the bus instant) |
+|---|---|---|---|
+| boot digest / stream | `b89e6db9…` / `07382306…`, 58 630 683 batches, 17 100 107 instr, desktop 1 121 | `dd37fd09…` / `0ca170ad…`, same counts | `fc8af0f8…` / `27f1a959…`, same counts |
+| low-workload digest / stream | `39c74d13…` / `b52163f0…`, 40 178 705 batches, 9 587 724 instr, 9 071 interrupts | `7dd9070a…` / `9a8bc9ec…`, same counts | `7e37bc55…` / `ce5fe73a…`, same counts |
+
+**The record that moves.** First differing digest batch on the low workload: **60 034**
+(`run.batches` brackets it at instants 827 176–840 552, frame 1.30). A record dump of 827 000–841 000
+(the scratch `ST_DUMP_FROM/TO/OUT` hook in `WakeCensus.DumpRecord`) shows the moved record is an
+**MFP internal `register` anchor** (chip 13, slot 0, value `0x0100`): baseline appends it at instant
+**835 360** — the `DE` wake had just set the chip's clock — while the bus select for that write
+(`MFPCS`) is at **835 832**. With `DE` muted the anchor follows the chip's next real wake;
+stamping it at the bus `instant` instead (`de-gated2`) puts it at 835 832 and still moves both folds.
+The `DE` wake was keeping the MFP's clock fresh for `Anchor(Channels.Slot(0, "register"), …)`
+(`TimersAndEvents.cs:606`), which stamps the chip's clock; so **no gating shape of this arm keeps
+the fold**.
+
+**Checks the candidate touches** (run on `de-gated` Debug): `check-mfp-trace --scripted-only`
+**FAIL** — golden `53565343…` 5 225 lines vs run 3 933 lines (3 548 wakes + 385 grid, trace
+`2814250b…`), because the trace golden records the `DE` wakes themselves (line 14: `wire:DE#299` →
+grid); the scripted leg never enters event mode, so the golden would be re-blessed on both legs
+(`--boot-only` loses ~560 000 wakes: 400.1/f × 1 400). `check-timers-interrupts` **PASS 67**,
+`check-mfp-corners` **PASS**; `check-scu-trace` untouched (SCU not changed).
+
+**Price.** A Timers wake is 111.1 ns (the landed lowering, §20.5): −393.9/f × 111.1 ns = **0.044 ms/f**
+on low/boot/BD; −1 140/f × 111.1 ns = **0.127 ms/f** on mono/WP — below the 0.3 ms floor, and it costs
+both folds and the MFP trace goldens. It is a real situational arm, and not worth taking.
+
+### 40.4 The table for D1
+
+| wake source | count/frame (low / mono / boot / titles N) | digest-identical on (workloads, N) | record that moves when muted | candidate for D1? | re-bless needed |
+|---|---|---|---|---|---|
+| MFP `DE` wire arm | wakes 399.6 / 1 140.1 / 400.1 / 400.0–1 141.0 (BD, Rick, SB2 400.0; WP 1 141.0); subs 1 509.9 / 1 152.1 / 2 196.1 / 404.9–1 153.2 | **no** — boot + low moved (same batches 58 630 683 / 40 178 705, same instructions); mono/titles not fold-run | MFP internal `register` anchor instant (835 360 → later; batch 60 034, frame 1.30); `check-mfp-trace` scripted 5 225 → 3 933 lines | yes, measured, but 0.044–0.127 ms/f → **not worth taking** | folds boot+low re-bless; `check-mfp-trace` scripted + boot goldens; `check-scu-trace` untouched |
+| MFP `SINT` wire arm | 0.0 wakes on all 7 (subscription only) | n/a — not muted: pin level feeds `GPIP7` (monitor detect) and `TAI` | — | no | — |
+| MFP `FDINT` wire arm | 0.8 / 0 / 0 / ≤0.2 | n/a — pin level for `GPIP5` polls | — | no | — |
+| MFP `MFPCS` wire arm | 1 102.2 / 8.2 / 1 801.0 / 0.0–28.1 | n/a — a register write must re-arm at its access | — | no | — |
+| MFP timer dates A/B/C | 13.0 / 4.0 / 4.1 / 4.0–16.0 | not muted; disabled expiries only Timer C on BD 4.0/f, SB2 4.9/f | — | no (≤4.9 wakes/f, needs `CatchUp`) | — |
+| MFP timer D | 0 in low/mono/title windows, 0.12 boot (167) | already gated (§32, `CatchUpTimerD`) | — | landed (reference shape) | — |
+| MFP `RESET` wire arm | 0.0 all | subscription only | — | no | — |
+| SCU `SREQ` arm | wakes 250.5 / 0 / 0 / 0.0–213.2 (BD); subs 74 316.2 / 0 / 0 / 59 809.5 (BD) | **identical** on boot + 1 400-frame workload (`c4`, §37.4) | none | **yes — `c4` (§37.4)** | none |
+| SCU `Bus` wire arm | wakes 37 614.2 / 11 641.1 / 33 031.4 / 17 600.8–41 054.4; subs 74 316.2 / 33 472.6 / 67 384.9 / 45 799.1–81 255.8 | n/a — every bus cycle's answer (deadlock without it) | — | no | — |
+| SCU date wakes (raster/burst/slot) | 36 816.0 / 22 214.1 / 34 434.0 / 28 403.2–40 737.7 | n/a — the chip's own next-event clock | — | no | — |
+| SCU `RDY` / `BG` wire arms | wakes 22.6 each low, 4.8 each BD, 0 elsewhere; subs 22 488.8 each low, 5 124.0 each BD | already situational (only while `ArmBurst` publishes a FIFO) | — | already gated | — |
+| Video `Group` wire arm | 3 996.0 / 5 700.6 / 4 001.3 / 3 999.5–5 705.1 | n/a — the paint | — | no | — |
+| Video line-date wakes | 399.6 / 1 140.1 / 400.1 / 399.9–1 141.0 | n/a — line geometry | — | no | — |
+| Blitter idle `blitter control` arm | wakes 3.8 / 0 / 0.1 / 0.0–13.2; subs 2 407.8 / 650.2 / 1.5 / 0.0–5 607.4 | already wire-only (no date while idle) | — | already minimal | — |
+| Blitter busy dates / `Bus` / `BG` | dates 2 160.6 / 294.1 / 0.6 / 0.0–5 567.9 | n/a — access and grant instants | — | no | — |
+| Disk DMA `FDRQ`/`BGACK` + `flushAt` dates | dates 11.3 / 0 / 0 / 0.0–2.4; FDRQ 0.7; BGACK 22.6 (low) | already wire-only and transfer-only | — | already minimal | — |
+| Floppy `_motorOffTick` + command/Reset | date 0.4 / 0 / 0 / ≤0.1; command wake 0.4 | already situational (`_motorOffTick = long.MaxValue` while the motor is off; wire-only otherwise) | — | already gated | — |
+| Sound sample dates / `SLOAD` | dates 251.5 / 2.9 / 1.0 / 1.0–214.2; `SLOAD` 125.2 / 0 / 0 / 106.6 (BD) | already playing-gated; a silent, stopped chip wakes once a frame for `BlockEnd` | — | no | — |
+| IKBD `Controllers` column scan | 454.8 / 454.4 / 455.3 / 454.8–455.3 | not muted — the scan is where every key/mouse event is found (Rick: 22 ACIA interrupts in the window; WP: the typed `abc` and its scancodes) | — | no | — |
+| ACIA 6850 | 0.06 boot / ~0.01 titles | already idle (`wake = long.MaxValue` until a byte is offered/receiving) | — | already gated | — |
+| CPU `Answer` wire arm | 31 507.5 / 8 671.6 / 28 919.2 / 16 348.7–36 006.4 | n/a — bus-cycle completion | — | no | — |
+| CPU own date wakes (`ClocksAsync`) | 9 425.6 / 3 587.0 / 7 962.6 / 1 567.1–7 816.4 | n/a — the clock wait | — | no | — |
+| CPU `BR` / `BGACK` / `IPL` (arbitration, STOP) | BR 18.3 / 4.6 / 0 / 0.0–15.6; BGACK 35.0 / 9.3 / 0 / 0.0–30.5; IPL 0 / 1 015.8 / 95.8 / 0.0–805.6 | arms only in arbitration/STOP and fires on its own crossings | — | no | — |
+
+**The candidate list handed to D1 (#752) / D2 (#753):**
+
+1. **`SREQ` arm removal (`65-exp-c4`, `dea00eb3`) — take; no re-bless.** Already priced in §37.4
+   (folds identical on boot and workload, −36 711.1 subs/f, −0.33 ms median 5/5); the new mix's count
+   is 74 316.2 `SREQ` subscriptions/f on the low window and 59 809.5/f on Brain Damage's body, the
+   largest single situational arm in the machine.
+2. **MFP `DE` arm gated on Timer B event mode — drop while the floor is 0.3 ms.** Rent wake measured
+   (−393.9/f low, −1 139.9/f mono, −391.0/f boot) but priced at 0.044–0.127 ms/f, and it moves both
+   folds through the MFP `register` anchor and the `check-mfp-trace` goldens (scripted and boot).
+   If ever wanted, the re-bless list is: the colour boot fold, the low-workload fold, and both
+   `check-mfp-trace` legs; `check-timers-interrupts` (67 ok) and `check-mfp-corners` already pass.
+3. **Timer A/B/C gating — not a candidate.** Every expiry is on an enabled source except Timer C in
+   Brain Damage (4.0/f) and Speedball II (4.9/f) play windows; gating needs `CatchUp` arithmetic for
+   the counter reads and is worth <0.001 ms/f.
+4. **Everything else in the table is carried by work** — the bus answer, the raster group and line
+   dates, the MFP register selects, the CPU clock waits, the IKBD scan, the sound sample clock, the
+   blitter access dates and the FDC/disk transfers. Where a wake is already situational (`RDY`/`BG`
+   while a FIFO is published, `_motorOffTick` while the motor runs, the sound chip while silent, the
+   ACIA while idle, the CPU's arbitration/STOP wires) the table says so.
+
+### 40.5 Accepted limits
+
+- Folds were taken only on the **colour boot** and the **low workload** (Debug, 1 400 frames each);
+  mono and title folds were not built for the DE gate (N = 0 fold rows for those). The census counts
+  on all seven workloads are Release, window-gated, deterministic counters.
+- Debug runs of titles (17 949–22 500 frames at ~107 ms a frame) were not attempted; the title rows
+  rest on the Release census and the existing §36/§38 witnesses, as §38 already accepted.
+- The census build is an instrument (35.78 ms/frame low window); its frame means are never quoted
+  as performance, and its G8 red is the instrument's tax. No `src/` file changed on `65-abl`.
