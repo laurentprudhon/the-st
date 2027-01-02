@@ -1910,6 +1910,93 @@ public sealed partial class Sound : Chip, ISoundView
     /// <summary>The instant of the requester's next sample, while it plays.</summary>
     public long NextSample => _nextSample;
 
+    /// <summary>
+    /// M4 shape c2: `SREQ`'s level as it will stand at <paramref name="instant"/> once every record
+    /// up to it is applied — the FIFO's occupancy after the loads and sample drains due by that
+    /// instant, against its depth (`Run` applies `ConsumeLoads` before `AdvanceTo`). Lets the SCU
+    /// read the requester's state without holding a subscription to the wire across every wake.
+    /// </summary>
+    public bool RequestOwedAt(long instant)
+    {
+        if (!_playing)
+        {
+            return false;
+        }
+
+        int count = _fifoCount;
+
+        ValueLog loads = Engine.Log(Wires.SoundLoad);
+        if (loads.HasRecordAfter(_loadSeq))
+        {
+            for (int index = loads.IndexAfter(_loadSeq); index >= 0 && index < loads.Count; index++)
+            {
+                Record record = loads[index];
+                if (record.Instant > instant)
+                {
+                    break;
+                }
+
+                if (count < FifoDepth)
+                {
+                    count++;
+                }
+            }
+        }
+
+        if (_nextSample <= instant)
+        {
+            long next = _nextSample;
+            long remainder = _sampleRemainder;
+            bool phase = _monoPhase != 0;
+            int guard = 0;
+            while (next <= instant && guard++ < 1024)
+            {
+                if (Mono)
+                {
+                    if (phase)
+                    {
+                        phase = false;
+                    }
+                    else if (count > 0)
+                    {
+                        count--;
+                        phase = true;
+                    }
+                }
+                else if (count > 0)
+                {
+                    count--;
+                }
+
+                next += Rate.TicksFor(1, ref remainder);
+            }
+        }
+
+        return count < FifoDepth;
+    }
+
+    /// <summary>
+    /// M4 shape c2: the instant at which the FIFO next loses a word — the sample that will pop
+    /// (`AdvanceRequester`'s arithmetic): the next sample itself, or one sample interval on when
+    /// this is a mono word's second byte. `long.MaxValue` when nothing can pop.
+    /// </summary>
+    public long NextPopInstant()
+    {
+        if (!_playing && _fifoCount == 0)
+        {
+            return long.MaxValue;
+        }
+
+        long t = _nextSample;
+        long remainder = _sampleRemainder;
+        if (Mono && _monoPhase == 1)
+        {
+            t += Rate.TicksFor(1, ref remainder);
+        }
+
+        return t;
+    }
+
     /// <summary>The left <c>74F374</c>'s byte — the high byte of the word in stereo.</summary>
     public byte LeftLatch => _leftLatch;
 

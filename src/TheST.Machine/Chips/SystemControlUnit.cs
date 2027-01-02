@@ -347,10 +347,23 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
                     // never returns and `MachineHost._gate` stays held (the live dump of the frozen
                     // braindamage sitting: `_burstFifo = null`, `_rdySeq` 709 326 182, newest `RDY`
                     // record Seq 709 326 203).
+                    // M4 shape c2: no wire subscription and no wire read — the requester's state is
+                    // asked of the Sound chip at this chip's clock (RequestOwedAt), and while the
+                    // FIFO is full the only instant that can change that is the sample that pops a
+                    // word (NextPopInstant), a pure date the SCU arms alongside its own.
+                    if (!SoundSlotIsOwed())
+                    {
+                        long pop = _machine.Sound.NextPopInstant();
+                        if (pop > Clock && pop < wakeAt)
+                        {
+                            wakeAt = pop;
+                        }
+                    }
+
                     await WaitFor(
                         wakeAt,
                         Wires.Bus, _busSeenSeq,
-                        Wires.SoundRequest, _sreqSeq,
+                        default, 0,
                         default, 0,
                         default, 0);
                 }
@@ -497,7 +510,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
     /// FIFO asks for nothing, so a standing request with `SCNTL`'s enable clear must not make this
     /// chip wake every window for a word nothing wants.
     /// </summary>
-    bool SoundSlotIsOwed() => SoundEnabled && !_de && Pads.SREQ;
+    bool SoundSlotIsOwed() => SoundEnabled && !_de && _machine.Sound.RequestOwedAt(Clock);
 
     public long Events { get; private set; }
     public long WakeLoops { get; private set; }
