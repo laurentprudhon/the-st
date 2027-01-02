@@ -2644,3 +2644,141 @@ EmuTOS 1.4: clicks `800:33:44:d`, `1000:310:128`, `1100:310:128`, `1300:55:88:d`
 `timer_d=1262` (1 095 expiries after the launch), `pc 0206cc`, `IERB=$70`, `ISRB=$10`, the Spectrum 512
 menus on the tube. The unpatched disk still panics under EmuTOS because of C1 (#693), and the TOS 1.62
 click route was not tuned past the A: window.
+
+## 33. The second clock priced by ablation (#65): a reference disk, 17 runs, and the STE sound channel at 2.8 ms of 11.0
+
+§31 took the desktop boot's bill (12.42 ms then, 7.76 ms on this tree) and §31.5 the play windows of the
+owner's game (15–27 ms, the image never in the tree). Neither said what one *component* costs against
+another on one guest: the boot is EmuTOS's own work and the game is un-ablatable. This section adds that
+guest: a fixture disk the tree can regenerate, whose program is assembled here and can be re-assembled
+with any one block left out.
+
+### 33.1 The workload: `scripts/make-reference-disk.py`
+
+A 720 KB, 80 × 2 × 9 FAT12 floppy with a root `REFER.PRG` (5.7 KB text, emitted by a ~200-line 68000
+assembler inside the script) and `REFER.DAT` (4 KB of pattern). Started from the desktop with
+`boot --pexec 1140:A:\REFER.PRG` (the #719 door). The guest's register use is a6 = its own variables
+block; its setup runs once and its loop is keyed on `_frclock` ($466): one pass per frame does
+
+| block | what one frame does | setup or loop |
+|---|---|---|
+| `timerb` | MFP Timer B, delay mode, TBCR /100, TBDR 49 → ~500 Hz, own handler on vector $48, `ISRA`/`IPRA` cleared: 10 interrupts a frame | setup + 10 handler entries a frame |
+| `ym` | YM2149 tone A enabled (R7 = $7E — port A's drive/side latch stays an output, or the floppy's drive select never reaches the pins); tone A's period pair rewritten every frame | setup + 4 register writes a frame |
+| `dma` | STE DMA sound: SAMPMOD $82 (mono, 12 517 Hz), SCNTL 3 (enable + repeat), a 4 KB square-wave buffer looped | setup, then the channel plays |
+| `disk` | GEMDOS Fopen, then Fread(handle, 512, buf) every fourth frame (TOS's own FDC path, DMA bursts, the FDC interrupt) | 1 call + 4 frames |
+| `palette` | 16 palette entries rotated by (frames & 15) through a doubled table | 16 word writes a frame |
+| `blit` | two blits through U101: a 16 × 8 word copy (LOP 3, 128 words, 256 accesses' worth of reads) and a 40 × 4 word fill (LOP 0, 160 words), `tas $FF8A3C` polled between them | 2 blits / 288 words / 304 accesses a frame |
+| `compute` | 1 200 rounds of `add`/`sub`/`dbra` over a scratch long (9 instructions a round) | 10 800 instructions a frame |
+
+Two things had to be right before any number was worth taking. `--keep-frames`, or `boot` breaks 150
+frames after the desktop settles and the guest has not started. And the guest writes **witnesses**: the
+progress words at `$F000 + 4n` (0 entry, 1 timer, 2 YM, 3 DMA, 4 Fopen, 5 before the loop), the Fopen
+handle at `$F080` ($0000 0006) and the Fread result at `$F084` ($0000 0200). `--peek F000:20 --peek
+F080:8` reads them; a row whose witnesses are missing is a guest that crashed, not a fast frame. The
+instruction, pop and subscription counts are identical run to run, so they are the structural witnesses
+the host times cannot be.
+
+**Found making it, for the record.** (1) `$FF8201/03/05` are write-only: the first version read the
+screen base from them, got $00FFFF0F, and the blits wrote to 0x00FFxxxx — over low memory and the DMA
+chip's buffers. The FDC then lost bytes (`disk_fdc_lost` 12 500, `disk_dropouts` 782), GEMDOS timed out
+on the Fread, its "drive A not responding" alert could not be drawn because the AES was blocked in
+`Pexec(0)`, and the machine sat in the alert. Reading `_v_bas_ad` ($44E) instead fixes it. (2) R7's bit 6
+is port A's direction: a mixer value of $3E clears it, the ROM's `set_psg_porta` latch no longer reaches
+the pins, drive A is deselected and the same GEMDOS timeout follows. Both are guest bugs, both cost hours.
+
+### 33.2 The matrix: 17 runs, frames 1400–2400, Release, loadavg 1.0–1.4
+
+`scripts/measure-reference.py` (one run → one JSON line: the window mean, the process's CPU seconds via
+`rusage` beside the Stopwatch mean, and every `run.state` counter) and `scripts/ablate-reference.py`
+(`--skip` is the ablation switch: the guest is re-assembled without the named blocks). `--skip` is a
+study switch, not a mode of the workload.
+
+| row | window ms | cpu ms/frame | instructions | pops/f | subscriptions/f | interrupts | blitter words | FDC cmds |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `floor` (no blocks — the `_frclock` spin) | 7.76 | 6.63 | 21 609 702 | 59 562.1 | 97 026.1 | 12 177 | 880 | 36 |
+| `only disk` | 7.63 | 6.60 | 21 774 638 | 59 504.0 | 98 011.4 | 12 177 | 880 | 56 |
+| `only timerb` | 7.77 | 6.64 | 21 532 063 | 59 578.6 | 97 163.9 | 23 593 | 880 | 36 |
+| `only palette` | 7.73 | 6.67 | 21 631 570 | 59 562.9 | 96 925.2 | 12 177 | 880 | 36 |
+| `only ym` | 7.88 | 6.75 | 21 608 483 | 59 557.5 | 97 076.8 | 12 177 | 880 | 36 |
+| `only blit` | 7.99 | 6.87 | 21 496 544 | 59 453.5 | 97 276.0 | 12 177 | 328 048 | 36 |
+| `only compute` | 8.05 | 6.79 | 25 181 355 | 58 052.1 | 93 648.7 | 12 177 | 880 | 36 |
+| **`only dma`** | **10.50** | **7.97** | 21 611 976 | 59 917.5 | **137 511.6** | 12 177 | 880 | 36 |
+| `minus disk` | 10.62 | 8.00 | 24 993 328 | 58 332.3 | 132 384.9 | 23 483 | 324 880 | 38 |
+| `minus timerb` | 10.59 | 7.99 | 25 031 612 | 58 347.6 | 133 146.8 | 12 177 | 306 736 | 58 |
+| `minus palette` | 10.65 | 8.05 | 24 932 337 | 58 363.3 | 133 158.5 | 23 483 | 306 736 | 58 |
+| `minus ym` | 10.65 | 8.07 | 24 961 210 | 58 367.7 | 133 464.5 | 23 593 | 309 616 | 56 |
+| `minus blit` | 10.70 | 8.05 | 25 067 146 | 58 454.5 | 133 465.2 | 23 593 | 880 | 56 |
+| `minus compute` | 10.39 | 7.88 | 21 624 293 | 59 763.8 | 137 741.4 | 23 483 | 307 024 | 58 |
+| **`minus dma`** | **8.18** | **6.89** | 24 950 604 | 58 012.1 | **94 918.4** | 23 483 | 306 736 | 58 |
+| `full` (two runs) | 11.29 / 10.80 | 8.44 / 8.11 | **24 950 568** | **58 364.8** | **133 157.6** | 23 483 | 306 736 | 58 |
+
+**The reading.** The guest's frame costs **11.0 ms** — 34 ns an emulated cycle over the frame's 320 000.
+Its `floor` (`the guest's spin`, 7.76 ms) is the desktop boot's own row to the hundredth, so **24 ns a
+cycle is the machine's price with the guest asking for nothing** (EmuTOS's idle loop, the tube's raster,
+the SCU answering the CPU, the timers): the workload's own work is the 3.2 ms above it.
+
+Leaving one block out prices it by contrast, net of the spin it displaces:
+
+| block | leave-one-out | only-this block (vs floor) |
+|---|---:|---:|
+| **STE DMA sound** | **−2.85 ms** | **+2.74 ms** |
+| compute (10 800 instructions a frame) | −0.61 | +0.29 |
+| Timer B (10 interrupts a frame) | −0.41 | +0.01 |
+| disk (Fread every 4th frame) | −0.38 | −0.13 |
+| palette (16 word writes a frame) | −0.35 | −0.03 |
+| YM (4 register writes a frame) | −0.35 | +0.12 |
+| blit (288 words / 304 accesses a frame) | −0.30 | +0.23 |
+
+**The caveat the spin forces.** The guest polls `_frclock`: whatever cycles its work leaves it burns in a
+four-instruction spin, which is cheap per cycle but not free (the `floor` is that spin). So a
+leave-one-out delta is the block's cost **minus** the spin it displaces — and the six small deltas sum
+to 2.4 ms against `full − floor` = 3.24 ms because each removal also changes how many cycles the spin
+gets. `only-X` is the other side of the same coin: with X alone the guest's work is still ~0.01–0.3 ms
+because the spin takes the rest. A guest cannot yield the CPU on an ST without the supervisor, so this is
+the shape of every measurement on a single-tasking 68000; the `cpu ms/frame` column (the process's own
+CPU seconds, immune to the box's load) tells the same story to ±0.15 ms.
+
+### 33.3 The STE sound channel: 2.8 ms of the 11.0, and where in it
+
+The sound channel alone is **40 486 subscriptions a frame** more than the floor (`only dma` 137 511.6 vs
+97 026.1) for **+355 pops a frame** and the same instruction count: the SCU's loop watches `SREQ` on
+every wake while the channel plays (`SystemControlUnit.cs` `WaitFor(... Wires.SoundRequest ...)`), so
+**36 813 of the frame's 133 158 subscriptions are that one arm**. Two builds on `65-exp` (alternating
+pairs, Release):
+
+- **E1 — drop the `SREQ` arm while the channel plays** (the SCU wakes on its own raster's dates instead).
+  **−0.40 ms, 3/3 pairs** (−0.41 / −0.37 / −0.43; subscriptions 133 158 → 96 344 a frame). **Rejected**:
+  the folds move — digest `4dccc119…` → `2d6af2aa…`, stream `f30639e7…` → `6efa3910…`, batches
+  40 276 303 → 40 278 172 — because `SoundSlotAt()` never returns a slot in the past, so a request
+  noticed one raster event later loses its window and the refill shifts.
+- **E2 — keep the arm, cache `SREQ`'s level** in the SCU (`ConsumeSoundRequest` already walks the wire's
+  records once a wake: keep `_sreqLevel` there and let `SoundSlotIsOwed()` read the field instead of
+  re-reading the wire at every `NextEvent()`). **Folds identical** (digest `4dccc119…`, stream
+  `f30639e7…`, instructions 9 688 693, 380 desktop frames) and **−0.09 ms median, 3 pairs** (−0.03 /
+  −0.09 / −0.15) — **neutral**: the wire reads were not the cost.
+
+So the 2.4 ms that is not the `SREQ` arm is *inside* the sound-on path per wake and was named, not
+isolated: `ConsumeSoundRequest()` a wake, the Sound chip's `SLOAD` wakes while it plays, and the SCU's
+four-channel wait shape (`WaitFor` with 2 real arms). The next step is §31.1's census build on this
+workload (per-chip work deltas across a wake), not another ablation — the guest cannot split the SCU's
+own body from its subscriptions.
+
+**Not levers, by this matrix**: the disk path (0.4 ms for 30 sector reads a run; the FDC's bit-serial
+search has nothing to bite on at the guest's rate), the blits (0.3 ms for 304 accesses a frame; the
+per-word `Logic[_lop].Apply` delegate and the halftone checks are not where a frame's 11 ms is), the YM
+registers (0.35 ms for four writes — the writes cross the SCU's register-select path, not the YM's
+mixer), the palette (0.35 ms for 16 words). The ladder's remaining big lever is unchanged from §31.6:
+**#168/#169's wake count** — 58 365 pops a frame at ~190 ns each against the 111 422 and 171 ns §31
+measured on the boot — and that is ADR 0009's decision, not a local edit.
+
+### 33.4 Inertness and what is in the tree
+
+- `scripts/make-reference-disk.py` (the fixture: assembler, FAT12 writer, `--skip`), `scripts/measure-reference.py`
+  (one run → JSON), `scripts/ablate-reference.py` (the 17-row matrix), `scripts/ab-reference.py`
+  (alternating pairs). The image and the run outputs stay in `runs/` (gitignored), as `design/validation.md`
+  §2 asks; the fixture is 737 280 bytes regenerated byte-identically from the script.
+- `src/` is untouched on this branch: every number above is `main` at `60110d2f` and the two builds of
+  `65-exp` (`git diff origin/main..65-exp -- src` is the E2 three-line change, uncommitted).
+- How to re-run: `python3 scripts/ablate-reference.py all` (17 runs, ~12 min at loadavg 1–2; ~25 min at
+  loadavg 15 — and at loadavg 15 two identical rows read 13.08 and 15.41 ms, which is #176's noise with
+  the box's load on top: quote `cpu ms/frame` beside the window mean there).
