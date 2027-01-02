@@ -119,7 +119,9 @@ def main():
     name, start, end = args.window.split(":")
     tag = args.tag or ("full" if not args.skip else "skip-" + args.skip.replace(",", "-"))
     disk = args.disk or os.path.join(args.out, f"refer-{args.skip.replace(',', '-') or 'full'}.st")
-    if not args.disk or not os.path.exists(disk):
+    if not args.disk:
+        # always regenerated: the guest is the script's output, and a stale image left in runs/
+        # after an edit to make-reference-disk.py would measure the previous guest silently
         generate_disk(disk, args.skip)
     record = measure(args.harness, args.out, args.frames, args.skip, name, int(start), int(end), tag, disk)
     print(json.dumps(record, indent=1))
