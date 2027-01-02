@@ -3361,7 +3361,9 @@ and Fread result **0002 c000** (180 224) on full/block rows. `full-a` ends at `F
 frames; the burst stops the guest frame counter for ≈430 frames) and `F01C = AD000003`; `floor` ends at
 `F018 = 0x460` (1 120). Every mono row: `frames_run` 1900 and the marks, `F018 = 0x36a` (874 Vsync
 iterations) on full and `0x377` (887) on floor, `F080` zero (no GEMDOS call in mono), `FF8260` reading
-`0000`.
+`0000`. L1 is green on both full rows — low `cpu at the last frame running`, mono `stopped (a STOP the
+guest executed itself: an interrupt starts it again…)`, 0 stuck frames of 2 020 / 1 526 on the desktop —
+the Vsync idle, not a dead guest.
 
 Three witness notes, measured rather than assumed:
 
