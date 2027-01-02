@@ -2783,6 +2783,169 @@ measured on the boot — and that is ADR 0009's decision, not a local edit.
   loadavg 15 — and at loadavg 15 two identical rows read 13.08 and 15.41 ms, which is #176's noise with
   the box's load on top: quote `cpu ms/frame` beside the window mean there).
 
+### 33.5 The sound channel's 2.85 ms split (#751, M5): the SCU body pays +1.94 ms, the Sound chip +0.17, and the await shape is the open lever
+
+Taken 2027-01-02 on the same host, base `60110d2f`, material branch `65-abl` at `42891f75` (`src/`
+untouched; `main` has since taken the #740–#742 guest fixes, not in these numbers). The contrast is
+**full vs `--skip dma`** — the same guest, sound on and off — so every delta below belongs to the
+channel, not to the guest's other blocks. Scratch census build `/opt/data/cache/scratch/m5/census`
+(§34's instrument: `WakeCensus.cs`, the three resume hooks, region wrappers, the per-chip work
+counters, plus window-gated single-level probes); window 1400–2400 (1001 frames); the timing build's
+rent is **13.70 ns** measured in the session's own binary (`ST_CENSUS_MODE=null`, 128 334 539 pairs).
+Counts from `ST_CENSUS_MODE=count`; per-chip body times from `ST_CENSUS_MODE=time`, three alternating
+full/dma runs (medians, loadavg 4.7–7.7). Clean Release means from `scripts/measure-reference.py` on a
+pristine build of `42891f75` (harness apphost sha `ac52137cec04`, loadavg 2.4–3.5).
+
+**The bar, reproduced.** full: 24 950 568 instructions, 58 364.8 pops/f, 133 157.6 subscriptions/f;
+`--skip dma`: 24 950 604 instructions, 58 012.1 pops/f, 94 918.4 subscriptions/f — both match §33.2
+exactly. Clean window means today: full **11.12 ms** (three runs 11.12 / 11.07 / 11.12), `--skip dma`
+**8.63** (8.76 / 8.55 / 8.63) → **delta 2.49 ms** against §33.2's 2.85 (11.0 → 8.18, loadavg 1.0–1.4).
+Debug folds at 1400 frames on `42891f75`: full digest
+`4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`, stream
+`f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, instructions 9 688 693, batches
+40 276 303; `--skip dma` digest `8c2d2e62a609dca030ce6708b10e94e4f5d06f78c8af7dac35f8335232f71a46`,
+stream `10b861d0401b1fdddf53af96a457e8d7808e8bbbace52cd552f68558ae16a210`, instructions 9 688 726,
+batches 40 191 325.
+
+**Where the channel appears — counts (`counted`, per frame).** The channel moves **only the SCU and
+the Sound chip's wake counts**; every other chip's wakes, origins and work are identical.
+
+| chip | resumes full | resumes dma | Δ | origins full (date / wire) | origins dma | work units Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU | 42 955.5 | 42 955.5 | 0 | 9 998.4 / 32 957.0 | same | 0 |
+| SystemControlUnit | **78 592.5** | **77 862.1** | **+730.4** | 38 251.0 / 40 341.5 | 38 004.2 / 39 858.0 | +250.7 |
+| Video | 4 400.0 | 4 400.0 | 0 | 400.0 / 4 000.0 | same | 0 |
+| Sound | **753.2** | **1.0** | **+752.2** | 502.4 / 250.7 | 1.0 / 0.0 | +1 530.5 |
+| TimersAndEvents | 438.0 | 438.0 | 0 | 14.1 / 424.0 | same | 0 |
+| Controllers | 455.3 | 455.3 | 0 | 455.3 / 0.0 | same | 0 |
+| Blitter | 611.9 | 611.9 | 0 | 296.0 / 315.9 | same | 0 |
+
+**Times (`counted`; medians of three alternating runs; one rent of 13.70 ns subtracted from each
+body ns/wake; machinery is ~2–10 ns a wake and moves by <0.1 ms a frame over the machine).**
+
+| chip | full body ns/wake | full ms/f | dma body ns/wake | dma ms/f | Δ ms/f |
+|---|---:|---:|---:|---:|---:|
+| SystemControlUnit | 73.6 | 5.783 | 49.4 | 3.846 | **+1.937** |
+| CPU | 118.3 | 5.081 | 120.1 | 5.159 | −0.078 |
+| Video | 85.5 | 0.376 | 87.9 | 0.387 | −0.011 |
+| Sound | 310.4 | 0.234 | 61 994.5 | 0.062 | **+0.172** |
+| TimersAndEvents | 122.8 | 0.054 | 127.6 | 0.056 | −0.002 |
+| Controllers | 157.4 | 0.072 | 160.6 | 0.073 | −0.001 |
+| Blitter | 91.6 | 0.056 | 87.8 | 0.054 | +0.002 |
+| **the chips** | | **11.66** | | **9.64** | **+2.02** |
+
+The time build's own window mean reads 19.73 ms (full) against 17.42 (dma) = +2.31 ms — the
+instrument tax (clean 11.1), never quoted as a frame mean. The reading is the **share**: the SCU's
+body grows **+24.2 ns a wake** (49.4 → 73.6) at nearly the same wake count.
+
+**Inside the SCU body (+1.94 ms).** Window-gated single-level probe pairs (calls `counted`; the
+pair's own rent subtracted):
+
+| SCU part | full calls/f | dma calls/f | cost/call full → dma | Δ ms/f |
+|---|---:|---:|---:|---:|
+| `NextEvent()` (1.117 calls a wake) | 87 765 | 86 784 | 6.90 → 4.01 ns | **+0.254** |
+| `ConsumeSoundRequest()` | 78 592 | 0 | 4.21 ns | **+0.07–0.33** |
+| `HandleEvent()` | 9 173 | 8 922 | 78.7 → 71.8 ns | **+0.081** |
+| remainder — `Run` loop and its await path | 78 592 wakes | 77 862 wakes | — | **≈ +1.37** |
+
+`ConsumeSoundRequest` reads 0.33 ms/f from the probe and 0.227 ms/f from §34.4's normalised body
+model (2.9 ns a wake); the region build reads 0.12–0.37 depending on rent, so quote **0.07–0.33**.
+`HandleEvent`'s slot work is inside its 0.081 ms: **250.7 granted slots a frame** (one SLOAD word
+each, the 12.5 kHz word rate), ~31 ns a slot = **0.008 ms/f** — not a lever.
+
+**The remainder is the wait shape.** In the window every one of the 78 592 SCU waits takes the
+sound-on no-burst branch: the 4-channel `WaitFor(...)` overload → `WaitForAwaiter` (12 fields) →
+`Engine.WaitForEither` (13 arguments) with **two real subscribers** (Bus + SREQ) — **157 185
+`AddSubscriber` calls a frame**. Sound off awaits the 1-wire `WaitForOneAwaiter` (4 fields) →
+`Engine.WaitForOne` with one subscriber — **77 862 calls a frame**. Delta **+79 323 subscribers a
+frame** (`counted`). The burst branch (4 wires) is **0 waits in the window** — the guest's 8 Freads
+finish by ~frame 1320 (§34.3). Of the 1.37 ms: the extra **SREQ subscriber** alone is **−0.40 ms**
+when dropped (E1, §33.3; folds move `4dccc119… → 2d6af2aa…`; M4 #750 owns it; not re-measured here),
+and E2 (cache SREQ's level) stays **−0.09 ms median, neutral**, folds identical. The residual
+**≈ 0.97 ms/f** is the await shape itself (the 4-channel awaiter on a 2-wire wait against the 1-wire
+one) — magnitude **unverified** (see the controls below).
+
+**What the probes do not say.** The probe's timing of the wait methods themselves (`WaitForEither`
+62.6 ns against `WaitForOne` 27.0 ns, rent-adjusted) is not quotable: that differential (2.8 ms)
+exceeds the census body delta it sits in (1.94 ms). Only the call counts and `NextEvent`'s
+differential are quoted from the probes; the census body delta is the bound.
+
+**The Sound chip while playing.** **753.2 wakes a frame** (502.4 by a date, 250.7 by the `SoundLoad`
+wire — one per granted slot) against **1.0** silent; **310.4 ns body/wake** → **0.234 ms/f** against
+0.062 silent = **+0.172 ms/f** (it agrees with §34.3's 0.24 ms and 317.7 ns). §34.4 splits it:
+`BlockPath` (`ConsumeLoads`/`ConsumeMicrowire`/`AdvanceTo`) **0.208 ms/f (89 %)**, `PublishRequest`
+**0.026 ms/f (11 %)**; its `Run` is the compiler-driven `ValueTask` coroutine.
+
+**Reconciliation.** Clean full − `--skip dma` today **2.49 ms** (bar §33.2: 2.85 ms); SCU body Δ
+1.937 ms + Sound chip Δ 0.172 ms = **2.11 ms explained (counted / derived)**, **0.38 ms unexplained**
+(0.74 against the §33.2 bar) — it sits outside every chip's continuation (the engine-side dispatch
+and stale-subscriber handling, plus the box's spread while sibling sessions ran). The split closes
+to **~85 % of today's clean delta**, not to ±0.2 ms; the parts inside the SCU sum to its 1.94 ms
+before the await-shape split is trusted.
+
+**Differential checks (the ticket's §3.3).**
+
+- **Muting `ConsumeSoundRequest()` hangs the run.** Debug, 1400 frames, 180 s timeout, rc 124:
+  `_sreqSeq` stays `long.MinValue`, the SREQ subscription's `HasRecordAfter` is permanently true,
+  `WaitForAwaiter.IsCompleted` is true on every pass, and `Run` spins synchronously at one instant —
+  the #434 failure shape. The cursor walk is required, not rent; its cost is the 0.07–0.33 ms above.
+- **The sound-off 1-wire wait while sound plays?** Not as-is: dropping the SREQ arm moves the folds
+  (E1); that is M4's re-bless question.
+- **Three await-shape builds, each pushed from `60110d2f`, each fold-identical (full digest
+  `4dccc119…`, stream `f30639e7…`, instructions 9 688 693, batches 40 276 303):**
+  - `65-exp-m5-shape2` (`9e4000e5`): the sound-off 1-wire await rewritten to the 4-channel
+    `WaitForAwaiter` overload (3 absent channels), same wakes and subscribers — **+1.10 ms/f**
+    (3/3 pairs +1.01 / +1.10 / +1.20, loadavg 2.6–3.2), folds identical on full (`4dccc119…`) and
+    skip-dma (`8c2d2e62…`).
+  - `65-exp-m5-lean-pair` (`2fcf02e6`): a new 6-field `WaitForTwoAwaiter` + `Engine.WaitForPair`
+    for the sound-on 2-wire wait — **+0.78 ms/f slower** (+0.78 / +0.63 / +0.84), folds identical —
+    **rejected**.
+  - `65-exp-m5-one-type` (`16808485`): extend `WaitForOneAwaiter` with an optional second wire (no
+    new awaiter type in `Run`'s state machine) — **+0.83 ms/f slower** (+0.82 / +0.83 / +1.57),
+    folds identical — **rejected**.
+- **Controls on this shared box** (loadavg 2.4–8, sibling sessions M1/M2/M4 running): an
+  **identical-source build control** (two clean builds of `42891f75`) read **+1.20 ms median** and a
+  **same-binary A/A** control **+0.55 ms**; build-layout/load spread is ±0.5–1.0 ms. The three
+  deltas above are directional only until re-run on a quiet box; they agree in direction with §35's
+  "smaller awaiters +0.28 slower".
+
+**Candidates for D1, ranked (ms a frame; folds status).**
+
+1. **SCU sound-on await shape** — a lean 2-wire path while keeping both subscribers (Bus + SREQ):
+   **≈ 1.0 ms estimated** (the 1.37 ms remainder less E1's 0.40), behaviour-preserving in principle;
+   **unverified** — two concrete attempts were slower and §35's smaller awaiters were slower too: the
+   lever needs the codegen reason (awaiter fields hoisted in `Run`'s state machine) and a quiet-box
+   measurement.
+2. **The SREQ arm (E1)** — **0.40 ms measured** (3/3 pairs, loadavg 1.0–1.4), **folds move**
+   (`4dccc119… → 2d6af2aa…`): an owner re-bless decision, **owned by M4 (#750)**.
+3. **`NextEvent` per-call overhead** — **0.25 ms counted** (2.9 ns × 1.117 calls a wake): E2's cached
+   level was −0.09 ms neutral (folds identical); the rest is the `SoundSlotIsOwed` branch and the
+   `SoundSlotAt` arithmetic when owed — ceiling 0.25 ms.
+4. **`ConsumeSoundRequest`** — **0.07–0.33 ms** (§34: 0.227); cannot be muted (hangs); the only safe
+   shape is a cheaper empty-cursor check (count/seq before `Log()` + `IndexAfter`), folds identical
+   if cursor-equivalent, **0.05–0.2 ms estimated**.
+5. **Sound chip while playing** — **0.17–0.24 ms** (BlockPath 89 %, 753 wakes at 310 ns; its
+   `ValueTask` coroutine): a wake-count (M3) question, low ceiling.
+6. **`HandleEvent` slot work** — **0.08 ms** (250.7 slots a frame at 31 ns): not a lever.
+
+**In the tree / how to re-run.** No `src/` or instrument is committed; the scratch build is rent
+(§34.1's path, plus `ST_CENSUS_PROBES=1,3,4,5,13` for the window-gated single-level probes and
+`ST_CENSUS_MODE=null` for the rent). The three await-shape builds are branches `65-exp-m5-shape2`,
+`65-exp-m5-lean-pair`, `65-exp-m5-one-type` on `60110d2f`. Re-run:
+
+```bash
+cd /opt/data/cache/scratch/m5/census
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=count-full.json \
+  python3 scripts/measure-reference.py --out runs --tag count-full
+ST_CENSUS_MODE=count ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=count-dma.json \
+  python3 scripts/measure-reference.py --out runs --skip dma --tag count-dma
+ST_CENSUS_MODE=time ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=time-full.json \
+  python3 scripts/measure-reference.py --out runs --tag time-full
+ST_CENSUS_MODE=time ST_CENSUS_WINDOW=1400:2400 ST_CENSUS_OUT=time-dma.json \
+  python3 scripts/measure-reference.py --out runs --skip dma --tag time-dma
+```
+
 ## 34. The between-wakes cost table (#747, M1): every component's body split by code part, on the boot and the reference workload
 
 Where a frame's host time goes **inside the chips' wake bodies** — the column §31.3 lacked. Taken
