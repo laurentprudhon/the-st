@@ -3420,15 +3420,20 @@ D1, not a change made by this ticket.
 ### 35.11 Landed: P1 shape A, and the dispatch-guard split prototyped (2027-01-02)
 
 **P1 landed as shape A — `WakeReason` is a DEBUG-only payload.** Branch `752-p1-wakereason` on top
-of `748-cost-of-one-wake`: `src/TheST.Machine/Wakes.cs` keeps the three-word witness under
-`#if DEBUG` and compiles an empty Release `WakeReason` (no payload, same public members, defaults —
-ADR 0008 §6). Source commit `0505252f`; no other `src/` change. Re-measured after the edit against
-the clean `42891f75` build, 3 alternating pairs at loadavg 2.8–2.9: window **−0.60 ms/frame**
-(−0.60 / −0.55 / −0.61), cpu **−0.423 ms/frame** (−0.462 / −0.346 / −0.423), 3/3 negative;
-`instructions 24 950 568` identical; peeks correct. Debug 1 400 frames reference workload folds:
+of `748-cost-of-one-wake` (rebased onto `main` for landing): `src/TheST.Machine/Wakes.cs` keeps the
+three-word witness under `#if DEBUG` and compiles an empty Release `WakeReason` (no payload, same
+public members, defaults — ADR 0008 §6). Source commit `0505252f` on the branch; no other `src/`
+change. Re-measured after the edit against the clean `42891f75` build, 3 alternating pairs at
+loadavg 2.8–2.9: window **−0.60 ms/frame** (−0.60 / −0.55 / −0.61), cpu **−0.423 ms/frame**
+(−0.462 / −0.346 / −0.423), 3/3 negative; `instructions 24 950 568` identical; peeks correct.
+Debug 1 400 frames reference workload folds on the pre-#740 tree:
 `digest_sha256 4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`,
 `stream_sha256 f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9`, batches
-40 276 303, frames_to_desktop 380, instructions 9 688 693 — all equal to the baseline.
+40 276 303, frames_to_desktop 380, instructions 9 688 693 — all equal to that baseline. On the
+current `main` tree (with #740–#742) the same reference Debug run reads
+`digest_sha256 1eb490524eadffe6b78213d387c100a30f0b153857baa657058a177ac19bb7df`,
+`stream_sha256 1d273f9ca0dc18ade2409385f7f457960737df7e81e45d76281e3effb8237a15`, same
+batches/instructions/desktop; the rebased P1 branch matches it as well.
 
 **P4 — the dispatch-guard split, scratch only.** `proto4-src` (on top of the P1 branch) branches each
 of the three resume sites (`ExecuteDate`, `ExecuteImmediate`, `Execute(QueuedResume)`) on
