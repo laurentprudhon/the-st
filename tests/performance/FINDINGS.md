@@ -2686,6 +2686,16 @@ on the Fread, its "drive A not responding" alert could not be drawn because the 
 is port A's direction: a mixer value of $3E clears it, the ROM's `set_psg_porta` latch no longer reaches
 the pins, drive A is deselected and the same GEMDOS timeout follows. Both are guest bugs, both cost hours.
 
+> **Corrected 2027-01-02 (#741, #740, #742).** Re-measured with the read guest on HEAD: the base
+> bytes are **latches** — the model answers `$FF8201` = `$0F`, `$FF8203` = `$80` for base `$0F8000`
+> (`$FF8205` = the counter's high byte `$0F`); the `$00`/`$FF`/`$0F` reading above does not
+> reproduce (Hatari and Steem both read the stored latch back too — `design/video.md` §4's
+> 2027-01-02 note). `$44E` stays the fixture's route because TOS's own shadow is portable, not
+> because the register is write-only. The alert's outcome is also measured now: the machine is not
+> blocked in a deadlock by the emulator — under `--pexec` EmuTOS's `fq()` spins on the AES's null
+> `rlr` (a VBL-interrupt context a real ST never calls Pexec from), while a desktop-launched child
+> shows the same alert and waits in the AES's normal event loop (`design/disk-path.md` §5.3).
+
 ### 33.2 The matrix: 17 runs, frames 1400–2400, Release, loadavg 1.0–1.4
 
 `scripts/measure-reference.py` (one run → one JSON line: the window mean, the process's CPU seconds via

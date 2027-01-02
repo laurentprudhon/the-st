@@ -468,9 +468,11 @@ def program(skip=()):
 def screen_offset(a, offset):
     """d0 = the screen base + offset — the picture the guest paints into.
 
-    The base is read from the ROM's own variable (`_v_bas_ad`, $44E) and not from $FF8201/03/05:
-    those three bytes are write-only on the board, and the ROM mirrors its variable so that a guest
-    that does not keep its own shadow still finds the picture it is drawing into.
+    The base is read from the ROM's own variable (`_v_bas_ad`, $44E), not from $FF8201/03/05: the
+    base bytes are read/write latches and do answer their store (#741 measured $0F/$80 for base
+    $0F8000), but the ROM mirrors its variable, so reading the shadow is the portable route across
+    TOS versions and the STE's base-low write order — a guest that does not keep its own shadow
+    still finds the picture it is drawing into.
     """
     a.move_l_abs_d(0x44E, 0)
     a.addi_l_d(offset, 0)
