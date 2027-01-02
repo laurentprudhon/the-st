@@ -3531,7 +3531,7 @@ exactly that, 944 records overwritten).
 | boot total subscriptions /f | 112 989.5 | 109 229.5 | −3 760.0 |
 | low/boot/mono instructions | 23 856 992 / 17 100 107 / 10 972 098 | identical | 0 |
 | low interrupts | 22 740 | 22 740 | 0 |
-| low `timer_b_counts` | 480 093 | 479 215 | −878 (`DeCounts`, the skipped asserting edges; not folded) |
+| low `timer_b_counts` | 480 093 | 0 | all skipped `DE` records (the `DeCounts` side counter no longer runs while the arm is off; not in any fold) |
 
 **Folds (Debug, 1 400 frames each; the workload run is the low fixture with `--pexec 1140:A:\REFER.PRG`
 and no window, as §35.5's re-run).** Both moved with the *same batch counts and instructions*:
