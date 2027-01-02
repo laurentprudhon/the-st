@@ -3123,3 +3123,125 @@ per-batch record dump gated on `M4_DUMP` / `M4_DUMP_FROM` / `M4_DUMP_TO` (or `M4
 `instant n sreq_rise sreq_fall sload other` gated on `M4_SUMMARY` / `M4_SUMMARY_FROM`;
 `scripts/sreq-summary-diff.py` aligns two summaries by instant and reports the class deltas. The
 instrumented Debug build produced the same digest as the clean build, so it moved no fold.
+## 36. The W1 census sample closed at four (#744): three games, one mono word processor, and their disk patterns
+
+The owner limited the census to **three games + one utility** — Brain Damage (§34), Rick Dangerous (§34),
+Speedball II and 1st Word Plus — and ruled that enough: this supersedes §34.5's open item 1. Both new
+runs use the same scratch instrument (`w1-harness`, base `42891f75`, `--ioseries` + `--iohist`; no repo
+change) and the windows below are the game's own play loop / the utility's editor.
+
+**Two new runs and their provenance.**
+
+- **Speedball II — Brutal Deluxe (Bitmap Brothers / Image Works, 1990)**, Pasti-original disk
+  `Speedball 2 (Pasti Original).stx`, 1 284 652 B, sha256
+  `c2ddc582ed2993177cede7de23e289603974e4907f16aef5a8557208300430cb` (catalogue title 440; 80 tracks ×
+  2 sides × 10 spt, 6 248-byte track; the copy in `/opt/data/cache/scratch/turn2/img/sb2_pasti.stx`).
+  `boot --frames 20000 --keep-frames --floppy sb2_pasti.stx --stick 1:0x80:5100:5104 --stick
+  1:0x80:6000:6004 … 11000:11004 --stick 1:0x02:12100:12120 --stick 1:0x80:12500:12504` then play input
+  (right/left/up/down/fire) from 12 800 to 16 630 with `--ioseries 2:20000 --iohist 12600:15000`.
+  The match arena is up from **frame 12 600** (frame 20 000 shows the court, players, 0–0 score bar);
+  its title/menus (1 000–7 000) run Timer A 225.7 interrupts/frame and YM 452.6 writes/frame, while the
+  **play loop is VBL-only** (1.01 interrupts/frame).
+- **1st Word Plus 2.02 (GST, 1986)** on `--monitor mono` (640 × 400, high res). Owner's original
+  `718297d3b38e787b.stx` was not on this box; used the AtariMania 21866 dump's disk 1
+  `1st_word_plus_2.02_disk_1_1986_gst_software.stx`, 817 532 B, sha256
+  `af2f4088c466758165523b3a20beef0b1238265c8f94b273c93f56365fe2a8e1` (same witness: desktop frame 381,
+  4 clicks, `type_read` `1e/61,30/62,2e/63,1c/0d`, editor at ~2 150). `boot --frames 3000 --keep-frames
+  --floppy <disk1.stx> --monitor mono --click 470:33:44:d --click 700:225:237:d --click 1650:252:362
+  --click 1950:271:229 --type abc --type-frame 2250 --scancode 0x1C:2300:2301 --scancode 0x39:2320:2321
+  --ioseries 2:3000 --iohist 2180:2980`. Frame 3 000 is the editor with `abc`, a space and the cursor
+  on line 2; **high-res raster** (`$FF8260` held `2`, read 1 143 times in the 801-frame window; VBL
+  acks 1.43/frame).
+
+### 36.1 Per-frame means in the four active windows
+
+| title (window, frames) | instr mean (med / max) | bus cyc | int/f | blit tr / words (max) | YM data/f | pal/f | base/f | disk cmd/f | GPIP/f | q-pop/f | STOP-idle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Brain Damage 2301–20 249 (17 949) | 14 203 (14 540 / 30 899) | 28 218 | 3.85 | 13.19 / 5 541.5 (217 / 39 855) | 0.01 | 91.1 | 1.09 | 0.08 | 0 | 65 278 | 4.9 % |
+| Rick Dangerous 1753–4 000 (2 248) | 12 185 (11 440.5 / 14 324) | 36 015 | 18.77 | 0 / 0 | 50.75 | 0 | 0.99 | 0 | 0 | 81 494 | 0 |
+| Speedball II 12 600–20 000 (7 401) | 13 115 (13 455 / 19 552) | 35 027 | 1.01 | 0 / 0 | 11.00 | 0 | 0.93 | 0 | 0.01 | 80 125 | 0 |
+| 1st Word Plus 2 150–3 000 (851) | 4 926 (4 821 / 12 186) | 16 367 | 5.45 | 0.04 / 31.6 (5 / 18 125) | 0.43 | 0 | 0 | 0 | 4.29 | 41 705 | 0 |
+
+### 36.2 Activity → per-frame ranges, N of 4 (per-title means; min / median / max over the titles that use it)
+
+| activity | N | min | median | max | titles at 0 |
+|---|---:|---:|---:|---:|---|
+| instructions | 4 | 4 926 | 12 650 | 14 203 | — |
+| bus cycles | 4 | 16 367 | 31 622 | 36 015 | — |
+| interrupts (all) | 4 | 1.01 | 4.65 | 18.77 | — |
+| VBL interrupts | 4 | 1.00 | 1.00 | 1.43 | — |
+| Timer A interrupts | 1 | 13.75 | 13.75 | 13.75 | BD, SB2, WP (SB2 title: 225.7) |
+| Timer B interrupts | 1 | 2.78 | 2.78 | 2.78 | Rick, SB2, WP (BD peak 75) |
+| Timer C (200 Hz) interrupts | 2 | 4.01 | 4.01 | 4.01 | BD, SB2 |
+| Timer D interrupts | 0 | — | — | — | all 4 |
+| ACIA interrupts | 3 | 0.01 | 0.01 | 0.01 | BD |
+| FDC interrupts | 1 | 0.08 | 0.08 | 0.08 | Rick, SB2, WP |
+| blitter transfers | 2 | 0.04 | 6.61 | 13.19 | Rick, SB2 |
+| blitter words | 2 | 31.64 | 2 786.57 | 5 541.49 | Rick, SB2 |
+| FDC commands | 1 | 0.08 | 0.08 | 0.08 | Rick, SB2, WP |
+| YM data writes | 4 | 0.01 | 5.71 | 50.75 | — |
+| palette words | 1 | 91.13 | 91.13 | 91.13 | Rick, SB2, WP |
+| fine scroll (`$FF8264`) writes | 1 | 0.03 | 0.03 | 0.03 | Rick, SB2, WP |
+| sync (`$FF820A`) writes | 0 | — | — | — | all 4 |
+| video base writes | 3 | 0.93 | 0.99 | 1.09 | WP |
+| video counter reads | 1 | 222.73 | 222.73 | 222.73 | Rick, SB2, WP |
+| DMA sound control/rate writes | 1 | 0.02 | 0.02 | 0.02 | Rick, SB2, WP |
+| GPIP reads | 2 | 0.01 | 2.15 | 4.29 | BD, Rick |
+| `_frclock` reads | 2 | 1.11 | 2.07 | 3.03 | Rick, SB2 |
+| `_hz_200` reads | 4 | 0.25 | 4.22 | 8.01 | — |
+| IKBD reads | 3 | 0.01 | 0.02 | 0.02 | BD |
+| SCU queue pops | 4 | 41 705 | 72 702 | 81 494 | — |
+| subscriptions | 4 | 79 167 | 123 600 | 183 950 | — |
+| video groups | 4 | 4 000 | 4 002 | 5 712 | — |
+
+Held raster state: low-res 50 Hz on Brain Damage, Rick Dangerous and Speedball II; **mono high-res
+640 × 400, 50 Hz** on 1st Word Plus (`$FF8260` held 2; `$FF820A` held 2 everywhere — 50 Hz). Spin/idle
+proxies: STOP-idle frames only Brain Damage (4.9 %); the heaviest poll read in each play window is
+Speedball II's low-memory `$447` **1 677 reads/frame** (plus `$4CC/4CE` 16.9/frame each), 1st Word Plus
+GPIP 4.29/frame + `$4A2/4A4` 26.2/frame, Rick Dangerous `_hz_200` 8.01/frame, Brain Damage video
+counter 222.7/frame mean (up to 5 020) — no title takes a timer/STOP spin share beyond these.
+
+### 36.3 The disk patterns of all 3 games + 1 utility
+
+Counted from the same per-frame series (`disk_commands`, ack vector `$47`, `search_revs`). A burst is a
+cluster of frames with a command, gaps of at most 2 frames merged; commands/minute is over the burst's
+frames.
+
+| title | image(s) | FDC cmds (run) | burst pattern (commands / frames = commands per minute) | FDC irqs | search revs | cmds in active window |
+|---|---|---:|---|---:|---:|---:|
+| Brain Damage | 2 × MSA: `BRAIND_A.MSA` 839 428 B `515c0b4a…` + `BRAIND_B.MSA` 836 990 B `335b7b0a…` (swap at 2300) | 2 947 | 598–2 017: 1 493/1 420 = **3 154**; 4 862–5 333: 496/472 = 3 152; 5 490–5 845: 374/356 = 3 152; 11 845–11 973: 136/129 = 3 163; 15 884–16 259: 395/376 = 3 152 | 2 939 | 0 | 1 409 |
+| Rick Dangerous | 1 × `.st` 368 640 B `05a43357…` | 272 | 436–648: 235/213 = **3 310**; 37 single-command boot probes else | 0 | 0 | 0 |
+| Speedball II | 1 × `.stx` Pasti 1 284 652 B `c2ddc582…` | 1 527 | 366–1 021: 1 209/668 = **5 430** mean; inside it, regular 20-frame bursts of 40 commands (6 000/min) with two 80- and one 160-command merge; later 7 214–8 517: five small bursts of 5–8 commands (1 071–2 100/min) | 0 | 0 | 0 |
+| 1st Word Plus | 1 × `.stx` Pasti 817 532 B `af2f4088…` (disk 1) | 500 | 847–1 180: 369/334 = **3 314**; 1 265–1 310: 51/46 = 3 326; scattered 1–15-cmd reads during the launch | 0 | 0 | 0 |
+
+Read as patterns: Brain Damage loads in five long bursts at ~3 150/min (four of them inside its body,
+between parts); Rick Dangerous and 1st Word Plus in one long burst at ~3 300/min plus short probes;
+Speedball II's Pasti original is the odd one — regular 40-command bursts two commands a frame
+(6 000/min) for its boot/load, then five small bursts around the menus. **No FDC command occurs inside
+the played windows themselves** (Rick Dangerous play, Speedball II arena, 1st Word Plus editor);
+Brain Damage's only body-time commands are its four inter-part load bursts (1 409 commands). Both
+Pasti images show **0 search revolutions** — the STX search path is not exercised by these two titles
+in this tree.
+
+*STOP-idle* in the table means frames under 2 000 instructions with no blit.
+
+### 36.4 What the four-title sample covers, and what is accepted as still missing
+
+Covered now (counted): low-res 50 Hz (3 titles) and **mono 640 × 400 high-res** (1st Word Plus); blitter
+**no-HOG** (1st Word Plus, control `$FF8A3C` = 0x82–0x8E with line numbers, BUSY only) and **HOG**
+(Brain Damage, 0xC0 on 83 364/83 365 writes); LOP 0/3/6, HOP 0/1/2 (all-ones, halftone word, skewed
+source); **`$FF8A3D` FXSR/NFSR/SKEW written 0x88, 0xC0, 0xC8, 0x00** (1st Word Plus — the skew path of
+#686); DMA sound mono 12 517 Hz (`SAMPMOD` 0x81, SCNTL toggling); Timer B (BD), Timer A (Rick bursts;
+Speedball title 225.7/frame), Timer C (Rick, WP); palette rotation up to 754 words/frame (BD); fine
+scroll (BD); base flip every 1–2 frames (BD 1.09, Rick 0.99, Speedball 0.93); YM registers 0–13 (Rick
+incl. envelope, Speedball 0–10, WP key-click writes); STOP-idle 4.9 % (BD); disk-load burst rates
+above.
+
+Accepted as still missing / proxy (recorded, not blocking the N=4 sample the owner ruled enough):
+mid-resolution; 60 Hz switching during play (held 50 Hz in all four); overscan/interlace; DMA sound
+stereo, 16-bit or rates other than 12 517 Hz; blitter SMUDGE (bit 5 never set); Timer D in play (0
+everywhere; 167 acks at boot in §34); FDC search revolutions on STX (0 on both Pasti images); YM
+port B; IKBD/mouse polling beyond ACIA status reads; and the **spin/idle share** is still measured by
+proxy (STOP-idle frames plus poll-read rates above), not as cycles inside a polling loop. Rows with
+N = 1 (Timer A/B, FDC interrupts/commands, palette, fine scroll, video-counter reads, DMA sound) stay
+labelled as single-title rows. Next is W2 (#745, the owner's mix ruling), then W3 (#746).
