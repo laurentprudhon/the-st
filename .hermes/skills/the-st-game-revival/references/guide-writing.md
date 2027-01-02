@@ -249,7 +249,7 @@ fetched, cropped and credited; the artwork itself stays out of git except under 
   markdown link or a `href`/`src` — `guide check` refuses `http` there) and says which pictures are decoded
   from the game's data and which are external.
 - **The git exception is written down, not assumed.** The repo READMEs carry the exception sentence
-  (`revivals/README.md`, naming the directory `img/external/`, the provenance and the licence) beside the
+  (`titles/README.md`, naming the directory `img/external/`, the provenance and the licence) beside the
   root `README.md`'s non-negotiable about the owner's images; keep the two sentences in step when the
   exception changes, and never let artwork land outside the recorded exception.
 
@@ -378,7 +378,7 @@ injects keys into a floppy boot exists (`analysis-cli keys --floppy … --scanco
   verb are `Analysis/Assets/Gif.cs` and `analysis-cli assets gif <frames-file> --width W --height H
   --frames i,j,… [--scale n] [--delay cs] [--palette <16 words>] --write <out.gif>` (round-trip rows in
   `check-assets`; the output must also decode in an independent decoder — the tree's reader proves
-  self-consistency only). The per-title frame lists live in `revivals/<title>/tools/anim_gifs.py` with
+  self-consistency only). The per-title frame lists live in `titles/<title>/tools/anim_gifs.py` with
   `--check` re-generating every GIF and comparing byte-for-byte; a GIF is a plain image in `img/` embedded
   like any other and counted by the build's `images`.
 - **The banned-token list is a committed file (`guide/banned-tokens.txt`), and its `#` comments are regexes to `grep -f`.** Seed one pattern per line with the classes the census measures (`the-st`, `\bticket\b`, `#\d{3,4}\b`, `\bsittings?\b`, `\bS[1-7]\b`, `\bcampaign\b`, `\bowner\b`, `analysis workspace`, `\bscratch\b`, `Rendered 20`, the project/revival/analysis paraphrases); for the manual proof strip comments first (`grep -v '^[[:space:]]*#' banned-tokens.txt | grep -v '^[[:space:]]*$'` → `grep -nEf`). Prefer rewording a true hit over loosening the regex: the driver's "scratch table" became "the channel's own eight-byte slot in `sound_instrument_table` (`channel->table_base`, 0/8/16, low three bits)", so `\bscratch\b` stays banned. The built HTML is **not** proved by this list while the builder is a separate ticket — quote the stale page's size, sha and its own banned-token hit count (34 on the #569 landing) and say its rebuild follows the builder.
@@ -450,7 +450,7 @@ injects keys into a floppy boot exists (`analysis-cli keys --floppy … --scanco
   the closing keyword. Chapter 13's "what is not yet done" paragraph needs no ticket number to be true — a player that
   plays the SNDH wrapper is a different gap from the tracker decode.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
-  copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
+  copies (`the-st-software` `titles/rick-dangerous/README.md` and the root README's state line).
 
 - **Read every code excerpt back against the parent by extracting the fenced C blocks and diffing them**: the only difference allowed is the comment word the brief names. A dropped suffix in a provenance comment (`bchg.b` → `bchg`) reads as harmless prose and is a changed excerpt — diff the blocks in Python (`git show <parent>:<file>`), never by eye.
 
@@ -463,7 +463,7 @@ The book tickets (chapters, figures, closing sweep) all run the same loop; it ta
 3. **Declare the figure as fences in the chapter** — `blocks` + `edges` + `layout` (+ `figure`), or `bands`/`records`/`bits`, or `grid` + `signals`. A figure is never hand-drawn and never a file in `img/`; a malformed row or a colliding label fails the build naming the chapter, the rule and the line, so iterate with `guide build` (about 0.1 s on the real guide); design a new figure in a one-chapter fixture guide in scratch (`guide.json`, `README.md`, `01-x.md`) first — the build there names only the figure's failure, and the fences paste into the chapter once the layout holds.
 4. **Prove the excerpts.** Extract every fenced C block from the parent revision (`git show <rev>:<file>`) and from the working file and diff them: the only allowed difference is the comment word the brief names.
 5. **Read every figure back from its render** — parse the inline `<svg>`s for boxes, path endpoints and labels against the declared rows, and open the picture over `127.0.0.1` with a wrapper carrying `<meta charset="utf-8">` (a bare SVG file shows `≤`/`≥` as mojibake; the built page is UTF-8). Use a **named browser session for the sitting** (`session="<ticket>"`): the default session is shared on the host and a sibling's page swap lands in your screenshot — a figure from another chapter appearing mid-look is that, not a builder bug. Put the read-back in the record: boxes, wire pairs, labels, spans, filled cells, lanes, ticks, axis caption.
-6. **Rebuild last, then quote once.** `guide build` after the last text edit; record the page's bytes and sha256 once, and update the two READMEs' line count plus the `revivals/` README's page size/sha, mention count and figure count from the same run. `guide build` on a clean `origin/main` checkout must reproduce the committed page byte-for-byte. The same equality is the proof after any landing that touched the markdown: build on the merged tree and compare its sha with the committed page — a rebase or merge of two generated pages can come out textually clean and stale, and only the rebuild says which.
+6. **Rebuild last, then quote once.** `guide build` after the last text edit; record the page's bytes and sha256 once, and update the two READMEs' line count plus the `titles/` README's page size/sha, mention count and figure count from the same run. `guide build` on a clean `origin/main` checkout must reproduce the committed page byte-for-byte. The same equality is the proof after any landing that touched the markdown: build on the merged tree and compare its sha with the committed page — a rebase or merge of two generated pages can come out textually clean and stale, and only the rebuild says which.
    **A builder or kit change in `the-st` leaves the committed page stale the same way.** The fix
    lands as a pair: the `the-st` PR (the kit code, its row in
    `tools/validation-harness/CheckGuideFigures.cs` that reads the rendered coordinates, the guide
@@ -483,18 +483,18 @@ The book tickets (chapters, figures, closing sweep) all run the same loop; it ta
 - [ ] the markdown renders: no collapsed nested list, no `#<digits>` line, every image resolves;
 - [ ] the HTML is rebuilt from the markdown **after the last text edit** and carries the audio
       players and the palette swatches (its size/sha quoted once, after that final rebuild) — or,
-      when no builder ships in the tree, the `revivals/` README says the edition is stale and
+      when no builder ships in the tree, the `titles/` README says the edition is stale and
       predates the last markdown edits, and no claim says the two match;
 - [ ] the guide contains none of the project/session vocabulary (standalone sweep clean) and
       every credits URL is printed as text;
 - [ ] every chapter has its figures (decoded images, attributed external art, drawn schemas)
       and every sound/animation the text names is playable/moving at its mention;
 - [ ] every link in the built HTML is an in-file anchor or a data URI — no external request;
-- [ ] the guide's `README.md`, the `revivals/` READMEs and the catalogue root README agree on the
+- [ ] the guide's `README.md`, the `titles/` READMEs and the catalogue root README agree on the
       file and line counts;
 - [ ] every "rests on the code alone" list is re-read: once the instrument exists, measure the
       items in a live run and move them to "seen in a live run", re-checking the counts they
       carried;
 - [ ] the two skill copies (`the-st/.hermes/skills/the-st-game-revival/` and the profile's) are
       `diff -rq` clean;
-- [ ] `the-st-software` `revivals/<slug>/guide/` is the copy that was verified.
+- [ ] `the-st-software` `titles/<slug>/guide/` is the copy that was verified.

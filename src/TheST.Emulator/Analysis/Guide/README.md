@@ -15,7 +15,7 @@ analysis-cli guide maps <levels.json> --images <dir> --out <dir>
 `build` writes `<guide-dir>/<guide.json's output>` (or `--out`), prints the page's name, byte count
 and sha256 with the counts and any issues, and exits 1 when an issue is not a note. `check` reads the
 built page (`guide.json`'s output, or the one `.html` in the directory) and exits 1 when any rule
-fails. The real guide is the-st-software's (`revivals/<game>/guide/`), so the check on it is not a
+fails. The real guide is the-st-software's (`titles/<game>/guide/`), so the check on it is not a
 row of `scripts/validate.sh`: run `scripts/guide-check.sh [<guide-dir>]`. The tree's own row,
 `check-guide`, is literal fixtures only.
 

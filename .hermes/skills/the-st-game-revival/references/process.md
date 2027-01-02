@@ -12,8 +12,8 @@ the game body's project at scale and the naming pass. The records with the full 
   skill, `docs/handoffs/` (records and briefs).
 - Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/` — the session store
   (`store/analyses/05a43357dff2f9ab.json`) and the ledgers stay here; the projects and the guide
-  live in `the-st-software` (`revivals/rick-dangerous/project/{body,unpacked,rickdat,rickprg}` and
-  `revivals/rick-dangerous/guide/`, S8). The analysis workspace keeps its historic working dirs:
+  live in `the-st-software` (`titles/rick-dangerous/project/{body,unpacked,rickdat,rickprg}` and
+  `titles/rick-dangerous/guide/`, S8). The analysis workspace keeps its historic working dirs:
   - `project/disks/`, `work/*/disks/` — the owner's image copy, inside each `init`'d project
     (`project/disks/05a43357dff2f9ab.st`); there is no top-level `disks/` (S7);
   - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, `s3-assets.md`,
@@ -505,7 +505,7 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
   first (`equal: true`) — the rebuild compiles the same C.
 - Guide: S6 wrote the mechanics document cited into the reversible C — see §4.5 for its shape,
   citation rule, checker, the driver-with-peeks recipe and the store revisions it made; it lives
-  in `the-st-software` `revivals/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), its
+  in `the-st-software` `titles/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), its
   citations are graded by the tree's `analysis-cli check-citations`, and its self-contained HTML
   edition (`guide/rick-dangerous-guide.html`) is the 2026-12-22 build per §4.6 (no builder in the
   tree yet, #565). The guide was rewritten for a human reader (#505) — §4.9.

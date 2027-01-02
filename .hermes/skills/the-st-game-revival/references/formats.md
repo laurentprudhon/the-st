@@ -271,7 +271,7 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   u8 `pos_x`, u8 `pos_y`. **Position decode** (`init_object_from_type`): `x = pos_x & 0xF8`,
   `y = (world_x + (pos_x & 7)) × 8`; `pos_y & 0xF8` → `rect_x1`, `(pos_y & 7)` → the rect's row
   offset (`rect_y1 = (world_x + (pos_y & 7)) × 8`) and `stun_timer = (pos_y & 7) × 0x19`. The
-  committed extraction of all of this is `revivals/rick-dangerous/tools/extract_scenes.py` →
+  committed extraction of all of this is `titles/rick-dangerous/tools/extract_scenes.py` →
   `levels.json` (schema `the-st/rick-dangerous/levels/1`; its module docstring is the JSON's
   authority, `--check` compares byte-for-byte). The **handler table
   `0x3C6CC` is 74 longwords** (indexed `(type-1)*4` at `0x3CC5E`; types 24–73 → the generic

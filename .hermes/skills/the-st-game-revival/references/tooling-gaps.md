@@ -74,7 +74,7 @@ is the map #549's book set — see "Open in the map #549" after the table.
 - Guide: the citation checker is the tree's `analysis-cli check-citations <guide-dir> --project <p>…
   --store <analysis.json>` (#517; the scratch `work/guide-citations.py` was its first version);
   `analysis-cli excerpt <project> <function>` quotes a block verbatim. The guide lives in
-  `the-st-software` `revivals/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), and its
+  `the-st-software` `titles/rick-dangerous/guide/` (17 markdown files, `img/`, `audio/`), and its
   self-contained `rick-dangerous-guide.html` is the 2026-12-22 scratch build (`process.md` §4.6)
   until #565 lands the builder. `process.md` §4.5 has the citation rules and the
   driver-with-peeks recipe that settled the P-pause question.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The guide check on a real guide — the one that lives outside this tree (#565).
 #
-#   scripts/guide-check.sh                     # every revivals/*/guide in the sibling the-st-software
+#   scripts/guide-check.sh                     # every titles/*/guide in the sibling the-st-software
 #   scripts/guide-check.sh <guide-dir>        # one guide directory
 #
 # `guide build` and `guide check` are `analysis-cli`'s verbs (Analysis/Guide/). The built page of a
@@ -28,7 +28,7 @@ if [ "$#" -gt 0 ]; then
   guides=("$@")
 else
   for software in "${ST_SOFTWARE:-/opt/data/the-st-software}" "../the-st-software"; do
-    for guide in "$software"/revivals/*/guide; do
+    for guide in "$software"/titles/*/guide; do
       [ -d "$guide" ] && guides+=("$guide")
     done
     [ "${#guides[@]}" -gt 0 ] && break

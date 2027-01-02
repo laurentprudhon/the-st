@@ -22,7 +22,7 @@ storage and every control's read site on the live title; sitting 5 (S5, #478) la
 the FAT12 volume writer (`VolumeWriter.ReplaceFile`), the `.st` encoder (`StWriter`), `analysis-cli
 rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically; sitting 6 (S6,
 #496) wrote the guide — the mechanics document cited into the reversible C, now in `the-st-software`
-under `revivals/rick-dangerous/guide/` (17 markdown files, 2 387 lines, `img/`, `audio/`; its
+under `titles/rick-dangerous/guide/` (17 markdown files, 2 387 lines, `img/`, `audio/`; its
 citations are graded by the tree's `analysis-cli check-citations`, 0 unresolved), with the fresh
 measurement of the P-pause death request `0x3DB1A` and the store revisions (`player_type_word`, the
 HUD counters, `spawn_records`); the guide also has a
@@ -72,7 +72,7 @@ it measured.
   (`git diff --stat <base> HEAD -- src/TheST.Machine` empty); a machine defect found on the way is
   its own ticket. Analysis-layer code (Emulator/CLI/harness) is only landed by a ticket that owns it.
 - **The owner's images and the derived game code never enter `the-st`.** The projects and the guide
-  live in `the-st-software` (`/opt/data/the-st-software/revivals/rick-dangerous/project/{body,unpacked,rickdat,rickprg}`
+  live in `the-st-software` (`/opt/data/the-st-software/titles/rick-dangerous/project/{body,unpacked,rickdat,rickprg}`
   and `.../guide/`, tracked in that repo, so a migration's before-state is in its git history); the
   session store and the ledgers stay under `/opt/data/the-st-analysis/` (`store/analyses/<image id>.json`).
   The image copy lives in a project's own `disks/` — `project/disks/05a43357dff2f9ab.st`. `the-st`
@@ -202,7 +202,7 @@ it measured.
   rests on is measured (`keys` + `--peek-diff` over a per-pass variable) rather than asserted.
   The full loop — precondition, bar on the tip, read-back, rebuild last, a sibling landing
   mid-sitting — is `references/guide-writing.md` → "A chapter ticket's loop with the figure kit".
-- **Committed title data is a script plus the JSON it writes, with `--check`.** `revivals/<title>/tools/`
+- **Committed title data is a script plus the JSON it writes, with `--check`.** `titles/<title>/tools/`
   (outside `guide/`: it serves the map/figure work, not the book text) holds a plain-Python stdlib
   extractor and its output. The extractor reads the project's `manifest.original.image` + `loadBase`
   (or a bare image and `--base`), records the input's sha256 and base and never a host path,
@@ -275,7 +275,7 @@ it measured.
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — the book in `the-st-software`
-    (`revivals/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
+    (`titles/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
     manual for the player) + 15 chapters = 17 markdown files, 2 387 lines, `img/` (65 files),
     `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`,
     built 2026-12-22 by a scratch builder — **no HTML builder ships in the tree yet (#565)**).

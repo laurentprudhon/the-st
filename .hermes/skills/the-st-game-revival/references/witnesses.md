@@ -205,7 +205,7 @@ guide's 180→181 names, the §4.6 HTML section the profile copy held but the re
 
 Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s8-guide-citations.txt`,
 `s8-verify.json`; the guide outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/`;
-stored in `the-st-software` commit `09086bc` (`revivals/rick-dangerous/guide/`, 99 files changed).
+stored in `the-st-software` commit `09086bc` (`titles/rick-dangerous/guide/`, 99 files changed).
 
 | witness | reading |
 |---|---|

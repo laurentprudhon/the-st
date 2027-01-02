@@ -527,14 +527,14 @@ unresolved 0** over the 17 markdown files (`analysis/s8-guide-citations.txt`); t
 rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 images loaded,
 3 audio players, 2 × 16 swatches, 13 code blocks); the four `./verify` `equal: true` unchanged; the store lint
 181/181 clean; `the-st-software` commit `09086bc` carries the new guide under
-`revivals/rick-dangerous/guide/` (99 files changed).
+`titles/rick-dangerous/guide/` (99 files changed).
 
 ### 4.9 The book and its tooling — map #549 (2026-12-26 → 28, closed)
 
 Map **#549** carried the guide from a markdown tree with a scratch page recipe to a book built and
 checked by `analysis-cli`, with its data extracted by the title's own scripts and its citations
 resolved against the projects and the store. Every ticket closed; the book lives in
-`the-st-software` `revivals/rick-dangerous/guide/` (18 markdown files, 4 122 lines; `img/`,
+`the-st-software` `titles/rick-dangerous/guide/` (18 markdown files, 4 122 lines; `img/`,
 `img/external/`, `maps/` 20 files, `audio/`, `tools/` beside it).
 
 | ticket | what landed | command / artefact |
@@ -550,11 +550,11 @@ resolved against the projects and the store. Every ticket closed; the book lives
 | #567 | the map overlays: the objects layer (family groups by the census names, one 8×8 symbol per spawn, a legend) and the collision-mask layer (per-type hidden groups, merged rects), `::map{objects= masks=}` stacking the layer as an inline `<svg class="guide-map-layer">` with one checkbox per mask type | `guide maps` writes `level_<N>.objects.svg` / `level_<N>.masks.svg` (`ObjectFamilies`, `MaskLayers` in `LevelMaps.cs`); `check-guide` 63 |
 | #568 | the GIF writer and the twelve animations | `analysis-cli assets gif <frames-file> --width --height --frames a,b,… --palette … --delay … [--scale N] --write out.gif` (round trip through `Gif.Read`), `python3 tools/anim_gifs.py [--check]` |
 | #569 | the book standalone: no trace of the project, the sessions or a dated stamp, with `banned-tokens.txt` (22 rules) | `guide check` `banned-token`; the banned list is graded against the page's visible text |
-| #570 | seven external pictures (box, manual, leaflet, ad, review) with `SOURCES.md`, and the credits appendix (`16-credits.md`) | `revivals/rick-dangerous/guide/img/external/` |
+| #570 | seven external pictures (box, manual, leaflet, ad, review) with `SOURCES.md`, and the credits appendix (`16-credits.md`) | `titles/rick-dangerous/guide/img/external/` |
 | #571 | the figure kit: diagrams and timing graphs from declarative `::figure{…}` blocks rendered inline | `Analysis/Guide/` figure renderer; 16 figures on the page, `check-guide-figures` 31 |
 | #572–#575 | chapters 4–5/15, 6–7, 8–9, 10–12 rewritten for progression with their figures | the book |
 | #576 | the book's C excerpts in the v2 notation: 14 fences (10 whole functions, 4 fragments) in the book form | `excerpt --book` (the trailing `  // 0x…  <listing>` comment dropped, everything else byte-identical), `--lines a..b` for the slices; `check-citations` grades the fences (14 blocks, 4 fragments) |
-| #577 | the closing sweep: skills reconciled, docs brought up to the landings, the next-book checklist, the READMEs re-quoted, the map closed | `revivals/NEXT-BOOK.md` in `the-st-software`; this document |
+| #577 | the closing sweep: skills reconciled, docs brought up to the landings, the next-book checklist, the READMEs re-quoted, the map closed | `titles/NEXT-BOOK.md` in `the-st-software`; this document |
 
 **The book's final readings** (2026-12-28, on the closed map's tip): guide **18 markdown files,
 4 122 lines**; page `rick-dangerous-guide.html` **10 310 605 B**, sha256 `4cd422c2…`, rebuilt equal

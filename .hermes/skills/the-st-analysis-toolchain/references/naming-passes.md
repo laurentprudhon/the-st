@@ -8,7 +8,7 @@ second witness. This file is the procedure and the traps, measured on the Rick D
 
 ## Order of work
 
-1. **Cut the project's own worktree** (`the-st-software` for `revivals/`, a separate one from the
+1. **Cut the project's own worktree** (`the-st-software` for `titles/`, a separate one from the
    compiler's) on the same branch name as the-st's; `./verify` on all projects before the first
    edit (baseline), then after every slice.
 2. **Write the name table first**: `(old name, new name, evidence sentence)` for every function

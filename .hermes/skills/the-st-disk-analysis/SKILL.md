@@ -18,7 +18,7 @@ decompiled C project that compiles back to the original bytes. You drive the-st'
 
 The notation is **v2** (`decompile`/`init` emit it and `compile` takes it; the legacy emitter and
 `--notation old` were deleted by the #669 contraction). The body of Rick Dangerous (`the-st-software`
-`revivals/rick-dangerous/`) is a v2 project with typed structs (#556) and the N1–N4 naming
+`titles/rick-dangerous/`) is a v2 project with typed structs (#556) and the N1–N4 naming
 passes (#557–#560) behind it. For the whole "revive a game from the owner's disk image"
 campaign — the guide, the rebuild, the sound — load `the-st-game-revival`; for a naming pass at
 scale (passes, order, traps) load `the-st-analysis-toolchain` and its
