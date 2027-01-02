@@ -5,9 +5,12 @@ The workload is scripts/make-reference-disk.py's REFER.PRG on an in-memory FAT12
 from the desktop with `boot --pexec 1140:A:\\REFER.PRG`. The row this reports is a window mean
 (the desktop boot stays G8's row, per tools/validation-harness/CheckPlay.cs): frames 1400..2400
 are steady state — the guest has finished its setup and each frame does one pass of the loop.
+The `--variant mono` guest is the Word Plus shape: booted with `--monitor mono`, frames 1900,
+window mono:1400:1900.
 
-Usage:  scripts/measure-reference.py [--harness PATH] [--out DIR] [--frames N]
-                                    [--skip BLOCKS] [--window NAME:FROM:TO] [--tag NAME]
+Usage:  scripts/measure-reference.py [--harness PATH] [--out DIR] [--variant low|mono]
+                                    [--frames N] [--skip BLOCKS] [--window NAME:FROM:TO]
+                                    [--tag NAME]
 Prints one JSON object on stdout and appends it to <out>/results.jsonl.
 """
 
@@ -48,15 +51,17 @@ def environment():
     return env
 
 
-def generate_disk(path, skip):
+def generate_disk(path, skip, variant="low"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    args = [sys.executable, os.path.join(HERE, "make-reference-disk.py"), path]
+    args = [sys.executable, os.path.join(HERE, "make-reference-disk.py"), path,
+            "--variant", variant]
     if skip:
         args += ["--skip", skip]
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
 
 
-def measure(harness, out, frames, skip, window_name, window_from, window_to, tag, disk, extra=()):
+def measure(harness, out, frames, skip, window_name, window_from, window_to, tag, disk, extra=(),
+            variant="low"):
     os.makedirs(out, exist_ok=True)
     run_dir = os.path.join(out, tag)
     subprocess.run(["rm", "-rf", run_dir], check=False)
@@ -67,6 +72,7 @@ def measure(harness, out, frames, skip, window_name, window_from, window_to, tag
         "--pexec", "1140:A:\\REFER.PRG",
         "--window", f"{window_name}:{window_from}:{window_to}",
         "--peek", "F000:24", "--peek", "F080:8",
+    ] + (["--peek", "FF8260:2"] if variant == "mono" else []) + [
         "--out", run_dir,
     ] + list(extra)
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -83,8 +89,10 @@ def measure(harness, out, frames, skip, window_name, window_from, window_to, tag
     if os.path.exists(state_path):
         with open(state_path) as handle:
             state = dict(line.split("=", 1) for line in handle.read().splitlines() if "=" in line)
-    record = {"tag": tag, "skip": skip, "frames": frames,
+    fixture = hashlib.sha256(open(disk, "rb").read()).hexdigest()
+    record = {"tag": tag, "variant": variant, "skip": skip, "frames": frames,
               "window": f"{window_name}:{window_from}:{window_to}",
+              "fixture_sha256": fixture,
               "window_n": state.get(f"window_{window_name}_n"),
               "window_mean_ms": state.get(f"window_{window_name}_mean_ms"),
               "harness_sha256": hashlib.sha256(open(harness, "rb").read()).hexdigest()[:12],
@@ -108,22 +116,29 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--harness", default=HARNESS)
     parser.add_argument("--out", default=os.path.join(ROOT, "runs", "65-abl"))
-    parser.add_argument("--frames", type=int, default=2400)
+    parser.add_argument("--variant", choices=("low", "mono"), default="low")
+    parser.add_argument("--frames", type=int, default=None)
     parser.add_argument("--skip", default="")
-    parser.add_argument("--window", default="work:1400:2400")
+    parser.add_argument("--window", default=None)
     parser.add_argument("--tag", default=None)
     parser.add_argument("--disk", default=None,
                         help="the image to boot from (default: <out>/refer-<skip>.st, regenerated)")
     args = parser.parse_args()
 
-    name, start, end = args.window.split(":")
+    variant = args.variant
+    frames = args.frames if args.frames is not None else (2400 if variant == "low" else 1900)
+    window = args.window or ("work:1400:2400" if variant == "low" else "mono:1400:1900")
+    name, start, end = window.split(":")
     tag = args.tag or ("full" if not args.skip else "skip-" + args.skip.replace(",", "-"))
-    disk = args.disk or os.path.join(args.out, f"refer-{args.skip.replace(',', '-') or 'full'}.st")
+    disk = args.disk or os.path.join(
+        args.out, f"refer-{variant}-{args.skip.replace(',', '-') or 'full'}.st")
+    extra = ("--monitor", "mono") if variant == "mono" else ()
     if not args.disk:
         # always regenerated: the guest is the script's output, and a stale image left in runs/
         # after an edit to make-reference-disk.py would measure the previous guest silently
-        generate_disk(disk, args.skip)
-    record = measure(args.harness, args.out, args.frames, args.skip, name, int(start), int(end), tag, disk)
+        generate_disk(disk, args.skip, variant)
+    record = measure(args.harness, args.out, frames, args.skip, name, int(start), int(end), tag,
+                     disk, extra=extra, variant=variant)
     print(json.dumps(record, indent=1))
 
 

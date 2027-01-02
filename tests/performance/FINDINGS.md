@@ -3245,3 +3245,170 @@ port B; IKBD/mouse polling beyond ACIA status reads; and the **spin/idle share**
 proxy (STOP-idle frames plus poll-read rates above), not as cycles inside a polling loop. Rows with
 N = 1 (Timer A/B, FDC interrupts/commands, palette, fine scroll, video-counter reads, DMA sound) stay
 labelled as single-title rows. Next is W2 (#745, the owner's mix ruling), then W3 (#746).
+
+## 37. The reference workload v2 (#746, W3): the ruled mix re-assembled — 38 runs across `low` and `mono`
+
+> **Supersedes §33's 17-row table as the second reading**; §33 stays as the first reading. The mix is
+> the owner's ruling on #745; the sample it is tuned to is §36 (N = 4). No `src/` change in this ticket.
+
+W3 re-assembles `scripts/make-reference-disk.py` to the ruled family of two guests — `low` (the
+low-res 50 Hz mixed workload retuned to the §36 ranges) and `mono` (the 1st Word Plus 640 × 400 shape,
+trimmed run) — adds `--variant` to the measurement scripts, regenerates the two fixtures, and retakes
+the ablation matrix at 19 rows a variant (2 full + 8 minus + 8 only + floor = **38 rows**).
+
+### 37.1 The two guests as built
+
+The fixture is still a 720 KB, 80 × 2 × 9 FAT12 volume with `REFER.PRG` and `REFER.DAT` (4 KB → **180 224 B**,
+deterministic pattern). Both fixtures regenerate byte-identically from the script:
+
+| fixture | bytes | sha256 |
+|---|---:|---|
+| `refer-low-full.st` | 737 280 | `2662a72957ecbe4068f799737d9a4ab655236d88e3dc6caab29d38fcb605f849` |
+| `refer-mono-full.st` | 737 280 | `5d17f68cc507a3774260fb5cf1f90e3bb9fdd2957e9c7887d8fcba38bc4b708b` |
+
+| block | `--variant low` (as built; target in parentheses) | `--variant mono` (built, inactive in the window unless noted) |
+|---|---|---|
+| compute + spin | **unchanged**: 1 200 rounds (`add`/`sub`/`dbra`, 9 instructions a round = 10 800 instr/f) + `_frclock` spin | 403-round chunk a frame (~547 rounds with poll/Vsync overhead) → **4 925 instr/f** window mean (target 4 926); no spin: 3 poll rounds + XBIOS Vsync |
+| palette | 91 word writes a frame cycling the 16-entry doubled table (5 × 16 + 11) | inactive (0 in the window) |
+| blit | 7 blits / **2 848 words**: 5 × (16 × 32) HOG copies over LOP 0/3/6 and HOP 0/1/2, one (16 × 8) skewed no-HOG copy (`$FF8A3D` 0x88/0xC0/0xC8) and one (40 × 4) fill LOP 0 (target ≈6.6 tr / ≈2 787 w; the §4 exact edits are 2 848 in 7) | 5 × (29 × 125) = **18 125 words** no-HOG skewed blits (`$FF8A3D` 0x88/0xC0/0xC8/0x00, control 0x82–0x8E) every 179th Vsync ≈ every 125 emulator frames at 1.43 VBL/f → **0.04 tr/f** (target 0.04 tr / 31.64 w) |
+| ym | 11 data writes a frame, registers 0–10, R7 = 0x7E (port A stays an output) | R13 = 0x00 on 3 of every 7 Vsyncs → **0.43 writes/f** (target 0.43) |
+| dma | SAMPMOD **`$81`** (mono, 12 517 Hz), SCNTL 3, 4 KB loop; `$FF8907/09/0B/0D` read once a frame; stale `$82` comments fixed | inactive (no DMA sound) |
+| timerb | burst on every 16th frame: TBDR 11, TBCR /100 → 2 234 Hz ≈ 45 interrupts a burst → **2.78/f** mean (target ≈2.8 mean, ≈42.6 burst) | inactive (0) |
+| timera | burst on every 7th frame: TADR 5, TACR /100 → 4 915 Hz ≈ 98 a burst → **14.0/f** mean (target 13.75; source 13, vector `$4D`, IERA/IMRA bit 5, ISRA/IPRA `0xDF`) | inactive (0) |
+| disk | 1 500-frame cycle: quiet countdown, Fopen `A:\REFER.DAT`, **one 180 224-byte Fread** (352 sectors), Fclose, 1 148 quiet frames — see the note below | inactive (0) |
+| raster / mode | low-res 50 Hz (`$FF8260` = 0, `$FF820A` = 2); base flip every 2 frames between the two pages via the `$FF8201`/`$FF8203` pair, own base shadow in `vars` for `screen_offset` (no `$44E` read after setup) | mono 640 × 400 50 Hz (`$FF8260` = 2, `$FF820A` = 2); no base writes |
+
+**The disk burst, and the one measured deviation from §4's edit form.** §4 item 8 asks for one
+512-byte Fread a frame for 352 frames. On this machine EmuTOS's single-sector Fread costs ≈10 frames
+(2 FDC commands; a 512-byte transfer sits one disk revolution, 6 400 000 ticks at 32 MHz, behind the
+sector-ID search), so 352 of them span ≈3 500 frames — more than two 1 500-frame cycles, and the
+window could not hold one burst. A whole-file Fread returns the same 352 sectors as one GEMDOS call
+and produces the ruled observable: TOS reads it back-to-back at ≈1 FDC command a frame. Measured in
+the low full run: **413 FDC commands over ≈1 540–1 975 (0.98 cmd/f burst ≈ 3 400 cmd/min, §36's burst
+rate 3 152–3 314)**; `REFER.DAT` returned 180 224 B at `$F084`. In the 1 001-frame window that is 415
+commands (0.41 cmd/f; target 0.35, the difference being the 100 frames of quiet tail the window sees
+after the burst).
+
+### 37.2 The matrix: 38 runs, 19 a variant
+
+`scripts/ablate-reference.py all` — `low`: frames 2400, window `work:1400:2400`; `mono`: frames 1900,
+`--monitor mono`, window `mono:1400:1900`. `--skip` remains the study switch (8 block names in both
+variants). The rows are in the gitignored `runs/65-abl/results.jsonl`; `full-a`/`full-b` are identical
+in every counter on both variants (instructions, pops, subscriptions, interrupts, blitter, disk,
+bus cycles), so the counters are structural witnesses and the window/cpu times are the host's
+(loadavg recorded per row).
+
+**`low`** (loadavg 2.7–4.1):
+
+| row | window ms | cpu ms/f | instructions | pops/f | subscriptions/f | interrupts | blit tr | blit accesses | FDC cmds | load |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `full-a` | 10.83 | 8.321 | 23 856 992 | 56 556.6 | 150 463.0 | 22 740 | 4 586 | 2 616 880 | 472 | 3.6 |
+| `full-b` | 10.82 | 8.201 | 23 856 992 | 56 556.6 | 150 463.0 | 22 740 | 4 586 | 2 616 880 | 472 | 3.1 |
+| `minus-compute` | 10.89 | 8.288 | 21 801 868 | 57 422.1 | 153 336.5 | 22 740 | 4 593 | 2 620 880 | 472 | 3.1 |
+| `minus-palette` | 10.91 | 8.283 | 23 795 716 | 56 543.1 | 150 480.3 | 22 625 | 4 593 | 2 620 880 | 472 | 3.6 |
+| `minus-blit` | 11.10 | 8.365 | 24 703 405 | 58 503.4 | 153 000.4 | 23 223 | 8 | 880 | 470 | 4.0 |
+| `minus-ym` | 10.94 | 8.312 | 23 852 866 | 56 559.5 | 150 502.1 | 22 740 | 4 586 | 2 616 880 | 472 | 4.1 |
+| `minus-dma` | 9.06 | 7.403 | 23 857 626 | 56 381.3 | 115 253.8 | 22 740 | 4 586 | 2 616 880 | 472 | 3.9 |
+| `minus-timerb` | 10.84 | 8.180 | 23 868 979 | 56 552.8 | 150 488.9 | 20 989 | 4 586 | 2 616 880 | 472 | 3.7 |
+| `minus-timera` | 10.82 | 8.250 | 23 913 803 | 56 543.4 | 150 424.8 | 13 937 | 4 586 | 2 616 880 | 472 | 3.4 |
+| `minus-disk` | 10.18 | 8.005 | 23 722 835 | 54 961.4 | 127 797.8 | 30 194 | 7 820 | 4 464 880 | 57 | 3.1 |
+| `only-compute` | 8.49 | 7.229 | 25 165 765 | 58 059.7 | 94 549.2 | 12 177 | 8 | 880 | 53 | 3.1 |
+| `only-palette` | 7.84 | 6.843 | 21 758 322 | 59 562.1 | 97 918.4 | 12 177 | 8 | 880 | 55 | 3.0 |
+| `only-blit` | 7.71 | 6.822 | 20 212 297 | 56 215.9 | 96 980.8 | 12 177 | 7 834 | 4 472 880 | 55 | 3.0 |
+| `only-ym` | 8.08 | 6.977 | 21 655 983 | 59 551.7 | 97 918.6 | 12 177 | 8 | 880 | 55 | 2.9 |
+| `only-dma` | 10.65 | 8.266 | 21 647 807 | 59 722.7 | 136 511.6 | 12 177 | 8 | 880 | 55 | 3.0 |
+| `only-timerb` | 7.97 | 6.858 | 21 628 123 | 59 553.6 | 97 957.6 | 15 213 | 8 | 880 | 55 | 2.8 |
+| `only-timera` | 8.14 | 7.029 | 21 547 638 | 59 570.9 | 98 030.1 | 27 858 | 8 | 880 | 55 | 2.9 |
+| `only-disk` | 9.17 | 7.548 | 22 630 722 | 59 174.9 | 117 272.8 | 12 177 | 8 | 880 | 470 | 2.9 |
+| `floor` | 8.52 | 7.138 | 21 646 681 | 59 547.7 | 98 035.8 | 12 177 | 8 | 880 | 53 | 2.7 |
+
+**`mono`** (loadavg 4.3–10.3 — the box was busy; counters exact, times indicative; `exit` is 1 on
+every mono row because the harness gates G5/G6 to the colour desktop — see 37.3):
+
+| row | window ms | cpu ms/f | instructions | pops/f | subscriptions/f | interrupts | blit tr | blit accesses | FDC cmds | load |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `full-a` | 6.60 | 8.544 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 5.6 |
+| `full-b` | 7.87 | 10.004 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 4.9 |
+| `minus-compute` | 4.81 | 7.836 | 8 148 889 | 33 267.5 | 71 647.1 | 10 491 | 27 | 182 010 | 55 | 4.3 |
+| `minus-palette` | 7.22 | 9.371 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 6.1 |
+| `minus-blit` | 7.26 | 9.616 | 10 941 480 | 38 651.2 | 78 161.5 | 10 491 | 2 | 760 | 55 | 7.5 |
+| `minus-ym` | 7.60 | 9.631 | 10 963 264 | 38 885.4 | 78 818.6 | 10 491 | 27 | 182 010 | 55 | 8.5 |
+| `minus-dma` | 7.51 | 9.644 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.1 |
+| `minus-timerb` | 7.22 | 9.599 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.6 |
+| `minus-timera` | 7.35 | 9.450 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.9 |
+| `minus-disk` | 6.78 | 9.045 | 10 972 098 | 38 910.3 | 78 832.2 | 10 491 | 27 | 182 010 | 55 | 9.6 |
+| `only-compute` | 6.90 | 8.883 | 10 932 499 | 38 626.2 | 78 120.1 | 10 491 | 2 | 760 | 55 | 9.3 |
+| `only-palette` | 4.65 | 7.882 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 8.5 |
+| `only-blit` | 4.76 | 7.896 | 8 140 031 | 33 242.2 | 71 619.3 | 10 491 | 27 | 182 010 | 55 | 7.9 |
+| `only-ym` | 4.71 | 7.900 | 8 082 778 | 32 942.2 | 70 890.3 | 10 491 | 2 | 760 | 55 | 7.0 |
+| `only-dma` | 4.95 | 7.952 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 6.9 |
+| `only-timerb` | 5.16 | 8.868 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 8.0 |
+| `only-timera` | 5.21 | 8.863 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 9.0 |
+| `only-disk` | 5.15 | 9.110 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 9.8 |
+| `floor` | 5.25 | 8.837 | 8 060 153 | 32 881.6 | 70 731.8 | 10 491 | 2 | 760 | 53 | 10.3 |
+
+In `mono` the five blocks the Word Plus window shows at 0 (palette, dma, timerb, timera, disk) are
+built but inactive: their `minus` rows repeat `full` (or `full-a`'s counters) and their `only` rows
+repeat `floor` exactly — recorded as null rows, not hidden. The `full-a`/`full-b` window means spread
+by 1.27 ms on the loaded box while every counter is identical.
+
+### 37.3 The witnesses, and what the rows say
+
+**Witnesses.** Every low row: exit **0**, `frames_run` 2400, `--peek F000:24` shows the setup marks
+`AB000000`–`AB000005`, `$F018` (guest frame counter, written every frame) and `$F01C` (disk state:
+`AD000001` opened, `AD000002` read, `AD000003` closed); `--peek F080:8` shows Fopen handle **0000 0006**
+and Fread result **0002 c000** (180 224) on full/block rows. `full-a` ends at `F018 = 0x28e` (654 guest
+frames; the burst stops the guest frame counter for ≈430 frames) and `F01C = AD000003`; `floor` ends at
+`F018 = 0x460` (1 120). Every mono row: `frames_run` 1900 and the marks, `F018 = 0x36a` (874 Vsync
+iterations) on full and `0x377` (887) on floor, `F080` zero (no GEMDOS call in mono), `FF8260` reading
+`0000`.
+
+Three witness notes, measured rather than assumed:
+
+- **Mono exits 1 on the harness, by the gates' own calibration.** With `--monitor mono` the harness's
+  G5 compares video groups / DE records / Timer B against the colour desktop's 4 000 / 400 / 200 and
+  reads 5 700 / 1 140 / 570, and G6 requires `_frclock` to advance ≈1 a frame while the mono machine
+  delivers **1.43 VBL a frame** (`run.state` vbl = 2 712 over 1 900 = 1.427; the ruled mono shape, §3).
+  `boot` returns 1 whenever G5/G6 is red; that is the harness's colour-desktop gate, not a guest
+  failure — the same run's L1 and `frames_run` are clean. The VBL rate 1.43/f is itself the mono
+  raster witness.
+- **`$FF8260` cannot be the "peek = 2" witness**: the register has no read net
+  (`SystemControlUnit.HasReadNet` lists `$FF8201/03/05/07/09/A/D/F` and the sound block only;
+  `ReadRegister` returns the open-bus image 0xFF), so the harness peek shows the bus image
+  (`0000`/`FFFF`), never the Shifter's readback cell. The mode is witnessed by `run.report`'s
+  "screen face not read (a mono machine…)" / `--monitor mono` and by the VBL 1.43/f above;
+  the guest's `$FF8260 = 2` write is in the script.
+- **The disk burst witness**: low full `F080` = handle 6, `F084` = 180 224, `F01C = AD000003` (closed);
+  `disk_commands` 472 = boot 57 + burst **415** in the window (floor 53); `minus-disk` 57, `only-disk` 470.
+
+**The `low` reading (the spin caveat from §33 still applies).** The guest is busy the whole frame:
+its `floor` (the `_frclock` spin alone) is 8.52 ms, the full guest 10.83/10.82 ms, so `full − floor` is
+**+2.31 ms** and the window/cpu columns still show the block's emulated-cycle mix, not wall work. Read
+by contrast: **STE DMA sound** is the one large block — `minus-dma` 9.06 (−1.77 ms), `only-dma` 10.65
+(+2.13 ms vs floor) with **+38 475.8 subscriptions/f** (98 035.8 → 136 511.6) and **+175.0 pops/f**
+(59 547.7 → 59 722.7), instructions unchanged — the same `SREQ`-arm shape §33.3 priced, now on the
+ruled mix. **The disk burst** is the second: `minus-disk` 10.18 (−0.65 ms), `only-disk` 9.17
+(+0.65 ms), **+415 FDC commands** in the window (`only-disk − floor` 984 041 instructions: the burst's
+own work displaces the spin).
+**Blit** keeps its 7 transfers / 4 000 accesses a guest frame (**2 848 words**; `full` 4 586 transfers /
+2 616 880 accesses vs `minus-blit` 8 / 880, `only-blit` 7 834 / 4 472 880). **Timer A** shows in the
+interrupt counter (`only-timera` 27 858 vs floor 12 177; `minus-timera` 13 937 vs full 22 740) and not
+in the window mean on this box; **Timer B** likewise (15 213 vs 12 177; 20 989 vs 22 740). Palette, YM
+and compute are inside the spin's displacement noise (palette writes 91/f, YM 11/f, compute 10 800
+instr/f are all in the row counters and the instruction totals).
+
+**The `mono` reading.** Full 10 972 098 instructions over the run, `full − minus-compute` 2 823 209 and
+`only-compute − floor` 2 872 346: the 403-round chunk is the frame's work, and the 4 925 instr/f
+window mean (by the 1400→1900 instruction difference: 2 462 328 / 500) sits on the §3 sample's 4 926.
+The light poll is three rounds of GPIP/`_hz_200`/`$4A2`/`$4A4`/`_frclock` reads a Vsync (≈4.3 reads/f at
+1.43 Vsync/f) and XBIOS Vsync supplies the supervisor STOP; `full − minus-ym` 8 834 instructions
+(0.43 writes/f on R13); the blit burst is **5 × 18 125 words every 179 Vsyncs** — 27 transfers in the
+run vs floor's 2 (25 = 5 bursts), 182 010 accesses vs 760. The five null blocks repeat full/floor
+exactly (palette/dma/timerb/timera/disk).
+
+**Accepted gaps repeated from §36.4** (unchanged): mid-resolution; 60 Hz in play; overscan/interlace;
+DMA sound stereo, 16-bit or rates other than 12 517 Hz; blitter SMUDGE; Timer D in play; FDC search
+revolutions on STX; YM port B; IKBD/mouse polling beyond ACIA status; spin/idle as a proxy. The N=1
+rows stay labelled (Timer A, Timer B, FDC commands/interrupts, palette, fine scroll, video-counter
+reads, DMA sound). The guest's own spin is not a block: the whole-window totals sit beside the block
+work above, and the 10 800 instructions are never quoted as "compute" alone.
