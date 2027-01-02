@@ -69,12 +69,23 @@ reporting a number.
 python3 gen.py                       # writes Gen/Sync and Gen/Folded from the sources of record
 dotnet build -c Release
 dotnet bin/Release/net11.0/cpu-dissection.dll check      # the four variants must do the same work
-dotnet bin/Release/net11.0/cpu-dissection.dll bench 6    # six alternating passes
+dotnet bin/Release/net11.0/cpu-dissection.dll bench 6    # six alternating passes, after 8 warm-up rounds
 dotnet bin/Release/net11.0/cpu-dissection.dll attr       # what a suspension allocates, by site and opcode
 ```
 
 `ST_DISSECT_DIR` points at the capture directory (default `/opt/data/cache/scratch/dissect`); `check` and
 `bench` both need it.
+
+**The datum and the warm-up (#755).** Two readings in `bench` are easy to misquote:
+
+- The reported `delta.<X>-<Y>.ms` is the **median of the per-pass paired differences** (the protocol's
+  datum, FINDINGS §31.7); the mean of the same deltas is printed beside it in the note, because a single
+  outlier pass moves the mean by tens of ns a cycle.
+- `bench` runs `--warmup N` untimed alternating rounds of the four variants first (default **8**).
+  Tiered PGO promotes each async state machine only after its own call count, so on the 300k trace the
+  first 7–8 passes were still the ramp (A 210 → 34 ms a pass) and a cold `bench 8` read ~1.7× the steady
+  state. `--warmup 0` reproduces the old one-pass behaviour; the output carries a `WARMUP` line with the
+  round count it used.
 
 ## Three things that will fool you
 

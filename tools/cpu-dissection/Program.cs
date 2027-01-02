@@ -1,7 +1,10 @@
 // cpu-dissection — ticket #47's measurement, run as one process so host drift cannot reach a delta.
 //
 //   check             one pass of each variant; the counts and the final register state must agree
-//   bench [passes]    alternating adjacent passes over the four variants, ns per bus cycle
+//   bench [passes] [--warmup N]
+//                     alternating adjacent passes over the four variants, ns per bus cycle; the paired
+//                     delta is the median of the per-pass differences, with the mean printed beside it,
+//                     and N untimed alternating rounds first (default 8: tiered PGO needs them, #755)
 //   attr              variant A only: what a suspension costs, by site and by opcode line, and the
 //                     size of every state machine the CPU boxes
 //
@@ -40,15 +43,35 @@ internal static class Program
 
             case "bench":
             case "full":
-                Bench(trace, args.Length > 1 ? int.Parse(args[1]) : 4, mode == "full");
+            {
+                int passes = 4;
+                int warmup = 8;
+                for (int i = 1; i < args.Length; i++)
+                {
+                    if (args[i] == "--warmup" && i + 1 < args.Length)
+                    {
+                        warmup = int.Parse(args[++i]);
+                    }
+                    else if (args[i].StartsWith("--warmup=", StringComparison.Ordinal))
+                    {
+                        warmup = int.Parse(args[i]["--warmup=".Length..]);
+                    }
+                    else
+                    {
+                        passes = int.Parse(args[i]);
+                    }
+                }
+
+                Bench(trace, passes, mode == "full", warmup);
                 break;
+            }
 
             case "attr":
                 Attributes(trace, full);
                 break;
 
             default:
-                Console.WriteLine("modes: check | bench [passes] | full [passes] | attr");
+                Console.WriteLine("modes: check | bench [passes] [--warmup N] | full [passes] [--warmup N] | attr");
                 break;
         }
     }
@@ -166,16 +189,25 @@ internal static class Program
 
     // ---- bench -----------------------------------------------------------------------------
 
-    static void Bench(BusTrace trace, int passes, bool full)
+    static void Bench(BusTrace trace, int passes, bool full, int warmup)
     {
         // warm-up: the JIT tiers are part of every variant equally, and the shipping configuration is
-        // default tiering, so a cold reading is not the honest one
-        RunVariant("A", trace, Mode.Suspending);
-        RunVariant("B", trace, Mode.Inline);
-        RunVariant("C", trace, Mode.Suspending);
-        RunVariant("D", trace, Mode.Suspending);
-
+        // default tiering, so a cold reading is not the honest one. One pass of each variant is not
+        // enough: tiered PGO promotes each async state machine after its own call count, which takes
+        // ~8 passes on the 300k trace (#755: the first 7-8 timed passes were still the ramp, A 210 ->
+        // 34 ms a pass). `--warmup N` rounds of A,B,C,D (alternating direction, untimed) are run first.
         string[] order = ["A", "B", "C", "D"];
+        for (int round = 0; round < warmup; round++)
+        {
+            string[] warm = round % 2 == 0 ? order : order.Reverse().ToArray();
+            foreach (string name in warm)
+            {
+                RunVariant(name, trace, name == "B" ? Mode.Inline : Mode.Suspending);
+            }
+        }
+
+        Console.WriteLine($"WARMUP\t{warmup} rounds\tuntimed, alternating A B C D");
+
         var results = new Dictionary<string, List<Pass>>();
         foreach (string name in order)
         {
@@ -229,10 +261,14 @@ internal static class Program
         }
 
         double mean = deltas.Average();
+        double median = Median([.. deltas]);
         int positive = deltas.Count(d => d > 0);
+        // the protocol's datum is the median of the paired deltas (§31.7); the mean is printed beside it
+        // because one outlier pass moves it and the issue that filed this fix quotes both (#755)
         Console.WriteLine(
-            $"MEASURE\tdelta.{plus}-{minus}.ms\t{mean:F3}\tms/pass\t{deltas.Count}\t{string.Join(",", deltas.Select(d => d.ToString("F2")))}" +
-            $"\t{positive}/{deltas.Count} positive\tper_bus_cycle={mean * 1e6 / a[0].BusCycles:F1} ns");
+            $"MEASURE\tdelta.{plus}-{minus}.ms\t{median:F3}\tms/pass\t{deltas.Count}\t{string.Join(",", deltas.Select(d => d.ToString("F2")))}" +
+            $"\t{positive}/{deltas.Count} positive\tper_bus_cycle={median * 1e6 / a[0].BusCycles:F1} ns median of {deltas.Count} paired passes" +
+            $" (mean {mean:F3} ms, {mean * 1e6 / a[0].BusCycles:F1} ns)");
     }
 
     static double Median(double[] values)
