@@ -23,6 +23,7 @@ public enum WakeKind : byte
     OwnWrite = 2,
 }
 
+#if DEBUG
 /// <summary>
 /// One wake's reason, stamped by the engine when it dispatches the resume and readable at
 /// <see cref="Chip.LastWake"/>. A value type of three words, written only by the Debug wake
@@ -52,6 +53,27 @@ public readonly struct WakeReason
 
     public static WakeReason OnOwnWrite(Channel channel) => new(WakeKind.OwnWrite, channel, 0);
 }
+#else
+/// <summary>
+/// Release build: no wake witness is carried (ADR 0008 §6). The type stays for the public surface
+/// with no payload, so the engine never constructs a reason on the hot path and every reader sees
+/// the same defaults it saw when the Debug-only assignment was compiled out.
+/// </summary>
+public readonly struct WakeReason
+{
+    public WakeKind Kind => WakeKind.Date;
+
+    public Channel Channel => default;
+
+    public long Seq => 0;
+
+    public static WakeReason AtDate => default;
+
+    public static WakeReason OnWire(Channel channel, long seq) => default;
+
+    public static WakeReason OnOwnWrite(Channel channel) => default;
+}
+#endif
 
 /// <summary>
 /// The fold the witness uses for "the whole register file" and "the records this wake appended"
