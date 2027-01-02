@@ -2879,9 +2879,11 @@ wire — one per granted slot) against **1.0** silent; **310.4 ns body/wake** �
 **Reconciliation.** Clean full − `--skip dma` today **2.49 ms** (bar §33.2: 2.85 ms); SCU body Δ
 1.937 ms + Sound chip Δ 0.172 ms = **2.11 ms explained (counted / derived)**, **0.38 ms unexplained**
 (0.74 against the §33.2 bar) — it sits outside every chip's continuation (the engine-side dispatch
-and stale-subscriber handling, plus the box's spread while sibling sessions ran). The split closes
-to **~85 % of today's clean delta**, not to ±0.2 ms; the parts inside the SCU sum to its 1.94 ms
-before the await-shape split is trusted.
+and stale-subscriber handling, plus the box's spread while sibling sessions ran). Inside the SCU's
+1.94 ms the parts now close: await shape 1.02 (measured quiet-box on the sound-off guest, below) +
+SREQ arm 0.40 (E1) + `NextEvent` 0.25 + `ConsumeSoundRequest` 0.23 (§34) + `HandleEvent` 0.08 =
+**1.98 ms against 1.94 ms measured (within 0.04 ms)**. The whole split closes to **~85 % of today's
+clean delta**, not to ±0.2 ms — the 0.38 ms residual is outside every chip body.
 
 **Differential checks (the ticket's §3.3).**
 
@@ -2894,28 +2896,37 @@ before the await-shape split is trusted.
 - **Three await-shape builds, each pushed from `60110d2f`, each fold-identical (full digest
   `4dccc119…`, stream `f30639e7…`, instructions 9 688 693, batches 40 276 303):**
   - `65-exp-m5-shape2` (`9e4000e5`): the sound-off 1-wire await rewritten to the 4-channel
-    `WaitForAwaiter` overload (3 absent channels), same wakes and subscribers — **+1.10 ms/f**
-    (3/3 pairs +1.01 / +1.10 / +1.20, loadavg 2.6–3.2), folds identical on full (`4dccc119…`) and
-    skip-dma (`8c2d2e62…`).
+    `WaitForAwaiter` overload (3 absent channels), same wakes and subscribers — folds identical on
+    full (`4dccc119…`) and skip-dma (`8c2d2e62…`). **Quiet-box (`--skip dma`, loadavg 1.0–1.5):
+    +1.02 ms/f median** (3/3: +1.25 / +0.85 / +1.02); the earlier loadavg 2.6–3.2 reading was
+    +1.10 (+1.01 / +1.10 / +1.20). **The await-shape cost is confirmed at ≈1.0 ms/frame** — ≈13 ns
+    a wait over 77 862 waits. On the **full** guest, whose window never takes the sound-off branch,
+    the window mean is unchanged (**−0.04 ms**, 3/3: −0.15 / +0.03 / −0.15) while process CPU rises
+    **+0.295 ms/frame** over the whole run — the boot's ~67 400 sound-off waits paying the same
+    shape (≈8 ns a wait).
   - `65-exp-m5-lean-pair` (`2fcf02e6`): a new 6-field `WaitForTwoAwaiter` + `Engine.WaitForPair`
-    for the sound-on 2-wire wait — **+0.78 ms/f slower** (+0.78 / +0.63 / +0.84), folds identical —
-    **rejected**.
+    for the sound-on 2-wire wait — quiet-box **+0.38 ms/f slower** (3/3: +0.12 / +0.80 / +0.38;
+    dC +0.222), folds identical — **rejected** (earlier loadavg 2.4–2.8 reading +0.78).
   - `65-exp-m5-one-type` (`16808485`): extend `WaitForOneAwaiter` with an optional second wire (no
-    new awaiter type in `Run`'s state machine) — **+0.83 ms/f slower** (+0.82 / +0.83 / +1.57),
-    folds identical — **rejected**.
-- **Controls on this shared box** (loadavg 2.4–8, sibling sessions M1/M2/M4 running): an
-  **identical-source build control** (two clean builds of `42891f75`) read **+1.20 ms median** and a
-  **same-binary A/A** control **+0.55 ms**; build-layout/load spread is ±0.5–1.0 ms. The three
-  deltas above are directional only until re-run on a quiet box; they agree in direction with §35's
-  "smaller awaiters +0.28 slower".
+    new awaiter type in `Run`'s state machine) — quiet-box **+1.14 ms/f slower** (3/3: +1.06 / +1.25
+    / +1.14; dC +0.814), folds identical — **rejected** (earlier reading +0.83).
+- **Quiet-box controls (2027-01-02 09:46–09:57 UTC, loadavg 1.0–2.1, the sibling sessions stopped).**
+  The same pair protocol on the same builds: **same-binary A/A −0.07 ms median** (spread −0.15 ..
+  +0.35) and **identical-source build control −0.12 ms** (−0.35 .. +0.20) — the earlier +0.55 /
+  +1.20 ms were the box's load; the quiet-box pair spread is **±0.2 ms**. Under these conditions the
+  sound-off `shape2` delta is +1.02 ms and the two lean variants are +0.38 and +1.14 ms slower,
+  agreeing with §35's "smaller awaiters +0.28 slower".
 
 **Candidates for D1, ranked (ms a frame; folds status).**
 
-1. **SCU sound-on await shape** — a lean 2-wire path while keeping both subscribers (Bus + SREQ):
-   **≈ 1.0 ms estimated** (the 1.37 ms remainder less E1's 0.40), behaviour-preserving in principle;
-   **unverified** — two concrete attempts were slower and §35's smaller awaiters were slower too: the
-   lever needs the codegen reason (awaiter fields hoisted in `Run`'s state machine) and a quiet-box
-   measurement.
+1. **SCU sound-on await shape** — **1.02 ms measured** on the sound-off guest (shape2, quiet-box
+   3/3, folds identical): the sound-on SCU pays the 4-channel `WaitForAwaiter` → `WaitForEither`
+   path with a second real channel where the sound-off SCU pays the 1-wire `WaitForOneAwaiter` →
+   `WaitForOne`. Behaviour-preserving in principle, but **the lever is not the smaller-awaiter
+   rewrite**: both concrete attempts were slower (`lean-pair` +0.38, `one-type` +1.14; §35's smaller
+   awaiters +0.28 too). The cost is in how the await path sits in `Run`'s state machine (the
+   12-field awaiter is hoisted; adding a new awaiter type or widening `WaitForOneAwaiter` costs more
+   than it saves), so the next step is that codegen, not another field-count variant.
 2. **The SREQ arm (E1)** — **0.40 ms measured** (3/3 pairs, loadavg 1.0–1.4), **folds move**
    (`4dccc119… → 2d6af2aa…`): an owner re-bless decision, **owned by M4 (#750)**.
 3. **`NextEvent` per-call overhead** — **0.25 ms counted** (2.9 ns × 1.117 calls a wake): E2's cached
