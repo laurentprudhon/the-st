@@ -723,6 +723,26 @@ public sealed partial class Engine
         Channel fifth,
         long fifthSeq,
         ISimContinuation continuation)
+        => WaitForEither(
+            chip, instant, channel, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq,
+            fifth, fifthSeq, default, 0, continuation);
+
+    internal void WaitForEither(
+        Chip chip,
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        Channel fifth,
+        long fifthSeq,
+        Channel sixth,
+        long sixthSeq,
+        ISimContinuation continuation)
     {
         if (instant <= MachineTime)
         {
@@ -764,6 +784,11 @@ public sealed partial class Engine
         if (fifth.Id != 0)
         {
             AddSubscriber(chip, fifth, fifthSeq, continuation);
+        }
+
+        if (sixth.Id != 0)
+        {
+            AddSubscriber(chip, sixth, sixthSeq, continuation);
         }
     }
 

@@ -58,6 +58,7 @@ internal static class SoundChecks
         TheHeldBoundary();
         TheRate();
         TheBoundaryAndThePulse();
+        TheActiveLine();
         TheEmptyLoop();
         TheMidFrameTop();
         TheCountIsReadOnly();
@@ -258,6 +259,57 @@ internal static class SoundChecks
         Check(inFrame == (int)((Top - Base) / 2),
             "the frame is exactly its own words long: the boundary came after 32 grants, not 31 or 33",
             $"{inFrame} `SLOAD` record(s) in the frame, ${Top - Base:X4} bytes of data = {(Top - Base) / 2} words");
+        Console.WriteLine();
+    }
+
+    // ---- 4a. the DMA sound active line (XSINT) — #758 ---------------------------------------
+
+    static void TheActiveLine()
+    {
+        Console.WriteLine("the active line — `XSINT` high while the dma sound plays, low at a frame end and while idle (#758)");
+
+        // one-shot: the enable raises the line and the frame's own boundary drops it
+        var one = new Bench();
+        one.Program(100, Base, Top);
+        one.Request(150);
+        one.Enable(200, repeat: false);
+        one.RunTo(3_000);
+
+        var active = one.Engine.Log(Wires.SoundActive);
+        Check(active.Count == 2 && (active[0].Value & 1) == 1 && (active[1].Value & 1) == 0
+              && active[0].Instant < active[1].Instant,
+            "a one-shot frame: the enable raises the line and the boundary drops it — two records, 1 then 0",
+            $"{active.Count} record(s), values {(active.Count > 0 ? active[0].Value & 1 : -1)} then {(active.Count > 1 ? active[1].Value & 1 : -1)}");
+
+        // repeating: the boundary dips it low and immediately raises it for the next frame
+        var loop = new Bench();
+        loop.Program(100, Base, Top);
+        loop.Request(150);
+        loop.Enable(200, repeat: true);
+        loop.RunTo(3_000);
+
+        var repeat = loop.Engine.Log(Wires.SoundActive);
+        long boundary = loop.Engine.Log(Wires.SoundFrameEnd)[0].Instant;
+        bool dip = false;
+        bool rise = false;
+        for (int index = 0; index < repeat.Count; index++)
+        {
+            if (repeat[index].Instant == boundary)
+            {
+                dip |= (repeat[index].Value & 1) == 0;
+                rise |= (repeat[index].Value & 1) == 1;
+            }
+        }
+
+        Check(dip && rise,
+            "a repeating frame's boundary dips the line low and raises it for the next frame (the falling edge is the frame end)",
+            $"at the boundary {boundary}: low {dip}, high {rise}, {repeat.Count} record(s) in the run");
+
+        // idle: never driven
+        var idle = new Bench();
+        idle.RunTo(500);
+        Check(idle.Engine.Log(Wires.SoundActive).Count == 0,
+            "an idle channel drives no active line — GPIP7 rests at its tube level");
         Console.WriteLine();
     }
 

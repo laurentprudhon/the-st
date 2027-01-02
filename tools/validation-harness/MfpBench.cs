@@ -136,14 +136,24 @@ internal static class MfpCheck
         }
 
         /// <summary>
-        /// Stages one `SINT` record: `XSINT`'s level as `Wires.SoundFrameEnd` carries it — **1 = the dma
-        /// sound is playing** (the line high, Hatari's `dmaSnd.c`), 0 = idle. The pin is the line
-        /// itself and `TAI` is the same line 128 ticks later.
+        /// Stages one `SINT` record (<c>Wires.SoundFrameEnd</c>): the 480 ns frame-end pulse into
+        /// `TAI` through the 74LS164.
         /// </summary>
-        internal void Sink(long instant, bool playing)
+        internal void Sink(long instant, bool asserted)
         {
             Stage();
-            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Sink, 0, (ushort)(playing ? 1 : 0)));
+            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Sink, 0, (ushort)(asserted ? 1 : 0)));
+        }
+
+        /// <summary>
+        /// Stages one `XSINT` record (<c>Wires.SoundActive</c>): the DMA sound channel's active line —
+        /// **1 = the dma sound is playing** (the line high, Hatari's `dmaSnd.c`), 0 = idle. It is the
+        /// line `GPIP7` XORs with `MONOMON` (#758).
+        /// </summary>
+        internal void Active(long instant, bool playing)
+        {
+            Stage();
+            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Active, 0, (ushort)(playing ? 1 : 0)));
         }
 
         /// <summary>Stages one `FDINT` record: the disk's completion level (0 = asserted, active low).</summary>

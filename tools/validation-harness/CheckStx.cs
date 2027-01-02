@@ -69,6 +69,7 @@ internal static class StxChecks
         SectorSizes();
         DescriptorFlags();
         FuzzyPointers();
+        DescriptorOnlyIds();
         DuplicateIds();
         IndexCrossing();
         PlacedSizes();
@@ -407,6 +408,120 @@ internal static class StxChecks
         }
 
         Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // #757 — a descriptors-only track places each descriptor's own sector ID.
+    // =========================================================================================
+    static void DescriptorOnlyIds()
+    {
+        Console.WriteLine("#757 — a descriptor-only track lays its descriptors' own IDs, not 1..N");
+
+        // Dungeon Master's track 0: ten descriptors whose eighth ID is 247 (slot 8's place), no
+        // sector 8, sector 7 fuzzy with a 16,384 µs read time. Numbering the slots 1..N drops 247
+        // and invents 8; the game's Floprd 0xF7 then answers RNF and the protection rejects the disk.
+        int[] ids = [1, 2, 3, 4, 5, 6, 7, 247, 9, 10];
+        var payloads = new byte[ids.Length * DataBytes];
+        var descriptors = new List<byte>();
+        for (int index = 0; index < ids.Length; index++)
+        {
+            var payload = Payload(ids[index], DataBytes);
+            if (ids[index] == 7)
+            {
+                // The weak-bit sector: low seven bits all 0x68 from byte 20, bit 7 varying.
+                for (int at = 20; at < DataBytes; at++)
+                {
+                    payload[at] = (byte)((at % 5 == 0) ? 0xE8 : 0x68);
+                }
+            }
+
+            payload.CopyTo(payloads, index * DataBytes);
+            int status = ids[index] == 7 ? FlagFuzzy | FlagCrc : 0;
+            int readTime = ids[index] == 7 ? 16_384 : 0;
+            AddDescriptor(
+                descriptors,
+                dataOffset: (uint)(index * DataBytes),
+                bitPosition: (Slot(index + 1) + 16) * 8,
+                readTime: readTime,
+                sector: ids[index],
+                sizeCode: 2,
+                status: status);
+        }
+
+        var mask = new byte[DataBytes];
+        for (int pos = 0; pos < mask.Length; pos++)
+        {
+            mask[pos] = (byte)((pos % 3 == 0) ? 0x7F : 0xFF);        // bit 7 unstable on every third byte
+        }
+
+        var bytes = StxBytes(trackFlags: 1, sectorCount: ids.Length, mfmSize: TrackBytes, descriptors, mask, image: null, payloads);
+        var map = StxReader.Read(bytes).Tracks[0];
+
+        Check(!map.Blocks.Any(block => block.Kind == BlockKind.Idam && block.Sector == 8),
+            "a descriptor-only track does not invent a sector 8");
+        Check(map.Blocks.Any(block => block.Kind == BlockKind.Idam && block.Sector == 247)
+              && map.Blocks.Any(block => block.Kind == BlockKind.Data && block.Sector == 247),
+            "the eighth descriptor's own ID 247 is on the track with its data field");
+
+        var data7 = map.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 7);
+        Check(data7.ReadTicks == 16_384 * 32,
+            "sector 7 keeps its declared 16,384 µs read time", $"{data7.ReadTicks} ticks");
+        Check(map.Mask is { Length: > 0 } values && values[data7.Start + 1] == 0x7F
+              && values[data7.Start + 2] == 0xFF,
+            "the fuzzy mask lands at sector 7's data field, not one byte off");
+
+        var bench = new Bench(LoadMedia("descriptor-only-ids.stx", bytes));
+        long head = HeadInstant(bench, bench.SpinUp(), 0);
+        bench.ReadSector(247, head);
+        var tr247 = WaitTransfer(bench, head);
+        Check(tr247 is not null, "the controller finds sector 247 in the synthetic track");
+        if (tr247 is { } transfer247)
+        {
+            var got = Collect(bench, DataBytes, transfer247.Start);
+            var expected = Payload(247, DataBytes);
+            Check(got.AsSpan().SequenceEqual(expected),
+                "sector 247's payload is the descriptor's own bytes, in order");
+        }
+
+        var first = ReadFuzzy7(bench);
+        var second = ReadFuzzy7(bench);
+        Check(Enumerable.Range(20, 489).All(index => (first[index] & 0x7F) == 0x68 && (second[index] & 0x7F) == 0x68),
+            "the weak-bit sector's low seven bits stay 0x68 on both reads");
+        Check(Enumerable.Range(20, 489).Any(index => first[index] != second[index]),
+            "and the two reads differ at the mask's unstable bit-7 positions");
+
+        Console.WriteLine();
+    }
+
+    static Floppy.ReadTransfer? WaitTransfer(Bench bench, long at)
+    {
+        long deadline = at + 5 * Floppy.RevolutionTicks;
+        while (bench.Fdc.Running && bench.Fdc.Transfer is null && bench.Now < deadline)
+        {
+            bench.Run(bench.Now + 1_000);
+        }
+
+        return bench.Fdc.Transfer;
+    }
+
+    static byte[] ReadFuzzy7(Bench bench)
+    {
+        long at = bench.Now;
+        long index = bench.Drive.IndexAt(at);
+        long start = index;
+        while (start < at)
+        {
+            start += Floppy.RevolutionTicks;
+        }
+
+        bench.Fdc.SelectDrive(start, true);
+        bench.Fdc.SelectSide(start, false);
+        bench.Fdc.SelectDensity(start, true);
+        bench.Write(Floppy.TrackRegisterIndex, 0, start);
+        bench.Write(Floppy.SectorRegisterIndex, 7, start);
+        bench.Write(Floppy.CommandRegister, 0x88, start);
+        var transfer = WaitTransfer(bench, start);
+        return transfer is { } found ? Collect(bench, DataBytes, found.Start) : [];
     }
 
     // =========================================================================================

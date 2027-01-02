@@ -209,6 +209,24 @@ public abstract partial class Chip
         Channel fifth,
         long fifthSeq)
         => new(this, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq, fifth, fifthSeq);
+
+    /// <summary>The same wait with a sixth event input (#758: the DMA sound channel's active line).</summary>
+    protected WaitForAwaiter WaitFor(
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        Channel fifth,
+        long fifthSeq,
+        Channel sixth,
+        long sixthSeq)
+        => new(this, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq,
+            fifth, fifthSeq, sixth, sixthSeq);
 }
 
 /// <summary>
@@ -236,6 +254,9 @@ public readonly struct WaitForAwaiter : ISimAwaiter
     readonly Channel _fifth;
     readonly long _fifthSeq;
 
+    readonly Channel _sixth;
+    readonly long _sixthSeq;
+
     internal WaitForAwaiter(
         Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
         Channel third, long thirdSeq, Channel fourth, long fourthSeq)
@@ -246,6 +267,14 @@ public readonly struct WaitForAwaiter : ISimAwaiter
     internal WaitForAwaiter(
         Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
         Channel third, long thirdSeq, Channel fourth, long fourthSeq, Channel fifth, long fifthSeq)
+        : this(chip, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq, fifth, fifthSeq, default, 0)
+    {
+    }
+
+    internal WaitForAwaiter(
+        Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
+        Channel third, long thirdSeq, Channel fourth, long fourthSeq, Channel fifth, long fifthSeq,
+        Channel sixth, long sixthSeq)
     {
         _chip = chip;
         _channel = channel;
@@ -259,6 +288,8 @@ public readonly struct WaitForAwaiter : ISimAwaiter
         _fourthSeq = fourthSeq;
         _fifth = fifth;
         _fifthSeq = fifthSeq;
+        _sixth = sixth;
+        _sixthSeq = sixthSeq;
     }
 
     public WaitForAwaiter GetAwaiter() => this;
@@ -269,7 +300,8 @@ public readonly struct WaitForAwaiter : ISimAwaiter
         || (_second.Id != 0 && _chip.Engine.Log(_second).HasRecordAfter(_secondSeq))
         || (_third.Id != 0 && _chip.Engine.Log(_third).HasRecordAfter(_thirdSeq))
         || (_fourth.Id != 0 && _chip.Engine.Log(_fourth).HasRecordAfter(_fourthSeq))
-        || (_fifth.Id != 0 && _chip.Engine.Log(_fifth).HasRecordAfter(_fifthSeq));
+        || (_fifth.Id != 0 && _chip.Engine.Log(_fifth).HasRecordAfter(_fifthSeq))
+        || (_sixth.Id != 0 && _chip.Engine.Log(_sixth).HasRecordAfter(_sixthSeq));
 
     public void GetResult()
     {
@@ -278,7 +310,7 @@ public readonly struct WaitForAwaiter : ISimAwaiter
     public void Register(ISimContinuation continuation) =>
         _chip.Engine.WaitForEither(
             _chip, _instant, _channel, _afterSeq, _second, _secondSeq, _third, _thirdSeq, _fourth, _fourthSeq,
-            _fifth, _fifthSeq, continuation);
+            _fifth, _fifthSeq, _sixth, _sixthSeq, continuation);
 
     public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
 

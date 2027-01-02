@@ -61,6 +61,16 @@ public static class Wires
 
     /// <summary>Completions into Timers and events: <c>SINT</c>, <c>FDINT</c>/<c>DINT</c>, <c>BINT</c>.</summary>
     public static readonly Channel SoundFrameEnd = Make("SINT");
+
+    /// <summary>
+    /// The DMA sound channel's active line (<c>XSINT</c>) into the MFP's <c>GPIP7</c>: high while the
+    /// channel plays, low at a frame end and while it is idle or stopped (Hatari
+    /// <c>dmaSnd.c</c> <c>DmaSnd_Update_XSINT_Line</c>; <c>#758</c>). It is the line the board XORs
+    /// with <c>MONOMON</c> at <c>U209D</c>, so TOS's VBL monitor check reads
+    /// <c>SCNTL</c> bit 0 and inverts its answer while DMA sound is playing. It is not the 480 ns
+    /// <c>SINT</c> frame-end pulse (<see cref="SoundFrameEnd"/>), which only reaches <c>TAI</c>.
+    /// </summary>
+    public static readonly Channel SoundActive = Make("XSINT");
     public static readonly Channel FloppyDone = Make("FDINT");
     public static readonly Channel BlitterDone = Make("BINT");
 

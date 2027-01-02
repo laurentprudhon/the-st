@@ -111,6 +111,27 @@ public sealed partial class SystemControlUnit
     /// <summary>The boundary pulse's release instant, or -1 when the line is at rest.</summary>
     long _sintReleaseAt = -1;
 
+    /// <summary>`Wires.SoundActive`'s last driven level: 1 while the channel plays (`XSINT`).</summary>
+    bool _soundActive;
+
+    /// <summary>
+    /// Drives the <c>XSINT</c> line (<see cref="Wires.SoundActive"/>) — high while the channel is
+    /// playing, low at a frame end and while idle or stopped (Hatari `dmaSnd.c`
+    /// `DmaSnd_Update_XSINT_Line`). One record per change; the MFP's `GPIP7` is this level XOR
+    /// `MONOMON` (#758). A repeating frame's end dips the line low and raises it again for the next
+    /// frame, the falling edge being the frame-end event TOS may select on `GPIP7`.
+    /// </summary>
+    void DriveSoundActive(long instant, bool active)
+    {
+        if (_soundActive == active)
+        {
+            return;
+        }
+
+        _soundActive = active;
+        Write(instant, Wires.SoundActive, 0x0001, (ushort)(active ? 1 : 0));
+    }
+
     /// <summary>The window whose internal slot the sound counter has already been served in.</summary>
     long _soundWindow = -1;
 
@@ -328,6 +349,7 @@ public sealed partial class SystemControlUnit
             // disabled or still off: the frame is the registers and the counter stands at its base
             LatchSoundFrame();
             _soundAddress = _soundFrameBase;
+            DriveSoundActive(instant, false);
             return;
         }
 
@@ -341,6 +363,7 @@ public sealed partial class SystemControlUnit
         LatchSoundFrame();
         _soundAddress = _soundFrameBase;
         StopIfNothingToPlay();
+        DriveSoundActive(instant, SoundEnabled);
     }
 
     /// <summary>The base and top the counter uses, taken from the registers' latches.</summary>
@@ -360,6 +383,7 @@ public sealed partial class SystemControlUnit
         {
             _regs[SoundControlCell] &= 0xFE;
             _machine.Sound.ChannelEnabled(Clock, false);
+            DriveSoundActive(Clock, false);
         }
     }
 
@@ -449,11 +473,20 @@ public sealed partial class SystemControlUnit
         {
             _regs[SoundControlCell] &= 0xFE;
             _machine.Sound.ChannelEnabled(instant, false);
+            DriveSoundActive(instant, false);
 
             if (empty)
             {
                 return;
             }
+        }
+        else
+        {
+            // a repeating frame's boundary is the line's low dip and immediate re-raise: the falling
+            // edge is the end of the frame, the next frame starts high (Hatari dmaSnd.c: end of frame
+            // then start new frame)
+            DriveSoundActive(instant, false);
+            DriveSoundActive(instant, true);
         }
 
         SoundInterrupts++;

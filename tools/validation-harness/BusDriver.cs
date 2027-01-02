@@ -75,8 +75,11 @@ internal sealed class WorkloadDriver : Chip
         Write,
         Read,
 
-        /// <summary>One `SINT` record: the sound frame end, an input with no Sound chip behind it.</summary>
+        /// <summary>One `SINT` record: the 480 ns sound frame-end pulse into `TAI`.</summary>
         Sink,
+
+        /// <summary>One `XSINT` record: the DMA sound active line into `GPIP7` XOR `MONOMON` (#758).</summary>
+        Active,
 
         /// <summary>One `FDINT` record: the disk's completion, an input with no WD1772 in the scenario.</summary>
         DiskDone,
@@ -119,6 +122,12 @@ internal sealed class WorkloadDriver : Chip
             if (step.Kind == StepKind.Sink)
             {
                 Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundFrameEnd, 0x0001, step.Value);
+                continue;
+            }
+
+            if (step.Kind == StepKind.Active)
+            {
+                Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundActive, 0x0001, step.Value);
                 continue;
             }
 

@@ -92,24 +92,24 @@ internal static class MfpPortChecks
     static void TheWireDrivers()
     {
         Console.WriteLine();
-        Console.WriteLine("The wire drivers — SINT asserts GPIP7");
+        Console.WriteLine("The wire drivers — XSINT (the DMA sound active line) asserts GPIP7");
 
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);
         bench.Write(2 * Step, Mfp.Aer, 0x00);
         int rest = bench.Read(3 * Step, Mfp.Gpip);
-        bench.Sink(4 * Step, false);                 // XSINT idle: no sound playing
+        bench.Active(4 * Step, false);               // XSINT idle: no sound playing
         int idle = bench.Read(5 * Step, Mfp.Gpip);
-        bench.Sink(6 * Step, true);                  // a frame end: XSINT high
+        bench.Active(6 * Step, true);                // playing: XSINT high
         int playing = bench.Read(7 * Step, Mfp.Gpip);
         bench.RunTo((7 * Step) + AnswerSlack);
 
         Check(bench.Answer(idle) == Rest,
-            "a SINT record with the line idle leaves GPIP7 high — `XSINT` idle is the colour tube's rest",
+            "an XSINT idle record leaves GPIP7 high — `XSINT` idle is the colour tube's rest",
             $"GPIP answered {bench.Answer(idle):x2} — expected {Rest:x2} " +
             "(Hatari's dmaSnd: XSINT is 0/LOW when the dma sound is idle, 1/HIGH while it plays)");
         Check(bench.Answer(playing) == (Rest & ~0x80),
-            "and a frame end drives it low — `MONOMON XOR XSINT` with the colour tube's high on the pin",
+            "and playing drives it low — `MONOMON XOR XSINT` with the colour tube's high on the pin",
             $"GPIP answered {bench.Answer(playing):x2} — expected {Rest & ~0x80:x2}");
         Check(bench.Answer(rest) is 0xFB or 0x7B,
             "the rest image is the model's own choice, stated",
@@ -260,9 +260,9 @@ internal static class MfpPortChecks
         bench.Write(1 * Step, Mfp.Ddr, 0x00);
         bench.Write(2 * Step, Mfp.Aer, 0x00);
         int rest = bench.Read(3 * Step, Mfp.Gpip);
-        bench.Sink(4 * Step, false);                 // XSINT idle
+        bench.Active(4 * Step, false);               // XSINT idle
         int idle = bench.Read(5 * Step, Mfp.Gpip);
-        bench.Sink(6 * Step, true);                  // a frame end
+        bench.Active(6 * Step, true);                // playing
         int playing = bench.Read(7 * Step, Mfp.Gpip);
         bench.RunTo((7 * Step) + AnswerSlack);
 
@@ -271,7 +271,7 @@ internal static class MfpPortChecks
             $"GPIP answered {bench.Answer(rest):x2} at its rest and {bench.Answer(idle):x2} with `XSINT` idle " +
             $"(the colour machine reads {Rest:x2})");
         Check(bench.Answer(playing) == Rest,
-            "and a frame end drives it high — the inverse of the colour tube at every level",
+            "and playing drives it high — the inverse of the colour tube at every level",
             $"GPIP answered {bench.Answer(playing):x2} — expected {Rest:x2}");
     }
 

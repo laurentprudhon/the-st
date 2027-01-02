@@ -577,11 +577,11 @@ internal static class SoundOracleChecks
 
         long rise = log[0].Instant;
         var second = ShortFrameBench();
-        second.RunTo(rise + 5);
-        ushort at5 = second.Machine.Timers.Gpip;
+        second.RunTo(rise - 5);
+        ushort before = second.Machine.Timers.Gpip;
         second.RunTo(rise + 20);
-        ushort at20 = second.Machine.Timers.Gpip;
-        return $"at5={at5:X4} at20={at20:X4}";
+        ushort after = second.Machine.Timers.Gpip;
+        return $"before={before:X4} after={after:X4}";
     }
 
     static OracleBench ShortFrameBench()

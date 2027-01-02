@@ -17,6 +17,8 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     readonly ValueLog _selectLog;
     readonly ValueLog _deLog;
     readonly ValueLog _sintLog;
+    readonly ValueLog _xsintLog;
+    long _xsintSeq;
     readonly ValueLog _fdintLog;
     readonly SystemControlUnit _scu;
 
@@ -109,6 +111,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _selectLog = engine.Log(Wires.MfpSelect);
         _deLog = engine.Log(Wires.De);
         _sintLog = engine.Log(Wires.SoundFrameEnd);
+        _xsintLog = engine.Log(Wires.SoundActive);
         _fdintLog = engine.Log(Wires.FloppyDone);
         _resetLog = engine.Log(Wires.Reset);
         _scu = scu;
@@ -243,6 +246,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
                 Wires.MfpSelect, _selectSeq,
                 Wires.De, _deSeq,
                 Wires.SoundFrameEnd, _sintSeq,
+                Wires.SoundActive, _xsintSeq,
                 Wires.FloppyDone, _fdintSeq,
                 Wires.Reset, _resetSeq);
         }
@@ -362,6 +366,27 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
             _sintSeq = record.Seq;
         }
 
+        // `XSINT` (`Wires.SoundActive`) is the DMA sound channel's active line: high while it plays,
+        // low at a frame end and while idle or stopped. `U209D` XORs it with `MONOMON` into `GPIP7`,
+        // which is how TOS's VBL monitor check reads the tube while DMA sound is playing (#758).
+        ValueLog xsint = _xsintLog;
+        for (int index = xsint.IndexAfter(_xsintSeq); index >= 0 && index < xsint.Count; index = xsint.IndexAfter(_xsintSeq))
+        {
+            Record record = xsint[index];
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            bool active = (record.Value & 0x0001) != 0;
+            if (DrivePin(7, active ^ !_monoMonitor, record.Instant))
+            {
+                AnchorPort(7);
+            }
+
+            _xsintSeq = record.Seq;
+        }
+
         // `FDINT` is the WD1772's `INTRQ` (pin 28) through the GSTMCU's NOR, and the wire carries the
         // *line's* level — active low, `0` = a completion is pending — because that is what the MFP's
         // `I05` samples (`Disk.Interrupt` writes it that way). The board shares the line with the
@@ -410,17 +435,13 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     /// </summary>
     bool SintTransition(bool level, long instant)
     {
-        // `U209D` is a real gate on sheet 2, and `MONOMON` is a level the host chose before the boot:
-        // **the pin is `MONOMON XOR XSINT`, and a mono monitor grounds pin 15** — so a colour tube
-        // holds the pin high while the sound line is idle and drives it low at a frame end, and the
-        // SM124 does the exact opposite (Hatari's `MFP_Main_Compute_GPIP7`, which is the same gate
-        // spelled out: "Color monitor : set bit 7 / Monochrome monitor : clear bit 7", then the
-        // `XSINT` XOR). The rest level is `_restAtPowerOn`, so an idle boot answers its own tube.
-        bool moved = DrivePin(7, level ^ !_monoMonitor, instant);
-
+        // The 480 ns `SINT` pulse only reaches `TAI`, through the 74LS164. The board's `GPIP7` XOR
+        // takes the DMA sound channel's *active* level (`Wires.SoundActive`, driven by Sound), not
+        // this pulse — Hatari's `DmaSnd_Update_XSINT_Line` and TOS 1.62's own VBL monitor check
+        // (SCNTL bit 0 inversion) both say so (#758).
         if (level == _aTaiLevel)
         {
-            return moved;   // no transition on TAI either: the shift register needs a level change
+            return false;   // no transition on TAI: the shift register needs a level change
         }
 
         _aTaiLevel = level;
@@ -433,7 +454,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         }
 
         _tai.Add((instant + TaiDelay, level));
-        return moved;
+        return false;
     }
 
     /// <summary>The 74LS164's depth: eight stages, `Q0`–`Q7` (`U900` pin 13 is `Q7`).</summary>

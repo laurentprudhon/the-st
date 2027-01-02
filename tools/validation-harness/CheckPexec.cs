@@ -45,6 +45,7 @@ internal static class PexecChecks
     const string Program = @"A:\PEXEC.PRG";
     const string Marker = "5a5a c0de";
     const string SecondMarker = "dead beef";
+    const string GameplayHash = "a9d582318428671912784656ac0b62828050e60294e8332c940ac9129ff025af";
     const uint SrCell = 0xF004;                                // the child's starting SR (#734)
     const uint SecondMarkerCell = 0xF008;                      // written after Crawcin returns (#734)
 
@@ -54,6 +55,20 @@ internal static class PexecChecks
     {
         _failures = 0;
         Console.WriteLine("check-pexec — #719: boot --pexec starts a GEMDOS PRG through the VBL queue, no click");
+
+        string? tosRom = null;
+        string? al12Path = null;
+        for (int index = 0; index + 1 < args.Length; index++)
+        {
+            if (args[index] == "--tos")
+            {
+                tosRom = args[index + 1];
+            }
+            else if (args[index] == "--al12")
+            {
+                al12Path = args[index + 1];
+            }
+        }
 
         string directory = Path.Combine(Path.GetTempPath(), $"the-st-pexec-{Environment.ProcessId}");
         if (Directory.Exists(directory))
@@ -134,6 +149,61 @@ internal static class PexecChecks
             Check(StateValue(diskless.State, "cpu_state") == "running" && StateValue(diskless.State, "stuck_frames") == "0",
                 "the machine keeps advancing (cpu_state=running, stuck_frames=0) — the state is named by pexec_state, not by a stuck CPU",
                 $"cpu_state={StateValue(diskless.State, "cpu_state")}, stuck_frames={StateValue(diskless.State, "stuck_frames")}");
+
+            Console.WriteLine();
+            Console.WriteLine("5. the TOS 1.62 desktop row — the poll of $FFFC02 must see $39, and DMA sound playing is not a monitor change (#758)");
+            string pollPath = Path.Combine(directory, "poll-fixture.st");
+            File.WriteAllBytes(pollPath, BuildFixture(PollProgram()));
+            (string State, string Probes, int Exit) emuPoll = BootOnce(pollPath, directory, "poll-emutos",
+                pexec: true, frames: 1200, pexecFrame: 600, keyFrame: 700);
+            Check(PeekWords(emuPoll.Probes, 0xF010, 2) == Marker,
+                "the EmuTOS twin: a fixture that turns DMA sound on and polls $FFFC02 sees $39 and writes its marker at $F010",
+                PeekText(emuPoll.Probes, 0xF010) + ", exit " + emuPoll.Exit.ToString(CultureInfo.InvariantCulture));
+
+            if (tosRom is null || al12Path is null)
+            {
+                Console.WriteLine("   skip  the TOS 1.62 twin needs --tos <tos162uk.rom> --al12 <Atari Legend v1.2 .st>: TOS 1.62's GEMDOS refuses Pexec from the supervisor VBL stub (returned -66 EACCDN), so the real AUTO/DMINTR.PRG on the owner's image is graded instead (ADR 0010 §4)");
+            }
+            else
+            {
+                // TOS 1.62: GEMDOS Pexec called from the VBL stub returns -66 (EACCDN), so no synthetic PRG
+                // can run under the TOS desktop; grade the real AUTO program instead: Space@1000 dismisses
+                // DMINTR (which polls $FFFC02), n@2500 picks NORMAL, click (252,54)@6500 enters the game.
+                string tosOut = Path.Combine(directory, "al12-tos");
+                Directory.CreateDirectory(tosOut);
+                string framePpm = Path.Combine(tosOut, "frame.ppm");
+                var tosArgs = new List<string>
+                {
+                    "--floppy", al12Path,
+                    "--tos", tosRom,
+                    "--frames", "16000",
+                    "--scancode", "0x39:1000:1004",
+                    "--scancode", "0x31:2500:2504",
+                    "--click", "6500:252:54",
+                    "--frame-out", framePpm,
+                    "--out", tosOut,
+                };
+                TextWriter originalOut = Console.Out;
+                var capturedOut = new StringWriter(CultureInfo.InvariantCulture);
+                int exit;
+                try
+                {
+                    Console.SetOut(capturedOut);
+                    exit = BootCommand.Run(tosArgs.ToArray());
+                }
+                finally
+                {
+                    Console.SetOut(originalOut);
+                }
+
+                string got = File.Exists(framePpm)
+                    ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(framePpm))).ToLowerInvariant()
+                    : "(no frame.ppm)";
+                Check(got == GameplayHash,
+                    "TOS 1.62 desktop+AUTO: DMA sound active does not read as a monitor change, Space@1000 dismisses DMINTR, n@2500 picks NORMAL and click@6500 enters gameplay (PPM digest a9d58231…)",
+                    "frame.ppm sha256 " + got[..Math.Min(16, got.Length)] + "… (wanted " + GameplayHash[..16] + "…), boot exit " + exit.ToString(CultureInfo.InvariantCulture)
+                    + " (the desktop probe reads 'never' on a floppy A: with AUTO, as for any game disk)");
+            }
         }
         finally
         {
@@ -223,6 +293,38 @@ internal static class PexecChecks
         return prg;
     }
 
+    /// <summary>
+    /// #758's program: turns DMA sound on for a repeating frame (SCNTL = $03, base $200, top $240),
+    /// so TOS 1.62's VBL monitor check reads GPIP7 XOR XSINT, then polls the IKBD ACIA data register
+    /// $FFFC02 exactly as DMINTR does and writes $5A5AC0DE at $F010 when it reads $39. A machine
+    /// whose GPIP7 is not XORed with the active line reads the colour tube as monochrome, switches
+    /// to high resolution and reboots, and the marker is never written.
+    /// </summary>
+    static byte[] PollProgram()
+    {
+        byte[] text =
+        [
+            0x13, 0xFC, 0x00, 0x00, 0xFF, 0xFF, 0x89, 0x01,   // move.b #0,$FFFF8901     SCNTL off
+            0x13, 0xFC, 0x00, 0x00, 0xFF, 0xFF, 0x89, 0x03,   // base high 0
+            0x13, 0xFC, 0x00, 0x10, 0xFF, 0xFF, 0x89, 0x05,   // base mid $10
+            0x13, 0xFC, 0x00, 0x00, 0xFF, 0xFF, 0x89, 0x07,   // base low 0      -> $001000
+            0x13, 0xFC, 0x00, 0x02, 0xFF, 0xFF, 0x89, 0x0F,   // top high 2
+            0x13, 0xFC, 0x00, 0x10, 0xFF, 0xFF, 0x89, 0x11,   // top mid $10
+            0x13, 0xFC, 0x00, 0x00, 0xFF, 0xFF, 0x89, 0x13,   // top low 0       -> $021000 (more than a frame)
+            0x13, 0xFC, 0x00, 0x03, 0xFF, 0xFF, 0x89, 0x01,   // move.b #$03,$FFFF8901   play + repeat
+            0x10, 0x39, 0xFF, 0xFF, 0xFC, 0x02,               // loop: move.b $FFFFFC02,d0
+            0x0C, 0x00, 0x00, 0x39,                           // cmpi.b #$39,d0
+            0x66, 0xF4,                                       // bne.s loop
+            0x23, 0xFC, 0x5A, 0x5A, 0xC0, 0xDE, 0x00, 0x00, 0xF0, 0x10,  // move.l #$5A5AC0DE,$F010
+            0x60, 0xFE,                                       // bra.s *
+        ];
+        var prg = new byte[PrgFile.HeaderLength + text.Length];
+        WriteBe16(prg, 0, PrgFile.Magic);
+        WriteBe32(prg, 2, (uint)text.Length);
+        text.CopyTo(prg, PrgFile.HeaderLength);
+        return prg;
+    }
+
     static byte[] BuildFixture(byte[] prg)
     {
         var disk = new byte[Tracks * Sides * SectorsPerTrack * Sector];
@@ -297,7 +399,8 @@ internal static class PexecChecks
     // ---- the boot ------------------------------------------------------------------------------
 
     static (string State, string Probes, int Exit) BootOnce(string diskPath, string directory, string label,
-        bool pexec, int frames = Frames, bool scancode = true)
+        bool pexec, int frames = Frames, bool scancode = true, int pexecFrame = PexecFrame,
+        int keyFrame = KeyFrame, string? tos = null)
     {
         string outDir = Path.Combine(directory, label);
         Directory.CreateDirectory(outDir);
@@ -313,16 +416,23 @@ internal static class PexecChecks
             "--peek", "F084:4",
             "--peek", "F088:4",
             "--peek", "F090:4",
+            "--peek", "F010:4",
             "--out", outDir,
         };
+        if (tos is not null)
+        {
+            arguments.Add("--tos");
+            arguments.Add(tos);
+        }
+
         if (pexec)
         {
             arguments.Add("--pexec");
-            arguments.Add($"{PexecFrame.ToString(CultureInfo.InvariantCulture)}:{Program}");
+            arguments.Add($"{pexecFrame.ToString(CultureInfo.InvariantCulture)}:{Program}");
             if (scancode)
             {
                 arguments.Add("--scancode");
-                arguments.Add($"0x39:{KeyFrame.ToString(CultureInfo.InvariantCulture)}:{(KeyFrame + 4).ToString(CultureInfo.InvariantCulture)}");
+                arguments.Add($"0x39:{keyFrame.ToString(CultureInfo.InvariantCulture)}:{(keyFrame + 4).ToString(CultureInfo.InvariantCulture)}");
             }
         }
 

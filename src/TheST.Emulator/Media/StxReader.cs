@@ -615,15 +615,35 @@ internal static class StxReader
             }
         }
 
-        var payloads = new Dictionary<int, byte[]>();
-        for (int index = 0; index < sectorCount; index++)
+        // Each descriptor is the authority for the ID field at its slot: the producer stores the
+        // descriptors in the track's physical order, so slot i carries descriptor i's own track,
+        // side, sector number, size code and payload. Numbering the slots 1..N instead drops an ID
+        // that is not in 1..N and invents one that is (Dungeon Master's track 0 holds sector 247
+        // where slot 8 would be — #757: the game's Floprd 0xF7 answered RNF and the protection
+        // rejected the disk).
+        var track = new byte[layout.TrackLength];
+        Array.Fill(track, DiskLayout.Gap);
+        for (int slot = 0; slot < sectorCount; slot++)
         {
-            var descriptor = block.Sectors[index];
-            payloads[descriptor.IdSector] = PayloadOf(bytes, block, descriptor);
+            var descriptor = block.Sectors[slot];
+            if (descriptor.IdSector <= 0)
+            {
+                continue;
+            }
+
+            var payload = PayloadOf(bytes, block, descriptor);
+            DiskFormat.WriteField(
+                track,
+                DiskFormat.SlotOffset(layout, slot),
+                descriptor.IdTrack,
+                descriptor.IdSide,
+                descriptor.IdSector,
+                payload,
+                layout,
+                descriptor.IdSize & 0x03);
         }
 
-        var map = TrackAssembler.Synthetic(block.Track, block.Side, layout, sector =>
-            payloads.TryGetValue(sector, out var payload) ? payload : new byte[DiskLayout.DataBytes]);
+        var map = new TrackMap(block.Track, block.Side, track.Length, track.ToImmutableArray(), DiskLayout.Describe(track), 0);
 
         var blocks = map.Blocks;
         var mask = BuildMask(bytes, block, blocks, map.Length);

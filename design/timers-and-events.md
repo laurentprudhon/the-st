@@ -103,7 +103,7 @@ sixteen of its sources, over the one `IRQ` line (`U203.32`).
 | Arrives as | Wire | Rate | How Timers and events treats it |
 |---|---|---|---|
 | `DE`, second subscriber | `System Control Unit → Timers and events` (`TBI`, pin 20) | 200 counts/frame (of the wire's 400 records: 200 asserting + 200 releasing) | **event count** for Timer B: one count per active line, on the edge selected by AER bit 3 — asserting start-of-line when bit3=1, releasing end-of-line when bit3=0 (datasheet §6.1.3; #368) |
-| sound frame end | `SINT` (`U400.105`) | per frame end | drives `GPIP7` (`XSINT`), sets source 15's pending bit on its falling XOR, and **Timer A counts the same transition 128 ticks later** (`TAI`, through the 74LS164) — **landed 2026-11-30, #137** |
+| sound frame end | `SINT` (`U400.105`) — 480 ns pulse — and the DMA sound channel's active line `XSINT` | per frame end | `XSINT` (`Wires.SoundActive`, high while playing) drives `GPIP7` XOR `MONOMON` and sets source 15's pending bit on its falling edge; **Timer A counts the `SINT` pulse 128 ticks later** (`TAI`, through the 74LS164) — **landed 2026-11-30, #137**, split out 2027-01-02, #758 |
 | floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | drives `GPIP5` (source 7) — **landed 2026-12-01, #140**: the WD1772's `INTRQ` through the GSTMCU's NOR, after the two devices behind the line learned to retire what a poll waits for (§7) |
 | blitter completion | `BINT` | per blit | sets source 3's pending bit; nothing else |
 | keyboard ACIA event | `N6850` → `GPI4` | per key or mouse event | sets source 6's pending bit |
@@ -255,7 +255,7 @@ exactly while such a source exists.
 
 | Source | Register bit | Atari line | Producer in v1 |
 |---|---|---|---|
-| 15 | `IPRA` 7 | `SINT` (STE sound-DMA active; mono detect is fixed here) | System Control Unit/Sound |
+| 15 | `IPRA` 7 | `XSINT` (STE sound-DMA active XOR mono detect) | System Control Unit/Sound |
 | 14 | `IPRA` 6 | RS-232 ring indicator | **tied inactive-high** |
 | 13 | `IPRA` 5 | Timer A | its own counter |
 | 12 | `IPRA` 4 | USART receive buffer full | **stub, never sets** |
@@ -396,7 +396,7 @@ why a write to `AER` or `DDR` is itself re-evaluated as a possible edge.
 | 3 | 3 | blitter done `BINT` | live (Blitter, #30) |
 | 4 | 6 | keyboard ACIA `N6850` | live (Controllers, #21) |
 | 5 | 7 | `FDINT` + `DINT` | live (Disk, #29) |
-| 7 | 15 | `SINT`, sound frame end | live (Sound/System Control Unit), and `TAI` |
+| 7 | 15 | `XSINT`, DMA sound active (XOR `MONOMON`); `TAI` takes the `SINT` pulse | live (Sound/System Control Unit), and `TAI` |
 | 0, 1, 2, 6 | 0, 1, 2, 14 | printer busy, DCD, CTS, RI | **inputs tied inactive-high** — they read 1, never set a bit, and their sources are never selected |
 
 A `GPIP` read is a **sample**, never a wake: the pin level at the reader's instant, no record, no
@@ -461,6 +461,15 @@ subscription. Its changes are anchored (§8).
 > what they used to assert, and the handoff that quoted it quoted the model's inversion as the machine's.
 > The colour boot's pair is unmoved by the correction: nothing drives `SINT` in an idle boot, so only the
 > rest level matters and the colour one is unchanged.
+>
+> **Corrected — 2027-01-02 (#758).** The XOR input is the DMA sound channel's *active* line (`XSINT`,
+> high while the channel plays, low at a frame end and while idle or stopped — Hatari
+> `DmaSnd_Update_XSINT_Line`, Steem's `dma_sound_control`), not the 480 ns `SINT` frame-end pulse.
+> The model had driven `GPIP7` from that pulse, so with `SCNTL` bit 0 set the pin no longer inverted
+> while playing; TOS 1.62's VBL monitor check reads `SCNTL` bit 0 and inverts its `GPIP7` sample, saw
+> the colour tube as monochrome, switched to high resolution and called the reset vector — the
+> Atari Legend `AUTO/DMINTR.PRG` cracktro appeared to loop because the machine rebooted under it.
+> `SINT` still reaches `TAI` through the 74LS164; `XSINT` is its own wire (`Wires.SoundActive`).
 
 **The USART is a declared stub**, because RS-232 is out of scope on the map:
 

@@ -38,7 +38,7 @@ sample clock and the bytes; the System Control Unit owns the memory slot and the
 | `$FF8920`/`$FF8921` SAMPMOD, the sample-rate divider | **Sound** | sample format and rate are Sound's timeline; the SCU's `SNDCS` page carries the access (§7) |
 | the Microwire controller, the LMC1992's registers and mix | **Sound** | the LMC is a Sound member; the pins are U401's, the logic is Sound's (owner's ruling, 2026-11-11) |
 | the DAC sample-and-hold, the reconstruction filter, the host device | **the Emulator / the host** | the analog tail; #12 owns the stage, the block stops before the converter |
-| `SINT` (the sound-frame-end pulse) | **System Control Unit** | the frame boundary is `count == top`; the pulse is the SCU's record, with two Timers subscribers |
+| `SINT` (the sound-frame-end pulse) | **System Control Unit** | the frame boundary is `count == top`; the pulse is the SCU's record, with two Timers subscribers; the DMA sound active line (`XSINT`, `Wires.SoundActive`) is the level `GPIP7` XORs with `MONOMON` (#758) |
 
 Two consequences are constraints, not commentary:
 
