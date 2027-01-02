@@ -2995,3 +2995,131 @@ Still open before #744 can close, in the ticket's own terms:
    needs the played sample to be called rare or never with an N.
 4. Then the final activity → range table and the W2 (#745) owner ruling; W3 (#746) re-measures after
    it. The recipe and raw files stay on #744; this section is the FINDINGS record of the two runs.
+
+## 35. The SREQ arm (E1) to the bottom (#750): 6 248 refills slip one strobe, and a shape that keeps both folds
+
+§33.3 priced E1 (drop the SCU's `SREQ` arm while the STE DMA sound channel plays) at −0.40 ms a frame
+and rejected it because the folds move. M4 (#750) takes that diff apart record by record, counts the
+refills, and measures the shapes that try to keep the saving without the fold move. Everything below
+is on `main@60110d2f`, the reference workload (`boot --frames 1400 --keep-frames --floppy refer-full.st
+--pexec '1140:A:\REFER.PRG'`), loadavg as noted per row.
+
+### 35.1 What moves: the `SLOAD` and the `SREQ` falling edge, one 16-tick strobe later
+
+Debug runs, 1 400 frames. Baseline (`/tmp/dbgA`): digest `4dccc119…c3cd`, stream `f30639e7…d2d9`,
+40 276 303 batches. E1 (`65-exp-e1` `c92cff95`): digest `2d6af2aa…1c10`, stream `6efa3910…7759`,
+40 278 172 batches.
+
+- **First differing `run.stream` line: 29 537 132** (both runs) = digest batch **34 213 009**,
+  instant **817 093 586** (the sparse index brackets it at 817 091 536–817 106 032; the exact
+  instant is from the scratch record dump) — frame **1 274.7**, the guest's channel has just started.
+- At that instant the baseline has three records in one batch: `SREQ=1` (Sound, drv 14), `SLOAD`
+  (SCU, drv 11, value `0000`), `SREQ=0` (Sound). E1 has only `SREQ=1`: the `SLOAD` and the falling
+  edge move to **817 093 602**, the next 16-tick strobe window (+16 ticks = 4 CPU clocks).
+- Over the whole sound-on span (instants 814 047 840–897 431 200, every batch with sound playing), a
+  scratch per-instant summary keyed by **instant** (not by batch) gives **identical class totals in
+  both runs** — 31 426 `SREQ` rises, 31 426 falls, 31 429 `SLOAD`s (WordsLatched 31 430), 33 490 791
+  other records (bus, MD, group, DE, anchors…) — and **no other-class difference at any instant**:
+  no SCU anchor, no sound block, no bus or video record moved or was reordered.
+- **6 248 of the 31 429 refills (19.9 %) are served one or more strobes late**: 5 116 move from an
+  instant that existed only for them in the baseline (the old instant disappears in E1) and 1 132
+  move off the shared `SREQ`-rise instant (where the baseline had rise+`SLOAD`+fall in one batch).
+  Every delay is a whole number of 16-tick strobe windows: **16 ticks for 6 062**, 32 for 49, 48 for
+  4, 64 for 9, 80 for 2, 96 for 4, 112 for 12, … and **1 296 ticks for 51** (a rise in the blanking
+  just before `DE` opens: the Sound's sample instant lands 5–15 ticks before the window opens and
+  the next SCU owner is the DE-close test, so the refill waits the whole 1 280-tick display window).
+  Median non-zero delay 16 ticks (4 CPU clocks), mean 28.9 ticks.
+- E1 carries **+737 empty batches** — instants drained with no record: the speculative next-slot
+  date the SCU arms after serving a slot (it computes `NextEvent()` before the Sound's fall record
+  lands, still sees the standing level, and arms the next strobe); in the baseline the `SREQ`
+  subscription fires on the fall record at the same instant and pre-empts that date. The accounting
+  closes: +1 132 new instants with records + 737 empty = **+1 869 batches** (40 276 303 →
+  40 278 172), and the stream's +1 132 lines (34 937 377 → 34 938 509) is exactly those 1 132 new
+  instants.
+
+### 35.2 The counters: the arm removes no work — it removes subscriptions and moves instants
+
+Sound-side counters (scratch instrument, Debug runs; identical in both, and identical across every
+shape below): `RequestEdges` 62 854, `WordsLatched` 31 430, `SamplesDrained` 62 851, `Underruns` 0,
+`SlotOverruns` 0, `BlockCompletions` 1 400, SCU `SoundFetches` 31 430, `SoundInterrupts` 0,
+`instructions` 9 688 693. SCU `Events` 12 533 444 in both.
+
+| counter (Debug, 1 400 frames) | baseline A | E1 | delta |
+|---|---:|---:|---:|
+| `scu_wake_loops` | 62 989 981 | 62 934 859 | −55 122 |
+| `queue_pops` | 61 216 605 | 61 157 438 | −59 167 |
+| `subscriptions` | 118 441 694 | 109 152 210 | **−9 289 484** |
+| `stale_wakes` | 164 904 | 162 736 | −2 168 |
+| batches | 40 276 303 | 40 278 172 | +1 869 |
+
+Release, window 1400–2400 (per frame): subscriptions **133 157.6 → 96 344.3 (−36 813.3)** — one
+`SREQ` subscriber per SCU wait while the channel plays — and pops **58 364.8 → 58 131.2 (−233.6)**;
+`instructions` 24 950 568 both.
+
+So the arm adds one subscription for **every** SCU wait while the channel plays (36 813 a frame,
+only 233.6 of which are pops) and the Sound publishes ~500 `SREQ` records a frame (two per refill,
+rise and fall), which fire 233.6 pops a frame. What each one does: the **rise** wake is what keeps
+the refill in its strobe for **6 248 refills (19.9 %)**; for the other 25 181 the SCU wakes anyway
+inside the same window and serves identically. The **fall** wake's only job is to pre-empt the
+speculative slot date (the 737 empty wakes without it). No refill is lost: 31 430 fetches in both,
+0 underruns, 0 slot overruns — the FIFO is four words and the guest's word drain is 2 557 ticks.
+
+The guest's rate is **25 033 Hz mono**: `SAMPMOD` `$82` is code 10 = 25 033 Hz on the board's table
+(`Sound.cs`'s `Rate => All[3 - (mode & 3)]`), 250.8 refills a frame — §33.1's "(mono, 12 517 Hz)" is a
+mislabel of `$82`, and §34's 0x0081 rows (code 01 = 12 517 Hz) are the true 12.5 kHz setting.
+
+### 35.3 The shapes: folds (Debug, boot and workload) and pairs (Release, vs main@60110d2f)
+
+Baseline folds to beat: **boot** `b89e6db9…` / `07382306…` / 58 630 683 batches (desktop at 1 121,
+17 100 107 instructions); **workload** `4dccc11964702a5e975271160aae0306cf002c86d7d2acd72e5165184a89c3cd`
+/ `f30639e762683b343d293c6dbee4c8ca4236665497acd01d992f8d26269ad2d9` / 40 276 303 batches
+(9 688 693 instructions).
+
+| shape | branch | boot folds | workload folds | subs/f | pops/f | Release pairs (median; spread; loadavg) | verdict |
+|---|---|---|---:|---:|---:|---|---|
+| baseline A | `main@60110d2f` | — | — | 133 157.6 | 58 364.8 | — | — |
+| **E1** drop the arm | `65-exp-e1` `c92cff95` | identical | **moved**: digest `2d6af2aa…`, stream `6efa3910…`, batches 40 278 172 | 96 344.3 | 58 131.2 | −0.41 / −0.37 / −0.43 → **−0.41** (load 1.1–1.9); re-taken at load 7.8–8.4: −1.43 / −0.23 / −0.42 → **−0.42** | moves folds (6 248 refills slip a strobe, +737 empty batches) |
+| **a** arm only while `SREQ` is low | `65-exp-a` | identical | **stream identical**, digest `6a76474f…` (+769 empty batches), batches 40 277 072 | 128 790.9 (−4 366.7) | 58 248.0 (−116.8) | +0.37 / +0.27 / +0.22 → **+0.27** (load 1.4–2.2); cpu +0.154 / +0.124 / +0.095 | **worse**: the per-wake `Pads.SREQ` wire read costs more than the 4 367 subscriptions it avoids; drops the fall subscription → 769 empty batches |
+| **b** arm only outside the display window (`!_de`) | `65-exp-b` | identical | **moved**: digest `333c8c6a…`, stream `c4d343ab…`, batches 40 276 303 (same) | 118 255.1 (−14 902.5) | 58 318.2 (−46.6) | −0.03 / −0.20 / −0.23 → **−0.20** (load 1.6–2.9); cpu median −0.053 | moves folds by **ordering**: first diff batch 34 272 955, instant 817 883 584 — same 9 records, same seqs, the video group's 5 and the CPU's 4 bus records swap append order (the SCU's `DateSeq` at the shared instant is later in the baseline because it re-armed at the rise) |
+| **c** date the wake at Sound's next FIFO pop (wire read kept) | `65-exp-c` | identical | **stream identical**, digest `6a76474f…` (+769 empty), batches 40 277 072 | 96 448.9 | 58 131.2 | load 2.8–3.0: −0.01 / −0.14 / −0.15 → **−0.14** (cpu median −0.054); load 3.7–9.0: −0.82 / −0.23 / −0.35 → −0.35 | stream identical, digest moves only by 769 empty batches; the per-wake `Pads.SREQ` read + `NextPopInstant()` arithmetic eat most of the gain |
+| **c2** ask Sound for the owed state (`RequestOwedAt`) + pop date | `65-exp-c2` | identical | **identical** | 96 446.5 | 58 131.2 | +1.53 / +0.59 / +0.12 / −0.03 / −0.30 → **+0.12** (load 3.1–4.7); cpu median +0.169 | folds kept, but **neutral**: the Sound query on every `NextEvent` costs what the arm saved |
+| **c3** as c + no second slot at a served instant | `65-exp-c3` | identical | **identical** | 96 446.5 | 58 131.2 | load 1.8–3.5: +0.12 / +0.12 / +0.42 → **+0.12** (cpu median +0.211); load 4.4–8.9: −0.53 / −0.50 / +0.12 / −2.26 / −0.04 → −0.50 | folds kept, **neutral-to-worse**: the per-wake wire read and `NextPopInstant()` arithmetic still eat the 0.4 ms |
+| **c4** cached level (E2) + Sound's cached next-pop field + no second slot | `65-exp-c4` `dea00eb3` | **identical** | **identical** (digest `4dccc119…`, stream `f30639e7…`, batches 40 276 303, instructions 9 688 693) | 96 446.5 (−36 711.1) | 58 131.2 (= E1) | −0.33 / −0.25 / −0.40 / −0.48 / −0.26 → **−0.33** (5/5 negative; load 1.9–2.3); cpu median −0.119 (5/5 negative) | **fold-identical, four-fifths of E1's gain — candidate diff for D1** |
+| **d** subscribe once per block from the Sound side | — | — | — | — | — | — | **not viable as written**: one wake per sound block (frame) cannot feed the FIFO — 250.8 refills a frame. The implementable reading — one Sound-named wake per refill instead of the wire's two records per refill — is what c4 does (pops 58 364.8 → 58 131.2, the 737 empty batches gone) |
+
+The shape of the result: **any shape that keeps a per-wake query of the requester costs within ~0.4 ms
+of the arm itself.** c/a/c3 read the wire on every wait (`ValueAt`), c2 asks the Sound chip's
+arithmetic in `NextEvent`; each is neutral or worse. Only c4 makes the per-wake check two field
+reads (`_sreqLevel`, Sound's cached `_nextPop`) and keeps the saving.
+
+### 35.4 The recommendation for D1
+
+**Take c4 (`65-exp-c4` `dea00eb3`).** It removes the `SREQ` arm entirely — subscriptions −36 711.1 a
+frame, pops −233.6 a frame, **−0.33 ms median over 5 alternating pairs, 5/5 negative** — and **both
+folds stay identical** on the boot and the reference workload (`4dccc119…` / `f30639e7…` / 40 276 303
+batches / 9 688 693 instructions; sound counters identical), so it needs **no re-bless**. Its diff is
+~45 lines: `Sound.cs` (a `_nextPop` field updated in `AdvanceTo` / `ChannelEnabled` / `Reset`, and
+`NextPopInstant`) and `SystemControlUnit.cs` (E2's `_sreqLevel` cursor field, `SoundSlotIsOwed()`,
+the pop-date arm, `_soundSlotServedAt` suppressing the second slot at a served instant) — no engine
+change. E1's −0.41 is the ceiling and costs a re-bless for 0.08 ms more; not worth it while c4 is
+free. Caveats: the box was shared (loadavg 1.9–2.3 for c4's five pairs; c3/c2 rows were taken at
+3–9 and carry ±0.2 spread, the c row is quoted at both loads); the `cpu ms/frame` column agrees in
+sign on every pair of c4 but is smaller than the wall delta (median −0.119), as usual on a quiet box.
+
+### 35.5 Re-run
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+cd <worktree of 65-exp-c4>; dotnet build TheST.sln -c Debug -v q --nologo
+tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 --keep-frames \
+  [--floppy ~/the-st-wt/65-abl/runs/65-abl/refer-full.st --pexec '1140:A:\REFER.PRG'] --out /tmp/c4-dbg
+cd ~/the-st-wt/65-abl
+python3 scripts/ab-reference.py /tmp/ab/A/validation-harness <worktree>/tools/validation-harness/bin/Release/net11.0/validation-harness --pairs 5 --out /tmp/ab-c4
+```
+
+The stream classification used two scratch instruments in a private build (never committed): a
+per-batch record dump gated on `M4_DUMP` / `M4_DUMP_FROM` / `M4_DUMP_TO` (or `M4_DUMP_IFROM` /
+`M4_DUMP_ITO` by instant) in `Engine.Debug.cs::AfterBatch`, and a per-instant class summary
+`instant n sreq_rise sreq_fall sload other` gated on `M4_SUMMARY` / `M4_SUMMARY_FROM`;
+`scripts/sreq-summary-diff.py` aligns two summaries by instant and reports the class deltas. The
+instrumented Debug build produced the same digest as the clean build, so it moved no fold.
